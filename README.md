@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo/logo.png" width="220" alt="A cartoon monkey in a detective hat, seen through a magnifying glass">
+  <img src="assets/logo/logo-lens.png" width="220" alt="A cartoon monkey in a detective hat, seen through a magnifying glass">
 </p>
 
 # search-monkey: question answering over documents without embeddings

@@ -2,7 +2,7 @@
 
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P assets/logo/make_logo.py
 
-Writes logo.png next to this file.
+Writes logo-lens.png next to this file.
 
 Everything is flat unlit shapes in the X/Z plane, seen head on. Shapes are painted in
 the order they are drawn: each one sits a little closer to the camera than the last.
@@ -251,5 +251,5 @@ cam_data.ortho_scale = 6.9
 cam.location = (0, -20, 0)
 
 logo()
-scene.render.filepath = str(OUT / "logo.png")
+scene.render.filepath = str(OUT / "logo-lens.png")
 bpy.ops.render.render(write_still=True)
