@@ -1,0 +1,76 @@
+"""Paths and limits. Everything is relative to DOCQA_HOME (default: current directory)."""
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+MEMORY_DB = ":memory:"
+
+# Per provider: default model, context budget in tokens, largest read_pages result.
+PROVIDERS = {
+    "ollama": ("qwen3.5:9b-32k", 32768, 18000),
+    "gemini": ("gemini-3.8-flash", 200000, 40000),
+}
+
+
+@dataclass(frozen=True)
+class Settings:
+    pdf_dir: Path
+    markdown_dir: Path
+    db_path: str  # a file path, or ":memory:"
+    # Pages with fewer letters and digits than this are reported as probable scans.
+    min_page_chars: int = 50
+    ocr: bool = False
+    log_path: Path = Path("data/logs/questions.jsonl")
+    provider: str = "ollama"
+    model: str = "qwen3.5:9b-32k"
+    gemini_api_key: str = field(default="", repr=False)
+    gemini_rpm: int = 14  # the free tier allows 15 requests a minute
+    llm_url: str = "http://127.0.0.1:11434"
+    num_ctx: int = 32768
+    think: bool = False
+    data_dir: Path = Path("data")
+    questions_path: Path = Path("eval/questions.jsonl")
+    max_tool_calls: int = 15
+    # Largest read_pages result, so that one call cannot fill the context.
+    max_read_chars: int = 18000
+
+
+def read_env_file(path: Path) -> dict[str, str]:
+    """KEY=value lines; blank lines and # comments are ignored."""
+    if not path.is_file():
+        return {}
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        name, separator, value = line.strip().partition("=")
+        if separator and not name.startswith("#"):
+            values[name.removeprefix("export ").strip()] = value.strip().strip("\"'")
+    return values
+
+
+def load_settings() -> Settings:
+    """Read DOCQA_HOME/.env, then the environment, which takes priority."""
+    home = Path(os.environ.get("DOCQA_HOME", "."))
+    env = read_env_file(home / ".env") | dict(os.environ)
+
+    def get(name: str, default):
+        return env.get(name) or default
+
+    provider = get("DOCQA_PROVIDER", "ollama").lower()
+    model, num_ctx, max_read_chars = PROVIDERS.get(provider, PROVIDERS["ollama"])
+    return Settings(
+        pdf_dir=Path(get("DOCQA_PDF_DIR", home / "pdfs")),
+        markdown_dir=Path(get("DOCQA_MARKDOWN_DIR", home / "data" / "markdown")),
+        db_path=get("DOCQA_DB", str(home / "data" / "docs.db")),
+        log_path=home / "data" / "logs" / "questions.jsonl",
+        data_dir=home / "data",
+        questions_path=home / "eval" / "questions.jsonl",
+        provider=provider,
+        model=get("DOCQA_MODEL", model),
+        gemini_api_key=get("GEMINI_API_KEY", ""),
+        gemini_rpm=int(get("DOCQA_GEMINI_RPM", Settings.gemini_rpm)),
+        llm_url=get("DOCQA_LLM_URL", Settings.llm_url),
+        num_ctx=int(get("DOCQA_NUM_CTX", num_ctx)),
+        max_read_chars=max_read_chars,
+        think=get("DOCQA_THINK", "") == "1",
+    )

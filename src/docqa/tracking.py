@@ -1,0 +1,62 @@
+"""Record eval runs in a local MLflow store. Nothing leaves this machine."""
+
+import hashlib
+import os
+from pathlib import Path
+
+from . import agent, tools
+from .config import Settings
+
+EXPERIMENT = "docqa"
+
+
+def _digest(*texts: str) -> str:
+    return hashlib.sha256("\x00".join(texts).encode()).hexdigest()[:12]
+
+
+def parameters(
+    settings: Settings, questions_file: Path, corpus: list[str], question_ids: list[str]
+) -> dict:
+    """What could change the scores, so that two runs can be compared fairly."""
+    source = sorted(Path(__file__).parent.glob("*.py"))
+    return {
+        "provider": settings.provider,
+        "model": settings.model,
+        "think": settings.think,
+        "num_ctx": settings.num_ctx,
+        "max_tool_calls": settings.max_tool_calls,
+        "max_read_chars": settings.max_read_chars,
+        "prompt_sha": _digest(agent.SYSTEM_PROMPT, str(tools.TOOL_SPECS)),
+        "code_sha": _digest(*(path.read_text() for path in source)),
+        "questions_sha": _digest(questions_file.read_text()),
+        "subset_sha": _digest(*sorted(question_ids)),
+        "questions": len(question_ids),
+        "documents": len(corpus),
+        "corpus_sha": _digest(*sorted(corpus)),
+    }
+
+
+def log_run(data_dir: Path, name: str, params: dict, summary: dict, files: list[Path]) -> None:
+    """Raises ImportError if MLflow is not installed."""
+    # MLflow reports usage to its makers unless told not to; set before importing it.
+    os.environ["MLFLOW_DISABLE_TELEMETRY"] = "true"
+    os.environ["DO_NOT_TRACK"] = "true"
+    os.environ["MLFLOW_DISABLE_AGENT_HINT"] = "1"
+    import mlflow
+
+    data_dir = data_dir.resolve()
+    data_dir.mkdir(parents=True, exist_ok=True)
+    mlflow.set_tracking_uri(f"sqlite:///{data_dir / 'mlflow.db'}")
+    if mlflow.get_experiment_by_name(EXPERIMENT) is None:
+        mlflow.create_experiment(EXPERIMENT, (data_dir / "mlartifacts").as_uri())
+    mlflow.set_experiment(EXPERIMENT)
+
+    with mlflow.start_run(run_name=name):
+        mlflow.log_params(params)
+        metrics = {k: v for k, v in summary.items() if isinstance(v, (int, float))}
+        for cause, count in summary["causes"].items():
+            metrics[f"cause {cause.replace(',', '')}"] = count
+        mlflow.log_metrics(metrics)
+        mlflow.log_text(agent.SYSTEM_PROMPT, "system_prompt.txt")
+        for path in files:
+            mlflow.log_artifact(str(path))

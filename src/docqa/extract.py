@@ -1,0 +1,34 @@
+"""PDF to a list of per-page markdown, using Docling."""
+
+from pathlib import Path
+
+from docling.datamodel.base_models import ConversionStatus, InputFormat
+from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.document_converter import DocumentConverter, PdfFormatOption
+
+
+class DoclingExtractor:
+    """Create once and reuse: the layout models load on the first conversion."""
+
+    def __init__(self, ocr: bool = False):
+        options = PdfPipelineOptions(do_ocr=ocr, do_table_structure=True)
+        self._converter = DocumentConverter(
+            allowed_formats=[InputFormat.PDF],
+            format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)},
+        )
+
+    def __call__(self, path: Path) -> list[str]:
+        result = self._converter.convert(path)
+        # A partial conversion would silently leave pages out of the index.
+        if result.status != ConversionStatus.SUCCESS:
+            reasons = "; ".join(error.error_message for error in result.errors)
+            raise RuntimeError(f"conversion {result.status.value}: {reasons or 'no detail'}")
+        document = result.document
+        # page_no is the 1-based position in the PDF, not the printed number.
+        # Escaping would turn "R&D" into "R&amp;D", which exact matching would miss.
+        return [
+            document.export_to_markdown(
+                page_no=number, escape_html=False, escape_underscores=False
+            ).strip()
+            for number in range(1, result.input.page_count + 1)
+        ]
