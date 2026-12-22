@@ -4,122 +4,196 @@
 
 # search-monkey: question answering over documents without embeddings
 
-Ask a question in plain English about a folder of documents and get an answer with page
-citations. A language model searches a SQLite FTS5 keyword index, reads the promising
-pages, searches again if needed, then answers. There are no embeddings, no vector database
-and no agent framework.
+Point an agent at your folders of documents and ask it questions in plain English. It answers
+with page citations, and says so when the documents hold no answer. Use it from its web page,
+over REST, or from AI tools over MCP, with a model on your own machine or a hosted one.
+
+A language model searches a keyword index (SQLite FTS5), reads the promising pages, searches
+again if needed, then answers. There are no embeddings, no vector database and no agent
+framework.
 
 <p align="center">
-  <img src="docs/media/demo.gif" width="860" alt="Recording: a YAML file describes an agent, one command starts it, it converts filings, answers a question with a page citation, says when the documents hold no answer, and searches its files">
+  <img src="docs/media/demo.gif" width="860" alt="Recording: one command creates an agent for a folder of filings, its settings are edited, another command starts it, it converts the filings, answers a question with a page citation, says when the documents hold no answer, and searches its files">
 </p>
 <p align="center"><sub>A real run on seven public company filings with Gemini. Waiting time is cut, and five of the filings were converted beforehand. <a href="docs/media/demo.mp4">Watch it as a video</a>.</sub></p>
 
-How it works, and how well: [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
-Running it as a REST and MCP service: [docs/AGENTS.md](docs/AGENTS.md).
+- [Quick start](#quick-start): from nothing to a running agent, step by step
+- [Agent settings](docs/AGENTS.md): what every line of `agent.yaml` does, and common problems
+- [Methodology](docs/METHODOLOGY.md): how it works
+- [How well it works](#how-well-it-works): results on 164 questions about company filings
 
-## Setup
+## Quick start
 
-Needs Python 3.11 or later (tested on 3.13) with an SQLite build that has FTS5.
+From nothing to a running agent that answers questions about your own documents. The commands
+are for macOS and Linux.
+
+### 1. Install search-monkey
+
+You need Git and Python 3.11 or later (tested on 3.13).
+
+```bash
+git clone https://github.com/amila/search-monkey.git
+```
+
+```bash
+cd search-monkey
+```
 
 ```bash
 python3 -m venv .venv
+```
+
+```bash
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-This installs the project in editable mode, with pytest, MLflow and the library versions
-it was built with. Docling downloads its own models the first time it converts a PDF.
+The last step takes a while, because the PDF converter ([Docling](https://github.com/docling-project/docling))
+brings PyTorch with it. Run the commands below from this folder too.
 
-## Choose a model
+### 2. Choose a model
 
-Settings come from a `.env` file in the project folder, or from the environment, which
-takes priority. `.env` is gitignored.
-
-**Local, with [Ollama](https://ollama.com)** (the default). No document text leaves your machine.
+**On your own machine, free and private.** Install [Ollama](https://ollama.com), then get a model:
 
 ```bash
-SEARCH_MONKEY_PROVIDER=ollama
-SEARCH_MONKEY_MODEL=qwen3.5:9b-32k
+ollama pull qwen3.5:9b
 ```
 
-The model must support tool calling. `qwen3.5:9b-32k` is a locally created 32k-context
-variant of `qwen3.5:9b`; use whichever tag you have.
+This one needs about 8 GB of free memory. Any Ollama model that supports tool calling works.
 
-**Google Gemini.** Page text and questions are sent to Google, and on the free tier Google
-may use them to improve its products.
+**Or a hosted model, faster and with nothing to install.** Get an API key from Google Gemini,
+OpenAI or Anthropic. Your questions and the pages the agent reads are sent to that company.
+
+### 3. Create an agent
 
 ```bash
-SEARCH_MONKEY_PROVIDER=gemini
-SEARCH_MONKEY_MODEL=gemini-3.5-flash-lite
+.venv/bin/search-monkey new my-agent
+```
+
+For a hosted model, add `--provider gemini`, `openai` or `anthropic`. If your documents are
+already in a folder, add `--documents /path/to/them` and they are read from there.
+
+This makes a folder with everything in it:
+
+```
+my-agent/
+  agent.yaml    the agent's settings, ready to edit
+  documents/    put your files here
+  .env          API keys, if the model needs one
+  .gitignore    keeps your keys and the workspace out of Git
+```
+
+You can create it anywhere, such as `~/agents/my-agent`, and make as many agents as you like.
+
+### 4. Add your documents
+
+Copy files into `my-agent/documents/`. Subfolders are fine. PDF, Word, PowerPoint, Excel, HTML,
+Markdown and CSV files are read ([details](#file-formats)). Start with a few: a PDF takes
+one to two seconds a page to convert, once.
+
+### 5. Describe the agent
+
+Open `my-agent/agent.yaml` in a text editor. It runs as it is, but two lines are worth changing:
+
+```yaml
+description: Answers questions about our HR policies and staff handbook
+
+meta_prompt: |
+  Answer in two or three sentences. Say which policy applies.
+```
+
+`description` tells other AI tools when to ask this agent. `meta_prompt` tells it how to answer.
+
+**For a hosted model,** also open `my-agent/.env` and put your key after the `=`:
+
+```
 GEMINI_API_KEY=your-key
 ```
 
-**OpenAI, or any server with the same API** (OpenRouter, vLLM, LM Studio). There is no
-default model. Set `SEARCH_MONKEY_LLM_URL` (ending in `/v1`) for a server other than OpenAI's.
+**For `openai`,** set `model` in `agent.yaml` too, because there is no default.
+
+### 6. Start it
+
+Point `serve` at the agent's folder. It expects the `agent.yaml` to be in there.
 
 ```bash
-SEARCH_MONKEY_PROVIDER=openai
-SEARCH_MONKEY_MODEL=your-model
-OPENAI_API_KEY=your-key
+.venv/bin/search-monkey serve my-agent
 ```
 
-**Anthropic Claude.** Page text and questions are sent to Anthropic.
+It prints its addresses. The number at the end differs each time, unless you set `port`:
+
+```
+my-agent is running (Ctrl-C to stop)
+  Web   http://127.0.0.1:8437/
+  REST  http://127.0.0.1:8437/api/ask
+  MCP   http://127.0.0.1:8437/mcp
+```
+
+Open the **Web** address. The magnifying glass fills up as your files are converted. The first PDF
+takes longer, because the converter downloads its own models. When the page says **Up to date**,
+the agent is ready.
+
+### 7. Ask it something
+
+On the web page, press **Test a prompt**, type a question and press Enter. You see each search it
+makes, then the answer with the pages it came from.
+
+From a terminal or your own program, use the **REST** address:
 
 ```bash
-SEARCH_MONKEY_PROVIDER=anthropic
-SEARCH_MONKEY_MODEL=claude-opus-5-6
-ANTHROPIC_API_KEY=your-key
+curl -s http://127.0.0.1:8437/api/ask -H 'Content-Type: application/json' -d '{"question": "How many days of leave do we get?"}'
 ```
 
-## Use
-
-Put your files in `pdfs/` (the folder keeps that name whatever the format), then:
+From an AI tool such as Claude Code, add the **MCP** address. Set `port` in `agent.yaml` first, so
+that the address stays the same:
 
 ```bash
-.venv/bin/search-monkey ingest
+claude mcp add --transport http my-agent http://127.0.0.1:8437/mcp
 ```
 
-```bash
-.venv/bin/search-monkey ask "What was 3M's FY2018 capital expenditure?"
-```
+### 8. Keep it going
+
+- **New or changed files** are picked up every five minutes, or at once with **Re-scan folders**.
+- **After editing `agent.yaml`,** stop the agent with Ctrl-C and start it again. Converted files are kept.
+- **Another agent** is another `search-monkey new`. Agents can run side by side.
+- **Something wrong?** See [the list of common problems](docs/AGENTS.md#if-something-is-wrong).
+
+## Commands
 
 | Command | What it does |
 |---|---|
+| `search-monkey new my-agent` | Creates an agent folder with a sample `agent.yaml`. `--provider`, `--documents DIR`. |
+| `search-monkey serve my-agent` | Runs an agent, with its web page, REST and MCP. |
 | `search-monkey ingest` | Converts and indexes new or changed files, and writes catalogue summaries. `--force` converts everything again, `--ocr` reads scanned pages (only in files being converted), `--no-summaries` skips the model. |
 | `search-monkey docs` | Lists indexed documents and their ids. |
 | `search-monkey search "query"` | Ranked pages for a keyword search. `--doc ID`, `--limit N`. |
 | `search-monkey ask "question"` | Answers with page citations. |
-| `search-monkey serve agent.yaml` | Runs an agent as a REST and MCP service (see [Agent files](#agent-files)). |
-| `search-monkey eval` | Runs and scores the test questions. `--sample N`, `--ids a,b`, `--name`, `--resume DIR`, `--no-mlflow`. |
+| `search-monkey eval` | Runs and scores the [test questions](#the-financebench-test-set). `--sample N`, `--ids a,b`, `--name`, `--resume DIR`, `--no-mlflow`. |
 
-## Agent files
+`ingest`, `docs`, `search` and `ask` work on an agent when you add `--agent my-agent`. Otherwise
+they use the [settings in `.env`](#command-line-without-an-agent). A running agent ingests by
+itself, so `ingest --agent` is refused until you stop it.
 
-An agent is one YAML file: its document folders, meta prompt, model and the folder for its
-index. Copy [examples/agent.yaml](examples/agent.yaml) anywhere. Relative paths start from
-the file, and keys can go in a `.env` beside it. [docs/AGENTS.md](docs/AGENTS.md) explains every
-setting. `ingest`, `ask`, `search` and `docs` take it:
+## Agents
 
-```bash
-.venv/bin/search-monkey ingest --agent path/to/agent.yaml
-```
+An agent is a folder with an `agent.yaml` in it: its document folders, meta prompt, model and
+workspace. `search-monkey new` creates one, or copy [examples/agent.yaml](examples/agent.yaml). Relative paths
+start from the file, and keys can go in a `.env` beside it. [docs/AGENTS.md](docs/AGENTS.md) explains every
+setting. Commands take the folder and expect the `agent.yaml` to be there.
 
-```bash
-.venv/bin/search-monkey ask "What was 3M's FY2018 capital expenditure?" --agent path/to/agent.yaml
-```
-
-Documents are listed as `folder-name/file`. Give each agent its own `ingested` folder;
-agents may share document folders. To reuse files already converted, copy `data/markdown/`
-to `markdown/` inside the `ingested` folder before the first run.
+`agent_workspace` is the folder where the agent keeps everything it needs to answer: the
+converted text, the search index, the summaries and the logs. Give each agent its own; agents
+may share document folders. Documents are listed as `folder-name/file`. To reuse files already
+converted, copy `data/markdown/` to `markdown/` inside the workspace before the first run.
 
 ### Run it as a service
 
 ```bash
-.venv/bin/search-monkey serve path/to/agent.yaml
+.venv/bin/search-monkey serve my-agent
 ```
 
 It prints its addresses. Without `server.port` it takes a free port above 8000, different each
-time; the current one is in `server.json` in the `ingested` folder. Set `port` if a client
-needs a fixed address. To run more agents, start more files. One agent cannot run twice,
-and `ingest --agent` is refused while it is running, because the agent ingests by itself.
+time; the current one is in `server.json` in the `agent_workspace`. Set `port` if a client
+needs a fixed address. To run more agents, serve more folders. One agent cannot run twice.
 
 **Ingestion** runs when the agent starts, when you press Re-scan, and when a check every
 `watch_minutes` finds a new, changed or deleted file. Re-scan also retries files that failed.
@@ -127,10 +201,14 @@ Converting happens in a separate process, and agents on one machine take turns a
 local Ollama, questions wait while files are converted, because the model and the converter
 may not fit in memory together; `pause_questions` changes that.
 
-**The web page** at the printed address shows the questions being handled with each search and
-page read, ingestion progress and the last ten files ingested. Test a prompt opens a screen for
-trying questions on the agent and seeing each step. Its Files view searches all of them,
-including duplicates and failures, and has the ingestion log. The logs themselves are in `logs/` in the `ingested` folder.
+**The web page** at the printed address shows the questions being handled, ingestion progress and
+the last ten files ingested.
+
+- **Test a prompt** asks the agent a question and shows each search and page read.
+- **Search all files** lists every file, including duplicates and failures, with its summary, and
+  has the ingestion log.
+
+The logs themselves are in `logs/` in the `agent_workspace`.
 
 | | |
 |---|---|
@@ -160,18 +238,12 @@ By default only this machine can connect. Any other `server.host` needs an acces
 (`auth_token_env`), sent as `Authorization: Bearer <token>`. Add `server.tls` for HTTPS;
 without it the token crosses the network unencrypted.
 
-## Duplicate files
+### Duplicate files
 
 The index has a `files` table with the hash of every file seen. A file with the same content
 as one already ingested, in any folder and under any name, is recorded as a duplicate and not
 converted or indexed again. If the original goes away, a copy takes its place without being
 converted again.
-
-To browse tracked experiments:
-
-```bash
-MLFLOW_DISABLE_TELEMETRY=true .venv/bin/mlflow ui --backend-store-uri sqlite:///data/mlflow.db --port 5001
-```
 
 ## File formats
 
@@ -182,16 +254,92 @@ MLFLOW_DISABLE_TELEMETRY=true .venv/bin/mlflow ui --backend-store-uri sqlite:///
 | Excel (`.xlsx`) | part N of the workbook; each sheet starts a new part and is labelled with its name |
 | Word, HTML, Markdown, CSV (`.docx`, `.html`, `.htm`, `.md`, `.csv`) | part N, about 3,000 characters, broken at headings where possible |
 
-The last two groups have no printed pages, so open the converted text in
-`data/markdown/` to find a cited part. Older `.doc`, `.xls` and `.ppt` files and images
+The last two groups have no printed pages, so open the converted text to
+find a cited part: `markdown/` in the agent's workspace, or `data/markdown/` without an agent. Older `.doc`, `.xls` and `.ppt` files and images
 are ignored.
 
-## Settings
+## How well it works
+
+On 164 questions about 84 company filings (12,013 pages). For the 156 that have an answer:
+
+| Model | Correct | Correct, with borderline ones |
+|---|---|---|
+| Local `qwen3.5:9b`, 32k context | 112 (72%) | 119 (76%) |
+| `gemini-3.5-flash-lite`, with extra search keywords | 134 (86%) | 141 (90%) |
+
+Both correctly declined all 8 questions with no answer. The two runs differ in more than the
+model, and the answers were reviewed by an AI coding assistant, not by a person. The local model
+took about two minutes a question on a 16 GB Apple M1 Pro.
+
+These runs used the command line, not the service. Extra keywords are off by default and are not
+available to agents yet. Details: [results](docs/RESULTS.md),
+[baseline and known limitations](docs/METHODOLOGY.md) and
+[why search misses pages](docs/SEARCH_ANALYSIS.md).
+
+## Command line without an agent
+
+The commands also work on one folder of documents, with settings from a `.env` file instead of an
+`agent.yaml`. The evaluation runs this way.
+
+### Choose a model
+
+Settings come from a `.env` file in the project folder, or from the environment, which
+takes priority. `.env` is gitignored.
+
+**Local, with [Ollama](https://ollama.com)** (the default provider). No document text leaves your machine.
+
+```bash
+SEARCH_MONKEY_PROVIDER=ollama
+SEARCH_MONKEY_MODEL=qwen3.5:9b
+```
+
+The model must support tool calling. Set the name of one you have: the built-in default,
+`qwen3.5:9b-32k`, is a variant made for the evaluation and cannot be downloaded.
+
+**Google Gemini.** Page text and questions are sent to Google, and on the free tier Google
+may use them to improve its products.
+
+```bash
+SEARCH_MONKEY_PROVIDER=gemini
+SEARCH_MONKEY_MODEL=gemini-3.5-flash-lite
+GEMINI_API_KEY=your-key
+```
+
+**OpenAI, or any server with the same API** (OpenRouter, vLLM, LM Studio). There is no
+default model. Set `SEARCH_MONKEY_LLM_URL` (ending in `/v1`) for a server other than OpenAI's.
+
+```bash
+SEARCH_MONKEY_PROVIDER=openai
+SEARCH_MONKEY_MODEL=your-model
+OPENAI_API_KEY=your-key
+```
+
+**Anthropic Claude.** Page text and questions are sent to Anthropic.
+
+```bash
+SEARCH_MONKEY_PROVIDER=anthropic
+SEARCH_MONKEY_MODEL=claude-opus-5-6
+ANTHROPIC_API_KEY=your-key
+```
+
+### Use
+
+Put your files in `pdfs/` (the folder keeps that name whatever the format), then:
+
+```bash
+.venv/bin/search-monkey ingest
+```
+
+```bash
+.venv/bin/search-monkey ask "What was 3M's FY2018 capital expenditure?"
+```
+
+### All `.env` settings
 
 | Variable | Default |
 |---|---|
 | `SEARCH_MONKEY_PROVIDER` | `ollama` |
-| `SEARCH_MONKEY_MODEL` | `qwen3.5:9b-32k` (Ollama), `gemini-3.8-flash` (Gemini), `claude-opus-5-6` (Claude), none (OpenAI) |
+| `SEARCH_MONKEY_MODEL` | `qwen3.5:9b-32k` (Ollama; set your own), `gemini-3.8-flash` (Gemini), `claude-opus-5-6` (Claude), none (OpenAI) |
 | `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | none |
 | `SEARCH_MONKEY_GEMINI_RPM` | `14` requests a minute (0 turns pacing off) |
 | `SEARCH_MONKEY_LLM_URL` | the provider's own; `http://127.0.0.1:11434` for Ollama |
@@ -223,6 +371,18 @@ python3 -c "import json; print('\n'.join(sorted({json.loads(line)['doc_name'] fo
 FinanceBench is © Patronus AI, licensed
 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (non-commercial use).
 The questions and answers in `eval/` that come from it remain under that licence.
+
+With the filings in `pdfs/`, run `search-monkey ingest`, then a sample of the questions:
+
+```bash
+.venv/bin/search-monkey eval --sample 10
+```
+
+Each run is saved in `data/eval/` and tracked with MLflow. To browse the runs:
+
+```bash
+MLFLOW_DISABLE_TELEMETRY=true .venv/bin/mlflow ui --backend-store-uri sqlite:///data/mlflow.db --port 5001
+```
 
 ## Tests
 
@@ -259,11 +419,13 @@ src/search_monkey/
   cli.py
   server/       the agent service
     agent_config.py  the YAML file      jobs.py        question queue
+    new_agent.py     search-monkey new
     app.py           REST, ports, serve  mcp_server.py  MCP tools
     security.py      token, Host, Origin locks.py       one writer per agent
     ingestion.py     watcher, log        ingest_worker.py  converts in its own process
     static/          the web page
-examples/       a sample agent file
+examples/       a sample agent.yaml
+docs/           guides, results, and the README's pictures
 eval/           test questions and review aids
 tests/
 ```

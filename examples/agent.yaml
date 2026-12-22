@@ -8,11 +8,13 @@ meta_prompt: |
 datasources:                  # one or more; a plain path, or {name, path}
   - ../pdfs
 
-ingested: ../data/agents/finance   # converted files, the index and logs; one per agent
+# Everything the agent needs to answer questions is kept here: the converted text, the
+# search index and the logs. It is created if missing. Give each agent its own.
+agent_workspace: ../data/agents/finance
 
 llm:
   provider: ollama            # ollama | gemini | openai | anthropic
-  model: qwen3.5:9b-32k
+  model: qwen3.5:9b
   # api_key_env: ANTHROPIC_API_KEY   # or api_key:
   # base_url:                 # for an OpenAI-style server of your own
   # context_tokens:

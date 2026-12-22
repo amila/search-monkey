@@ -1,0 +1,102 @@
+"""Creates the folder for a new agent: a sample config, a place for documents and for keys."""
+
+import json
+from pathlib import Path
+
+from ..config import KEY_VARIABLES
+from .agent_config import AGENT_FILE, ConfigError
+
+DOCUMENTS = "documents"
+# Ones that anybody can get; an OpenAI-style server has no usual model.
+MODELS = {
+    "ollama": "qwen3.5:9b",
+    "gemini": "gemini-3.5-flash-lite",
+    "openai": "your-model",
+    "anthropic": "claude-opus-5-6",
+}
+
+CONFIG = """\
+# One search monkey. Restart it after changing this file.
+# Relative paths start from this folder. Every setting is explained in
+# https://github.com/amila/search-monkey/blob/main/docs/AGENTS.md
+
+name: {name}
+
+# What the documents cover. Other AI tools read this to decide when to ask this agent.
+description: Answers questions about my documents
+
+# How to answer: tone, format and what to focus on.
+meta_prompt: |
+  Answer briefly and in plain language.
+
+# The folders to read. Subfolders are included, and the files are never changed.
+datasources:
+  - {documents}
+  # - ~/Documents/reports
+  # - {{name: contracts, path: /path/to/contracts}}
+
+# Everything the agent needs to answer is kept here: the converted text, the search index
+# and the logs. It is created on the first start.
+agent_workspace: workspace
+
+llm:
+  provider: {provider}   # ollama | gemini | openai | anthropic
+  model: {model}
+  # base_url: http://127.0.0.1:1234/v1   # for an OpenAI-style server of your own
+
+server:
+  # port: 8420              # a fixed address; without it, a free port is picked each time
+  protocols: [mcp, rest]
+
+questions:
+  # concurrent: 4           # answered at the same time; default 4, or 1 for a model on this machine
+  queue_size: 50            # how many more may wait
+
+ingest:
+  watch_minutes: 5          # how often to look for new or changed files; 0 turns it off
+  ocr: false                # true reads scanned pages, but is slower
+  summaries: true           # one model call per document, to help pick the right one
+"""
+
+
+def _keys(provider: str) -> str:
+    lines = ["# API keys for this agent. Keep this file private. Ollama needs none."]
+    for name, variable in KEY_VARIABLES.items():
+        lines.append(f"{'' if name == provider else '# '}{variable}=")
+    return "\n".join(lines) + "\n"
+
+
+def create_agent(folder: Path, provider: str = "ollama", documents: Path | None = None) -> Path:
+    """Returns the new agent file. Raises ConfigError rather than touch a folder in use."""
+    folder = folder.expanduser().resolve()
+    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise ConfigError(f"{folder} already exists and is not empty; choose another name")
+    if documents:
+        documents = documents.expanduser().resolve()
+        if not documents.is_dir():
+            raise ConfigError(f"Document folder not found: {documents}")
+        if folder.is_relative_to(documents):
+            raise ConfigError(
+                f"{folder} is inside the document folder {documents}, so the agent would "
+                "index its own files; create it somewhere else"
+            )
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        if not documents:
+            (folder / DOCUMENTS).mkdir()
+        # JSON text is also YAML text, so any name or path is safe.
+        config = CONFIG.format(
+            name=json.dumps(folder.name, ensure_ascii=False),
+            documents=json.dumps(str(documents), ensure_ascii=False) if documents else DOCUMENTS,
+            provider=provider,
+            model=MODELS[provider],
+        )
+        (folder / ".gitignore").write_text(".env\nworkspace/\n", encoding="utf-8")
+        keys = folder / ".env"
+        keys.touch(mode=0o600)
+        keys.write_text(_keys(provider), encoding="utf-8")
+        path = folder / AGENT_FILE
+        path.write_text(config, encoding="utf-8")
+    except OSError as exc:
+        raise ConfigError(f"Cannot create {folder}: {exc.strerror or exc}") from exc
+    return path

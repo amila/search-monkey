@@ -32,7 +32,7 @@ def agent_file(folder: Path, extra: str = "", sources: str = "[a, b]") -> Path:
     for name in ("a", "b"):
         (folder / name).mkdir(exist_ok=True)
     path = folder / "monkey.yaml"
-    path.write_text(f"datasources: {sources}\ningested: out\n{extra}")
+    path.write_text(f"datasources: {sources}\nagent_workspace: out\n{extra}")
     return path
 
 
@@ -68,7 +68,7 @@ def test_defaults_and_paths_are_relative_to_the_file(tmp_path, monkeypatch):
 
     assert agent.name == "monkey"
     assert [name for name, _ in agent.settings.sources] == ["a", "b"]
-    assert agent.ingested == (path.parent / "out").resolve()
+    assert agent.workspace == (path.parent / "out").resolve()
     assert (agent.host, agent.port, agent.protocols) == ("127.0.0.1", None, ("mcp", "rest"))
     assert agent.pause_questions  # local Ollama
     assert agent.settings.instructions == "Use {braces}"
@@ -239,12 +239,12 @@ def test_a_failed_file_waits_for_a_change_or_a_rescan(agent):
     assert "x.md" in calls and "a/x.md" in indexed
 
 
-def test_one_writer_per_ingested_folder(tmp_path):
-    with locks.ingested_folder(tmp_path / "out"):
+def test_one_writer_per_workspace(tmp_path):
+    with locks.workspace(tmp_path / "out"):
         with pytest.raises(locks.Busy):
-            with locks.ingested_folder(tmp_path / "out"):
+            with locks.workspace(tmp_path / "out"):
                 pass
-    with locks.ingested_folder(tmp_path / "out"):
+    with locks.workspace(tmp_path / "out"):
         pass
 
 
@@ -257,3 +257,12 @@ def test_cli_uses_the_agent_file(tmp_path, agent, capsys, monkeypatch):
     assert main(["docs", "--agent", str(agent.path)]) == 0
     assert "a/x" in capsys.readouterr().out
     assert main(["docs", "--agent", str(tmp_path / "none.yaml")]) == 2
+
+
+def test_old_name_of_the_workspace_still_works(tmp_path):
+    path = tmp_path / "agent.yaml"
+    path.write_text("datasources: [docs]\ningested: out\n")
+    assert load_agent(path).workspace == (tmp_path / "out").resolve()
+    path.write_text("datasources: [docs]\ningested: out\nagent_workspace: other\n")
+    with pytest.raises(ConfigError, match="keep only agent_workspace"):
+        load_agent(path)

@@ -14,8 +14,9 @@ LOOPBACK = ("127.0.0.1", "localhost", "::1")
 PROTOCOLS = ("mcp", "rest")
 
 # Every key a file may use, by section.
+AGENT_FILE = "agent.yaml"
 KEYS = {
-    "": ("name", "description", "meta_prompt", "datasources", "ingested", "llm", "server",
+    "": ("name", "description", "meta_prompt", "datasources", "agent_workspace", "llm", "server",
          "questions", "ingest"),
     "llm": ("provider", "model", "api_key", "api_key_env", "base_url", "context_tokens",
             "requests_per_minute", "think"),
@@ -36,7 +37,7 @@ class AgentConfig:
     path: Path
     name: str
     description: str
-    ingested: Path
+    workspace: Path  # converted files, the index and logs
     settings: Settings
     host: str = "127.0.0.1"
     port: int | None = None  # None: pick a free one
@@ -120,6 +121,13 @@ def load_agent(path: Path | str) -> AgentConfig:
     import yaml  # part of the 'serve' extra
 
     path = Path(path).expanduser().resolve()
+    if path.is_dir():
+        path /= AGENT_FILE
+        if not path.is_file():
+            raise ConfigError(
+                f"There is no {AGENT_FILE} in {path.parent}. "
+                "To create an agent, run: search-monkey new FOLDER"
+            )
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
     except OSError as exc:
@@ -129,19 +137,23 @@ def load_agent(path: Path | str) -> AgentConfig:
         mark = getattr(exc, "problem_mark", None)
         where = f" at line {mark.line + 1}" if mark else ""
         raise ConfigError(f"{path} is not valid YAML{where}") from None
+    if isinstance(data, dict) and "ingested" in data:  # its name in earlier versions
+        if "agent_workspace" in data:
+            raise ConfigError("ingested is the old name of agent_workspace; keep only agent_workspace")
+        data["agent_workspace"] = data.pop("ingested")
     data = _section(data, "")
     base = path.parent
     env = read_env_file(base / ".env") | dict(os.environ)
 
     name = _text(data, "name", path.stem)
     sources = _sources(data.get("datasources"), base)
-    if not (ingested_text := _text(data, "ingested")):
-        raise ConfigError("ingested (the folder for converted files and the index) is required")
-    ingested = _resolve(base, ingested_text)
+    if not (workspace_text := _text(data, "agent_workspace")):
+        raise ConfigError("agent_workspace (the folder where the agent keeps its files) is required")
+    workspace = _resolve(base, workspace_text)
     for _, folder in sources:
-        if ingested.is_relative_to(folder) or folder.is_relative_to(ingested):
+        if workspace.is_relative_to(folder) or folder.is_relative_to(workspace):
             raise ConfigError(
-                f"ingested ({ingested}) and a datasource ({folder}) must not contain each "
+                f"agent_workspace ({workspace}) and a datasource ({folder}) must not contain each "
                 "other, or the agent would index its own output"
             )
 
@@ -203,10 +215,10 @@ def load_agent(path: Path | str) -> AgentConfig:
     settings = Settings(
         pdf_dir=sources[0][1],
         sources=sources,
-        markdown_dir=ingested / "markdown",
-        db_path=str(ingested / "docs.db"),
-        log_path=ingested / "logs" / "questions.jsonl",
-        data_dir=ingested,
+        markdown_dir=workspace / "markdown",
+        db_path=str(workspace / "docs.db"),
+        log_path=workspace / "logs" / "questions.jsonl",
+        data_dir=workspace,
         provider=provider,
         model=model,
         api_key=api_key,
@@ -223,7 +235,7 @@ def load_agent(path: Path | str) -> AgentConfig:
         path=path,
         name=name,
         description=_text(data, "description"),
-        ingested=ingested,
+        workspace=workspace,
         settings=settings,
         host=host,
         port=port,

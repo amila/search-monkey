@@ -58,8 +58,8 @@ three layers:
 | Layer | Where (`.env` setup / agent) | Used for |
 |---|---|---|
 | Original files | `pdfs/` / the `datasources` | Finding new, changed and deleted files, and converting them. |
-| Markdown | `data/markdown/` / `markdown/` in the `ingested` folder | The durable copy of the text: a folder per document, a file per page, and a `meta.json` with the file's hash and catalogue entry. |
-| Index | `data/docs.db` / `docs.db` in the `ingested` folder | What `search`, `grep` and `read_pages` read. It holds the full text of every page. |
+| Markdown | `data/markdown/` / `markdown/` in the `agent_workspace` | The durable copy of the text: a folder per document, a file per page, and a `meta.json` with the file's hash and catalogue entry. |
+| Index | `data/docs.db` / `docs.db` in the `agent_workspace` | What `search`, `grep` and `read_pages` read. It holds the full text of every page. |
 
 The original files decide what is in the index, and the markdown supplies its text:
 
@@ -132,7 +132,7 @@ server that runs out of context can otherwise drop instructions silently.
 
 ## Running as a service
 
-`search-monkey serve` runs one agent from a YAML file. [AGENTS.md](AGENTS.md) explains the
+`search-monkey serve` runs one agent from its folder. [AGENTS.md](AGENTS.md) explains the
 settings; this is how it works.
 
 - **Ingestion** runs at startup, on request, and when a regular check finds a difference

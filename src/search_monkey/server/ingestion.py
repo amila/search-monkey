@@ -36,7 +36,7 @@ class Ingestion:
         self._rescan = False
         self._stopping = False
         self._process: subprocess.Popen | None = None
-        self._log_path = config.ingested / "logs" / "ingest.jsonl"
+        self._log_path = config.workspace / "logs" / "ingest.jsonl"
         self._log: deque[dict] = deque(self._read_log(), KEEP)
         self._state: dict = {
             "status": "idle",  # idle, checking, waiting, converting or summarising
@@ -158,7 +158,7 @@ class Ingestion:
 
     def _convert(self, rescan: bool) -> bool:
         """Run the worker and follow its events. False if it did not finish."""
-        worker_log = self._config.ingested / "logs" / "worker.log"
+        worker_log = self._config.workspace / "logs" / "worker.log"
         worker_log.parent.mkdir(parents=True, exist_ok=True)
         finished = False
         with worker_log.open("wb") as errors:

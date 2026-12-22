@@ -43,7 +43,7 @@ def ingestion(tmp_path, monkeypatch, request):
     (tmp_path / "home").mkdir()
     path = tmp_path / "agent" / "monkey.yaml"
     (path.parent / "docs").mkdir(parents=True)
-    path.write_text("datasources: [docs]\ningested: out\ningest: {watch_minutes: 0}\n")
+    path.write_text("datasources: [docs]\nagent_workspace: out\ningest: {watch_minutes: 0}\n")
     config = load_agent(path)
     store.use_wal(config.settings.db_path)
     made = Ingestion(config, Questions(config.settings, Describer()), Describer())

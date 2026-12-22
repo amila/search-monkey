@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import shlex
+import shutil
 import sqlite3
 import sys
 from contextlib import nullcontext
@@ -10,16 +12,25 @@ from datetime import datetime
 from pathlib import Path
 
 from . import agent, evaluate, store, tools, tracking
-from .config import MEMORY_DB, Settings, load_settings
+from .config import KEY_VARIABLES, MEMORY_DB, PROVIDERS, Settings, load_settings
 from .ingest import format_report, ingest, load_from_markdown, summarise
 from .llm import LLMError, build_llm
 from .server import locks
 from .server.agent_config import AgentConfig, ConfigError, load_agent
+from .server.new_agent import DOCUMENTS, MODELS, create_agent
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="search-monkey", description="Question answering over documents")
     commands = parser.add_subparsers(dest="command", required=True)
+    new_parser = commands.add_parser("new", help="create a folder for a new agent, ready to edit")
+    new_parser.add_argument("folder", type=Path, help="the folder to create; its name names the agent")
+    new_parser.add_argument(
+        "--provider", choices=PROVIDERS, default="ollama", help="who runs the model (default: ollama)"
+    )
+    new_parser.add_argument(
+        "--documents", type=Path, help="use this folder of documents instead of creating one"
+    )
     ingest_parser = commands.add_parser("ingest", help="convert and index new or changed files")
     ingest_parser.add_argument("--force", action="store_true", help="convert every file again")
     ingest_parser.add_argument("--ocr", action="store_true", help="run OCR on scanned pages")
@@ -39,13 +50,17 @@ def main(argv: list[str] | None = None) -> int:
     search_parser.add_argument("--doc", type=int, help="only search the document with this id")
     search_parser.add_argument("--limit", type=int, default=10)
     serve_parser = commands.add_parser("serve", help="run an agent as a REST and MCP service")
-    serve_parser.add_argument("agent", type=Path, help="the agent's YAML file")
+    serve_parser.add_argument("agent", type=Path, metavar="folder", help="the agent's folder, with its agent.yaml")
     docs_parser = commands.add_parser("docs", help="list indexed documents and their ids")
     for command in (ingest_parser, ask_parser, search_parser, docs_parser):
         command.add_argument(
-            "--agent", type=Path, help="use this agent file instead of the .env settings"
+            "--agent", type=Path, metavar="FOLDER",
+            help="use the agent in this folder instead of the .env settings"
         )
     args = parser.parse_args(argv)
+
+    if args.command == "new":
+        return _new(args)
 
     agent_file = getattr(args, "agent", None)
     try:
@@ -71,7 +86,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "ingest":
             settings = replace(settings, ocr=args.ocr or settings.ocr)
             summaries = not args.no_summaries and (config is None or config.summaries)
-            with locks.ingested_folder(config.ingested) if config else nullcontext():
+            with locks.workspace(config.workspace) if config else nullcontext():
                 return _ingest(conn, settings, args.force, summaries)
         if args.command == "ask":
             return _ask(conn, settings, args.question)
@@ -88,6 +103,33 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     finally:
         conn.close()
+
+
+def _new(args: argparse.Namespace) -> int:
+    try:
+        path = create_agent(args.folder, args.provider, args.documents)
+    except ConfigError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    folder = path.parent
+    program = sys.argv[0]
+    if Path(program).name != "search-monkey" or program == shutil.which("search-monkey"):
+        program = "search-monkey"  # it is on the PATH
+    steps = []
+    if not args.documents:
+        steps.append(f"Put your documents in {folder / DOCUMENTS}")
+    if variable := KEY_VARIABLES.get(args.provider):
+        steps.append(f"Put your key after {variable}= in {folder / '.env'}")
+    else:
+        steps.append(f"Get the model: ollama pull {MODELS[args.provider]}")
+    edit = "the model, description and meta_prompt" if args.provider == "openai" else (
+        "the description and meta_prompt")
+    steps.append(f"Edit {edit} in {path}")
+    steps.append(f"Start it: {shlex.join([program, 'serve', str(args.folder)])}")
+    print(f"Created {folder}\n\nNext:")
+    for number, step in enumerate(steps, start=1):
+        print(f"  {number}. {step}")
+    return 0
 
 
 def _serve(config: AgentConfig) -> int:

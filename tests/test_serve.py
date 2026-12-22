@@ -70,7 +70,7 @@ def make_agent(folder, model, extra="", ingest_section="{summaries: false}"):
     path = folder / "monkey.yaml"
     path.write_text(
         "description: Knows the leave policy.\nmeta_prompt: Be brief.\ndatasources: [docs]\n"
-        "ingested: out\nllm: {provider: openai, model: fake, base_url: "
+        "agent_workspace: out\nllm: {provider: openai, model: fake, base_url: "
         f"'http://127.0.0.1:{model.server_port}/v1'}}\ningest: {ingest_section}\n{extra}"
     )
     # Already ingested, so that starting the agent does not load the real converter.

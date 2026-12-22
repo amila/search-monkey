@@ -294,7 +294,7 @@ def _announce(config: AgentConfig, url: str, port: int) -> None:
 def serve(config: AgentConfig, llm: LLM | None = None) -> int:
     """Run until stopped. Raises LLMError, ConfigError, Busy or PortBusy if it cannot start."""
     llm = llm or build_llm(config.settings)
-    with locks.ingested_folder(config.ingested):
+    with locks.workspace(config.workspace):
         store.use_wal(config.settings.db_path)
         sock = open_socket(config.host, config.port)
         port = sock.getsockname()[1]
@@ -320,7 +320,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
             raise ConfigError(f"Cannot use the TLS certificate and key: {exc}") from exc
         server = uvicorn.Server(uvicorn_config)
         # Where other programs can find the agent, since the port may differ each time.
-        info = config.ingested / "server.json"
+        info = config.workspace / "server.json"
         info.write_text(
             json.dumps({"name": config.name, "url": url, "port": port, "pid": os.getpid()}, indent=2),
             encoding="utf-8",

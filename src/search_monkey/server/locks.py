@@ -1,4 +1,4 @@
-"""One writer per ingested folder, and one file converter per machine."""
+"""One writer per agent workspace, and one file converter per machine."""
 
 import fcntl
 from collections.abc import Callable, Iterator
@@ -11,7 +11,7 @@ class Busy(RuntimeError):
 
 
 @contextmanager
-def ingested_folder(folder: Path) -> Iterator[None]:
+def workspace(folder: Path) -> Iterator[None]:
     """Held while anything writes to the folder; the lock goes when the process does."""
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "lock").open("a") as handle:

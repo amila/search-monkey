@@ -1,48 +1,49 @@
 # Setting up an agent
 
-An agent (a "search monkey") answers questions about folders of documents. One YAML file
-defines it, and `search-monkey serve` runs it as a REST and MCP service with a web page.
+An agent (a "search monkey") answers questions about folders of documents. It is a folder
+with an `agent.yaml` in it, and `search-monkey serve` runs it as a REST and MCP service with a web page.
 This guide covers setting one up and what each setting changes. For how ingestion and
 answering work inside, see [METHODOLOGY.md](METHODOLOGY.md).
 
 ## Quick start
 
-1. Install search-monkey (see the [README](../README.md#setup)).
-2. Save this as `agent.yaml`, anywhere, and change the paths:
+The [README](../README.md#quick-start) goes through this step by step. In short:
 
-   ```yaml
-   name: finance
-   description: Answers questions about company filings
-   meta_prompt: |
-     You are a financial analyst. Give figures with their units and fiscal year.
-   datasources:
-     - /path/to/your/documents
-   ingested: finance-data
-   llm:
-     provider: ollama
-     model: qwen3.5:9b-32k
-   server:
-     port: 8420
-   ```
+```bash
+.venv/bin/search-monkey new my-agent
+```
 
-3. Start it:
+That creates `my-agent/` with a sample `agent.yaml`, a `documents` folder and a `.env` for API
+keys. Add your documents, edit the YAML, then start it and open the Web address it prints:
 
-   ```bash
-   .venv/bin/search-monkey serve /path/to/agent.yaml
-   ```
+```bash
+.venv/bin/search-monkey serve my-agent
+```
 
-4. Open http://127.0.0.1:8420 to watch the files being ingested. **Test a prompt** there asks
-   questions and shows each step. Or ask from a terminal:
+`new` takes `--provider` (`ollama`, `gemini`, `openai` or `anthropic`) and `--documents` to use a
+folder you already have. It never changes a folder that has something in it. You can also make
+the folder yourself, anywhere, and write its `agent.yaml`:
 
-   ```bash
-   curl -s http://127.0.0.1:8420/api/ask -H 'Content-Type: application/json' -d '{"question": "What was the FY2018 capital expenditure?"}'
-   ```
+```yaml
+name: finance
+description: Answers questions about company filings
+meta_prompt: |
+  You are a financial analyst. Give figures with their units and fiscal year.
+datasources:
+  - /path/to/your/documents
+agent_workspace: finance-data
+llm:
+  provider: ollama
+  model: qwen3.5:9b
+server:
+  port: 8420
+```
 
 The document count printed at startup is from before the first check of the folders, so it
 is 0 for a new agent. The web page has the current count, and
 its Files view lists every file with its status, summary and any error.
 
-Only `datasources` and `ingested` are required. The file is read once, at startup, so
+Only `datasources` and `agent_workspace` are required. The file is read once, at startup, so
 **restart the agent after changing it**. A key that is not listed below is an error.
 
 ## What connects to what
@@ -51,7 +52,7 @@ Only `datasources` and `ingested` are required. The file is read once, at startu
 flowchart LR
   DS[datasources] --> I[ingestion]
   IN["ingest: watch, ocr, summaries"] --> I
-  I --> F[("ingested folder:<br/>markdown, docs.db, logs")]
+  I --> F[("agent_workspace:<br/>markdown, docs.db, logs")]
   L["llm: provider, model, key"] -->|summaries| I
   F --> Q[question loop]
   L --> Q
@@ -91,11 +92,15 @@ datasources:
 Removing a folder from the list removes its documents from the index. A listed folder that
 cannot be found, such as an unplugged drive, keeps its documents, and the web page says so.
 
-### `ingested`: the agent's own folder
+### `agent_workspace`: where the agent keeps everything
+
+The agent stores all it needs to answer questions in this one folder: the text of your
+documents, the search index, the summaries and its logs. Answers come from here, not from the
+original files, which are only read to find and convert new or changed ones.
 
 | Setting | Default | What it connects to |
 |---|---|---|
-| `ingested` | required | Everything the agent produces. Created if missing. Give each agent its own; it cannot be inside a datasource, or contain one. |
+| `agent_workspace` | required | Everything the agent produces. Created if missing. Give each agent its own; it cannot be inside a datasource, or contain one. |
 
 ```
 finance-data/
@@ -105,6 +110,12 @@ finance-data/
   server.json   the agent's address, while it is running
   lock          stops a second process from using the folder
 ```
+
+**To move the agent,** stop it, move its whole folder, and update any paths in `agent.yaml` that no
+longer fit.
+
+**To start over,** stop it and delete only the workspace folder, not the agent's folder, which may
+hold your documents and keys. Every document is then converted again.
 
 Point this at the folder that **contains** `markdown/`, not at `markdown/` itself. To reuse
 files converted earlier, copy their `markdown/` folder here before the first start.
@@ -116,7 +127,7 @@ The same model answers the questions and writes the summaries.
 | Setting | Default | What it connects to |
 |---|---|---|
 | `provider` | `ollama` | `ollama`, `gemini`, `openai` (OpenAI or any server with the same API) or `anthropic`. With a hosted provider, questions and page text are sent to it. |
-| `model` | `qwen3.5:9b-32k` (Ollama), `gemini-3.8-flash` (Gemini), `claude-opus-5-6` (Anthropic) | Required for `openai`. It must support tool calling. |
+| `model` | `qwen3.5:9b-32k` (Ollama; made for the evaluation, so set your own), `gemini-3.8-flash` (Gemini), `claude-opus-5-6` (Anthropic) | Required for `openai`. It must support tool calling. |
 | `api_key_env` | `GEMINI_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | The **name** of the variable that holds the key. |
 | `api_key` | none | The key itself. Prefer `api_key_env`, which keeps it out of this file. |
 | `base_url` | the provider's own address | Another server: `http://gpu.lan:11434` for Ollama, or an address ending in `/v1` for `openai`. Not used for Gemini. An address on this machine also changes the default of `questions.concurrent`. |
@@ -158,11 +169,11 @@ environment, which takes priority. Changing the model keeps the existing summari
 **Convert everything again**, for example after turning on `ocr`. Stop the agent first:
 
 ```bash
-.venv/bin/search-monkey ingest --agent /path/to/agent.yaml --force
+.venv/bin/search-monkey ingest --agent my-agent --force
 ```
 
 **Rebuild the index.** Stop the agent, delete `docs.db` and any `docs.db-wal` and
-`docs.db-shm` from the `ingested` folder, and start it. It refills from `markdown/`.
+`docs.db-shm` from the `agent_workspace`, and start it. It refills from `markdown/`.
 
 **Use it from an MCP client**, such as Claude Code:
 
@@ -180,18 +191,19 @@ server:
   tls: {cert: cert.pem, key: key.pem}
 ```
 
-**Run several agents.** Give each its own YAML file, `ingested` folder and, if set, `port`.
+**Run several agents.** Give each its own folder, `agent_workspace` and, if set, `port`.
 They take turns converting files, and the web page says when one is waiting.
 
-**Try it without the service.** `ask`, `search` and `docs` also take `--agent agent.yaml`.
+**Try it without the service.** `ask`, `search` and `docs` also take `--agent my-agent`.
 
 ## If something is wrong
 
 | What you see | Why, and what to do |
 |---|---|
+| "There is no agent.yaml in ..." | Point at the agent's own folder, and check that the file has exactly that name. |
 | "Another process is using ..." | The agent is already running, or an `ingest --agent` is. |
 | "No API key for ..." or "GEMINI_API_KEY is empty" | The `.env` is not beside the YAML file, or the variable has another name. |
-| "ingested ... and a datasource ... must not contain each other" | Move `ingested` outside the document folder. |
+| "agent_workspace ... and a datasource ... must not contain each other" | Move `agent_workspace` outside the document folder. |
 | "No documents are indexed yet" (status 503) | The first files are still being converted. Watch the web page. |
 | Questions stay on "Waiting for files to be converted" | `pause_questions` is on and conversion is running. |
 | A file is marked "Failed" | Fix or replace it and it is tried again, or press Re-scan. Converter details are in `logs/worker.log`. |
