@@ -118,6 +118,7 @@ The 37 wrong answers by cause:
 | Read the right page, still wrong | 10 |
 
 About half of the 37 were the model saying it could not find or calculate something.
+Why the expected pages were missed: [SEARCH_ANALYSIS.md](SEARCH_ANALYSIS.md).
 
 The hand review is by an AI coding assistant, and no person has verified it. "Borderline"
 means the main conclusion is right but a detail is missing or wrong.
