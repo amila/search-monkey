@@ -126,7 +126,7 @@ def load_agent(path: Path | str) -> AgentConfig:
         if not path.is_file():
             raise ConfigError(
                 f"There is no {AGENT_FILE} in {path.parent}. "
-                "To create an agent, run: search-monkey new FOLDER"
+                "To create an agent, run: search-monkey new NAME"
             )
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8"))

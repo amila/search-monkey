@@ -9,8 +9,7 @@ with page citations, and says so when the documents hold no answer. Use it from 
 over REST, or from AI tools over MCP, with a model on your own machine or a hosted one.
 
 A language model searches a keyword index (SQLite FTS5), reads the promising pages, searches
-again if needed, then answers. There are no embeddings, no vector database and no agent
-framework.
+again if needed, then answers. There are no embeddings and no vector database.
 
 <p align="center">
   <img src="docs/media/demo.gif" width="860" alt="Recording: one command creates an agent for a folder of filings, its settings are edited, another command starts it, it converts the filings, answers a question with a page citation, says when the documents hold no answer, and searches its files">
@@ -69,10 +68,17 @@ OpenAI or Anthropic. Your questions and the pages the agent reads are sent to th
 .venv/bin/search-monkey new my-agent
 ```
 
-For a hosted model, add `--provider gemini`, `openai` or `anthropic`. If your documents are
-already in a folder, add `--documents /path/to/them` and they are read from there.
+This creates an agent called `my-agent`, in a folder of the same name. You can add:
 
-This makes a folder with everything in it:
+| Option | What it does | Without it |
+|---|---|---|
+| `--folder ~/agents/hr` | Creates the agent in this folder. | A folder with the agent's name, where you are |
+| `--documents ~/reports` | Reads the documents you already have there. | An empty `documents` folder to fill |
+| `--provider gemini` | Uses a hosted model: `gemini`, `openai` or `anthropic`. | `ollama`, on your machine |
+
+For example, `search-monkey new "HR policies" --folder ~/agents/hr --documents ~/reports --provider gemini`.
+
+The new folder has everything in it:
 
 ```
 my-agent/
@@ -82,7 +88,7 @@ my-agent/
   .gitignore    keeps your keys and the workspace out of Git
 ```
 
-You can create it anywhere, such as `~/agents/my-agent`, and make as many agents as you like.
+Make as many agents as you like. To start one, give `serve` its folder, not its name.
 
 ### 4. Add your documents
 
@@ -161,7 +167,7 @@ claude mcp add --transport http my-agent http://127.0.0.1:8437/mcp
 
 | Command | What it does |
 |---|---|
-| `search-monkey new my-agent` | Creates an agent folder with a sample `agent.yaml`. `--provider`, `--documents DIR`. |
+| `search-monkey new my-agent` | Creates an agent and its folder, with a sample `agent.yaml`. `--folder DIR`, `--documents DIR`, `--provider`. |
 | `search-monkey serve my-agent` | Runs an agent, with its web page, REST and MCP. |
 | `search-monkey ingest` | Converts and indexes new or changed files, and writes catalogue summaries. `--force` converts everything again, `--ocr` reads scanned pages (only in files being converted), `--no-summaries` skips the model. |
 | `search-monkey docs` | Lists indexed documents and their ids. |

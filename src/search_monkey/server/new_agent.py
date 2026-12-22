@@ -20,6 +20,7 @@ CONFIG = """\
 # Relative paths start from this folder. Every setting is explained in
 # https://github.com/amila/search-monkey/blob/main/docs/AGENTS.md
 
+# Shown on the web page and to AI tools. Change it freely; the folder can keep its name.
 name: {name}
 
 # What the documents cover. Other AI tools read this to decide when to ask this agent.
@@ -66,11 +67,23 @@ def _keys(provider: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def create_agent(folder: Path, provider: str = "ollama", documents: Path | None = None) -> Path:
+def create_agent(
+    name: str, folder: Path | None = None, provider: str = "ollama", documents: Path | None = None
+) -> Path:
     """Returns the new agent file. Raises ConfigError rather than touch a folder in use."""
+    name = name.strip()
+    if not name:
+        raise ConfigError("The agent's name is empty")
+    if folder is None:
+        if name in (".", "..") or "/" in name or "\\" in name:
+            raise ConfigError(
+                f"{name} cannot be used as a folder name; give the agent's name first and "
+                "its folder with --folder"
+            )
+        folder = Path(name)
     folder = folder.expanduser().resolve()
     if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
-        raise ConfigError(f"{folder} already exists and is not empty; choose another name")
+        raise ConfigError(f"{folder} already exists and is not empty; choose another with --folder")
     if documents:
         documents = documents.expanduser().resolve()
         if not documents.is_dir():
@@ -86,7 +99,7 @@ def create_agent(folder: Path, provider: str = "ollama", documents: Path | None 
             (folder / DOCUMENTS).mkdir()
         # JSON text is also YAML text, so any name or path is safe.
         config = CONFIG.format(
-            name=json.dumps(folder.name, ensure_ascii=False),
+            name=json.dumps(name, ensure_ascii=False),
             documents=json.dumps(str(documents), ensure_ascii=False) if documents else DOCUMENTS,
             provider=provider,
             model=MODELS[provider],

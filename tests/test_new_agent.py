@@ -18,7 +18,7 @@ def no_keys(monkeypatch):
 @pytest.mark.parametrize("provider", PROVIDERS)
 def test_creates_a_working_agent(tmp_path, capsys, provider):
     folder = tmp_path / "agents" / "finance"
-    assert main(["new", str(folder), "--provider", provider]) == 0
+    assert main(["new", "finance", "--folder", str(folder), "--provider", provider]) == 0
     assert sorted(p.name for p in folder.iterdir()) == [".env", ".gitignore", "agent.yaml", "documents"]
     assert stat.S_IMODE((folder / ".env").stat().st_mode) == 0o600
     agent = load_agent(folder)  # the folder stands for its agent.yaml
@@ -38,7 +38,7 @@ def test_uses_an_existing_document_folder(tmp_path):
     documents = tmp_path / 'my "reports": #1'
     documents.mkdir()
     folder = tmp_path / "it's: a {test}"
-    assert main(["new", str(folder), "--documents", str(documents)]) == 0
+    assert main(["new", folder.name, "--folder", str(folder), "--documents", str(documents)]) == 0
     agent = load_agent(folder / "agent.yaml")
     assert agent.name == folder.name
     assert agent.settings.sources[0][1] == documents.resolve()
@@ -48,16 +48,16 @@ def test_uses_an_existing_document_folder(tmp_path):
 def test_never_overwrites(tmp_path, capsys):
     (tmp_path / "used").mkdir()
     (tmp_path / "used" / "agent.yaml").write_text("mine")
-    assert main(["new", str(tmp_path / "used")]) == 2
+    assert main(["new", "x", "--folder", str(tmp_path / "used")]) == 2
     assert (tmp_path / "used" / "agent.yaml").read_text() == "mine"
-    assert main(["new", str(tmp_path / "used" / "agent.yaml")]) == 2
+    assert main(["new", "x", "--folder", str(tmp_path / "used" / "agent.yaml")]) == 2
     (tmp_path / "empty").mkdir()
-    assert main(["new", str(tmp_path / "empty")]) == 0
+    assert main(["new", "x", "--folder", str(tmp_path / "empty")]) == 0
 
 
 def test_refuses_document_folders_that_cannot_work(tmp_path, capsys):
-    assert main(["new", str(tmp_path / "a"), "--documents", str(tmp_path / "missing")]) == 2
-    assert main(["new", str(tmp_path / "a"), "--documents", str(tmp_path)]) == 2
+    assert main(["new", "a", "--folder", str(tmp_path / "a"), "--documents", str(tmp_path / "missing")]) == 2
+    assert main(["new", "a", "--folder", str(tmp_path / "a"), "--documents", str(tmp_path)]) == 2
     assert "inside the document folder" in capsys.readouterr().err
     assert not (tmp_path / "a").exists()
 
@@ -65,3 +65,24 @@ def test_refuses_document_folders_that_cannot_work(tmp_path, capsys):
 def test_folder_without_an_agent_file(tmp_path, capsys):
     assert main(["serve", str(tmp_path)]) == 2
     assert f"no agent.yaml in {tmp_path.resolve()}" in capsys.readouterr().err
+
+
+def test_folder_is_the_name_unless_given(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert main(["new", " HR policies "]) == 0
+    assert load_agent(tmp_path / "HR policies").name == "HR policies"
+    said = capsys.readouterr().out
+    assert "Created the agent HR policies in" in said and "serve 'HR policies'" in said
+
+    name = 'Q/A "policies": 50% {new}'
+    assert main(["new", name, "--folder", "agents/hr"]) == 0
+    assert load_agent(tmp_path / "agents" / "hr").name == name
+    assert "serve agents/hr" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("name", [" ", ".", "..", "agents/hr", "/tmp/hr"])
+def test_refuses_names_that_cannot_be_folders(tmp_path, monkeypatch, capsys, name):
+    monkeypatch.chdir(tmp_path)
+    assert main(["new", name]) == 2
+    assert capsys.readouterr().err.startswith("error: ")
+    assert not list(tmp_path.iterdir())

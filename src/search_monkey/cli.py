@@ -19,17 +19,50 @@ from .server import locks
 from .server.agent_config import AgentConfig, ConfigError, load_agent
 from .server.new_agent import DOCUMENTS, MODELS, create_agent
 
+NEW_HELP = """\
+Create an agent: a folder that holds its settings (agent.yaml) and its API keys (.env).
+The folder gets the agent's name, unless you choose another with --folder."""
+NEW_EXAMPLES = """\
+examples:
+  search-monkey new finance
+      an agent called finance, in a new folder called finance, using a model on
+      this machine
+
+  search-monkey new finance --documents ~/reports --provider gemini
+      the same, answering from the files in ~/reports with Google Gemini
+
+  search-monkey new "HR policies" --folder ~/agents/hr
+      an agent called HR policies, in the folder ~/agents/hr
+
+then edit agent.yaml in the new folder, and start the agent by its folder:
+  search-monkey serve finance"""
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="search-monkey", description="Question answering over documents")
     commands = parser.add_subparsers(dest="command", required=True)
-    new_parser = commands.add_parser("new", help="create a folder for a new agent, ready to edit")
-    new_parser.add_argument("folder", type=Path, help="the folder to create; its name names the agent")
-    new_parser.add_argument(
-        "--provider", choices=PROVIDERS, default="ollama", help="who runs the model (default: ollama)"
+    new_parser = commands.add_parser(
+        "new", help="create an agent: a folder with a sample agent.yaml, ready to edit",
+        description=NEW_HELP, epilog=NEW_EXAMPLES,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     new_parser.add_argument(
-        "--documents", type=Path, help="use this folder of documents instead of creating one"
+        "name", help="what to call the agent, on its web page and to AI tools"
+    )
+    new_parser.add_argument(
+        "--folder", type=Path, metavar="DIR",
+        help="the folder to create for the agent (default: the agent's name, in the "
+        "current folder)"
+    )
+    new_parser.add_argument(
+        "--documents", type=Path, metavar="DIR",
+        help="a folder you already have, with the files to answer from; they are only read "
+        "(default: an empty documents folder inside the agent's, for you to fill)"
+    )
+    new_parser.add_argument(
+        "--provider", choices=PROVIDERS, default="ollama",
+        help="who runs the model: ollama is this machine, the others are hosted and need "
+        "an API key (default: ollama)"
     )
     ingest_parser = commands.add_parser("ingest", help="convert and index new or changed files")
     ingest_parser.add_argument("--force", action="store_true", help="convert every file again")
@@ -107,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _new(args: argparse.Namespace) -> int:
     try:
-        path = create_agent(args.folder, args.provider, args.documents)
+        path = create_agent(args.name, args.folder, args.provider, args.documents)
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -125,8 +158,8 @@ def _new(args: argparse.Namespace) -> int:
     edit = "the model, description and meta_prompt" if args.provider == "openai" else (
         "the description and meta_prompt")
     steps.append(f"Edit {edit} in {path}")
-    steps.append(f"Start it: {shlex.join([program, 'serve', str(args.folder)])}")
-    print(f"Created {folder}\n\nNext:")
+    steps.append(f"Start it: {shlex.join([program, 'serve', str(args.folder or args.name.strip())])}")
+    print(f"Created the agent {args.name.strip()} in {folder}\n\nNext:")
     for number, step in enumerate(steps, start=1):
         print(f"  {number}. {step}")
     return 0

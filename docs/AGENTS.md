@@ -20,9 +20,10 @@ keys. Add your documents, edit the YAML, then start it and open the Web address 
 .venv/bin/search-monkey serve my-agent
 ```
 
-`new` takes `--provider` (`ollama`, `gemini`, `openai` or `anthropic`) and `--documents` to use a
-folder you already have. It never changes a folder that has something in it. You can also make
-the folder yourself, anywhere, and write its `agent.yaml`:
+`new` takes the agent's name. Its folder gets the same name unless you add `--folder`, as in
+`new "HR policies" --folder ~/agents/hr`. `new` also takes `--provider` (`ollama`, `gemini`,
+`openai` or `anthropic`) and `--documents` to use a folder you already have. It never changes a folder that has something in it. You can also make the folder
+yourself, anywhere, and write its `agent.yaml`:
 
 ```yaml
 name: finance
