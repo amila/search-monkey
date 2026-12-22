@@ -93,6 +93,9 @@ with fingerprints of the prompt, code, questions and documents. MLflow telemetry
 
 ## Results
 
+Later runs, with extra search keywords and with Gemini on the full index, are in
+[RESULTS.md](RESULTS.md).
+
 ### Full baseline: local `qwen3.5:9b-32k`, all 84 filings (12,013 pages)
 
 All 164 questions, run on a 16 GB Apple M1 Pro.
