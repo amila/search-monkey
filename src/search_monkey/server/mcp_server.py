@@ -1,0 +1,87 @@
+"""The agent as an MCP server."""
+
+import asyncio
+
+from mcp.server.mcpserver import Context, MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
+
+from .. import store, tools
+from .agent_config import AgentConfig
+from .jobs import Job, NotReady, Questions, QueueFull
+
+POLL_SECONDS = 0.2
+# Clients give up on a silent tool call, so say something at least this often.
+PROGRESS_SECONDS = 5
+
+
+def _progress_text(job: Job, held: bool) -> str:
+    if job.status == "queued":
+        if held:
+            return "waiting for new files to be converted"
+        return "waiting for earlier questions"
+    calls = list(job.answer.tool_calls)
+    if not calls:
+        return "reading the catalogue"
+    args = ", ".join(str(value) for value in calls[-1]["args"].values())
+    return f"{calls[-1]['name']} {args}"[:200]
+
+
+def _result(job: Job) -> CallToolResult:
+    data = job.as_dict()
+    lines = [data["answer"]]
+    sources = dict.fromkeys(f"- {c['path']}, p. {c['page']}" for c in data["citations"] if c["path"])
+    if sources:
+        lines += ["", "Sources:", *sources]
+    lines += [f"\nWARNING: {warning}" for warning in data["warnings"]]
+    return CallToolResult(
+        content=[TextContent(type="text", text="\n".join(lines))], structured_content=data
+    )
+
+
+def build_mcp(config: AgentConfig, questions: Questions) -> MCPServer:
+    about = config.description or "Answers questions about a set of documents."
+    server = MCPServer(config.name, instructions=about, log_level="WARNING")
+    read_only = ToolAnnotations(read_only_hint=True)
+
+    @server.tool(
+        name="ask",
+        description=f"Ask {config.name} a question in plain language. {about} "
+        "The answer comes only from its documents and cites pages. Each question stands "
+        "alone, so include all the context it needs. It can take a minute or more.",
+        annotations=read_only,
+    )
+    async def ask(question: str, ctx: Context) -> CallToolResult:
+        try:
+            job = await asyncio.to_thread(questions.submit, question, "mcp")
+        except (ValueError, NotReady, QueueFull) as exc:
+            raise ToolError(str(exc)) from None
+        said, silent, step = None, 0.0, 0
+        while not job.finished.is_set():
+            text = _progress_text(job, questions.paused)
+            if text != said or silent >= PROGRESS_SECONDS:
+                step += 1
+                await ctx.report_progress(step, message=text)
+                said, silent = text, 0.0
+            await asyncio.sleep(POLL_SECONDS)
+            silent += POLL_SECONDS
+        if job.status == "failed":
+            raise ToolError(job.error or "The question failed.")
+        return _result(job)
+
+    @server.tool(
+        name="list_documents",
+        description=f"List the documents {config.name} can answer questions about.",
+        annotations=read_only,
+    )
+    async def list_documents() -> str:
+        def read() -> str:
+            conn = store.connect(config.settings.db_path)
+            try:
+                return tools.run_tool(conn, "list_docs", {}).text
+            finally:
+                conn.close()
+
+        return await asyncio.to_thread(read)
+
+    return server

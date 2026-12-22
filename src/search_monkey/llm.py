@@ -8,6 +8,7 @@ import json
 import re
 import ssl
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -15,9 +16,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from .config import Settings
+
 
 class LLMError(RuntimeError):
     pass
+
+
+class _StatusError(LLMError):
+    def __init__(self, message: str, status: int | None):
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -59,9 +68,11 @@ def _to_ollama(message: dict) -> dict:
 class OllamaLLM:
     """A model served by Ollama, by default on this machine."""
 
+    URL = "http://127.0.0.1:11434"
+
     def __init__(self, model: str, url: str, num_ctx: int, think: bool = False):
         self.model = model
-        self._url = url.rstrip("/") + "/api/chat"
+        self._url = (url or self.URL).rstrip("/") + "/api/chat"
         self._num_ctx = num_ctx
         self._think = think
 
@@ -106,6 +117,18 @@ class OllamaLLM:
             data.get("prompt_eval_count", 0),
             data.get("eval_count", 0),
         )
+
+
+    def unload(self) -> None:
+        """Ask Ollama to give the model's memory back now, not after its usual five minutes."""
+        url = self._url.removesuffix("/api/chat") + "/api/generate"
+        body = json.dumps({"model": self.model, "keep_alive": 0}).encode()
+        request = urllib.request.Request(url, body, {"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                response.read()
+        except OSError:
+            pass  # not running, so nothing is loaded
 
 
 def _to_gemini(messages: list[dict]) -> tuple[str, list[dict]]:
@@ -154,11 +177,12 @@ def _tls_context() -> ssl.SSLContext:
     return context
 
 
-class GeminiLLM:
-    """Google's Gemini API. Document text is sent to Google."""
+class _HostedLLM:
+    """A model behind an HTTPS API: pacing, retries and errors that never show the key."""
 
-    URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    NAME = "The model server"
     RETRY_WAITS = (5, 15, 30)
+    RETRY_CODES = (429, 500, 502, 503, 529)
     TIMEOUT = 120
 
     def __init__(self, model: str, api_key: str, sleep=time.sleep, report=None, rpm: int = 0):
@@ -167,8 +191,48 @@ class GeminiLLM:
         # Seconds between requests, to stay under a requests-per-minute quota (0: no pacing).
         self._interval = 60 / rpm if rpm else 0
         self._last = float("-inf")
+        self._pacing = threading.Lock()  # questions may run side by side
         self._sleep = sleep
         self._report = report or (lambda text: print(text, file=sys.stderr, flush=True))
+
+    def _hide_key(self, text: str) -> str:
+        return text.replace(self._key, "***") if self._key else text
+
+    def _post(self, url: str, headers: dict, body: dict) -> dict:
+        request = urllib.request.Request(
+            url, json.dumps(body).encode(), {"Content-Type": "application/json"} | headers
+        )
+        for wait in (*self.RETRY_WAITS, None):
+            with self._pacing:
+                if (early := self._last + self._interval - time.monotonic()) > 0:
+                    self._sleep(early)
+                self._last = time.monotonic()
+            try:
+                with urllib.request.urlopen(
+                    request, timeout=self.TIMEOUT, context=_tls_context()
+                ) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as exc:
+                detail = self._hide_key(exc.read().decode(errors="replace"))
+                problem = f"{self.NAME} error {exc.code}: {' '.join(detail.split())[:400]}"
+                retry, cause = exc.code in self.RETRY_CODES, exc
+                # A quota error says how long to wait; retrying sooner fails again.
+                if wait is not None and (asked := re.search(r"retry in ([\d.]+)s", detail)):
+                    wait = max(wait, float(asked[1]) + 1)
+            except (OSError, ValueError) as exc:
+                problem, retry, cause = f"Cannot reach {self.NAME}: {exc}", True, exc
+            if not retry or wait is None:
+                raise _StatusError(problem, getattr(cause, "code", None)) from cause
+            self._report(f"{problem}\n  trying again in {wait} s")
+            self._sleep(wait)
+        raise AssertionError("unreachable")
+
+
+class GeminiLLM(_HostedLLM):
+    """Google's Gemini API. Document text is sent to Google."""
+
+    NAME = "Gemini"
+    URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
     def chat(
         self, messages: list[dict], tools: list[dict] | None = None, schema: dict | None = None
@@ -182,7 +246,9 @@ class GeminiLLM:
         if schema:
             body["generationConfig"]["responseMimeType"] = "application/json"
             body["generationConfig"]["responseJsonSchema"] = schema
-        data = self._post(body)
+        # The key goes in a header, never in the URL, so it does not end up in logs.
+        url = self.URL.format(model=self.model)
+        data = self._post(url, {"x-goog-api-key": self._key}, body)
         try:
             candidate = data["candidates"][0]
             content = candidate.get("content") or {}
@@ -204,33 +270,216 @@ class GeminiLLM:
             content,
         )
 
-    def _post(self, body: dict) -> dict:
-        request = urllib.request.Request(
-            self.URL.format(model=self.model),
-            json.dumps(body).encode(),
-            # In a header, never in the URL, so the key does not end up in logs.
-            {"Content-Type": "application/json", "x-goog-api-key": self._key},
+
+def _closed(schema: dict) -> dict:
+    """Structured output needs every object to forbid extra properties."""
+    if schema.get("type") != "object":
+        return schema
+    properties = {name: _closed(value) for name, value in schema.get("properties", {}).items()}
+    return schema | {"properties": properties, "additionalProperties": False}
+
+
+def _to_openai(message: dict) -> dict:
+    role = message["role"]
+    if role == "tool":
+        return {"role": role, "tool_call_id": message.get("call_id") or message["name"],
+                "content": message["content"]}
+    out = {"role": role, "content": message["content"]}
+    if message.get("tool_calls"):
+        out["tool_calls"] = [
+            {
+                "id": c.id or c.name,
+                "type": "function",
+                "function": {"name": c.name, "arguments": json.dumps(c.args)},
+            }
+            for c in message["tool_calls"]
+        ]
+    return out
+
+
+def _arguments(text) -> dict:
+    """A model can produce broken JSON; the tool then reports the missing arguments."""
+    try:
+        args = json.loads(text or "{}")
+    except (ValueError, TypeError):
+        return {}
+    return args if isinstance(args, dict) else {}
+
+
+class OpenAILLM(_HostedLLM):
+    """OpenAI, or any server with the same chat completions API."""
+
+    URL = "https://api.openai.com/v1"
+    TIMEOUT = 600
+
+    def __init__(self, model: str, api_key: str, url: str = "", **options):
+        super().__init__(model, api_key, **options)
+        self._url = (url or self.URL).rstrip("/") + "/chat/completions"
+
+    def chat(
+        self, messages: list[dict], tools: list[dict] | None = None, schema: dict | None = None
+    ) -> Reply:
+        body = {"model": self.model, "messages": [_to_openai(m) for m in messages]}
+        if tools:
+            body["tools"] = [{"type": "function", "function": tool} for tool in tools]
+        if schema:
+            body["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "reply", "strict": True, "schema": _closed(schema)},
+            }
+        headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
+        try:
+            data = self._post(self._url, headers, body)
+        except _StatusError as exc:
+            if not schema or exc.status != 400:
+                raise
+            # Not every compatible server takes a schema; ask in words instead.
+            del body["response_format"]
+            body["messages"].append(
+                {"role": "user", "content": "Reply with only JSON matching this schema: "
+                 + json.dumps(schema)}
+            )
+            data = self._post(self._url, headers, body)
+        try:
+            message = data["choices"][0]["message"]
+            calls = [
+                ToolCall(c["function"]["name"], _arguments(c["function"].get("arguments")), c.get("id"))
+                for c in message.get("tool_calls") or []
+            ]
+            usage = data.get("usage") or {}
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise LLMError(f"Unexpected reply from the model server: {str(data)[:300]}") from exc
+        return Reply(
+            message.get("content") or "",
+            calls,
+            usage.get("prompt_tokens", 0),
+            usage.get("completion_tokens", 0),
         )
-        for wait in (*self.RETRY_WAITS, None):
-            if (early := self._last + self._interval - time.monotonic()) > 0:
-                self._sleep(early)
-            self._last = time.monotonic()
-            try:
-                with urllib.request.urlopen(
-                    request, timeout=self.TIMEOUT, context=_tls_context()
-                ) as response:
-                    return json.load(response)
-            except urllib.error.HTTPError as exc:
-                detail = exc.read().decode(errors="replace").replace(self._key, "***")
-                problem = f"Gemini error {exc.code}: {' '.join(detail.split())[:400]}"
-                retry, cause = exc.code in (429, 500, 503), exc
-                # A quota error says how long to wait; retrying sooner fails again.
-                if wait is not None and (asked := re.search(r"retry in ([\d.]+)s", detail)):
-                    wait = max(wait, float(asked[1]) + 1)
-            except (OSError, ValueError) as exc:
-                problem, retry, cause = f"Cannot reach Gemini: {exc}", True, exc
-            if not retry or wait is None:
-                raise LLMError(problem) from cause
-            self._report(f"{problem}\n  trying again in {wait} s")
-            self._sleep(wait)
-        raise AssertionError("unreachable")
+
+
+THINKING_BLOCKS = ("thinking", "redacted_thinking")
+
+
+def _to_anthropic(messages: list[dict]) -> tuple[str, list[dict]]:
+    """Split off the system text and put neighbouring user blocks in one message."""
+    system: list[str] = []
+    turns: list[dict] = []
+    # A thinking block is only valid with the history it was written after. Once old
+    # tool results have been removed to save space, leave the blocks out.
+    edited = any(m.get("elided") for m in messages)
+
+    def add_user(block: dict) -> None:
+        if not turns or turns[-1]["role"] != "user":
+            turns.append({"role": "user", "content": []})
+        turns[-1]["content"].append(block)
+
+    for message in messages:
+        role = message["role"]
+        if role == "system":
+            system.append(message["content"])
+        elif role == "user":
+            add_user({"type": "text", "text": message["content"]})
+        elif role == "tool":
+            add_user({"type": "tool_result", "tool_use_id": message.get("call_id"),
+                      "content": message["content"]})
+        else:
+            blocks = (message.get("raw") or {}).get("content")
+            if not blocks:
+                blocks = [{"type": "text", "text": message["content"]}] if message["content"] else []
+                blocks += [
+                    {"type": "tool_use", "id": c.id, "name": c.name, "input": c.args}
+                    for c in message.get("tool_calls") or []
+                ]
+            if edited:
+                blocks = [b for b in blocks if b.get("type") not in THINKING_BLOCKS]
+            turns.append({"role": "assistant",
+                          "content": blocks or [{"type": "text", "text": "(no reply)"}]})
+    return "\n\n".join(system), turns
+
+
+class AnthropicLLM(_HostedLLM):
+    """Anthropic's Claude API. Document text is sent to Anthropic."""
+
+    NAME = "Claude"
+    URL = "https://api.anthropic.com"
+    TIMEOUT = 600
+    MAX_TOKENS = 16000
+    # Models whose safety classifiers can decline a request; the API then retries it
+    # on a fallback model if asked to.
+    FALLBACK_MODELS = ("claude-fable-5", "claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5-6")
+
+    def __init__(self, model: str, api_key: str, url: str = "", **options):
+        super().__init__(model, api_key, **options)
+        self._url = (url or self.URL).rstrip("/") + "/v1/messages"
+        self._direct = not url
+
+    def chat(
+        self, messages: list[dict], tools: list[dict] | None = None, schema: dict | None = None
+    ) -> Reply:
+        system, turns = _to_anthropic(messages)
+        body = {"model": self.model, "max_tokens": self.MAX_TOKENS, "messages": turns}
+        headers = {"x-api-key": self._key, "anthropic-version": "2023-06-01"}
+        if system:
+            body["system"] = system
+        if tools:
+            body["tools"] = [
+                {"name": t["name"], "description": t["description"], "input_schema": t["parameters"]}
+                for t in tools
+            ]
+        else:
+            # "No more tool calls" must not change the tool list mid-conversation.
+            earlier = next(
+                (tools for m in reversed(messages) if (tools := (m.get("raw") or {}).get("tools"))),
+                None,
+            )
+            if earlier:
+                body["tools"], body["tool_choice"] = earlier, {"type": "none"}
+        if schema:
+            body["output_config"] = {"format": {"type": "json_schema", "schema": _closed(schema)}}
+        if self._direct:
+            body["cache_control"] = {"type": "ephemeral"}  # the loop resends the history
+            if self.model.startswith(self.FALLBACK_MODELS):
+                headers["anthropic-beta"] = "server-side-fallback-2026-07-01"
+                body["fallbacks"] = "default"
+        data = self._post(self._url, headers, body)
+        try:
+            content, stop = data["content"], data.get("stop_reason")
+            text = "".join(b["text"] for b in content if b["type"] == "text")
+            calls = [
+                ToolCall(b["name"], b.get("input") or {}, b["id"])
+                for b in content
+                if b["type"] == "tool_use"
+            ]
+            usage = data.get("usage") or {}
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise LLMError(f"Unexpected reply from Claude: {str(data)[:300]}") from exc
+        if stop == "refusal":
+            raise LLMError("Claude declined to answer this request.")
+        if stop == "schema_enforcement_failed" or (stop == "max_tokens" and calls):
+            raise LLMError(f"Claude's reply was unusable (stopped: {stop}).")
+        read = sum(
+            usage.get(name) or 0
+            for name in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+        )
+        raw = {"content": content, "tools": body.get("tools")}
+        return Reply(text, calls, read, usage.get("output_tokens") or 0, raw)
+
+
+def build_llm(settings: Settings) -> LLM:
+    provider = settings.provider
+    if provider == "ollama":
+        return OllamaLLM(settings.model, settings.llm_url, settings.num_ctx, settings.think)
+    if provider == "gemini":
+        key = settings.api_key or settings.gemini_api_key
+        if not key:
+            raise LLMError("GEMINI_API_KEY is empty; add it to the .env file")
+        return GeminiLLM(settings.model, key, rpm=settings.gemini_rpm)
+    if provider not in ("openai", "anthropic"):
+        raise LLMError(f"Unknown provider: {provider}")
+    if not settings.model:
+        raise LLMError(f"Name a model for the {provider} provider")
+    # A server of your own may need no key.
+    if not settings.api_key and not (provider == "openai" and settings.llm_url):
+        raise LLMError(f"No API key for the {provider} provider")
+    kind = OpenAILLM if provider == "openai" else AnthropicLLM
+    return kind(settings.model, settings.api_key, settings.llm_url, rpm=settings.requests_per_minute)

@@ -3,12 +3,13 @@
 import json
 import re
 import sqlite3
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import tools
+from . import keywords, tools
 from .config import Settings
 from .llm import LLM, LLMError, Reply
 
@@ -41,6 +42,10 @@ Catalogue of documents:
 {catalogue}
 """
 
+AGENT_INSTRUCTIONS = (
+    "\nInstructions for this agent, from the person who set it up. Follow them, but the "
+    "rules for the answer above still apply:\n"
+)
 LIMIT_MESSAGE = (
     "You have used all your tool calls. Answer now from what you have found, with citations, "
     "and say what is missing."
@@ -74,6 +79,10 @@ class Answer:
     completion_tokens: int = 0
     seconds: float = 0.0
     hit_limit: bool = False
+    keywords: list[str] = field(default_factory=list)
+    # Set by the server: which request this was, and "rest" or "mcp".
+    id: str = ""
+    source: str = ""
 
 
 # Square brackets, or round ones when they plainly hold a citation: (doc 3, p. 12).
@@ -158,16 +167,23 @@ def fit_context(messages: list[dict], num_ctx: int) -> None:
             return
         if message["role"] == "tool" and len(message["content"]) > len(ELIDED):
             message["content"] = ELIDED
+            message["elided"] = True
 
 
 class _Conversation:
     def __init__(self, conn, llm: LLM, settings: Settings, answer: Answer):
         self.conn, self.llm, self.settings, self.answer = conn, llm, settings, answer
         catalogue = tools.run_tool(conn, "list_docs", {}).text
+        system = SYSTEM_PROMPT.format(catalogue=catalogue)
+        # Added after formatting, so braces in it are left alone.
+        if settings.instructions:
+            system += AGENT_INSTRUCTIONS + settings.instructions.strip()
         self.messages = [
-            {"role": "system", "content": SYSTEM_PROMPT.format(catalogue=catalogue)},
+            {"role": "system", "content": system},
             {"role": "user", "content": answer.question},
         ]
+        self._keyword_query: str | None = None
+        self._expanded: set[int] = set()  # documents already given the extra results
 
     def _step(self, allow_tools: bool) -> Reply:
         fit_context(self.messages, self.settings.num_ctx)
@@ -194,7 +210,31 @@ class _Conversation:
             {"name": name, "args": args, "result_chars": len(result.text)}
         )
         self.answer.pages_read += [p for p in result.pages_read if p not in self.answer.pages_read]
+        if name == "search" and self.settings.keywords:
+            return self._with_related(args, result.text)
         return result.text
+
+    def _with_related(self, args: dict, text: str) -> str:
+        """Add pages matching generated terms, once for each document searched."""
+        try:
+            doc_id = int(args.get("doc_id"))
+        except (TypeError, ValueError, OverflowError):
+            return text  # across all documents, extra terms mostly add noise
+        if doc_id in self._expanded or text.startswith("Error:"):
+            return text
+        if self._keyword_query is None:
+            self.answer.keywords, reply = keywords.generate(self.llm, self.answer.question)
+            self.answer.prompt_tokens += reply.prompt_tokens
+            self.answer.completion_tokens += reply.completion_tokens
+            self._keyword_query = keywords.any_word_query(
+                self.answer.question, self.answer.keywords
+            )
+        self._expanded.add(doc_id)
+        try:
+            extra = keywords.extra_results(self.conn, self._keyword_query, doc_id, text)
+        except tools.ToolError:
+            return text
+        return f"{text}\n\n{extra}" if extra else text
 
     def reply(self) -> str:
         """Let the model use tools until it gives a text answer."""
@@ -225,18 +265,28 @@ class _Conversation:
             self.messages.append({"role": "user", "content": "Give your answer now."})
 
 
+_LOG_LOCK = threading.Lock()  # questions may finish at the same moment
+
+
 def _log(path: Path, answer: Answer, model: str, error: str | None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     record = {"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), "model": model}
     record |= asdict(answer)
     if error:
         record["error"] = error
-    with path.open("a", encoding="utf-8") as log:
+    with _LOG_LOCK, path.open("a", encoding="utf-8") as log:
         log.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
-def ask(conn: sqlite3.Connection, llm: LLM, question: str, settings: Settings) -> Answer:
-    answer = Answer(question)
+def ask(
+    conn: sqlite3.Connection,
+    llm: LLM,
+    question: str,
+    settings: Settings,
+    answer: Answer | None = None,
+) -> Answer:
+    """Pass in an Answer to follow the tool calls from another thread as they happen."""
+    answer = answer or Answer(question)
     started = time.monotonic()
     error = None
     try:

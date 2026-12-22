@@ -122,7 +122,7 @@ def test_cli_eval_leaves_the_questions_file_alone(tmp_path, monkeypatch, capsys)
     original = json.dumps(question("q1", "Not found in the documents.", [])) + "\n"
     path.write_text(original)
     replies = [Reply("", [ToolCall("search", {"query": "zzz"})]), say("Not found.")]
-    monkeypatch.setattr("search_monkey.cli._llm", lambda settings: ScriptedLLM(*replies))
+    monkeypatch.setattr("search_monkey.cli.build_llm", lambda settings: ScriptedLLM(*replies))
 
     assert main(["eval", "--no-mlflow"]) == 0
     assert "correct refusals  100% of 1" in capsys.readouterr().out

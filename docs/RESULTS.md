@@ -9,24 +9,20 @@ The test set is 164 questions: 156 with an answer and 8 without. Most come from
 
 ## Summary
 
-| Run | Questions hand-checked | Clearly correct | Borderline | Wrong |
+Hand-checked, on the 156 questions that have an answer:
+
+| Run | Clearly correct | Borderline | Wrong | Expected page read |
 |---|---|---|---|---|
-| Qwen 3.5 9B, baseline | 156 | 112 (72%) | 7 | 37 |
-| Gemini Flash-lite, extra keywords | 156 | 134 (86%) | 7 | 15 |
+| Qwen 3.5 9B, baseline | 112 (72%) | 7 | 37 | 89 (57%) |
+| Qwen 3.5 9B, extra keywords | 115 (74%) | 9 | 32 | 94 (60%) |
+| Gemini Flash-lite, extra keywords | 134 (86%) | 7 | 15 | 125 (80%) |
 
-The percentages are of the 156 questions that have an answer. Both runs refused all
-8 questions that have none. The Qwen run with extra keywords was still going when
-this was written, so it is only compared on the 142 questions checked so far:
+The targets were a correct answer 85% of the time and the right page found 90% of the
+time. The Gemini run is just over the first and short of the second.
 
-| Same 142 questions | Clearly correct | Borderline | Wrong |
-|---|---|---|---|
-| Qwen, baseline | 102 (72%) | 6 | 34 |
-| Qwen, extra keywords | 107 (75%) | 8 | 27 |
-| Gemini, extra keywords | 122 (86%) | 7 | 13 |
-
-The targets were a correct answer 85% of the time and the right page found 90% of
-the time. The Gemini run is just over the first and short of the second: it read the
-expected page for 125 of 156 questions (80%). The Qwen baseline read it for 89 (57%).
+Of the 8 questions with no answer, the baseline and Gemini runs handled all 8 correctly.
+The Qwen keyword run handled 7: asked for Pfizer's 2023 revenue, it gave the forecast
+without saying that the actual figure was not available.
 
 ## Extra keywords
 
@@ -48,16 +44,18 @@ any of those terms. It is off by default.
 
 Searching across all filings, the extra terms made little difference.
 
-**End to end with Qwen**, hand-checked:
+**End to end with Qwen**, hand-checked, on the questions that have an answer:
 
-| | Questions | Correct before | Correct after | Gained | Lost |
-|---|---|---|---|---|---|
-| 57 chosen questions (27 misses, 30 others) | 56 | 25 | 33 | 10 | 2 |
-| Other questions, so far | 86 | 77 | 74 | 2 | 5 |
+| | Questions | Correct before | Correct after | Gained | Lost | Seconds per question |
+|---|---|---|---|---|---|---|
+| 57 chosen questions (27 misses, 30 others) | 57 | 25 | 33 | 10 | 2 | 167 to 180 |
+| All other questions | 99 | 87 | 82 | 3 | 8 | 106 to 132 |
+| **All** | **156** | **112** | **115** | **13** | **10** | **128 to 150** |
 
-The gain is concentrated in the questions search had missed. On the others there is
-none. Questions also took about 30% longer. Some gains and losses may be ordinary
-variation between runs, since each setup ran only once.
+The gain comes from the questions search had missed. On the others the run did worse,
+so the net gain is 3 questions, for about 17% more time on average. Each setup ran only
+once, so a difference this small may be ordinary variation between runs. The feature
+stays off by default.
 
 There is no Gemini run without extra keywords, so these results do not show how much
 of Gemini's score comes from them.
@@ -81,7 +79,8 @@ The 15 wrong answers:
 
 ## Qwen errors
 
-Of Qwen's 27 wrong answers among the 142, six already contained the right information:
+These are from a first pass over 142 of the answers. Of the 27 wrong ones found then,
+six already contained the right information:
 
 | Question | What went wrong |
 |---|---|
@@ -101,9 +100,9 @@ Another four seem to use the wrong figure or definition (04458, 03473, 04784, 02
 - Automatic grades are by the model being tested, so they are not compared here.
 - Reference answers judged wrong or unclear in the baseline check were treated the same
   way for both models.
-- One Qwen request timed out in the keyword run. That question is excluded until rerun.
-- The keyword code is not yet committed. The working tree also had other uncommitted
-  changes on the day, so the exact code behind these runs is not tied to a commit.
+- One Qwen request timed out in the keyword run and was run again later.
+- The runs used a working tree with uncommitted changes, while other features were being
+  added to it. The code behind each run is therefore not tied to a commit.
 
 ## To try next
 

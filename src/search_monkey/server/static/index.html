@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Search monkey</title>
+  <link rel="icon" href="/static/monkey.png">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <form id="sign-in" class="sign-in" hidden>
+    <img src="/static/monkey.png" alt="" width="96" height="96">
+    <label for="token">Access token</label>
+    <input id="token" type="password" autocomplete="off" required>
+    <button>Open agent</button>
+    <p id="sign-in-problem" role="alert"></p>
+  </form>
+
+  <div id="agent" hidden>
+    <header>
+      <div class="lens" id="lens" role="img" aria-label="Ingestion progress">
+        <img src="/static/monkey.png" alt="" width="132" height="132">
+      </div>
+      <div class="about">
+        <h1 id="name"></h1>
+        <p id="description"></p>
+        <p id="status" class="status" aria-live="polite"></p>
+        <button id="rescan" type="button">Re-scan folders</button>
+      </div>
+      <dl id="facts"></dl>
+    </header>
+
+    <p id="offline" class="alert" role="alert" hidden>The agent is not responding. Start it again with search-monkey serve; this page will reconnect.</p>
+    <p id="problem" class="alert" role="alert" hidden></p>
+
+    <main>
+      <section aria-labelledby="questions-title">
+        <h2 id="questions-title">Questions</h2>
+        <p id="load" class="note"></p>
+        <ol id="questions"></ol>
+        <p id="no-questions" class="empty" hidden>No questions yet. Send one to the REST or MCP address above and it shows up here.</p>
+      </section>
+      <section aria-labelledby="files-title">
+        <h2 id="files-title">Files</h2>
+        <p id="counts" class="note"></p>
+        <ol id="files"></ol>
+        <p id="no-files" class="empty" hidden>Nothing ingested yet. Put documents in one of the folders above, then re-scan.</p>
+      </section>
+    </main>
+  </div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -27,6 +27,20 @@ CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5(
   content,
   tokenize = 'porter unicode61'
 );
+
+-- Every file seen in the source folders, so the same content is never ingested twice.
+CREATE TABLE IF NOT EXISTS files (
+  path         TEXT PRIMARY KEY,
+  sha256       TEXT NOT NULL,
+  size         INTEGER NOT NULL,
+  mtime_ns     INTEGER NOT NULL,
+  status       TEXT NOT NULL,  -- ingested, duplicate or failed
+  duplicate_of TEXT,
+  first_seen   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  error        TEXT
+);
+CREATE INDEX IF NOT EXISTS files_sha256 ON files (sha256);
 """
 
 
@@ -64,6 +78,28 @@ def connect(db_path: str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
     return conn
+
+
+def snapshot(db_path: str) -> sqlite3.Connection:
+    """A read-only connection that keeps seeing the index as it is now.
+
+    Ingestion can replace documents, and so their ids, while a question is being answered.
+    Needs write-ahead logging (see use_wal), or the reader would block the writer.
+    """
+    conn = connect(db_path)
+    conn.execute("PRAGMA query_only = ON")
+    conn.execute("BEGIN")
+    conn.execute("SELECT count(*) FROM documents").fetchone()  # the snapshot starts here
+    return conn
+
+
+def use_wal(db_path: str) -> None:
+    """Let questions read while files are being ingested. The setting stays with the file."""
+    conn = connect(db_path)
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")
+    finally:
+        conn.close()
 
 
 def list_documents(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -121,6 +157,41 @@ def set_catalogue(conn: sqlite3.Connection, doc: Document) -> None:
 
 def document_hashes(conn: sqlite3.Connection) -> dict[str, str]:
     return {row["path"]: row["sha256"] for row in conn.execute("SELECT path, sha256 FROM documents")}
+
+
+def file_records(conn: sqlite3.Connection) -> dict[str, sqlite3.Row]:
+    return {row["path"]: row for row in conn.execute("SELECT * FROM files ORDER BY path")}
+
+
+def record_file(
+    conn: sqlite3.Connection,
+    path: str,
+    sha256: str,
+    size: int,
+    mtime_ns: int,
+    status: str,
+    duplicate_of: str | None = None,
+    error: str | None = None,
+) -> None:
+    """Insert or update a file's entry. An entry that has not changed is left alone."""
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    values = (sha256, size, mtime_ns, status, duplicate_of, error)
+    with conn:
+        conn.execute(
+            "INSERT INTO files (path, sha256, size, mtime_ns, status, duplicate_of, error, "
+            "first_seen, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (path) DO UPDATE SET sha256 = excluded.sha256, size = excluded.size, "
+            "mtime_ns = excluded.mtime_ns, status = excluded.status, "
+            "duplicate_of = excluded.duplicate_of, error = excluded.error, "
+            "updated_at = excluded.updated_at "
+            "WHERE (sha256, size, mtime_ns, status, duplicate_of, error) IS NOT (?, ?, ?, ?, ?, ?)",
+            (path, *values, now, now, *values),
+        )
+
+
+def forget_file(conn: sqlite3.Connection, path: str) -> None:
+    with conn:
+        conn.execute("DELETE FROM files WHERE path = ?", (path,))
 
 
 def _delete_rows(conn: sqlite3.Connection, path: str) -> None:

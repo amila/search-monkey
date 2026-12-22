@@ -10,6 +10,14 @@ MEMORY_DB = ":memory:"
 PROVIDERS = {
     "ollama": ("qwen3.5:9b-32k", 32768, 18000),
     "gemini": ("gemini-3.8-flash", 200000, 40000),
+    "openai": ("", 128000, 40000),  # no default: the model depends on the server
+    "anthropic": ("claude-opus-5-6", 200000, 40000),
+}
+# Where each hosted provider's key is looked for.
+KEY_VARIABLES = {
+    "gemini": "GEMINI_API_KEY",
+    "openai": "OPENAI_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
 }
 
 
@@ -26,14 +34,20 @@ class Settings:
     model: str = "qwen3.5:9b-32k"
     gemini_api_key: str = field(default="", repr=False)
     gemini_rpm: int = 14  # the free tier allows 15 requests a minute
-    llm_url: str = "http://127.0.0.1:11434"
+    llm_url: str = ""  # empty means the provider's usual address
     num_ctx: int = 32768
     think: bool = False
     data_dir: Path = Path("data")
     questions_path: Path = Path("eval/questions.jsonl")
     max_tool_calls: int = 15
+    keywords: bool = False  # also search for generated terms
     # Largest read_pages result, so that one call cannot fill the context.
     max_read_chars: int = 18000
+    # Set by an agent file. Without sources, pdf_dir is the only document folder.
+    sources: tuple[tuple[str, Path], ...] = ()
+    api_key: str = field(default="", repr=False)  # OpenAI-style and Claude providers
+    requests_per_minute: int = 0  # 0: no pacing; Gemini uses gemini_rpm
+    instructions: str = ""  # the agent's meta prompt
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -70,7 +84,9 @@ def load_settings() -> Settings:
         gemini_api_key=get("GEMINI_API_KEY", ""),
         gemini_rpm=int(get("SEARCH_MONKEY_GEMINI_RPM", Settings.gemini_rpm)),
         llm_url=get("SEARCH_MONKEY_LLM_URL", Settings.llm_url),
+        api_key=get(KEY_VARIABLES.get(provider, ""), "") if provider != "gemini" else "",
         num_ctx=int(get("SEARCH_MONKEY_NUM_CTX", num_ctx)),
         max_read_chars=max_read_chars,
         think=get("SEARCH_MONKEY_THINK", "") == "1",
+        keywords=get("SEARCH_MONKEY_KEYWORDS", "") == "1",
     )

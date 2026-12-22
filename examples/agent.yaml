@@ -1,0 +1,36 @@
+# One search monkey. Copy this file anywhere; relative paths start from where it is,
+# and API keys can go in a .env file beside it.
+name: finance
+description: Answers questions about company filings   # shown to MCP clients
+meta_prompt: |
+  You are a financial analyst. Give figures with their units and fiscal year.
+
+datasources:                  # one or more; a plain path, or {name, path}
+  - ../pdfs
+
+ingested: ../data/agents/finance   # converted files, the index and logs; one per agent
+
+llm:
+  provider: ollama            # ollama | gemini | openai | anthropic
+  model: qwen3.5:9b-32k
+  # api_key_env: ANTHROPIC_API_KEY   # or api_key:
+  # base_url:                 # for an OpenAI-style server of your own
+  # context_tokens:
+  # requests_per_minute:
+
+server:
+  # host: 127.0.0.1           # anything else needs a token
+  # port: 8420                # default: a free one above 8000
+  protocols: [mcp, rest]
+  # auth_token_env: MONKEY_TOKEN
+  # tls: {cert: cert.pem, key: key.pem}
+
+questions:
+  # concurrent: 4             # answered at the same time; default 4, or 1 for a model on this machine
+  queue_size: 50              # how many more may wait; beyond that they are refused
+
+ingest:
+  watch_minutes: 5            # 0 turns watching off
+  ocr: false
+  summaries: true
+  # pause_questions:          # hold questions during ingestion; default true for local Ollama
