@@ -12,7 +12,10 @@ async function api(path, options = {}) {
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
   const response = await fetch(path, { ...options, headers });
   if (response.status === 401) throw new NeedsToken();
-  if (!response.ok) throw new Error(`${path}: ${response.status}`);
+  if (!response.ok) {
+    const reply = await response.json().catch(() => ({}));
+    throw new Error(reply.error || `${path}: ${response.status}`);
+  }
   return response.json();
 }
 
@@ -71,7 +74,7 @@ function step({ name, args }) {
   return name === "list_docs" ? "Listed the documents" : name;
 }
 
-const SOURCES = { rest: "REST", mcp: "MCP", cli: "Command line" };
+const SOURCES = { web: "Test screen", rest: "REST", mcp: "MCP", cli: "Command line" };
 
 function outcome(question) {
   switch (question.status) {
@@ -83,10 +86,10 @@ function outcome(question) {
   return question.not_found ? ["", "Not in the documents"] : ["good", "Answered"];
 }
 
-function drawQuestion(question, old) {
+function drawQuestion(question, old, open = false) {
   const item = element("li", question.status);
   const details = element("details");
-  details.open = old ? old.querySelector("details").open : false;
+  details.open = old ? old.querySelector("details").open : open;
   const summary = element("summary");
   summary.append(element("p", "asked", question.question));
   const meta = element("p", "meta");
@@ -101,7 +104,14 @@ function drawQuestion(question, old) {
   }
 
   const body = element("div", "body");
-  if (question.answer) body.append(element("p", "answer", question.answer));
+  if (question.answer) {
+    const answer = element("p", "answer");
+    // Models mark key figures as **bold**; every second part was between the asterisks.
+    question.answer.split(/\*\*(\S(?:.*?\S)?)\*\*/).forEach((part, i) => {
+      answer.append(i % 2 ? element("strong", "", part) : part);
+    });
+    body.append(answer);
+  }
   if (question.error) body.append(element("p", "answer bad", question.error));
   for (const warning of question.warnings) body.append(element("p", "bad", warning));
   const list = (title, lines) => {
@@ -117,6 +127,21 @@ function drawQuestion(question, old) {
   if (!body.children.length) body.append(element("p", "", "No steps yet."));
   details.append(summary, body);
   item.append(details);
+  return item;
+}
+
+function drawTest(question, old) {
+  const item = drawQuestion(question, old, true);
+  if (question.finished_at) {
+    const again = element("button", "again", "Edit and ask again");
+    again.type = "button";
+    again.addEventListener("click", () => {
+      $("prompt").value = question.question;
+      $("prompt").focus();
+      $("prompt").scrollIntoView({ block: "center" });
+    });
+    item.querySelector(".body").append(again);
+  }
   return item;
 }
 
@@ -206,6 +231,7 @@ function view() {
   const given = new URLSearchParams(query);
   return {
     files: name === "files",
+    test: name === "test",
     q: given.get("q") || "",
     status: given.get("status") || "",
     sort: given.get("sort") || "newest",
@@ -224,9 +250,14 @@ function filesLink({ q = "", status = "", sort = "newest", page = 0 }) {
 
 function showView(focus) {
   const now = view();
-  $("overview").hidden = $("overview-header").hidden = now.files;
+  $("overview").hidden = $("overview-header").hidden = now.files || now.test;
   $("library").hidden = !now.files;
-  if (about) document.title = now.files ? `Files, ${about.name}` : about.name;
+  $("test").hidden = !now.test;
+  if (about) document.title = (now.files ? "Files, " : now.test ? "Test prompts, " : "") + about.name;
+  if (now.test && focus) {
+    scrollTo(0, 0);
+    $("prompt").focus({ preventScroll: true });
+  }
   if (!now.files) return;
   $("browser").hidden = now.status === "activity";
   $("activity").hidden = now.status !== "activity";
@@ -327,7 +358,7 @@ function drawIngestion(state) {
 }
 
 function drawAbout() {
-  $("back").textContent = `Back to ${about.name}`;
+  for (const link of document.querySelectorAll(".back")) link.textContent = `Back to ${about.name}`;
   $("name").textContent = about.name;
   $("description").textContent = about.description;
   const facts = [];
@@ -337,6 +368,9 @@ function drawAbout() {
   for (const source of about.datasources) facts.push(["Folder", source.path]);
   $("facts").replaceChildren(...facts.flatMap(([k, v]) => [element("dt", "", k), element("dd", "", v)]));
 }
+
+const withHeld = (questions, state) =>
+  questions.map((q) => ({ ...q, held: q.status === "queued" && state.questions_held }));
 
 async function refresh() {
   const latest = await api("/api/agent");
@@ -350,11 +384,19 @@ async function refresh() {
     drawIngestion(state);
     return;
   }
+  if (view().test) {
+    const [state, asked] = await Promise.all([api("/api/ingest"), api("/api/questions")]);
+    drawIngestion(state);
+    const tests = withHeld(asked.questions, state).filter((q) => q.source === "web");
+    drawList($("tests"), tests, (q) => q.id, drawTest);
+    $("no-tests").hidden = tests.length > 0;
+    return;
+  }
   const [state, recent, asked] = await Promise.all([
     api("/api/ingest"), api("/api/files?status=ingested&limit=10"), api("/api/questions"),
   ]);
   drawIngestion(state);
-  const questions = asked.questions.map((q) => ({ ...q, held: q.status === "queued" && state.questions_held }));
+  const questions = withHeld(asked.questions, state);
   drawList($("questions"), questions, (q) => q.id, drawQuestion);
   $("no-questions").hidden = questions.length > 0;
   const count = (status) => questions.filter((q) => q.status === status).length;
@@ -404,6 +446,26 @@ $("rescan").addEventListener("click", async () => {
     console.error(error);
   }
   poll();
+});
+$("prompt-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const question = $("prompt").value.trim();
+  if (!question || $("send").disabled) return;
+  $("send").disabled = true;
+  $("prompt-problem").textContent = "";
+  try {
+    await api("/api/questions", { method: "POST", body: JSON.stringify({ question }) });
+    if ($("prompt").value.trim() === question) $("prompt").value = "";
+  } catch (error) {
+    if (!(error instanceof NeedsToken)) $("prompt-problem").textContent = `Not sent. ${error.message}`;
+  }
+  $("send").disabled = false;
+  poll();
+});
+$("prompt").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  $("prompt-form").requestSubmit();
 });
 addEventListener("hashchange", () => { showView(true); if ($("sign-in").hidden) poll(); });
 let typing;

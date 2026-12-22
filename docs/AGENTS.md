@@ -31,7 +31,8 @@ answering work inside, see [METHODOLOGY.md](METHODOLOGY.md).
    .venv/bin/search-monkey serve /path/to/agent.yaml
    ```
 
-4. Open http://127.0.0.1:8420 to watch the files being ingested, then ask:
+4. Open http://127.0.0.1:8420 to watch the files being ingested. **Test a prompt** there asks
+   questions and shows each step. Or ask from a terminal:
 
    ```bash
    curl -s http://127.0.0.1:8420/api/ask -H 'Content-Type: application/json' -d '{"question": "What was the FY2018 capital expenditure?"}'
@@ -132,7 +133,7 @@ environment, which takes priority. Changing the model keeps the existing summari
 |---|---|---|
 | `host` | `127.0.0.1` | The address to listen on. The default accepts this machine only. `0.0.0.0` accepts the network, and needs a token. |
 | `port` | a random free port from 8001 | Set it when clients need a fixed address. A fixed port that is in use is an error. A random one moves up until it finds a free port, and `server.json` holds the result. |
-| `protocols` | `[mcp, rest]` | Which of `/mcp` and `/api/ask` exist. The web page is there either way. |
+| `protocols` | `[mcp, rest]` | Which of `/mcp` and `/api/ask` exist. The web page, with its test screen, is there either way. |
 | `auth_token_env`, `auth_token` | none | The access token, by variable name or directly. Once set, every REST and MCP request must send `Authorization: Bearer <token>`. The web page itself opens without it, then asks for it before showing anything. `/health` never needs it. |
 | `tls.cert`, `tls.key` | none | Certificate and key files. Together they switch every address to HTTPS. Without them, a token sent over a network is not encrypted. |
 

@@ -22,7 +22,7 @@ from ..llm import LLM, build_llm
 from . import locks
 from .agent_config import LOOPBACK, AgentConfig, ConfigError
 from .ingestion import Ingestion
-from .jobs import NotReady, Questions, QueueFull
+from .jobs import Job, NotReady, Questions, QueueFull
 from .mcp_server import build_mcp
 from .security import Guard
 
@@ -105,25 +105,36 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
         finally:
             conn.close()
 
-    async def ask(request: Request) -> JSONResponse:
+    async def submit(request: Request, source: str) -> Job | JSONResponse:
+        """The queued question, or the reply that says why it was refused."""
         try:
             data = await _read_json(request)
             question = data.get("question")
             if not isinstance(question, str):
                 raise ValueError("question must be text.")
-            job = await asyncio.to_thread(questions.submit, question, "rest")
+            return await asyncio.to_thread(questions.submit, question, source)
         except ValueError as exc:
             return _error(400, str(exc))
         except NotReady as exc:
             return _error(503, str(exc))
         except QueueFull as exc:
             return _error(429, str(exc))
+
+    async def ask(request: Request) -> JSONResponse:
+        job = await submit(request, "rest")
+        if isinstance(job, JSONResponse):
+            return job
         if request.query_params.get("wait", "").lower() in ("false", "0", "no"):
             location = {"Location": f"/api/questions/{job.id}"}
             return JSONResponse(job.as_dict(), 202, location)
         while not job.finished.is_set():
             await asyncio.sleep(0.1)
         return JSONResponse(job.as_dict(), 200 if job.status == "done" else 502)
+
+    async def test_prompt(request: Request) -> JSONResponse:
+        # For the web page, so there whatever server.protocols says.
+        job = await submit(request, "web")
+        return job if isinstance(job, JSONResponse) else JSONResponse(job.as_dict(), 202)
 
     async def list_questions(request: Request) -> JSONResponse:
         return JSONResponse({"questions": [job.as_dict() for job in questions.recent()]})
@@ -176,7 +187,8 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
         Route("/api/files", files),
         Route("/api/agent", about),
         Route("/api/documents", documents),
-        Route("/api/questions", list_questions),
+        Route("/api/questions", list_questions, methods=["GET"]),
+        Route("/api/questions", test_prompt, methods=["POST"]),
         Route("/api/questions/{id}", one_question),
     ]
     if "rest" in config.protocols:

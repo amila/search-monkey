@@ -337,3 +337,20 @@ def test_a_question_keeps_its_view_of_the_index(queue_settings):
 
     assert store.page_range(reader, 1, 1, 1)[0]["content"] == "old text"
     assert agent_module.tools.list_docs(reader)[0]["path"] == "a.md"
+
+
+def test_prompts_from_the_page(tmp_path, model, serve):
+    _, url = serve(make_agent(tmp_path, model, "server: {protocols: [mcp], auth_token: letmein}\n"))
+    token = {"Authorization": "Bearer letmein"}
+    prompt = {"question": "How much leave?"}
+    assert call(url + "/api/questions", prompt)[0] == 401
+    assert call(url + "/api/questions", prompt, headers=token | {"Origin": "http://evil.example"})[0] == 403
+    assert call(url + "/api/questions", {"question": " "}, headers=token)[0] == 400
+    status, job = call(url + "/api/questions", prompt, headers=token)
+    assert status == 202 and job["source"] == "web"
+    for _ in range(100):
+        listed = call(url + "/api/questions", headers=token)[1]["questions"]
+        if listed[0]["finished_at"]:
+            break
+        time.sleep(0.05)
+    assert [(q["id"], q["status"]) for q in listed] == [(job["id"], "done")]

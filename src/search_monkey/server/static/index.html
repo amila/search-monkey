@@ -37,8 +37,9 @@
       <section aria-labelledby="questions-title">
         <h2 id="questions-title">Questions</h2>
         <p id="load" class="note"></p>
-        <ol id="questions"></ol>
-        <p id="no-questions" class="empty" hidden>No questions yet. Send one to the REST or MCP address above and it shows up here.</p>
+        <a class="button" href="#test">Test a prompt</a>
+        <ol id="questions" class="questions"></ol>
+        <p id="no-questions" class="empty" hidden>No questions yet. Test a prompt, or send a question to the REST or MCP address above, and it shows up here.</p>
       </section>
       <section aria-labelledby="files-title">
         <h2 id="files-title">Recently ingested</h2>
@@ -49,8 +50,22 @@
       </section>
     </main>
 
+    <main id="test" hidden>
+      <a class="back" href="#">Back to the agent</a>
+      <h1 id="test-title" tabindex="-1">Test prompts</h1>
+      <form id="prompt-form">
+        <label for="prompt">Prompt</label>
+        <textarea id="prompt" rows="3" maxlength="4000" required aria-describedby="prompt-help"></textarea>
+        <p id="prompt-help" class="note">Enter sends it, Shift+Enter starts a new line. Each prompt is answered on its own, without the ones before it.</p>
+        <button id="send">Ask</button>
+        <p id="prompt-problem" class="bad" role="alert"></p>
+      </form>
+      <ol id="tests" class="questions"></ol>
+      <p id="no-tests" class="empty" hidden>Answers appear here, with the pages cited and each step the agent took.</p>
+    </main>
+
     <main id="library" hidden>
-      <a id="back" href="#">Back to the agent</a>
+      <a class="back" href="#">Back to the agent</a>
       <div class="library-top">
         <h1 id="library-title" tabindex="-1">Files</h1>
         <p id="library-status" class="note"></p>

@@ -9,6 +9,11 @@ citations. A language model searches a SQLite FTS5 keyword index, reads the prom
 pages, searches again if needed, then answers. There are no embeddings, no vector database
 and no agent framework.
 
+<p align="center">
+  <img src="docs/media/demo.gif" width="860" alt="Recording: a YAML file describes an agent, one command starts it, it converts filings, answers a question with a page citation, says when the documents hold no answer, and searches its files">
+</p>
+<p align="center"><sub>A real run on seven public company filings with Gemini. Waiting time is cut, and five of the filings were converted beforehand. <a href="docs/media/demo.mp4">Watch it as a video</a>.</sub></p>
+
 How it works, and how well: [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
 Running it as a REST and MCP service: [docs/AGENTS.md](docs/AGENTS.md).
 
@@ -123,13 +128,21 @@ local Ollama, questions wait while files are converted, because the model and th
 may not fit in memory together; `pause_questions` changes that.
 
 **The web page** at the printed address shows the questions being handled with each search and
-page read, ingestion progress and the last ten files ingested. Its Files view searches all of them,
+page read, ingestion progress and the last ten files ingested. Test a prompt opens a screen for
+trying questions on the agent and seeing each step. Its Files view searches all of them,
 including duplicates and failures, and has the ingestion log. The logs themselves are in `logs/` in the `ingested` folder.
+
+| | |
+|---|---|
+| ![An answer with the page cited and each search the agent made](docs/media/answer.png) | ![The agent's front page, with questions from the test screen and MCP](docs/media/overview.png) |
+| Every answer shows its cited pages and steps | Questions from the page, REST and MCP in one place |
+| ![A PDF being converted, with the magnifying glass ring as progress](docs/media/ingesting.png) | ![The file search, with one filing opened to show its summary](docs/media/file-details.png) |
+| The magnifying glass fills as files are converted | Search every file, with its summary and status |
 
 | Address | What it does |
 |---|---|
 | `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. With `?wait=false` it returns an id at once. |
-| `GET /api/questions`, `/api/questions/{id}` | The latest questions, with their status and tool calls. |
+| `GET /api/questions`, `/api/questions/{id}` | The latest questions, with their status and tool calls. `POST /api/questions` is how the web page asks. |
 | `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
 | `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
