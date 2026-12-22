@@ -140,6 +140,29 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
         limit = int(text) if text.isascii() and text.isdigit() else 100
         return JSONResponse({"entries": ingestion.log(min(limit, 500))})
 
+    def files(request: Request) -> JSONResponse:
+        query = request.query_params
+
+        def number(name: str, default: int, most: int) -> int:
+            text = query.get(name, "")
+            return min(int(text), most) if text.isascii() and text.isdigit() and len(text) < 10 else default
+
+        status, order = query.get("status", ""), query.get("sort", "newest")
+        if status not in ("", "ingested", "duplicate", "failed"):
+            return _error(400, "status must be ingested, duplicate or failed.")
+        if order not in store.FILE_ORDERS:
+            return _error(400, f"sort must be one of: {', '.join(store.FILE_ORDERS)}.")
+        conn = store.connect(settings.db_path)
+        try:
+            rows, counts = store.find_files(
+                conn, query.get("q", "")[:200], status, order,
+                number("limit", 50, 200), number("offset", 0, 10**9),
+            )
+        finally:
+            conn.close()
+        total = counts.get(status, 0) if status else sum(counts.values())
+        return JSONResponse({"files": [dict(row) for row in rows], "total": total, "counts": counts})
+
     def rescan(request: Request) -> JSONResponse:
         ingestion.rescan()
         return JSONResponse(ingestion.state(), 202)
@@ -150,6 +173,7 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
         Route("/api/ingest", ingest_state, methods=["GET"]),
         Route("/api/ingest", rescan, methods=["POST"]),
         Route("/api/ingest/log", ingest_log),
+        Route("/api/files", files),
         Route("/api/agent", about),
         Route("/api/documents", documents),
         Route("/api/questions", list_questions),

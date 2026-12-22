@@ -125,7 +125,7 @@ const RESULTS = {
   duplicate: "Duplicate, skipped", failed: "Failed", removed: "Removed", stopped: "Ingestion stopped",
 };
 
-function drawFile(entry) {
+function drawEvent(entry) {
   const bad = entry.event === "failed" || entry.event === "stopped";
   const item = element("li");
   if (entry.path) item.append(element("p", "path", entry.path));
@@ -144,6 +144,143 @@ function drawFile(entry) {
     item.append(element("p", "why bad", `Almost no text on ${plural(pages.length, "page")} (${shown}); probably scans`));
   }
   return item;
+}
+
+function fileSize(bytes) {
+  if (bytes < 1000) return `${bytes} B`;
+  return bytes < 1e6 ? `${Math.round(bytes / 1000)} KB` : `${(bytes / 1e6).toFixed(1)} MB`;
+}
+
+const fileName = (path) => path.split("/").at(-1);
+
+function drawRecent(file) {
+  const item = element("li");
+  const link = element("a");
+  link.href = filesLink({ q: file.path });
+  link.append(element("span", "path", fileName(file.path)));
+  const meta = element("span", "meta");
+  meta.append(element("span", "", plural(file.page_count, "page")), element("span", "", time(file.updated_at)));
+  link.append(meta);
+  item.append(link);
+  return item;
+}
+
+const STATUSES = { ingested: ["good", "Ingested"], duplicate: ["", "Duplicate"], failed: ["bad", "Failed"] };
+
+function drawFile(file, old) {
+  const item = element("li");
+  const details = element("details");
+  details.open = old ? old.querySelector("details").open : file.path === view().q;
+  const summary = element("summary");
+  const name = element("div", "file-name");
+  name.append(element("p", "path", fileName(file.path)));
+  // Without a summary the title is only the file's name.
+  name.append(element("p", "under", file.summary ? file.title : file.path));
+  summary.append(name);
+  summary.append(element("span", STATUSES[file.status]?.[0], STATUSES[file.status]?.[1] || file.status));
+  summary.append(element("span", "number", file.page_count ? plural(file.page_count, "page") : ""));
+  summary.append(element("span", "number", fileSize(file.size)));
+  summary.append(element("span", "when", time(file.updated_at)));
+
+  const body = element("div", "body");
+  if (file.error) body.append(element("p", "bad", file.error));
+  if (file.summary) body.append(element("p", "answer", file.summary));
+  const facts = [["Path", file.path]];
+  if (file.duplicate_of) facts.push(["Same content as", file.duplicate_of]);
+  if (file.doc_type) facts.push(["Type", file.doc_type]);
+  if (file.doc_date) facts.push(["Date", file.doc_date]);
+  facts.push(["First seen", new Date(file.first_seen).toLocaleString()], ["SHA-256", file.sha256]);
+  const list = element("dl", "facts");
+  list.append(...facts.flatMap(([k, v]) => [element("dt", "", k), element("dd", "", v)]));
+  body.append(list);
+  details.append(summary, body);
+  item.append(details);
+  return item;
+}
+
+// The files view lives in the address, as #files?q=...&status=..., so links and Back work.
+const PAGE = 50;
+
+function view() {
+  const [name, query] = location.hash.slice(1).split("?");
+  const given = new URLSearchParams(query);
+  return {
+    files: name === "files",
+    q: given.get("q") || "",
+    status: given.get("status") || "",
+    sort: given.get("sort") || "newest",
+    page: Math.max(0, parseInt(given.get("page"), 10) || 0),
+  };
+}
+
+function filesLink({ q = "", status = "", sort = "newest", page = 0 }) {
+  const query = new URLSearchParams();
+  if (q) query.set("q", q);
+  if (status) query.set("status", status);
+  if (sort !== "newest") query.set("sort", sort);
+  if (page) query.set("page", page);
+  return query.size ? `#files?${query}` : "#files";
+}
+
+function showView(focus) {
+  const now = view();
+  $("overview").hidden = $("overview-header").hidden = now.files;
+  $("library").hidden = !now.files;
+  if (about) document.title = now.files ? `Files, ${about.name}` : about.name;
+  if (!now.files) return;
+  $("browser").hidden = now.status === "activity";
+  $("activity").hidden = now.status !== "activity";
+  if ($("search").value.trim() !== now.q) $("search").value = now.q;
+  $("sort").value = now.sort;
+  if (focus) {
+    scrollTo(0, 0);
+    $("library-title").focus({ preventScroll: true });
+  }
+}
+
+function drawTabs(now, counts) {
+  const all = Object.values(counts).reduce((sum, n) => sum + n, 0);
+  const tabs = [["", `All (${all})`], ["ingested", `Ingested (${counts.ingested || 0})`],
+    ["duplicate", `Duplicates (${counts.duplicate || 0})`], ["failed", `Failed (${counts.failed || 0})`],
+    ["activity", "Activity log"]];
+  if (!$("tabs").children.length) $("tabs").append(...tabs.map(() => element("a")));
+  tabs.forEach(([status, label], i) => {
+    const link = $("tabs").children[i];
+    link.textContent = label;
+    link.href = filesLink({ ...now, status, page: 0 });
+    if (status === now.status) link.setAttribute("aria-current", "true");
+    else link.removeAttribute("aria-current");
+  });
+}
+
+async function refreshFiles() {
+  const now = view();
+  const asked = location.hash;
+  const activity = now.status === "activity";
+  const query = new URLSearchParams({
+    q: now.q, status: activity ? "" : now.status, sort: now.sort, limit: PAGE, offset: now.page * PAGE,
+  });
+  const [found, log] = await Promise.all([
+    api(`/api/files?${query}`), activity ? api("/api/ingest/log?limit=200") : null,
+  ]);
+  if (location.hash !== asked) return; // an answer to an earlier search
+  drawTabs(now, found.counts);
+  if (activity) {
+    drawList($("activity"), log.entries, (e) => `${e.time} ${e.event} ${e.path || ""}`, drawEvent);
+    return;
+  }
+  if (!found.files.length && found.total && now.page) { // the last page has gone
+    history.replaceState(null, "", filesLink({ ...now, page: Math.ceil(found.total / PAGE) - 1 }));
+    return refreshFiles();
+  }
+  drawList($("files"), found.files, (f) => f.path, drawFile);
+  const first = now.page * PAGE + 1;
+  $("shown").textContent = found.total > PAGE
+    ? `Showing ${first} to ${first + found.files.length - 1} of ${found.total}`
+    : found.total ? plural(found.total, "file") : now.q ? "No files match this search." : "No files here.";
+  $("pager").hidden = found.total <= PAGE;
+  $("previous").disabled = !now.page;
+  $("next").disabled = (now.page + 1) * PAGE >= found.total;
 }
 
 function statusText(state) {
@@ -166,6 +303,7 @@ function drawIngestion(state) {
   $("lens").setAttribute("aria-label", `Ingestion ${Math.round(done * 100)}% complete`);
   const text = statusText(state);
   if ($("status").textContent !== text) $("status").textContent = text;
+  $("library-status").textContent = text;
   $("rescan").disabled = state.rescan_requested;
   $("rescan").textContent = state.rescan_requested ? "Re-scan requested" : "Re-scan folders";
   const problems = [];
@@ -174,11 +312,22 @@ function drawIngestion(state) {
   $("problem").textContent = problems.join(" ");
   $("problem").hidden = !problems.length;
   const { ingested, duplicate, failed } = state.files;
-  $("counts").textContent = `${ingested} ingested, ${plural(duplicate, "duplicate")}, ${failed} failed`;
+  const counts = [`${ingested} ingested, ${plural(duplicate, "duplicate")}, `];
+  if (failed) {
+    const link = element("a", "bad", `${failed} failed`);
+    link.href = filesLink({ status: "failed" });
+    counts.push(link);
+  } else counts.push("0 failed");
+  const line = element("p");
+  line.append(...counts);
+  if ($("counts").innerHTML !== line.innerHTML) $("counts").replaceChildren(...line.childNodes);
+  const all = ingested + duplicate + failed;
+  $("all-files").textContent = `Search all ${plural(all, "file")}`;
+  $("all-files").hidden = !all;
 }
 
 function drawAbout() {
-  document.title = about.name;
+  $("back").textContent = `Back to ${about.name}`;
   $("name").textContent = about.name;
   $("description").textContent = about.description;
   const facts = [];
@@ -194,9 +343,15 @@ async function refresh() {
   if (JSON.stringify(latest) !== JSON.stringify(about)) {
     about = latest;
     drawAbout();
+    showView();
   }
-  const [state, log, asked] = await Promise.all([
-    api("/api/ingest"), api("/api/ingest/log?limit=200"), api("/api/questions"),
+  if (view().files) {
+    const [state] = await Promise.all([api("/api/ingest"), refreshFiles()]);
+    drawIngestion(state);
+    return;
+  }
+  const [state, recent, asked] = await Promise.all([
+    api("/api/ingest"), api("/api/files?status=ingested&limit=10"), api("/api/questions"),
   ]);
   drawIngestion(state);
   const questions = asked.questions.map((q) => ({ ...q, held: q.status === "queued" && state.questions_held }));
@@ -205,8 +360,8 @@ async function refresh() {
   const count = (status) => questions.filter((q) => q.status === status).length;
   $("load").textContent = `${count("running")} of ${about.concurrent_questions} being answered, `
     + `${count("queued")} waiting (room for ${about.queue_size})`;
-  drawList($("files"), log.entries, (e) => `${e.time} ${e.event} ${e.path || ""}`, drawFile);
-  $("no-files").hidden = log.entries.length > 0;
+  drawList($("recent"), recent.files, (f) => f.path, drawRecent);
+  $("no-files").hidden = recent.files.length > 0;
 }
 
 let timer;
@@ -250,5 +405,21 @@ $("rescan").addEventListener("click", async () => {
   }
   poll();
 });
+addEventListener("hashchange", () => { showView(true); if ($("sign-in").hidden) poll(); });
+let typing;
+$("search").addEventListener("input", () => {
+  clearTimeout(typing);
+  typing = setTimeout(() => {
+    history.replaceState(null, "", filesLink({ ...view(), q: $("search").value.trim(), page: 0 }));
+    poll();
+  }, 200);
+});
+$("sort").addEventListener("change", () => {
+  history.replaceState(null, "", filesLink({ ...view(), sort: $("sort").value, page: 0 }));
+  poll();
+});
+for (const [id, by] of [["previous", -1], ["next", 1]]) {
+  $(id).addEventListener("click", () => { location.hash = filesLink({ ...view(), page: view().page + by }); });
+}
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("sign-in").hidden) poll(); });
 poll();

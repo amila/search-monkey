@@ -17,7 +17,7 @@
   </form>
 
   <div id="agent" hidden>
-    <header>
+    <header id="overview-header">
       <div class="lens" id="lens" role="img" aria-label="Ingestion progress">
         <img src="/static/monkey.png" alt="" width="132" height="132">
       </div>
@@ -33,7 +33,7 @@
     <p id="offline" class="alert" role="alert" hidden>The agent is not responding. Start it again with search-monkey serve; this page will reconnect.</p>
     <p id="problem" class="alert" role="alert" hidden></p>
 
-    <main>
+    <main id="overview">
       <section aria-labelledby="questions-title">
         <h2 id="questions-title">Questions</h2>
         <p id="load" class="note"></p>
@@ -41,11 +41,43 @@
         <p id="no-questions" class="empty" hidden>No questions yet. Send one to the REST or MCP address above and it shows up here.</p>
       </section>
       <section aria-labelledby="files-title">
-        <h2 id="files-title">Files</h2>
+        <h2 id="files-title">Recently ingested</h2>
         <p id="counts" class="note"></p>
-        <ol id="files"></ol>
+        <a id="all-files" class="button" href="#files" hidden></a>
+        <ol id="recent"></ol>
         <p id="no-files" class="empty" hidden>Nothing ingested yet. Put documents in one of the folders above, then re-scan.</p>
       </section>
+    </main>
+
+    <main id="library" hidden>
+      <a id="back" href="#">Back to the agent</a>
+      <div class="library-top">
+        <h1 id="library-title" tabindex="-1">Files</h1>
+        <p id="library-status" class="note"></p>
+      </div>
+      <nav id="tabs" aria-label="Which files to show"></nav>
+      <div id="browser">
+        <div class="tools">
+          <label class="search">Search files
+            <input id="search" type="search" autocomplete="off" spellcheck="false" placeholder="Name, title, type, date or summary">
+          </label>
+          <label>Sort by
+            <select id="sort">
+              <option value="newest">Newest first</option>
+              <option value="name">Name</option>
+              <option value="pages">Most pages</option>
+              <option value="size">Largest</option>
+            </select>
+          </label>
+        </div>
+        <p id="shown" class="note" aria-live="polite"></p>
+        <ol id="files"></ol>
+        <div id="pager" hidden>
+          <button id="previous" type="button">Previous</button>
+          <button id="next" type="button">Next</button>
+        </div>
+      </div>
+      <ol id="activity" hidden></ol>
     </main>
   </div>
   <script src="/static/app.js"></script>

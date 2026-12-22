@@ -10,6 +10,7 @@ pages, searches again if needed, then answers. There are no embeddings, no vecto
 and no agent framework.
 
 How it works, and how well: [docs/METHODOLOGY.md](docs/METHODOLOGY.md).
+Running it as a REST and MCP service: [docs/AGENTS.md](docs/AGENTS.md).
 
 ## Setup
 
@@ -89,7 +90,8 @@ Put your files in `pdfs/` (the folder keeps that name whatever the format), then
 
 An agent is one YAML file: its document folders, meta prompt, model and the folder for its
 index. Copy [examples/agent.yaml](examples/agent.yaml) anywhere. Relative paths start from
-the file, and keys can go in a `.env` beside it. `ingest`, `ask`, `search` and `docs` take it:
+the file, and keys can go in a `.env` beside it. [docs/AGENTS.md](docs/AGENTS.md) explains every
+setting. `ingest`, `ask`, `search` and `docs` take it:
 
 ```bash
 .venv/bin/search-monkey ingest --agent path/to/agent.yaml
@@ -121,14 +123,15 @@ local Ollama, questions wait while files are converted, because the model and th
 may not fit in memory together; `pause_questions` changes that.
 
 **The web page** at the printed address shows the questions being handled with each search and
-page read, ingestion progress, and the log of ingested, duplicate and failed files. The logs
-themselves are in `logs/` in the `ingested` folder.
+page read, ingestion progress and the last ten files ingested. Its Files view searches all of them,
+including duplicates and failures, and has the ingestion log. The logs themselves are in `logs/` in the `ingested` folder.
 
 | Address | What it does |
 |---|---|
 | `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. With `?wait=false` it returns an id at once. |
 | `GET /api/questions`, `/api/questions/{id}` | The latest questions, with their status and tool calls. |
 | `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
+| `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
 | `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |
 

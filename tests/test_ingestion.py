@@ -8,6 +8,7 @@ import urllib.request
 import pytest
 
 from search_monkey import store
+from search_monkey.ingest import ingest
 from search_monkey.llm import OllamaLLM, Reply
 from search_monkey.server import locks
 from search_monkey.server.agent_config import load_agent
@@ -159,3 +160,47 @@ def test_pausing_waits_for_the_running_question(ingestion):
 
 def test_unloading_an_absent_ollama_is_harmless():
     OllamaLLM("m", "http://127.0.0.1:9", 4096).unload()
+
+
+def test_files_are_searched_filtered_and_paged(tmp_path, model):  # noqa: F811
+    path = make_agent(tmp_path, model)
+    settings = load_agent(path).settings
+    conn = store.connect(settings.db_path)
+    for number in range(12):
+        name = f"docs/Report_{number:02}.md"
+        (tmp_path / name).write_text(f"Report {number}")
+    (tmp_path / "docs" / "Copy.md").write_text(LEAVE)
+    ingest(conn, settings, lambda file: [file.read_text()])
+    store.record_file(conn, "docs/Report_00.md", "0", 1, 1, "failed", error="broken")
+    store.delete_document(conn, "docs/Report_00.md")
+    title = store.Document("docs/Report_03.md", "", "Depot hours", "note", "2024", "Opening 100% of days")
+    store.set_catalogue(conn, title)
+
+    def find(query):
+        rows, counts = store.find_files(conn, **query)
+        return [row["path"].removeprefix("docs/") for row in rows], counts
+
+    assert find({"text": "opening DEPOT"})[0] == ["Report_03.md"]
+    assert find({"text": "100%"})[0] == ["Report_03.md"]
+    assert find({"text": "%"})[0] == ["Report_03.md"]  # not a wildcard
+    assert find({"text": "report_1", "order": "name"})[0] == ["Report_10.md", "Report_11.md"]
+    assert find({"text": "\\"})[0] == []
+    failed, counts = find({"text": "report", "status": "failed"})
+    assert failed == ["Report_00.md"] and counts == {"ingested": 11, "failed": 1}
+    # Copy.md, leave.md and Report_00 to Report_11
+    assert find({"order": "name", "limit": 2, "offset": 12})[0] == ["Report_10.md", "Report_11.md"]
+    conn.close()
+
+
+def test_files_api(tmp_path, model, serve):  # noqa: F811
+    path = make_agent(tmp_path, model, "server: {auth_token: letmein}\n")
+    _, url = serve(path)
+    token = {"Authorization": "Bearer letmein"}
+    assert call(url + "/api/files")[0] == 401
+    status, found = call(url + "/api/files?q=leave&status=ingested&limit=1", headers=token)
+    assert status == 200 and found["total"] == 1 and found["counts"] == {"ingested": 1}
+    assert found["files"][0]["path"] == "docs/leave.md" and found["files"][0]["page_count"] == 1
+    assert call(url + "/api/files?q=nothing", headers=token)[1]["files"] == []
+    assert call(url + "/api/files?limit=x&offset=-1", headers=token)[0] == 200
+    assert call(url + "/api/files?sort=path;drop", headers=token)[0] == 400
+    assert call(url + "/api/files?status=other", headers=token)[0] == 400

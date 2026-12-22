@@ -1,0 +1,198 @@
+# Setting up an agent
+
+An agent (a "search monkey") answers questions about folders of documents. One YAML file
+defines it, and `search-monkey serve` runs it as a REST and MCP service with a web page.
+This guide covers setting one up and what each setting changes. For how ingestion and
+answering work inside, see [METHODOLOGY.md](METHODOLOGY.md).
+
+## Quick start
+
+1. Install search-monkey (see the [README](../README.md#setup)).
+2. Save this as `agent.yaml`, anywhere, and change the paths:
+
+   ```yaml
+   name: finance
+   description: Answers questions about company filings
+   meta_prompt: |
+     You are a financial analyst. Give figures with their units and fiscal year.
+   datasources:
+     - /path/to/your/documents
+   ingested: finance-data
+   llm:
+     provider: ollama
+     model: qwen3.5:9b-32k
+   server:
+     port: 8420
+   ```
+
+3. Start it:
+
+   ```bash
+   .venv/bin/search-monkey serve /path/to/agent.yaml
+   ```
+
+4. Open http://127.0.0.1:8420 to watch the files being ingested, then ask:
+
+   ```bash
+   curl -s http://127.0.0.1:8420/api/ask -H 'Content-Type: application/json' -d '{"question": "What was the FY2018 capital expenditure?"}'
+   ```
+
+The document count printed at startup is from before the first check of the folders, so it
+is 0 for a new agent. The web page has the current count, and
+its Files view lists every file with its status, summary and any error.
+
+Only `datasources` and `ingested` are required. The file is read once, at startup, so
+**restart the agent after changing it**. A key that is not listed below is an error.
+
+## What connects to what
+
+```mermaid
+flowchart LR
+  DS[datasources] --> I[ingestion]
+  IN["ingest: watch, ocr, summaries"] --> I
+  I --> F[("ingested folder:<br/>markdown, docs.db, logs")]
+  L["llm: provider, model, key"] -->|summaries| I
+  F --> Q[question loop]
+  L --> Q
+  MP[meta_prompt] --> Q
+  QS["questions: concurrent, queue_size"] --> Q
+  S["server: host, port, protocols, token, tls"] --> E[REST, MCP, web page]
+  ND[name, description] --> E
+  E --> Q
+```
+
+## Every setting
+
+### The agent
+
+| Setting | Default | What it connects to |
+|---|---|---|
+| `name` | the file's name | The web page's title, the MCP server name, and the wording of its tools. |
+| `description` | none | Shown on the web page and given to MCP clients in the `ask` tool's description. A client's model uses it to decide **when to ask this agent**, so say what the documents cover. |
+| `meta_prompt` | none | Added to the instructions the model gets with every question, after the built-in rules on searching, citing and saying "Not found", which still apply. It shapes tone, format and focus. Clients do not see it, and it is not used for summaries. |
+
+### `datasources`: where the documents are
+
+A list of one or more folders, searched with their subfolders. Each is a path, or a name and
+a path:
+
+```yaml
+datasources:
+  - ~/Documents/reports
+  - {name: contracts, path: /Volumes/shared/legal}
+```
+
+| Setting | Default | What it connects to |
+|---|---|---|
+| `path` | required | The folder that ingestion reads and the watcher checks. The agent never writes to it. Several agents may share it. |
+| `name` | the folder's name | The first part of each document's path in answers, logs and the catalogue: `contracts/2024/lease.pdf`. Names must differ within an agent. Renaming one renames its documents without converting them again. |
+
+Removing a folder from the list removes its documents from the index. A listed folder that
+cannot be found, such as an unplugged drive, keeps its documents, and the web page says so.
+
+### `ingested`: the agent's own folder
+
+| Setting | Default | What it connects to |
+|---|---|---|
+| `ingested` | required | Everything the agent produces. Created if missing. Give each agent its own; it cannot be inside a datasource, or contain one. |
+
+```
+finance-data/
+  markdown/     converted text, one folder per document
+  docs.db       the SQLite index that questions are answered from
+  logs/         questions.jsonl, ingest.jsonl, worker.log
+  server.json   the agent's address, while it is running
+  lock          stops a second process from using the folder
+```
+
+Point this at the folder that **contains** `markdown/`, not at `markdown/` itself. To reuse
+files converted earlier, copy their `markdown/` folder here before the first start.
+
+### `llm`: the model
+
+The same model answers the questions and writes the summaries.
+
+| Setting | Default | What it connects to |
+|---|---|---|
+| `provider` | `ollama` | `ollama`, `gemini`, `openai` (OpenAI or any server with the same API) or `anthropic`. With a hosted provider, questions and page text are sent to it. |
+| `model` | `qwen3.5:9b-32k` (Ollama), `gemini-3.8-flash` (Gemini), `claude-opus-5-6` (Anthropic) | Required for `openai`. It must support tool calling. |
+| `api_key_env` | `GEMINI_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | The **name** of the variable that holds the key. |
+| `api_key` | none | The key itself. Prefer `api_key_env`, which keeps it out of this file. |
+| `base_url` | the provider's own address | Another server: `http://gpu.lan:11434` for Ollama, or an address ending in `/v1` for `openai`. Not used for Gemini. An address on this machine also changes the default of `questions.concurrent`. |
+| `context_tokens` | 32768 (Ollama), 200000 (Gemini, Anthropic), 128000 (OpenAI) | How much conversation the model is given before the oldest search results are dropped. For Ollama it is also the context size the model is loaded with, so more takes more memory. |
+| `requests_per_minute` | 14 (Gemini), no limit (others) | Spaces out calls to stay under a quota. It is shared by all questions and summaries, and each question takes several calls. 0 means no limit. Not used for Ollama. |
+| `think` | `false` | Turns on the model's thinking mode. Ollama only. |
+
+Variables are looked up in a `.env` file **in the same folder as the YAML file**, then in the
+environment, which takes priority. Changing the model keeps the existing summaries.
+
+### `server`: how others reach it
+
+| Setting | Default | What it connects to |
+|---|---|---|
+| `host` | `127.0.0.1` | The address to listen on. The default accepts this machine only. `0.0.0.0` accepts the network, and needs a token. |
+| `port` | a random free port from 8001 | Set it when clients need a fixed address. A fixed port that is in use is an error. A random one moves up until it finds a free port, and `server.json` holds the result. |
+| `protocols` | `[mcp, rest]` | Which of `/mcp` and `/api/ask` exist. The web page is there either way. |
+| `auth_token_env`, `auth_token` | none | The access token, by variable name or directly. Once set, every REST and MCP request must send `Authorization: Bearer <token>`. The web page itself opens without it, then asks for it before showing anything. `/health` never needs it. |
+| `tls.cert`, `tls.key` | none | Certificate and key files. Together they switch every address to HTTPS. Without them, a token sent over a network is not encrypted. |
+
+### `questions`: how much at once
+
+| Setting | Default | What it connects to |
+|---|---|---|
+| `concurrent` | 4, or 1 for a model on this machine | How many questions are answered at the same time. Each makes its own model calls, so `requests_per_minute` or a local GPU may be the real limit. |
+| `queue_size` | 50 | How many more may wait. Beyond that, REST returns status 429 and MCP an error. 0 means nothing waits. |
+
+### `ingest`: how files are processed
+
+| Setting | Default | What it connects to |
+|---|---|---|
+| `watch_minutes` | 5 | How often the `datasources` are checked for new, changed and deleted files. 0 leaves only startup and the Re-scan button. |
+| `ocr` | `false` | Reads text from scanned pages, and is slower. It applies to files converted from then on, not to those already converted (see below). |
+| `summaries` | `true` | One `llm` call per new document, for its title, type, date and summary. These go in the catalogue that helps the model pick a document. |
+| `pause_questions` | `true` for Ollama on this machine, otherwise `false` | Holds new questions and unloads the Ollama model while files are converted, because the two may not fit in memory together. |
+
+## Common tasks
+
+**Convert everything again**, for example after turning on `ocr`. Stop the agent first:
+
+```bash
+.venv/bin/search-monkey ingest --agent /path/to/agent.yaml --force
+```
+
+**Rebuild the index.** Stop the agent, delete `docs.db` and any `docs.db-wal` and
+`docs.db-shm` from the `ingested` folder, and start it. It refills from `markdown/`.
+
+**Use it from an MCP client**, such as Claude Code:
+
+```bash
+claude mcp add --transport http finance http://127.0.0.1:8420/mcp
+```
+
+**Share it on a network.** Put `MONKEY_TOKEN=a-long-random-value` in the `.env`, then:
+
+```yaml
+server:
+  host: 0.0.0.0
+  port: 8420
+  auth_token_env: MONKEY_TOKEN
+  tls: {cert: cert.pem, key: key.pem}
+```
+
+**Run several agents.** Give each its own YAML file, `ingested` folder and, if set, `port`.
+They take turns converting files, and the web page says when one is waiting.
+
+**Try it without the service.** `ask`, `search` and `docs` also take `--agent agent.yaml`.
+
+## If something is wrong
+
+| What you see | Why, and what to do |
+|---|---|
+| "Another process is using ..." | The agent is already running, or an `ingest --agent` is. |
+| "No API key for ..." or "GEMINI_API_KEY is empty" | The `.env` is not beside the YAML file, or the variable has another name. |
+| "ingested ... and a datasource ... must not contain each other" | Move `ingested` outside the document folder. |
+| "No documents are indexed yet" (status 503) | The first files are still being converted. Watch the web page. |
+| Questions stay on "Waiting for files to be converted" | `pause_questions` is on and conversion is running. |
+| A file is marked "Failed" | Fix or replace it and it is tried again, or press Re-scan. Converter details are in `logs/worker.log`. |
+| "Almost no text ... probably scans" | Turn on `ocr`, then convert everything again. |
+| Status 403 | The request came from another web site, or used a host name other than localhost while `host` is the default. |

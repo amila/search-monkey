@@ -1,5 +1,6 @@
 """SQLite schema and writes. All values are bound as parameters."""
 
+import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -161,6 +162,48 @@ def document_hashes(conn: sqlite3.Connection) -> dict[str, str]:
 
 def file_records(conn: sqlite3.Connection) -> dict[str, sqlite3.Row]:
     return {row["path"]: row for row in conn.execute("SELECT * FROM files ORDER BY path")}
+
+
+FILE_ORDERS = {
+    "newest": "coalesce(d.ingested_at, f.updated_at) DESC, d.doc_id DESC, f.path",
+    "name": "f.path COLLATE NOCASE",
+    "pages": "d.page_count DESC, f.path",
+    "size": "f.size DESC, f.path",
+}
+
+
+def find_files(
+    conn: sqlite3.Connection,
+    text: str = "",
+    status: str = "",
+    order: str = "newest",
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[sqlite3.Row], dict[str, int]]:
+    """One page of files, and how many match text by status.
+
+    Every word of text must appear in the path, title, type, date or summary.
+    """
+    words = [
+        "%" + re.sub(r"([\\\\%_])", r"\\\1", word) + "%" for word in text.split()
+    ]
+    source = "FROM files f LEFT JOIN documents d ON d.path = f.path WHERE 1"
+    source += (
+        " AND f.path || ' ' || coalesce(d.title, '') || ' ' || coalesce(d.doc_type, '')"
+        " || ' ' || coalesce(d.doc_date, '') || ' ' || coalesce(d.summary, '') LIKE ? ESCAPE '\\'"
+    ) * len(words)
+    counts = {
+        row["status"]: row["n"]
+        for row in conn.execute(f"SELECT f.status, count(*) AS n {source} GROUP BY f.status", words)
+    }
+    rows = conn.execute(
+        "SELECT f.path, f.status, f.size, f.sha256, f.duplicate_of, f.error, f.first_seen, "
+        "coalesce(d.ingested_at, f.updated_at) AS updated_at, d.doc_id, d.title, d.doc_type, "
+        f"d.doc_date, d.summary, d.page_count {source} AND (? = '' OR f.status = ?) "
+        f"ORDER BY {FILE_ORDERS[order]} LIMIT ? OFFSET ?",
+        (*words, status, status, limit, offset),
+    ).fetchall()
+    return rows, counts
 
 
 def record_file(
