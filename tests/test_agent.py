@@ -3,9 +3,9 @@ from dataclasses import replace
 
 import pytest
 
-from docqa import agent, store
-from docqa.ingest import ingest, load_from_markdown, summarise
-from docqa.llm import LLMError, Reply, ToolCall
+from search_monkey import agent, store
+from search_monkey.ingest import ingest, load_from_markdown, summarise
+from search_monkey.llm import LLMError, Reply, ToolCall
 
 
 class ScriptedLLM:
@@ -156,7 +156,7 @@ def test_old_tool_results_are_dropped_to_fit_context():
 
 
 def test_long_reads_only_count_the_pages_returned(setup):
-    from docqa import tools
+    from search_monkey import tools
 
     conn, _ = setup
     store.replace_document(conn, store.Document("long.pdf", "2", "Long"), ["x" * 600] * 3)

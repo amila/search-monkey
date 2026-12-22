@@ -15,7 +15,7 @@ from .llm import LLM, GeminiLLM, LLMError, OllamaLLM
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="docqa", description="Question answering over PDFs")
+    parser = argparse.ArgumentParser(prog="search-monkey", description="Question answering over PDFs")
     commands = parser.add_subparsers(dest="command", required=True)
     ingest_parser = commands.add_parser("ingest", help="convert and index new or changed PDFs")
     ingest_parser.add_argument("--force", action="store_true", help="convert every PDF again")
@@ -76,7 +76,7 @@ def _llm(settings: Settings) -> LLM:
             raise LLMError("GEMINI_API_KEY is empty; add it to the .env file")
         return GeminiLLM(settings.model, settings.gemini_api_key, rpm=settings.gemini_rpm)
     if settings.provider != "ollama":
-        raise LLMError(f"Unknown DOCQA_PROVIDER: {settings.provider}")
+        raise LLMError(f"Unknown SEARCH_MONKEY_PROVIDER: {settings.provider}")
     return OllamaLLM(settings.model, settings.llm_url, settings.num_ctx, settings.think)
 
 
@@ -86,7 +86,7 @@ def _progress(message: str) -> None:
 
 def _ask(conn: sqlite3.Connection, settings: Settings, question: str) -> int:
     if not tools.list_docs(conn):
-        print("error: nothing is indexed yet; run docqa ingest", file=sys.stderr)
+        print("error: nothing is indexed yet; run search-monkey ingest", file=sys.stderr)
         return 2
     answer = agent.ask(conn, _llm(settings), question, settings)
     print(answer.text)
@@ -113,7 +113,7 @@ def _eval(conn: sqlite3.Connection, settings: Settings, args: argparse.Namespace
     if args.sample is not None:
         questions = evaluate.sample(questions, max(args.sample, 0))
     if not documents or not questions:
-        print("error: no questions can be run; check docqa docs and --ids", file=sys.stderr)
+        print("error: no questions can be run; check search-monkey docs and --ids", file=sys.stderr)
         return 2
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")

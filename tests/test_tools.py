@@ -1,7 +1,7 @@
 import pytest
 
-from docqa import store, tools
-from docqa.cli import main
+from search_monkey import store, tools
+from search_monkey.cli import main
 
 POLICY = [
     "Section 147(5) sets the travel allowance. Lodge form T4-A by March.",
@@ -142,7 +142,7 @@ def test_bad_calls_return_messages(library, name, args, message):
 
 
 def test_cli_search(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("DOCQA_HOME", str(tmp_path))
+    monkeypatch.setenv("SEARCH_MONKEY_HOME", str(tmp_path))
     conn = store.connect(str(tmp_path / "data" / "docs.db"))
     store.replace_document(conn, store.Document("policy.pdf", "1", "policy"), POLICY)
     conn.close()

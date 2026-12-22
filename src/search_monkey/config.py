@@ -1,4 +1,4 @@
-"""Paths and limits. Everything is relative to DOCQA_HOME (default: current directory)."""
+"""Paths and limits. Everything is relative to SEARCH_MONKEY_HOME (default: current directory)."""
 
 import os
 from dataclasses import dataclass, field
@@ -49,28 +49,28 @@ def read_env_file(path: Path) -> dict[str, str]:
 
 
 def load_settings() -> Settings:
-    """Read DOCQA_HOME/.env, then the environment, which takes priority."""
-    home = Path(os.environ.get("DOCQA_HOME", "."))
+    """Read SEARCH_MONKEY_HOME/.env, then the environment, which takes priority."""
+    home = Path(os.environ.get("SEARCH_MONKEY_HOME", "."))
     env = read_env_file(home / ".env") | dict(os.environ)
 
     def get(name: str, default):
         return env.get(name) or default
 
-    provider = get("DOCQA_PROVIDER", "ollama").lower()
+    provider = get("SEARCH_MONKEY_PROVIDER", "ollama").lower()
     model, num_ctx, max_read_chars = PROVIDERS.get(provider, PROVIDERS["ollama"])
     return Settings(
-        pdf_dir=Path(get("DOCQA_PDF_DIR", home / "pdfs")),
-        markdown_dir=Path(get("DOCQA_MARKDOWN_DIR", home / "data" / "markdown")),
-        db_path=get("DOCQA_DB", str(home / "data" / "docs.db")),
+        pdf_dir=Path(get("SEARCH_MONKEY_PDF_DIR", home / "pdfs")),
+        markdown_dir=Path(get("SEARCH_MONKEY_MARKDOWN_DIR", home / "data" / "markdown")),
+        db_path=get("SEARCH_MONKEY_DB", str(home / "data" / "docs.db")),
         log_path=home / "data" / "logs" / "questions.jsonl",
         data_dir=home / "data",
         questions_path=home / "eval" / "questions.jsonl",
         provider=provider,
-        model=get("DOCQA_MODEL", model),
+        model=get("SEARCH_MONKEY_MODEL", model),
         gemini_api_key=get("GEMINI_API_KEY", ""),
-        gemini_rpm=int(get("DOCQA_GEMINI_RPM", Settings.gemini_rpm)),
-        llm_url=get("DOCQA_LLM_URL", Settings.llm_url),
-        num_ctx=int(get("DOCQA_NUM_CTX", num_ctx)),
+        gemini_rpm=int(get("SEARCH_MONKEY_GEMINI_RPM", Settings.gemini_rpm)),
+        llm_url=get("SEARCH_MONKEY_LLM_URL", Settings.llm_url),
+        num_ctx=int(get("SEARCH_MONKEY_NUM_CTX", num_ctx)),
         max_read_chars=max_read_chars,
-        think=get("DOCQA_THINK", "") == "1",
+        think=get("SEARCH_MONKEY_THINK", "") == "1",
     )

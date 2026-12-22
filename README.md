@@ -1,4 +1,4 @@
-# docqa: PDF question answering without embeddings
+# search-monkey: PDF question answering without embeddings
 
 Ask a question in plain English about a folder of PDFs and get an answer with page
 citations. A language model searches a SQLite FTS5 keyword index, reads the promising
@@ -27,8 +27,8 @@ takes priority. `.env` is gitignored.
 **Local, with [Ollama](https://ollama.com)** (the default). No document text leaves your machine.
 
 ```bash
-DOCQA_PROVIDER=ollama
-DOCQA_MODEL=qwen3.5:9b-32k
+SEARCH_MONKEY_PROVIDER=ollama
+SEARCH_MONKEY_MODEL=qwen3.5:9b-32k
 ```
 
 The model must support tool calling. `qwen3.5:9b-32k` is a locally created 32k-context
@@ -38,8 +38,8 @@ variant of `qwen3.5:9b`; use whichever tag you have.
 may use them to improve its products.
 
 ```bash
-DOCQA_PROVIDER=gemini
-DOCQA_MODEL=gemini-3.5-flash-lite
+SEARCH_MONKEY_PROVIDER=gemini
+SEARCH_MONKEY_MODEL=gemini-3.5-flash-lite
 GEMINI_API_KEY=your-key
 ```
 
@@ -48,20 +48,20 @@ GEMINI_API_KEY=your-key
 Put PDFs in `pdfs/`, then:
 
 ```bash
-.venv/bin/docqa ingest
+.venv/bin/search-monkey ingest
 ```
 
 ```bash
-.venv/bin/docqa ask "What was 3M's FY2018 capital expenditure?"
+.venv/bin/search-monkey ask "What was 3M's FY2018 capital expenditure?"
 ```
 
 | Command | What it does |
 |---|---|
-| `docqa ingest` | Converts and indexes new or changed PDFs, and writes catalogue summaries. `--force` converts everything again, `--ocr` reads scanned pages (only in files being converted), `--no-summaries` skips the model. |
-| `docqa docs` | Lists indexed documents and their ids. |
-| `docqa search "query"` | Ranked pages for a keyword search. `--doc ID`, `--limit N`. |
-| `docqa ask "question"` | Answers with page citations. |
-| `docqa eval` | Runs and scores the test questions. `--sample N`, `--ids a,b`, `--name`, `--resume DIR`, `--no-mlflow`. |
+| `search-monkey ingest` | Converts and indexes new or changed PDFs, and writes catalogue summaries. `--force` converts everything again, `--ocr` reads scanned pages (only in files being converted), `--no-summaries` skips the model. |
+| `search-monkey docs` | Lists indexed documents and their ids. |
+| `search-monkey search "query"` | Ranked pages for a keyword search. `--doc ID`, `--limit N`. |
+| `search-monkey ask "question"` | Answers with page citations. |
+| `search-monkey eval` | Runs and scores the test questions. `--sample N`, `--ids a,b`, `--name`, `--resume DIR`, `--no-mlflow`. |
 
 To browse tracked experiments:
 
@@ -73,15 +73,15 @@ MLFLOW_DISABLE_TELEMETRY=true .venv/bin/mlflow ui --backend-store-uri sqlite:///
 
 | Variable | Default |
 |---|---|
-| `DOCQA_PROVIDER` | `ollama` |
-| `DOCQA_MODEL` | `qwen3.5:9b-32k` (Ollama), `gemini-3.8-flash` (Gemini) |
+| `SEARCH_MONKEY_PROVIDER` | `ollama` |
+| `SEARCH_MONKEY_MODEL` | `qwen3.5:9b-32k` (Ollama), `gemini-3.8-flash` (Gemini) |
 | `GEMINI_API_KEY` | none |
-| `DOCQA_GEMINI_RPM` | `14` requests a minute (0 turns pacing off) |
-| `DOCQA_LLM_URL` | `http://127.0.0.1:11434` |
-| `DOCQA_NUM_CTX` | `32768` (Ollama), `200000` (Gemini) |
-| `DOCQA_THINK` | off; `1` enables thinking on Ollama |
-| `DOCQA_PDF_DIR`, `DOCQA_MARKDOWN_DIR`, `DOCQA_DB` | `pdfs/`, `data/markdown/`, `data/docs.db` |
-| `DOCQA_HOME` | the current directory |
+| `SEARCH_MONKEY_GEMINI_RPM` | `14` requests a minute (0 turns pacing off) |
+| `SEARCH_MONKEY_LLM_URL` | `http://127.0.0.1:11434` |
+| `SEARCH_MONKEY_NUM_CTX` | `32768` (Ollama), `200000` (Gemini) |
+| `SEARCH_MONKEY_THINK` | off; `1` enables thinking on Ollama |
+| `SEARCH_MONKEY_PDF_DIR`, `SEARCH_MONKEY_MARKDOWN_DIR`, `SEARCH_MONKEY_DB` | `pdfs/`, `data/markdown/`, `data/docs.db` |
+| `SEARCH_MONKEY_HOME` | the current directory |
 
 ## The FinanceBench test set
 
@@ -126,7 +126,7 @@ and the Apache licence does not apply to it.
 ## Layout
 
 ```
-src/docqa/
+src/search_monkey/
   config.py     settings and .env
   extract.py    PDF to per-page markdown (Docling)
   store.py      SQLite schema and queries

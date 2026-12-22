@@ -4,8 +4,8 @@ import urllib.error
 
 import pytest
 
-from docqa import llm
-from docqa.config import load_settings
+from search_monkey import llm
+from search_monkey.config import load_settings
 
 
 def fake_server(monkeypatch, *replies):
@@ -80,19 +80,19 @@ def test_gemini_retries_then_reports_without_the_key(monkeypatch):
 
 
 def test_env_file_is_read_and_environment_wins(tmp_path, monkeypatch):
-    for name in ("DOCQA_PROVIDER", "DOCQA_MODEL", "GEMINI_API_KEY", "DOCQA_NUM_CTX"):
+    for name in ("SEARCH_MONKEY_PROVIDER", "SEARCH_MONKEY_MODEL", "GEMINI_API_KEY", "SEARCH_MONKEY_NUM_CTX"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("DOCQA_HOME", str(tmp_path))
+    monkeypatch.setenv("SEARCH_MONKEY_HOME", str(tmp_path))
     assert load_settings().provider == "ollama"
 
-    (tmp_path / ".env").write_text('# note\nDOCQA_PROVIDER=gemini\nGEMINI_API_KEY="k1"\nDOCQA_MODEL=\n')
+    (tmp_path / ".env").write_text('# note\nSEARCH_MONKEY_PROVIDER=gemini\nGEMINI_API_KEY="k1"\nSEARCH_MONKEY_MODEL=\n')
     settings = load_settings()
     assert (settings.provider, settings.model, settings.gemini_api_key) == (
         "gemini", "gemini-3.8-flash", "k1"
     )
     assert "k1" not in repr(settings)
 
-    monkeypatch.setenv("DOCQA_PROVIDER", "ollama")
+    monkeypatch.setenv("SEARCH_MONKEY_PROVIDER", "ollama")
     assert load_settings().model.startswith("qwen")
 
 

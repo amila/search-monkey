@@ -8,7 +8,7 @@ pytestmark = pytest.mark.slow
 
 @pytest.fixture(scope="module")
 def extract():
-    from docqa.extract import DoclingExtractor
+    from search_monkey.extract import DoclingExtractor
 
     return DoclingExtractor()
 

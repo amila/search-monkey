@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from docqa import store
-from docqa.ingest import format_report, ingest, load_from_markdown, markdown_folder
+from search_monkey import store
+from search_monkey.ingest import format_report, ingest, load_from_markdown, markdown_folder
 
 LONG = "This page holds enough ordinary text to count as a page with real content on it."
 

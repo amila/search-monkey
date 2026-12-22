@@ -76,7 +76,7 @@ server that runs out of context can otherwise drop instructions silently.
 
 ## Evaluation
 
-`docqa eval` scores three things separately:
+`search-monkey eval` scores three things separately:
 
 - **Page found:** an expected page was read, from each expected document.
 - **Answer correct:** first a code check (if the expected answer is one number and it

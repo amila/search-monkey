@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from docqa import store
-from docqa.config import MEMORY_DB, Settings
+from search_monkey import store
+from search_monkey.config import MEMORY_DB, Settings
 
 
 @pytest.fixture

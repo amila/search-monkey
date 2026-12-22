@@ -3,9 +3,9 @@ from dataclasses import replace
 
 import pytest
 
-from docqa import evaluate, store
-from docqa.cli import main
-from docqa.llm import LLMError, Reply, ToolCall
+from search_monkey import evaluate, store
+from search_monkey.cli import main
+from search_monkey.llm import LLMError, Reply, ToolCall
 
 
 class ScriptedLLM:
@@ -113,7 +113,7 @@ def test_sample_is_repeatable_and_mixes_types():
 
 
 def test_cli_eval_leaves_the_questions_file_alone(tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("DOCQA_HOME", str(tmp_path))
+    monkeypatch.setenv("SEARCH_MONKEY_HOME", str(tmp_path))
     conn = store.connect(str(tmp_path / "data" / "docs.db"))
     store.replace_document(conn, store.Document("a.pdf", "1", "A"), ["text"])
     conn.close()
@@ -122,7 +122,7 @@ def test_cli_eval_leaves_the_questions_file_alone(tmp_path, monkeypatch, capsys)
     original = json.dumps(question("q1", "Not found in the documents.", [])) + "\n"
     path.write_text(original)
     replies = [Reply("", [ToolCall("search", {"query": "zzz"})]), say("Not found.")]
-    monkeypatch.setattr("docqa.cli._llm", lambda settings: ScriptedLLM(*replies))
+    monkeypatch.setattr("search_monkey.cli._llm", lambda settings: ScriptedLLM(*replies))
 
     assert main(["eval", "--no-mlflow"]) == 0
     assert "correct refusals  100% of 1" in capsys.readouterr().out

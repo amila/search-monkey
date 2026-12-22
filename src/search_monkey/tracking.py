@@ -7,7 +7,7 @@ from pathlib import Path
 from . import agent, tools
 from .config import Settings
 
-EXPERIMENT = "docqa"
+EXPERIMENT = "search-monkey"
 
 
 def _digest(*texts: str) -> str:
