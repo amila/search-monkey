@@ -23,6 +23,29 @@ flowchart LR
   end
 ```
 
+## Why SQLite FTS5 and not just grep
+
+The text is already on disk as one markdown file per page, so the model could be given
+nothing but grep. We index it mainly to get **ranking**.
+
+- **Best pages first.** Grep says which lines match, not which page is worth reading. Over
+  many long filings (the evaluation corpus is 12,013 pages), a common phrase matches far
+  too often. FTS5 orders pages by BM25, which favours rarer words and denser matches. This
+  matters because each question has at most 15 tool calls and every page read takes context.
+- **Word forms.** Porter stemming lets `purchases` find `purchase`.
+- **A page as the unit.** One row per page is what gets ranked, read and cited, and each
+  result comes with a snippet.
+- **Little extra to run.** SQLite is a library inside Python, not a server. The index is one
+  file that can be rebuilt from the markdown, and a changed document is replaced in one
+  transaction.
+
+Grep is still one of the model's tools, for exact strings and patterns such as `147(5)` or
+`T4-A`, which the FTS5 tokenizer splits at punctuation. It is a Python regex scan over the
+page text in the same database, and returns hits in document and page order.
+
+This is the reasoning behind the design, not a measured result: we have not compared it
+with a grep-only setup.
+
 ## Ingest
 
 - **Extraction.** Docling converts each file to markdown, keeping tables. PDFs are split by
@@ -36,10 +59,54 @@ flowchart LR
 - **Change detection.** A file with an unchanged SHA-256 is skipped. A changed file is
   replaced in one transaction, and a deleted file is removed. A failed or partial
   conversion is reported and does not stop the run.
-- **Rebuildable.** `data/markdown/` is the durable copy. The database can be rebuilt from
+- **Rebuildable.** The markdown is the durable copy. The database can be rebuilt from
   it without converting again, or held in memory.
 - **Catalogue.** The model writes a title, type, date and short summary from each
   document's opening pages.
+
+### From file to index
+
+A question is answered from converted text, never by opening the original file. There are
+three layers:
+
+| Layer | Where (`.env` setup / agent) | Used for |
+|---|---|---|
+| Original files | `pdfs/` / the `datasources` | Finding new, changed and deleted files, and converting them. |
+| Markdown | `data/markdown/` / `markdown/` in the `ingested` folder | The durable copy of the text: a folder per document, a file per page, and a `meta.json` with the file's hash and catalogue entry. |
+| Index | `data/docs.db` / `docs.db` in the `ingested` folder | What `search`, `grep` and `read_pages` read. It holds the full text of every page. |
+
+The original files decide what is in the index, and the markdown supplies its text:
+
+```mermaid
+flowchart TD
+  A[file in a document folder] --> B{same content as a file<br/>already ingested?}
+  B -->|yes| C[recorded as a duplicate, not indexed]
+  B -->|no| D{markdown saved<br/>with the same hash?}
+  D -->|yes| E[text reused]
+  D -->|no| F[converted with Docling,<br/>markdown saved]
+  E --> G[(loaded into docs.db)]
+  F --> G
+  G --> H{has a summary?}
+  H -->|no| I[model writes the catalogue entry]
+```
+
+What follows from this:
+
+- Losing `docs.db` costs seconds. It refills from the markdown, titles and summaries included.
+- Markdown without its original file is not enough: the document counts as deleted, and its
+  index entry and markdown are removed. If a whole document folder is missing, such as an
+  unplugged drive, its documents are kept.
+- Markdown edited by hand is not picked up, because only the original files are checked.
+- A renamed, moved or copied file keeps its converted text, because it is matched by hash.
+
+**Duplicates.** The `files` table in the index records each file's hash, size, time and
+status (ingested, duplicate or failed). Content that is already ingested is not converted or
+indexed again, whatever its name or folder. If the original goes away, a copy takes its place.
+
+**Summaries.** After all files are converted, the model is called once for each document
+without a summary. It gets the first 4 pages, up to 10,000 characters, and returns the
+title, type, date and a summary of at most 30 words. The entry is kept until the file's
+content changes.
 
 ## The four tools
 
@@ -76,6 +143,29 @@ server that runs out of context can otherwise drop instructions silently.
 
 **Log.** Each question's tool calls, pages read, tokens and time are appended to
 `data/logs/questions.jsonl`.
+
+## Running as a service
+
+`search-monkey serve` runs one agent from a YAML file. [AGENTS.md](AGENTS.md) explains the
+settings; this is how it works.
+
+- **Ingestion** runs at startup, on request, and when a regular check finds a difference
+  between the folders and the `files` table. The check compares sizes and times, and only
+  files that differ are hashed. A failed file is left until it changes or a re-scan is asked for.
+- **Conversion runs in its own process**, so a crash in it does not stop the agent and its
+  memory is freed afterwards. One process at a time converts on a machine, however many
+  agents there are.
+- **With a local Ollama model**, running questions are finished, new ones are held and the
+  model is unloaded before converting, because both may not fit in memory.
+- **Each question reads a snapshot of the index**, so ingestion can replace documents
+  meanwhile without changing what an answer cites.
+- **The meta prompt** is added after the built-in instructions, which still apply. The
+  citation check is the same for every agent.
+- **Questions queue** once the set number are being answered, and are refused once the queue
+  is full.
+
+The evaluation below used the command line, not the service. The optional keyword expansion
+(`SEARCH_MONKEY_KEYWORDS`) is not available to agents.
 
 ## Evaluation
 
