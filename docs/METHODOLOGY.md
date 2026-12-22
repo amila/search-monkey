@@ -7,21 +7,7 @@ the chunks closest to the question. This project instead lets the model do what 
 with a search box would do: look up words, open pages, try other words, and read on. The
 index is a plain keyword index, so it is small, rebuildable and easy to inspect.
 
-```mermaid
-flowchart LR
-  subgraph Ingest ["Ingest: once, then only changed files"]
-    A[documents] -->|Docling| B[markdown, one file per page]
-    B --> C[(SQLite FTS5<br/>one row per page)]
-    B -->|model| D[catalogue entry per document]
-    D --> C
-  end
-  subgraph Ask ["Ask: every question"]
-    E[question + catalogue] <--> F[model]
-    F <-->|search, grep, read_pages| C
-    F --> G[answer with citations]
-    G --> H[citation check]
-  end
-```
+![How a question is answered: the AI chooses a keyword search (FTS5 finds pages, BM25 ranks them) or grep (exact text), reads pages, looks again if needed, then answers with page numbers](how-it-answers.svg)
 
 ## Why SQLite FTS5 and not just grep
 
