@@ -17,11 +17,11 @@ Needs Python 3.11 or later (tested on 3.13) with an SQLite build that has FTS5.
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[dev,track]'
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
-`dev` adds pytest, and `track` adds MLflow. Docling downloads its own models the first
-time it converts a PDF.
+This installs the project in editable mode, with pytest, MLflow and the library versions
+it was built with. Docling downloads its own models the first time it converts a PDF.
 
 ## Choose a model
 
