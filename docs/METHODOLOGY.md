@@ -91,26 +91,54 @@ It also records false refusals, flagged citations, tool calls, tokens, seconds a
 for each failure. Each run is saved under `data/eval/` and logged to a local MLflow store
 with fingerprints of the prompt, code, questions and documents. MLflow telemetry is off.
 
-## Results so far
+## Results
 
-Early figures, on the same 27 questions, with about 34 of the 84 filings converted.
-**Do not read them as the system's accuracy.**
+### Full baseline: local `qwen3.5:9b-32k`, all 84 filings (12,013 pages)
+
+All 164 questions, run on a 16 GB Apple M1 Pro.
+
+| | Automatic score (Qwen grading itself) | Hand review |
+|---|---|---|
+| Correct, 156 questions with an answer | 107 (69%) | **112 (72%)**, or 119 (76%) with borderline ones |
+| Correct refusals, 8 no-answer questions | 6 | **8** |
+| Correct, all 164 | 113 (69%) | 120 (73%) |
+
+- **Page found:** 89 of 156 (57%). Many answers were right from a different page than the
+  annotated one, so this understates retrieval.
+- **Per question, on average:** 126 seconds, 5.5 tool calls, about 67,000 tokens.
+- **Citations flagged:** 15% of answers.
+- **Cross-document questions** were weakest: 1 of 6 clearly correct.
+
+The 37 wrong answers by cause:
+
+| Cause | Questions |
+|---|---|
+| Right filing, expected page not read | 16 |
+| Expected filing not read | 11 |
+| Read the right page, still wrong | 10 |
+
+About half of the 37 were the model saying it could not find or calculate something.
+
+The hand review is by an AI coding assistant, and no person has verified it. "Borderline"
+means the main conclusion is right but a detail is missing or wrong.
+
+Targets set at the start were 90% page found and 85% answer correct. Neither is met.
+
+### Earlier comparison with Gemini, partial index
+
+The same 27 questions, with about 34 of the 84 filings converted. Do not compare these
+with the full baseline.
 
 | | Local `qwen3.5:9b-32k` | `gemini-3.5-flash-lite` |
 |---|---|---|
-| Correct, 23 questions with an answer | 16 (70%) | 20 (87%) |
+| Correct, 23 questions with an answer (hand review) | 16 (70%) | 20 (87%) |
 | Correct refusals, 4 questions | 4 | 4 |
 | Page found | 10 of 23 (43%) | 19 of 23 (83%) |
 | Average seconds per question | 80 | 27 |
-| Typical (median) tokens per question | about 20,000 | about 19,000 |
 
-"Correct" is a hand check of each answer by an AI coding assistant, not the automatic score,
-and no person has verified it. The comparison is not model against model only: the Gemini
-run also had a much larger context, larger reads, and the fix that returns 10 pages instead
-of refusing a longer range. Figures are first attempts. A baseline on all the filings has
-not been run.
-
-Targets set at the start: 90% page found and 85% answer correct.
+This is not model against model only: the Gemini run also had a much larger context, larger
+reads, and the fix that returns 10 pages instead of refusing a longer range. Figures are
+first attempts.
 
 ## What has gone wrong, and why
 
@@ -123,8 +151,12 @@ Targets set at the start: 90% page found and 85% answer correct.
 - **Declining to calculate** a ratio because the filing does not name it.
 - **The judge.** It can pass an answer whose conclusion is right and supporting detail is
   wrong, because it grades the conclusion.
-- **The test data.** For FinanceBench question `financebench_id_00585` (Boeing's effective
-  tax rate) the expected answer has the opposite signs to the filing. It is left unchanged.
+- **The judge, too strict.** It also failed correct answers, for example over rounding or
+  over a refusal that did not open with "Not found".
+- **The test data.** For `financebench_id_00585` (Boeing's effective tax rate) the expected
+  answer has the opposite signs to the filing, and one Pfizer question expects a spin-off
+  that finished in 2020. Some questions name no company, which cannot be answered fairly
+  across 84 filings. The questions are left unchanged.
 
 ## Known limitations
 
