@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo/logo.png" width="220" alt="A cartoon monkey at a typewriter, checking the page with a magnifying glass">
+</p>
+
 # search-monkey: question answering over documents without embeddings
 
 Ask a question in plain English about a folder of documents and get an answer with page
