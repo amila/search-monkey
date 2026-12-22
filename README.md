@@ -1,6 +1,6 @@
-# search-monkey: PDF question answering without embeddings
+# search-monkey: question answering over documents without embeddings
 
-Ask a question in plain English about a folder of PDFs and get an answer with page
+Ask a question in plain English about a folder of documents and get an answer with page
 citations. A language model searches a SQLite FTS5 keyword index, reads the promising
 pages, searches again if needed, then answers. There are no embeddings, no vector database
 and no agent framework.
@@ -45,7 +45,7 @@ GEMINI_API_KEY=your-key
 
 ## Use
 
-Put PDFs in `pdfs/`, then:
+Put your files in `pdfs/` (the folder keeps that name whatever the format), then:
 
 ```bash
 .venv/bin/search-monkey ingest
@@ -57,7 +57,7 @@ Put PDFs in `pdfs/`, then:
 
 | Command | What it does |
 |---|---|
-| `search-monkey ingest` | Converts and indexes new or changed PDFs, and writes catalogue summaries. `--force` converts everything again, `--ocr` reads scanned pages (only in files being converted), `--no-summaries` skips the model. |
+| `search-monkey ingest` | Converts and indexes new or changed files, and writes catalogue summaries. `--force` converts everything again, `--ocr` reads scanned pages (only in files being converted), `--no-summaries` skips the model. |
 | `search-monkey docs` | Lists indexed documents and their ids. |
 | `search-monkey search "query"` | Ranked pages for a keyword search. `--doc ID`, `--limit N`. |
 | `search-monkey ask "question"` | Answers with page citations. |
@@ -68,6 +68,19 @@ To browse tracked experiments:
 ```bash
 MLFLOW_DISABLE_TELEMETRY=true .venv/bin/mlflow ui --backend-store-uri sqlite:///data/mlflow.db --port 5001
 ```
+
+## File formats
+
+| Format | What a citation's "p. N" means |
+|---|---|
+| PDF | page N of the file |
+| PowerPoint (`.pptx`) | slide N |
+| Excel (`.xlsx`) | part N of the workbook; each sheet starts a new part and is labelled with its name |
+| Word, HTML, Markdown, CSV (`.docx`, `.html`, `.htm`, `.md`, `.csv`) | part N, about 3,000 characters, broken at headings where possible |
+
+The last two groups have no printed pages, so open the converted text in
+`data/markdown/` to find a cited part. Older `.doc`, `.xls` and `.ppt` files and images
+are ignored.
 
 ## Settings
 
@@ -128,7 +141,8 @@ and the Apache licence does not apply to it.
 ```
 src/search_monkey/
   config.py     settings and .env
-  extract.py    PDF to per-page markdown (Docling)
+  extract.py    documents to per-page markdown (Docling)
+  sections.py   splits formats that have no pages
   store.py      SQLite schema and queries
   ingest.py     change detection, extraction, catalogue
   tools.py      list_docs, search, grep, read_pages

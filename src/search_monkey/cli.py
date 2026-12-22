@@ -15,10 +15,10 @@ from .llm import LLM, GeminiLLM, LLMError, OllamaLLM
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="search-monkey", description="Question answering over PDFs")
+    parser = argparse.ArgumentParser(prog="search-monkey", description="Question answering over documents")
     commands = parser.add_subparsers(dest="command", required=True)
-    ingest_parser = commands.add_parser("ingest", help="convert and index new or changed PDFs")
-    ingest_parser.add_argument("--force", action="store_true", help="convert every PDF again")
+    ingest_parser = commands.add_parser("ingest", help="convert and index new or changed files")
+    ingest_parser.add_argument("--force", action="store_true", help="convert every file again")
     ingest_parser.add_argument("--ocr", action="store_true", help="run OCR on scanned pages")
     ingest_parser.add_argument(
         "--no-summaries", action="store_true", help="skip the catalogue entries"

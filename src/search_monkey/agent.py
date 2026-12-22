@@ -13,7 +13,7 @@ from .config import Settings
 from .llm import LLM, LLMError, Reply
 
 SYSTEM_PROMPT = """\
-You answer questions about a set of PDF documents. You can only see them through the tools.
+You answer questions about a set of documents. You can only see them through the tools.
 
 How to work:
 - Pick the likely document from the catalogue, then use search (with its doc_id) to find pages.

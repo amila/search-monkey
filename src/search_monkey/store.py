@@ -36,7 +36,7 @@ class FTS5Missing(RuntimeError):
 
 @dataclass(frozen=True)
 class Document:
-    path: str  # relative to the PDF folder
+    path: str  # relative to the document folder
     sha256: str
     title: str
     doc_type: str | None = None

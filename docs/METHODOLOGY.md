@@ -10,7 +10,7 @@ index is a plain keyword index, so it is small, rebuildable and easy to inspect.
 ```mermaid
 flowchart LR
   subgraph Ingest ["Ingest: once, then only changed files"]
-    A[pdfs/*.pdf] -->|Docling| B[markdown, one file per page]
+    A[documents] -->|Docling| B[markdown, one file per page]
     B --> C[(SQLite FTS5<br/>one row per page)]
     B -->|model| D[catalogue entry per document]
     D --> C
@@ -25,7 +25,10 @@ flowchart LR
 
 ## Ingest
 
-- **Extraction.** Docling converts each PDF to markdown page by page, keeping tables. Text
+- **Extraction.** Docling converts each file to markdown, keeping tables. PDFs are split by
+  page and slide decks by slide. Word, HTML, Markdown, CSV and spreadsheets have no pages, so
+  they are cut into parts of about 3,000 characters, which is what their citations refer to.
+  Only PDFs have been evaluated. Text
   is not HTML-escaped, so `R&D` stays searchable. OCR is off by default, and pages with
   almost no text are reported as probable scans.
 - **One row per page.** A page is what gets ranked, read and cited. Page numbers are

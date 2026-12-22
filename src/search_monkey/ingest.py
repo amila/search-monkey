@@ -1,7 +1,7 @@
 """Change detection, extraction and indexing.
 
 data/markdown/ is the durable copy of the converted text, one folder per document.
-The database can always be rebuilt from it without converting the PDFs again.
+The database can always be rebuilt from it without converting the files again.
 """
 
 import hashlib
@@ -20,6 +20,7 @@ from .llm import LLM, LLMError
 Extractor = Callable[[Path], list[str]]
 
 META_FILE = "meta.json"
+SUFFIXES = {".pdf", ".docx", ".pptx", ".xlsx", ".html", ".htm", ".md", ".csv"}
 
 
 @dataclass
@@ -42,12 +43,14 @@ def file_sha256(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def find_pdfs(pdf_dir: Path) -> dict[str, Path]:
-    """Map each PDF's path relative to pdf_dir to its full path."""
+def find_documents(pdf_dir: Path) -> dict[str, Path]:
+    """Map each supported file's path relative to pdf_dir to its full path."""
     return {
         path.relative_to(pdf_dir).as_posix(): path
         for path in sorted(pdf_dir.rglob("*"))
-        if path.is_file() and path.suffix.lower() == ".pdf" and not path.name.startswith(".")
+        if path.is_file()
+        and path.suffix.lower() in SUFFIXES
+        and not path.name.startswith((".", "~$"))  # hidden files and Office lock files
     }
 
 
@@ -125,18 +128,18 @@ def ingest(
 ) -> Report:
     # A missing folder is a setup mistake, not a request to empty the index.
     if not settings.pdf_dir.is_dir():
-        raise FileNotFoundError(f"PDF folder not found: {settings.pdf_dir}")
+        raise FileNotFoundError(f"Document folder not found: {settings.pdf_dir}")
 
-    pdfs = find_pdfs(settings.pdf_dir)
+    files = find_documents(settings.pdf_dir)
     indexed = store.document_hashes(conn)
     report = Report()
 
-    for rel_path, pdf in pdfs.items():
+    for rel_path, source in files.items():
         folder = markdown_folder(settings.markdown_dir, rel_path)
         sha256 = None
         saved = None
         try:
-            sha256 = file_sha256(pdf)
+            sha256 = file_sha256(source)
             saved = _read_markdown(folder)
             if not force and saved and saved[0].sha256 == sha256:
                 doc, pages = saved
@@ -147,14 +150,14 @@ def ingest(
                     status = "reindexed"
             else:
                 progress(f"converting {rel_path}")
-                pages = extract(pdf)
+                pages = extract(source)
                 if not pages:
                     raise ValueError("no pages found")
-                doc = store.Document(rel_path, sha256, pdf.stem)
+                doc = store.Document(rel_path, sha256, source.stem)
                 _write_markdown(folder, doc, pages)
                 store.replace_document(conn, doc, pages)
                 status = "updated" if rel_path in indexed else "added"
-        except Exception as exc:  # one bad PDF must not stop the run
+        except Exception as exc:  # one bad file must not stop the run
             report.failed[rel_path] = f"{type(exc).__name__}: {exc}"
             # Drop an earlier version only if the file has changed since, so that stale
             # text is never cited but a failed --force run loses nothing.
@@ -162,18 +165,17 @@ def ingest(
             if sha256 and earlier - {sha256}:
                 _remove(conn, settings, rel_path)
             continue
-        report.documents.append(
-            DocumentReport(
-                rel_path, status, len(pages), _low_text_pages(pages, settings.min_page_chars)
-            )
-        )
+        # Only a PDF can be a scan; a short slide or note is nothing to report.
+        is_pdf = source.suffix.lower() == ".pdf"
+        low_text = _low_text_pages(pages, settings.min_page_chars) if is_pdf else []
+        report.documents.append(DocumentReport(rel_path, status, len(pages), low_text))
 
     saved_paths = {
         saved[0].path
         for folder in settings.markdown_dir.glob("*")
         if (saved := _read_markdown(folder))
     }
-    for rel_path in sorted((set(indexed) | saved_paths) - set(pdfs)):
+    for rel_path in sorted((set(indexed) | saved_paths) - set(files)):
         _remove(conn, settings, rel_path)
         report.removed.append(rel_path)
 
