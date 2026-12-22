@@ -1,16 +1,14 @@
-"""Draw the search-monkey logo as a flat cartoon.
+"""Draw the search-monkey logo: a cartoon monkey seen through a magnifying glass.
 
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P assets/logo/make_logo.py
 
-Writes logo.png (the detective design) next to this file. Add `-- --all` to the command
-to also write the other variations as logo-<name>.png.
+Writes logo.png next to this file.
 
 Everything is flat unlit shapes in the X/Z plane, seen head on. Shapes are painted in
 the order they are drawn: each one sits a little closer to the camera than the last.
 """
 
 import math
-import sys
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -24,35 +22,15 @@ scene = bpy.context.scene
 INK_WIDTH = 0.075
 materials = {}
 layer = 0
-def material(hex_colour):
-    if hex_colour not in materials:
-        rgb = [int(hex_colour[i : i + 2], 16) / 255 for i in (0, 2, 4)]
-        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
-        mat = bpy.data.materials.new(hex_colour)
-        mat.use_nodes = True
-        nodes = mat.node_tree.nodes
-        emit = nodes.new("ShaderNodeEmission")
-        emit.inputs["Color"].default_value = (*linear, 1)
-        mat.node_tree.links.new(emit.outputs[0], nodes["Material Output"].inputs[0])
-        materials[hex_colour] = mat
-    return materials[hex_colour]
-
-
 INK = "231815"
 FUR = "A8622F"
 SKIN = "FBD7A4"
 WHITE = "FFFFFF"
-RED = "E8503A"
-RED_SHADE = "B93625"
-GREY = "BFC5CE"
 GOLD = "F7C137"
-GLASS = "BDE6F5"
-TEAL = "2A8C93"
-TEAL_DARK = "217279"
 FUR_FAR = "8A4C24"
 SKIN_FAR = "E5B784"
 BLUSH = "F0917A"
-
+SHINE = "CF8A4C"
 
 frames = [(0.0, 0.0, 1.0, 1)]  # x, z, scale, mirror
 
@@ -69,6 +47,20 @@ def at(x=0.0, z=0.0, k=1.0, mirror=1):
 def place(points):
     dx, dz, k, m = frames[-1]
     return [(dx + x * k * m, dz + z * k) for x, z in points]
+
+
+def material(hex_colour):
+    if hex_colour not in materials:
+        rgb = [int(hex_colour[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        mat = bpy.data.materials.new(hex_colour)
+        mat.use_nodes = True
+        nodes = mat.node_tree.nodes
+        emit = nodes.new("ShaderNodeEmission")
+        emit.inputs["Color"].default_value = (*linear, 1)
+        mat.node_tree.links.new(emit.outputs[0], nodes["Material Output"].inputs[0])
+        materials[hex_colour] = mat
+    return materials[hex_colour]
 
 
 def mesh(verts, faces, colour):
@@ -147,30 +139,15 @@ def smooth(points, closed=False, steps=16):
     return out
 
 
-def rounded(x0, z0, x1, z1, r):
-    out = []
-    for cx, cz, a in ((x1 - r, z1 - r, 0), (x0 + r, z1 - r, 90), (x0 + r, z0 + r, 180), (x1 - r, z0 + r, 270)):
-        out += oval(cx, cz, r, r, start=a, end=a + 90, n=12)
-    return out
-
-
 def limb(points, width, colour):
     path = smooth(points)
     stroke(path, width + INK_WIDTH)
     stroke(path, width - INK_WIDTH, colour)
-
-
-
-def badge(rim, back, rays, square=False):
-    if square:
-        shape(rounded(-3.3, -3.3, 3.3, 3.3, 0.9), rim, 0.1)
-        shape(rounded(-3.0, -3.0, 3.0, 3.0, 0.65), back, 0.09)
-    else:
-        shape(oval(0, 0, 3.32, 3.32, n=180), rim, 0.1)
-        shape(oval(0, 0, 3.02, 3.02, n=180), back, 0.09)
-    if rays:
-        for a in range(0, 360, 30):
-            fill([(0, 0)] + oval(0, 0, 2.95, 2.95, start=a, end=a + 15, n=8), rays)
+    if colour == FUR and width > 0.25:
+        inner = path[len(path) // 12 : -len(path) // 12]
+        stroke([(x, z - width * 0.23) for x, z in inner], width * 0.24, FUR_FAR)
+        middle = path[len(path) // 4 : len(path) * 2 // 3]
+        stroke([(x, z + width * 0.2) for x, z in middle], 0.05, SHINE)
 
 
 def head(look=0.16, eyes="open", mouth="grin"):
@@ -179,16 +156,24 @@ def head(look=0.16, eyes="open", mouth="grin"):
         shape(oval(1.28, 1.15, 0.44, 0.5), FUR)
         shape(oval(-1.4, 1.15, 0.55, 0.58), FUR)
         shape(oval(-1.47, 1.15, 0.31, 0.36), SKIN, 0.05)
+        stroke(oval(-1.47, 1.15, 0.19, 0.24, start=110, end=250, n=24), 0.09, SKIN_FAR)
+        stroke(oval(-1.4, 1.15, 0.43, 0.46, start=100, end=160, n=16), 0.06, SHINE)
         for tip, bend in (((-0.45, 2.55), (-0.2, 2.45)), ((0.08, 2.72), (-0.08, 2.5)), ((0.55, 2.52), (0.22, 2.48))):
             shape(smooth([(-0.24, 2.0), bend, tip, (bend[0] + 0.2, bend[1] - 0.12), (0.26, 2.0)], steps=12), FUR)
         shape(smooth(
             [(0, 2.25), (0.85, 2.02), (1.25, 1.35), (1.22, 0.75), (1.38, 0.4), (0.85, -0.05),
              (0, -0.2), (-0.85, -0.05), (-1.38, 0.4), (-1.22, 0.75), (-1.25, 1.35), (-0.85, 2.02)],
             True), FUR, 0.09)
+        fill(smooth([(-1.2, 1.38), (-1.17, 0.75), (-1.32, 0.4), (-0.83, 0.0), (-0.1, -0.15), (-0.7, 0.2),
+                     (-1.08, 0.5), (-0.98, 0.9), (-1.05, 1.4)], True), FUR_FAR)
+        stroke(smooth([(-0.98, 1.72), (-0.72, 1.98), (-0.3, 2.11)]), 0.1, SHINE)
+        stroke([(-1.07, 1.52), (-1.06, 1.55)], 0.1, SHINE)
         with at(x=look):
             shape(smooth(
                 [(0, 1.62), (0.45, 1.93), (0.93, 1.6), (0.93, 1.0), (1.02, 0.45), (0.6, 0.05), (0, -0.04),
                  (-0.6, 0.05), (-1.02, 0.45), (-0.93, 1.0), (-0.93, 1.6), (-0.45, 1.93)], True), SKIN, 0.055)
+            stroke(smooth([(-0.92, 0.44), (-0.58, 0.13), (0, 0.04), (0.58, 0.13), (0.92, 0.44)]), 0.085, SKIN_FAR)
+            stroke(smooth([(0.55, 1.77), (0.76, 1.64), (0.83, 1.42)]), 0.065, "FFF0D8")
             for side in (-1, 1):
                 if eyes == "wink" and side == 1:
                     stroke(smooth([(0.16, 1.15), (0.42, 1.34), (0.68, 1.15)]), 0.095)
@@ -216,165 +201,36 @@ def head(look=0.16, eyes="open", mouth="grin"):
                 stroke(smooth([(-0.42, 0.42), (-0.05, 0.28), (0.3, 0.33), (0.52, 0.5)]), 0.07)
 
 
-def hand(x, z, skin):
-    """A hand reaching right, fingers curled down onto the keys."""
-    for dx, dz in ((0.14, 0.03), (0.27, 0.0), (0.39, -0.05)):
-        limb([(x + dx - 0.12, z + 0.08), (x + dx, z + dz), (x + dx + 0.03, z + dz - 0.17)], 0.15, skin)
-    shape(oval(x, z + 0.05, 0.25, 0.18, -10), skin)
-
-
-def paper(points, lines=5):
-    """A sheet; points are bottom left, top left, top right, bottom right."""
-    shape(points, WHITE)
-    (ax, az), (bx, bz), (cx, cz), (dx, dz) = points
-    for i in range(lines):
-        t = (i + 1) / (lines + 1)
-        left = (bx + (ax - bx) * t, bz + (az - bz) * t)
-        right = (cx + (dx - cx) * t, cz + (dz - cz) * t)
-        span = 0.6 if i % 3 == 2 else 0.84
-        stroke([tuple(l + (r - l) * f for l, r in zip(left, right)) for f in (0.14, span)], 0.055)
-
-
-def side_typewriter():
-    """Seen from the side, keys sloping down to the left. Its base is at z = -1.04."""
-    paper([(1.62, 0.1), (1.47, 1.5), (2.3, 1.62), (2.4, 0.15)])
-    shape([(0.12, -1.0), (2.42, -1.0), (2.48, -0.2), (2.25, 0.08), (1.35, 0.04), (1.18, -0.3), (0.15, -0.74)], RED, 0.09)
-    shape(rounded(0.05, -1.04, 2.5, -0.86, 0.08), RED_SHADE)
-    shape(rounded(1.5, -0.62, 2.2, -0.42, 0.05), GOLD, 0.05)
-    for i in range(5):
-        x, z = 0.27 + i * 0.22, -0.69 + i * 0.094
-        stroke([(x + 0.04, z - 0.02), (x - 0.03, z + 0.15)], 0.06)
-        shape(oval(x - 0.04, z + 0.17, 0.11, 0.065, 23), WHITE, 0.05)
-    shape(rounded(1.38, 0.0, 2.42, 0.25, 0.11), "4A4350")
-    shape(oval(2.38, 0.13, 0.2, 0.2), GREY)
-    shape(oval(2.38, 0.13, 0.07, 0.07), "4A4350", 0.045)
-    limb([(1.48, 0.18), (1.18, 0.38), (1.12, 0.68)], 0.13, GREY)
-    shape(oval(1.12, 0.72, 0.1, 0.1), INK, 0)
-
-
-def front_typewriter():
-    """Seen head on, between z = -2.76 and -1.01, without paper."""
-    limb([(-1.95, -1.3), (-2.3, -1.05), (-2.32, -0.7)], 0.13, GREY)
-    shape(oval(-2.32, -0.66, 0.11, 0.11), INK, 0)
-    shape(rounded(-1.95, -1.48, 1.95, -1.1, 0.12), "4A4350")
+def hat():
+    """A deerstalker, placed on a head centred on (0, 0)."""
+    tweed, dark = "B89A6A", "8F744C"
     for side in (-1, 1):
-        shape(rounded(side * 2.0 - 0.16, -1.57, side * 2.0 + 0.16, -1.01, 0.08), GREY)
-    shape([(-1.6, -1.38), (1.6, -1.38), (1.9, -2.58), (-1.9, -2.58)], RED, 0.09)
-    shape(rounded(-1.98, -2.76, 1.98, -2.48, 0.11), RED_SHADE)
-    for count, z in ((8, -1.82), (7, -2.07), (6, -2.32)):
-        for i in range(count):
-            x = (i - (count - 1) / 2) * 0.36
-            shape(oval(x, z - 0.045, 0.14, 0.11), GREY, 0.05)
-            shape(oval(x, z, 0.14, 0.11), WHITE, 0.05)
+        shape(smooth([(side * 0.7, 0.95), (side * 1.45, 0.82), (side * 1.62, 0.62), (side * 1.05, 0.66)], True), dark)
+    crown = smooth([(-1.2, 0.82), (-0.98, 1.45), (-0.4, 1.82), (0.4, 1.82), (0.98, 1.45), (1.2, 0.82)])
+    crown += smooth([(1.2, 0.82), (0.5, 0.98), (-0.5, 0.98), (-1.2, 0.82)])[1:]
+    shape(crown, tweed, 0.09)
+    for x in (-0.55, 0.0, 0.55):
+        stroke(smooth([(x * 1.25, 0.99), (x, 1.45), (x * 0.4, 1.8)]), 0.04, dark)
+    stroke(smooth([(-1.0, 1.35), (0, 1.5), (1.0, 1.35)]), 0.04, dark)
+    stroke(smooth([(-0.85, 1.3), (-0.62, 1.58), (-0.3, 1.7)]), 0.08, "D8BE8E")
+    shape(smooth([(-0.95, 0.9), (0, 1.12), (0.95, 0.9), (0.55, 0.82), (0, 0.9), (-0.55, 0.82)], True), dark)
+    shape(oval(0, 1.86, 0.16, 0.11), dark)
 
 
-def magnifier(x, z, r, grip):
-    """A lens at (x, z) with its handle running to the point `grip`."""
-    limb([(x, z), grip], 0.22, "4A4350")
-    shape(oval(x, z, r, r), GOLD)
-    shape(oval(x, z, r * 0.74, r * 0.74), GLASS, 0.055)
-    stroke(oval(x, z, r * 0.48, r * 0.48, start=105, end=165, n=16), r * 0.16, WHITE)
+def logo():
+    """The whole logo is a magnifying glass, with the face inside it."""
+    cx, cz = -0.3, 0.35
+    limb([(1.3, -1.25), (2.65, -2.6)], 0.75, "4A4350")
+    stroke([(1.95, -1.72), (2.55, -2.32)], 0.1, "8B8494")
+    shape(oval(cx, cz, 2.85, 2.85, n=180), GOLD, 0.11)
+    shape(oval(cx, cz, 2.45, 2.45, n=180), "BDE6F5", 0.09)
+    with at(cx, 0.0, 1.18):
+        head(0.1)
+        hat()
+    stroke(oval(cx, cz, 2.18, 2.18, start=112, end=158, n=24), 0.16, WHITE)
+    stroke(oval(cx, cz, 2.18, 2.18, start=166, end=176, n=8), 0.16, WHITE)
 
 
-def side_monkey(eyes="open", mouth="grin", near_arm=True):
-    """Sitting on the floor (z = -2.15), typing at a typewriter to the right."""
-    limb([(-1.85, -1.8), (-2.45, -1.85), (-2.68, -1.25), (-2.5, -0.75), (-2.15, -0.8), (-2.2, -1.1)], 0.27, FUR)
-    limb([(-1.25, -1.75), (-0.45, -1.3), (-0.05, -1.95)], 0.36, FUR_FAR)
-    shape(oval(0.08, -2.02, 0.3, 0.16), SKIN_FAR)
-    limb([(-1.0, -0.85), (-0.45, -1.45), (0.25, -1.42)], 0.32, FUR_FAR)
-    hand(0.38, -1.42, SKIN_FAR)
-    with at(z=-1.11):
-        side_typewriter()
-    shape(smooth([(-1.55, -0.6), (-0.95, -0.75), (-0.8, -1.45), (-1.0, -2.0), (-1.75, -2.12),
-                  (-2.15, -1.75), (-2.05, -1.05)], True), FUR)
-    shape(smooth([(-1.1, -0.82), (-0.9, -1.35), (-0.98, -1.8), (-1.3, -1.9), (-1.42, -1.4),
-                  (-1.35, -0.92)], True), SKIN, 0.05)
-    with at(-1.12, 0.12, 0.86):
-        head(0.16, eyes, mouth)
-    limb([(-1.65, -1.88), (-1.0, -1.98), (-0.4, -2.04)], 0.38, FUR)
-    shape(oval(-0.3, -2.07, 0.37, 0.18), SKIN)
-    if near_arm:
-        limb([(-1.55, -0.95), (-1.25, -1.5), (-0.65, -1.63), (0.0, -1.57)], 0.36, FUR)
-        hand(0.08, -1.58, SKIN)
-
-
-def shadow(colour):
-    fill(oval(0, -2.18, 2.6, 0.2), colour)
-
-
-def clatter():
-    for a, b in (((0.45, -1.1), (0.5, -0.82)), ((0.78, -1.05), (0.98, -0.8)), ((0.12, -1.1), (0.0, -0.86))):
-        stroke([a, b], 0.075, WHITE)
-
-
-def classic():
-    badge(GOLD, TEAL, TEAL_DARK)
-    with at(z=0.4):
-        shadow("1B5A60")
-        side_monkey()
-        clatter()
-
-
-def over_shoulder():
-    """Seen from behind, looking back with a wink."""
-    badge("2A8C93", "F6B73C", "EFA92B")
-    fill(oval(0, -2.05, 2.5, 0.3), "D38F1E")
-    paper([(-1.55, -0.1), (-1.75, 1.75), (-0.55, 1.9), (-0.4, -0.05)], 6)
-    with at(z=1.2, k=1.15):
-        front_typewriter()
-    limb([(0.35, -2.0), (1.3, -2.38), (2.15, -2.1), (2.45, -1.55), (2.2, -1.35), (2.05, -1.6)], 0.27, FUR)
-    for side in (-1, 1):
-        shape(oval(side * 0.95, -2.1, 0.42, 0.22, side * 12), SKIN)
-    shape(smooth([(-0.6, -0.55), (0, -0.4), (0.6, -0.55), (0.98, -1.55), (0.8, -2.2), (0, -2.35),
-                  (-0.8, -2.2), (-0.98, -1.55)], True), FUR)
-    stroke(smooth([(0, -1.35), (0.04, -1.75), (0, -2.05)]), 0.05)
-    for side in (-1, 1):
-        limb([(side * 0.6, -0.9), (side * 1.15, -1.75), (side * 1.5, -1.6), (side * 1.42, -1.15)], 0.36, FUR)
-        shape(oval(side * 1.4, -1.08, 0.29, 0.22, side * -15), SKIN)
-        for dx in (-0.15, 0.02, 0.19):
-            limb([(side * 1.4 + dx, -1.1), (side * 1.4 + dx, -1.33)], 0.15, SKIN)
-        for a, b in (((1.75, -0.85), (1.98, -0.68)), ((1.45, -0.72), (1.52, -0.45))):
-            stroke([(side * a[0], a[1]), (side * b[0], b[1])], 0.075, WHITE)
-    with at(0, 0.3, 0.9):
-        head(0.22, "wink", "grin")
-
-
-def frantic():
-    """Facing left, typing flat out while pages fly."""
-    badge("F7C137", "E8624C", "DC543F", square=True)
-    for x, z, angle in ((-1.9, 1.55, 24), (1.85, 1.75, -18), (2.2, 0.15, 30)):
-        c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
-        paper([(x + u * c - v * s, z + u * s + v * c) for u, v in
-               ((-0.38, -0.5), (-0.38, 0.5), (0.38, 0.5), (0.38, -0.5))], 4)
-    with at(z=0.4, mirror=-1):
-        shadow("B93F2E")
-        side_monkey("focus", "tongue")
-        clatter()
-        for x, z in ((-0.05, -1.25), (0.3, -1.15)):  # blur of extra fingers
-            stroke(oval(x, z, 0.28, 0.2, start=30, end=150, n=16), 0.06, WHITE)
-        for dz in (0.0, 0.3):
-            stroke(oval(-1.12, 0.3 + dz, 1.5, 1.2, start=132, end=165, n=16), 0.07, WHITE)
-
-
-def detective():
-    """One hand types while the other checks the page through a magnifying glass."""
-    badge("F7C137", "34406B", None)
-    for x, z, r in ((-1.9, 1.7, 0.09), (-0.2, 2.45, 0.06), (1.0, 2.0, 0.1), (2.3, 1.1, 0.07), (-2.45, 0.6, 0.06)):
-        shape([(x, z + r * 2), (x + r / 2, z + r / 2), (x + r * 2, z), (x + r / 2, z - r / 2),
-               (x, z - r * 2), (x - r / 2, z - r / 2), (x - r * 2, z), (x - r / 2, z + r / 2)], "FBE29A", 0)
-    with at(z=0.4):
-        shadow("262F52")
-        side_monkey(near_arm=False)
-        limb([(-1.55, -0.95), (-0.95, -1.15), (-0.2, -0.95), (0.45, -0.6)], 0.38, FUR)
-        magnifier(1.38, -0.05, 0.64, (0.5, -0.66))
-        stroke([(1.17, 0.0), (1.6, 0.07)], 0.1)  # the page, enlarged
-        stroke([(1.19, -0.2), (1.5, -0.15)], 0.1)
-        shape(oval(0.55, -0.62, 0.24, 0.24), SKIN)
-        for dz in (0.13, -0.01, -0.15):
-            limb([(0.5, -0.66 + dz), (0.76, -0.52 + dz)], 0.14, SKIN)
-
-
-# Camera
 cam_data = bpy.data.cameras.new("cam")
 cam_data.type = "ORTHO"
 cam = bpy.data.objects.new("cam", cam_data)
@@ -394,15 +250,6 @@ scene.render.resolution_x = scene.render.resolution_y = 1024
 cam_data.ortho_scale = 6.9
 cam.location = (0, -20, 0)
 
-designs = {"logo": detective}
-if "--all" in sys.argv:
-    designs.update({"logo-classic": classic, "logo-over-shoulder": over_shoulder, "logo-frantic": frantic})
-
-for name, draw in designs.items():
-    for obj in list(scene.collection.objects):
-        if obj.type == "MESH":
-            bpy.data.objects.remove(obj)
-    layer = 0
-    draw()
-    scene.render.filepath = str(OUT / f"{name}.png")
-    bpy.ops.render.render(write_still=True)
+logo()
+scene.render.filepath = str(OUT / "logo.png")
+bpy.ops.render.render(write_still=True)
