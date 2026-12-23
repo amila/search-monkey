@@ -7,7 +7,6 @@ answer matches, and whether questions without an answer were refused.
 import hashlib
 import json
 import re
-import sqlite3
 from collections import Counter
 from collections.abc import Callable
 from itertools import zip_longest
@@ -188,7 +187,7 @@ def format_summary(summary: dict) -> str:
 
 
 def run(
-    conn: sqlite3.Connection,
+    conn: store.Store,
     llm: LLM,
     settings: Settings,
     questions: list[dict],

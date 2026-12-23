@@ -9,12 +9,11 @@ from collections import Counter, deque
 from datetime import datetime, timedelta, timezone
 
 from .. import store
-from ..ingest import has_changes, summarise
-from ..llm import LLM, OllamaLLM
+from ..ingest import find_unsupported, format_unsupported, has_changes, summarise
+from ..llm import LLM
 from .agent_config import AgentConfig
-from .jobs import Questions
 
-LOGGED = ("added", "updated", "reindexed", "duplicate", "failed", "removed", "stopped")
+LOGGED = ("added", "updated", "duplicate", "failed", "removed", "stopped")
 KEEP = 500
 
 
@@ -29,8 +28,8 @@ def _stamp(when: datetime | None = None) -> str:
 class Ingestion:
     """One background thread: ingest at the start, on request, and when the folders change."""
 
-    def __init__(self, config: AgentConfig, questions: Questions, llm: LLM):
-        self._config, self._questions, self._llm = config, questions, llm
+    def __init__(self, config: AgentConfig, llm: LLM):
+        self._config, self._llm = config, llm
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._rescan = False
@@ -39,7 +38,7 @@ class Ingestion:
         self._log_path = config.workspace / "logs" / "ingest.jsonl"
         self._log: deque[dict] = deque(self._read_log(), KEEP)
         self._state: dict = {
-            "status": "idle",  # idle, checking, waiting, converting or summarising
+            "status": "idle",  # idle, checking, converting or summarising
             "current": None,
             "position": 0,
             "total": 0,
@@ -48,6 +47,7 @@ class Ingestion:
             "next_check_at": None,
             "error": None,
             "missing": [],
+            "unsupported": "",  # a sentence on the files that are not read, if any
         }
 
     def _read_log(self) -> list[dict]:
@@ -82,7 +82,7 @@ class Ingestion:
         self._wake.set()
 
     def state(self) -> dict:
-        conn = store.connect(self._config.settings.db_path)
+        conn = store.connect(self._config.settings.index_path)
         try:
             files = Counter(row["status"] for row in store.file_records(conn).values())
         finally:
@@ -90,7 +90,6 @@ class Ingestion:
         with self._lock:
             return self._state | {
                 "rescan_requested": self._rescan,
-                "questions_held": self._questions.paused,
                 "watch_minutes": self._config.watch_minutes,
                 "files": {name: files[name] for name in ("ingested", "duplicate", "failed")},
             }
@@ -138,12 +137,14 @@ class Ingestion:
     def _once(self, rescan: bool, retry_summaries: bool) -> None:
         settings = self._config.settings
         self._set(status="checking", next_check_at=None)
-        conn = store.connect(settings.db_path)
+        conn = store.connect(settings.index_path)
         try:
             try:
                 changed = rescan or has_changes(conn, settings)
             except FileNotFoundError as exc:
                 return self._fail(str(exc))
+            unsupported = find_unsupported(settings)
+            self._set(unsupported=format_unsupported(unsupported) if unsupported else "")
             if changed:
                 self._set(started_at=_stamp())
                 finished = self._convert(rescan)
@@ -175,11 +176,7 @@ class Ingestion:
                 process.stdin.flush()
                 for line in process.stdout:
                     event = json.loads(line)
-                    if event["event"] == "loading":
-                        self._make_room()
-                        process.stdin.write(b"go\n")
-                        process.stdin.flush()
-                    elif event["event"] == "finished":
+                    if event["event"] == "finished":
                         finished = True
                         self._set(missing=event["missing"])
                     elif event["event"] == "stopped":
@@ -195,10 +192,9 @@ class Ingestion:
                 process.stdout.close()
                 with self._lock:
                     self._process = None
-                self._questions.resume()
         if not finished and not self._stopping:
             self._fail(
-                f"The converter stopped unexpectedly (exit code {process.returncode}). "
+                f"Reading the files stopped unexpectedly (exit code {process.returncode}). "
                 f"See {worker_log}, then re-scan to carry on."
             )
         return finished
@@ -207,20 +203,10 @@ class Ingestion:
         kind = event["event"]
         if kind == "start":
             self._set(total=event["total"])
-        elif kind == "waiting":
-            self._set(status="waiting")
         elif kind == "converting":
             self._set(status="converting", current=event["path"], position=event["position"])
         elif kind in LOGGED:
             self._record(event)
-
-    def _make_room(self) -> None:
-        """A local model and the converter may not fit in memory together."""
-        if not self._config.pause_questions:
-            return
-        self._questions.pause()
-        if isinstance(self._llm, OllamaLLM):
-            self._llm.unload()
 
     def _summarise(self, conn) -> None:
         def follow(event: dict) -> None:

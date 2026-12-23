@@ -5,12 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "search-monkey"
 version = "0.1.0"
-description = "Question answering over a folder of documents using SQLite FTS5, without embeddings"
+description = "Question answering over a folder of PDFs using a keyword index, without embeddings"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
-    "docling>=2.0",
+    "pypdfium2>=5",
+    "tantivy>=0.27,<0.28",
 ]
 
 [project.optional-dependencies]
@@ -29,4 +30,3 @@ search_monkey = ["server/static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["slow: runs the real Docling converter (needs its models)"]

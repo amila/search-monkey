@@ -4,7 +4,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-MEMORY_DB = ":memory:"
+MEMORY_INDEX = ":memory:"
 
 # Per provider: default model, context budget in tokens, largest read_pages result.
 PROVIDERS = {
@@ -24,11 +24,10 @@ KEY_VARIABLES = {
 @dataclass(frozen=True)
 class Settings:
     pdf_dir: Path
-    markdown_dir: Path
-    db_path: str  # a file path, or ":memory:"
+    catalogue_path: Path  # the model's titles and summaries
+    index_path: str  # a folder, or ":memory:" in tests
     # Pages with fewer letters and digits than this are reported as probable scans.
     min_page_chars: int = 50
-    ocr: bool = False
     log_path: Path = Path("data/logs/questions.jsonl")
     provider: str = "ollama"
     model: str = "qwen3.5:9b-32k"
@@ -74,8 +73,8 @@ def load_settings() -> Settings:
     model, num_ctx, max_read_chars = PROVIDERS.get(provider, PROVIDERS["ollama"])
     return Settings(
         pdf_dir=Path(get("SEARCH_MONKEY_PDF_DIR", home / "pdfs")),
-        markdown_dir=Path(get("SEARCH_MONKEY_MARKDOWN_DIR", home / "data" / "markdown")),
-        db_path=get("SEARCH_MONKEY_DB", str(home / "data" / "docs.db")),
+        catalogue_path=home / "data" / "catalogue.json",
+        index_path=get("SEARCH_MONKEY_INDEX", str(home / "data" / "index")),
         log_path=home / "data" / "logs" / "questions.jsonl",
         data_dir=home / "data",
         questions_path=home / "eval" / "questions.jsonl",

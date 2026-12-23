@@ -1,70 +1,199 @@
-"""A document to a list of per-page markdown, using Docling."""
+"""A document to a list of per-page plain text. The reader is chosen by file extension."""
 
+import re
+from collections.abc import Callable
+from ctypes import c_double
+from dataclasses import dataclass
 from pathlib import Path
+from statistics import median
 
-from docling.datamodel.base_models import ConversionStatus, InputFormat
-from docling.datamodel.pipeline_options import PdfPipelineOptions
-from docling.document_converter import DocumentConverter, PdfFormatOption
-
-from .sections import split_sections
-
-FORMATS = [
-    InputFormat.PDF,
-    InputFormat.DOCX,
-    InputFormat.PPTX,
-    InputFormat.XLSX,
-    InputFormat.HTML,
-    InputFormat.MD,
-    InputFormat.CSV,
-]
+import pypdfium2
+import pypdfium2.raw as pdfium
 
 
-class DoclingExtractor:
-    """Create once and reuse: the layout models load on the first PDF."""
+def read_pdf(path: Path) -> list[str]:
+    """One string per page, by 1-based position in the file, not the printed number.
 
-    def __init__(self, ocr: bool = False):
-        options = PdfPipelineOptions(do_ocr=ocr, do_table_structure=True)
-        self._converter = DocumentConverter(
-            allowed_formats=FORMATS,
-            format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)},
-        )
-
-    def __call__(self, path: Path) -> list[str]:
-        result = self._converter.convert(path)
-        # A partial conversion would silently leave pages out of the index.
-        if result.status != ConversionStatus.SUCCESS:
-            reasons = "; ".join(error.error_message for error in result.errors)
-            raise RuntimeError(f"conversion {result.status.value}: {reasons or 'no detail'}")
-        document = result.document
-
-        def markdown(page: int | None = None) -> str:
-            # Escaping would turn "R&D" into "R&amp;D", which exact matching would miss.
-            return document.export_to_markdown(
-                page_no=page, escape_html=False, escape_underscores=False
-            ).strip()
-
-        suffix = path.suffix.lower()
-        if suffix == ".pdf":
-            # page_no is the 1-based position in the file, not the printed number.
-            return [markdown(n) for n in range(1, result.input.page_count + 1)]
-        if suffix == ".pptx":  # one page per slide
-            return [markdown(n) for n in range(1, max(document.pages, default=0) + 1)]
-        if suffix == ".xlsx":
-            return _sheets(path, [markdown(n) for n in sorted(document.pages)])
-        return split_sections(markdown())
+    Raises if the file is damaged or needs a password. PDFium is not thread-safe.
+    """
+    pdf = pypdfium2.PdfDocument(path)
+    try:
+        return [_page_text(pdf, number) for number in range(len(pdf))]
+    finally:
+        pdf.close()
 
 
-def _sheets(path: Path, sheets: list[str]) -> list[str]:
-    """Each sheet starts a new part, labelled with its name; long sheets are split."""
-    from openpyxl import load_workbook
+def _page_text(pdf: pypdfium2.PdfDocument, number: int) -> str:
+    page = pdf[number]
+    try:
+        text_page = page.get_textpage()
+        try:
+            text = _spaced(text_page)
+        finally:
+            text_page.close()
+    finally:
+        page.close()
+    return text.strip("\n").rstrip()
 
-    workbook = load_workbook(path, read_only=True)
-    names = workbook.sheetnames
-    workbook.close()
-    if len(names) != len(sheets):  # cannot tell which name goes with which sheet
-        names = [""] * len(sheets)
+
+def _clean(text: str) -> str:
+    """Keeps the length, because positions are looked up by character number."""
+    # PDFium writes a hyphen at the end of a line as a control character.
+    return text.replace("\x02", "-").replace("\ufffe", "-").replace("\xa0", " ")
+
+
+@dataclass
+class _Cell:
+    """Words that stand together on a line, with their left and right edges on the page."""
+
+    text: str
+    left: float
+    right: float
+    bottom: float = 0
+
+
+# A gap this many characters wide separates two table cells. Spaces between words are narrower,
+# also in justified text.
+CELL_GAP = 1.8
+# A line with a single cell is still part of a table when it is this close to a row of one.
+NEAR_TABLE = 3
+# Blank columns that run down a whole table are cut to this many spaces.
+COLUMN_SPACES = 2
+# A lone cell that starts this many characters in is a heading above columns, not a row label.
+HEADING_INDENT = 12
+# Words whose lowest points differ by less than this many characters are on one line.
+LINE_HEIGHT = 1.5
+# Some PDFs put every cell on a line of its own. Spacing makes such a page many times longer, so a
+# page longer than this keeps its spacing only if that did not triple it.
+LONG_PAGE = 8000
+CURRENCY = ("$", "€", "£", "($", "(")
+
+
+def _spaced(text_page: pypdfium2.PdfTextPage) -> str:
+    """The page's text, with table cells set under each other by spaces.
+
+    PDFium gives a table row as "Total $ 19,845 $ 17,012", which does not show which column a
+    figure is in when a cell is empty or a heading spans several columns.
+    """
+    text = _clean(text_page.get_text_range())
+    letters = sum(len(w) == 1 and w.isalpha() for w in text.split())
+    if letters > len(text.split()) / 2:  # "D e l a w a r e": this call puts such words together
+        return "\n".join(_clean(text_page.get_text_bounded()).splitlines())
+    lines, words = [], []
+    start = 0
+    for line in re.split("(\r\n|\r|\n)", text):
+        if not line.strip("\r\n"):
+            if not line:
+                lines.append([])
+            start += len(line)
+            continue
+        found = [
+            _Cell(m.group(), *_edges(text_page, start + m.start(), start + m.end() - 1))
+            for m in re.finditer(r"\S+", line)
+        ]
+        lines.append(found)
+        words += found
+        start += len(line)
+    widths = [(w.right - w.left) / len(w.text) for w in words if len(w.text) > 1]
+    unit = median(widths) if widths else 0
+    if unit <= 0:
+        return "\n".join(" ".join(w.text for w in line) for line in lines)
+
+    rows = [_cells(_in_order(line, unit), unit) for line in lines]
+    margin = min(w.left for w in words)
+    in_table = [number for number, row in enumerate(rows) if len(row) > 1]
+    near = {n + d for n in in_table for d in range(-NEAR_TABLE, NEAR_TABLE + 1)}
+    # Headings stacked over several lines can be further away, but stand out to the right.
+    near |= {n for n, row in enumerate(rows) if row and row[0].left - margin >= HEADING_INDENT * unit}
+    out: list[str] = []
+    table: list[tuple[str, bool]] = []
+    for number, row in enumerate(rows):
+        if number in near:
+            line = _place(row, margin, unit)
+            indent = len(line) - len(line.lstrip())
+            table.append((line, len(row) > 1 or indent >= HEADING_INDENT))
+        else:
+            out += _narrow(table) + [" ".join(c.text for c in row)]
+            table = []
+    spaced = "\n".join(out + _narrow(table))
+    plain = "\n".join(" ".join(c.text for c in row) for row in rows)
+    return plain if len(spaced) > max(LONG_PAGE, 3 * len(plain)) else spaced
+
+
+def _narrow(table: list[tuple[str, bool]]) -> list[str]:
+    """Cut the blank columns that every aligned line shares, so that they stay aligned."""
+    aligned = [line for line, is_aligned in table if is_aligned]
+    width = max((len(line) for line in aligned), default=0)
+    used = [False] * width
+    for line in aligned:
+        for match in re.finditer(r"\S+", line):
+            used[match.start() : match.end()] = [True] * len(match.group())
+    keep, blanks = [], 0
+    for column in range(width):
+        blanks = 0 if used[column] else blanks + 1
+        if blanks <= COLUMN_SPACES:
+            keep.append(column)
     return [
-        f"## Sheet: {name}\n\n{part}" if name else part
-        for name, sheet in zip(names, sheets)
-        for part in split_sections(sheet)
+        "".join(line[c] for c in keep if c < len(line)).rstrip() if is_aligned else line
+        for line, is_aligned in table
     ]
+
+
+def _in_order(words: list[_Cell], unit: float) -> list[_Cell]:
+    """Left to right. A PDF can store the cells of a row in another order."""
+    heights = [w.bottom for w in words]
+    if words and max(heights) - min(heights) < LINE_HEIGHT * unit:
+        return sorted(words, key=lambda w: w.left)
+    return words  # PDFium has joined several lines, so left to right would mix them
+
+
+def _edges(text_page: pypdfium2.PdfTextPage, first: int, last: int) -> tuple[float, float, float]:
+    left, right, bottom, top = (c_double() for _ in range(4))
+    pdfium.FPDFText_GetCharBox(text_page.raw, first, left, right, bottom, top)
+    start = left.value
+    pdfium.FPDFText_GetCharBox(text_page.raw, last, left, right, bottom, top)
+    return start, right.value, bottom.value
+
+
+def _cells(words: list[_Cell], unit: float) -> list[_Cell]:
+    cells: list[_Cell] = []
+    for word in words:
+        previous = cells[-1] if cells else None
+        gap = (word.left - previous.right) / unit if previous else 0
+        new_amount = previous and word.text in CURRENCY and previous.text[-1] in "0123456789)%—-"
+        if previous and (
+            (-1 <= gap < CELL_GAP and not new_amount)
+            or previous.text in CURRENCY  # printed away from its figure
+            or word.text in ("%", ")", ")%")
+        ):
+            cells[-1] = _Cell(f"{previous.text} {word.text}", previous.left, word.right)
+        else:
+            cells.append(word)
+    return cells
+
+
+def _place(cells: list[_Cell], margin: float, unit: float) -> str:
+    """Figures are lined up on the right, as they are printed; headings on their middle."""
+    line = ""
+    for number, cell in enumerate(cells):
+        size = len(cell.text)
+        start = (cell.left - margin) / unit
+        if number == 0 and start < HEADING_INDENT:  # a row label
+            column = start
+        elif cell.text[-1:].isdigit() or cell.text[-1:] in ")%":
+            column = (cell.right - margin) / unit - size
+        else:
+            column = ((cell.left + cell.right) / 2 - margin) / unit - size / 2
+        gap = round(column) - len(line)
+        line += " " * max(gap, 2 if line else 0) + cell.text
+    return line
+
+
+READERS: dict[str, Callable[[Path], list[str]]] = {".pdf": read_pdf}
+
+
+def extract(path: Path) -> list[str]:
+    reader = READERS.get(path.suffix.lower())
+    if reader is None:
+        raise ValueError(f"{path.suffix or 'this kind of'} files are not supported")
+    return reader(path)

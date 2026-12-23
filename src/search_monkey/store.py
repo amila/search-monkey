@@ -1,52 +1,64 @@
-"""SQLite schema and writes. All values are bound as parameters."""
+"""The search index: a Tantivy folder holding pages, documents and file records.
 
-import re
-import sqlite3
-from collections.abc import Sequence
-from dataclasses import dataclass
+The three kinds of record share one index so that a single commit replaces a document and
+its pages together. The index can always be rebuilt from the original files.
+"""
+
+import json
+from collections import Counter
+from collections.abc import Callable, Iterator, Sequence
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .config import MEMORY_DB
+import tantivy
+from tantivy import Filter, Occur, Query
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS documents (
-  doc_id      INTEGER PRIMARY KEY,
-  path        TEXT UNIQUE NOT NULL,
-  sha256      TEXT NOT NULL,
-  title       TEXT,
-  doc_type    TEXT,
-  doc_date    TEXT,
-  summary     TEXT,
-  page_count  INTEGER NOT NULL,
-  ingested_at TEXT NOT NULL
-);
+from .config import MEMORY_INDEX
 
-CREATE VIRTUAL TABLE IF NOT EXISTS pages USING fts5(
-  doc_id UNINDEXED,
-  page UNINDEXED,
-  content,
-  tokenize = 'porter unicode61'
-);
-
--- Every file seen in the source folders, so the same content is never ingested twice.
-CREATE TABLE IF NOT EXISTS files (
-  path         TEXT PRIMARY KEY,
-  sha256       TEXT NOT NULL,
-  size         INTEGER NOT NULL,
-  mtime_ns     INTEGER NOT NULL,
-  status       TEXT NOT NULL,  -- ingested, duplicate or failed
-  duplicate_of TEXT,
-  first_seen   TEXT NOT NULL,
-  updated_at   TEXT NOT NULL,
-  error        TEXT
-);
-CREATE INDEX IF NOT EXISTS files_sha256 ON files (sha256);
-"""
+WRITER_BYTES = 50_000_000
+SNIPPET_CHARS = 200
+ANALYZER = "pages"
 
 
-class FTS5Missing(RuntimeError):
+def _schema() -> tantivy.Schema:
+    return (
+        tantivy.SchemaBuilder()
+        .add_text_field("kind", tokenizer_name="raw", index_option="basic")
+        .add_text_field("path", tokenizer_name="raw", index_option="basic")
+        .add_integer_field("doc_id", stored=True, indexed=True, fast=True)
+        .add_integer_field("page", stored=True, indexed=True, fast=True)
+        .add_text_field("content", stored=True, tokenizer_name=ANALYZER)
+        .add_bytes_field("data", stored=True)  # JSON of a document or file record
+        .build()
+    )
+
+
+def _analyzer() -> tantivy.TextAnalyzer:
+    """Split at punctuation, ignore case and accents, and match word forms."""
+    return (
+        tantivy.TextAnalyzerBuilder(tantivy.Tokenizer.simple())
+        .filter(Filter.remove_long(255))
+        .filter(Filter.lowercase())
+        .filter(Filter.ascii_fold())
+        .filter(Filter.stemmer("english"))
+        .build()
+    )
+
+
+SCHEMA = _schema()
+
+
+class IndexUnusable(RuntimeError):
     pass
+
+
+class IndexBusy(RuntimeError):
+    pass
+
+
+class BadQuery(ValueError):
+    """The query syntax could not be understood."""
 
 
 @dataclass(frozen=True)
@@ -59,155 +71,259 @@ class Document:
     summary: str | None = None
 
 
-def check_fts5() -> None:
-    conn = sqlite3.connect(MEMORY_DB)
-    try:
-        conn.execute("CREATE VIRTUAL TABLE fts5_check USING fts5(x)")
-    except sqlite3.OperationalError as exc:
-        raise FTS5Missing(
-            f"This Python's SQLite ({sqlite3.sqlite_version}) was built without FTS5. "
-            "Use a Python whose SQLite includes it, such as the python.org or Homebrew build."
-        ) from exc
-    finally:
-        conn.close()
+class Store:
+    """One handle on an index. It sees every commit, unless it is a snapshot.
+
+    Tantivy allows one writer at a time, across processes. The writer is opened at the first
+    write and let go by close().
+    """
+
+    def __init__(self, path: str, snapshot: bool = False):
+        try:
+            if path != MEMORY_INDEX:
+                Path(path).mkdir(parents=True, exist_ok=True)
+            self._index = tantivy.Index(SCHEMA, path=None if path == MEMORY_INDEX else path)
+        except (ValueError, OSError) as exc:
+            raise IndexUnusable(
+                f"Cannot open the index in {path} ({exc}). If another version made it, "
+                "delete that folder and ingest again."
+            ) from exc
+        self._index.register_tokenizer(ANALYZER, _analyzer())
+        self._writer: tantivy.IndexWriter | None = None
+        self._fixed = self._index.searcher() if snapshot else None
+
+    @property
+    def searcher(self) -> tantivy.Searcher:
+        if self._fixed is not None:
+            return self._fixed
+        self._index.reload()
+        return self._index.searcher()
+
+    def parse(self, text: str) -> Query:
+        try:
+            return self._index.parse_query(text, ["content"], conjunction_by_default=True)
+        except ValueError as exc:
+            raise BadQuery(str(exc)) from exc
+
+    def write(self, change: Callable[[tantivy.IndexWriter], None]) -> None:
+        """Apply a change as one commit, or not at all."""
+        if self._fixed is not None:
+            raise RuntimeError("A snapshot is read-only.")
+        if self._writer is None:
+            try:
+                self._writer = self._index.writer(WRITER_BYTES, num_threads=1)
+            except ValueError as exc:
+                raise IndexBusy("Another process is writing to the index; try again later.") from exc
+        try:
+            change(self._writer)
+            self._writer.commit()
+        except BaseException:
+            self._writer.rollback()
+            raise
+
+    def close(self) -> None:
+        writer, self._writer = self._writer, None
+        if writer is not None:
+            writer.wait_merging_threads()  # this also releases the lock
 
 
-def connect(db_path: str) -> sqlite3.Connection:
-    if db_path != MEMORY_DB:
-        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA)
-    return conn
+def connect(index_path: str) -> Store:
+    return Store(index_path)
 
 
-def snapshot(db_path: str) -> sqlite3.Connection:
-    """A read-only connection that keeps seeing the index as it is now.
+def snapshot(index_path: str) -> Store:
+    """A read-only handle that keeps seeing the index as it is now.
 
     Ingestion can replace documents, and so their ids, while a question is being answered.
-    Needs write-ahead logging (see use_wal), or the reader would block the writer.
     """
-    conn = connect(db_path)
-    conn.execute("PRAGMA query_only = ON")
-    conn.execute("BEGIN")
-    conn.execute("SELECT count(*) FROM documents").fetchone()  # the snapshot starts here
-    return conn
+    return Store(index_path, snapshot=True)
 
 
-def use_wal(db_path: str) -> None:
-    """Let questions read while files are being ingested. The setting stays with the file."""
-    conn = connect(db_path)
-    try:
-        conn.execute("PRAGMA journal_mode = WAL")
-    finally:
-        conn.close()
+def _term(field: str, value: str | int) -> Query:
+    return Query.term_query(SCHEMA, field, value)
 
 
-def list_documents(conn: sqlite3.Connection) -> list[sqlite3.Row]:
-    return conn.execute(
-        "SELECT doc_id, path, title, doc_type, doc_date, summary, page_count "
-        "FROM documents ORDER BY doc_id"
-    ).fetchall()
+def _all(*queries: Query) -> Query:
+    return Query.boolean_query([(Occur.Must, query) for query in queries])
 
 
-def get_document(conn: sqlite3.Connection, doc_id: int) -> sqlite3.Row | None:
-    return conn.execute(
-        "SELECT doc_id, title, page_count FROM documents WHERE doc_id = ?", (doc_id,)
-    ).fetchone()
+def _fetch(searcher: tantivy.Searcher, query: Query) -> Iterator[tantivy.Document]:
+    """Every match, in no particular order."""
+    found = searcher.search(query, limit=max(1, searcher.num_docs), count=False)
+    return (searcher.doc(address) for _, address in found.hits)
 
 
-def search_pages(
-    conn: sqlite3.Connection, match: str, doc_id: int | None, limit: int
-) -> list[sqlite3.Row]:
-    """BM25-ranked pages. Raises sqlite3.OperationalError if FTS5 cannot parse match."""
-    return conn.execute(
-        "SELECT pages.doc_id, d.title, pages.page, "
-        "       snippet(pages, 2, '[', ']', ' … ', 32) AS snippet "
-        "FROM pages JOIN documents d ON d.doc_id = pages.doc_id "
-        "WHERE pages MATCH ? AND (? IS NULL OR pages.doc_id = ?) "
-        "ORDER BY bm25(pages), pages.doc_id, pages.page LIMIT ?",
-        (match, doc_id, doc_id, limit),
-    ).fetchall()
+def _records(searcher: tantivy.Searcher, kind: str, path: str | None = None) -> list[dict]:
+    query = _term("kind", kind)
+    if path is not None:
+        query = _all(query, _term("path", path))
+    records = [json.loads(found.get_first("data")) for found in _fetch(searcher, query)]
+    return sorted(records, key=lambda record: record["path"])
 
 
-def iter_pages(conn: sqlite3.Connection, doc_id: int | None) -> sqlite3.Cursor:
-    return conn.execute(
-        "SELECT pages.doc_id, d.title, pages.page, pages.content "
-        "FROM pages JOIN documents d ON d.doc_id = pages.doc_id "
-        "WHERE (? IS NULL OR pages.doc_id = ?) "
-        "ORDER BY pages.doc_id, pages.page",
-        (doc_id, doc_id),
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _add_record(writer: tantivy.IndexWriter, kind: str, record: dict) -> None:
+    entry = tantivy.Document()
+    entry.add_text("kind", kind)
+    entry.add_text("path", record["path"])
+    entry.add_bytes("data", json.dumps(record).encode())
+    writer.add_document(entry)
+
+
+def _delete(writer: tantivy.IndexWriter, path: str, *kinds: str) -> None:
+    for kind in kinds:
+        writer.delete_documents_by_query(_all(_term("kind", kind), _term("path", path)))
+
+
+def list_documents(store: Store) -> list[dict]:
+    return sorted(_records(store.searcher, "document"), key=lambda record: record["doc_id"])
+
+
+def get_document(store: Store, doc_id: int) -> dict | None:
+    return next((doc for doc in list_documents(store) if doc["doc_id"] == doc_id), None)
+
+
+def search_pages(store: Store, text: str, doc_id: int | None, limit: int) -> list[dict]:
+    """BM25-ranked pages. Raises BadQuery if the query syntax cannot be parsed."""
+    query = store.parse(text)
+    # Which pages may match must not change how they are ranked, so these score nothing.
+    filters = [_term("kind", "page")]
+    if doc_id is not None:
+        filters.append(_term("doc_id", doc_id))
+    matching = _all(query, *(Query.const_score_query(f, 0.0) for f in filters))
+
+    searcher = store.searcher
+    titles = {doc["doc_id"]: doc["title"] for doc in _records(searcher, "document")}
+    snippets = tantivy.SnippetGenerator.create(searcher, query, SCHEMA, "content")
+    snippets.set_max_num_chars(SNIPPET_CHARS)
+    rows = []
+    for score, address in searcher.search(matching, limit=limit, count=False).hits:
+        if score <= 0:  # a query such as * matches every page and says nothing
+            continue
+        page = searcher.doc(address)
+        number = page.get_first("doc_id")
+        rows.append((-score, {
+            "doc_id": number,
+            "title": titles[number],
+            "page": page.get_first("page"),
+            "snippet": _mark(snippets.snippet_from_doc(page)),
+        }))
+    rows.sort(key=lambda row: (row[0], row[1]["doc_id"], row[1]["page"]))
+    return [row for _, row in rows]
+
+
+def _mark(snippet: tantivy.Snippet) -> str:
+    """The snippet with each matching word in square brackets."""
+    text = snippet.fragment().encode()  # positions are counted in bytes
+    parts, done = [], 0
+    for found in snippet.highlighted():
+        parts += [text[done : found.start], b"[", text[found.start : found.end], b"]"]
+        done = found.end
+    return b"".join([*parts, text[done:]]).decode()
+
+
+def iter_pages(store: Store, doc_id: int | None) -> Iterator[dict]:
+    """Pages with their text, in document and page order."""
+    searcher = store.searcher
+    titles = {doc["doc_id"]: doc["title"] for doc in _records(searcher, "document")}
+    query = _term("kind", "page")
+    if doc_id is not None:
+        query = _all(query, _term("doc_id", doc_id))
+    found = searcher.search(query, limit=max(1, searcher.num_docs), count=False)
+    addresses = [address for _, address in found.hits]
+    places = zip(
+        searcher.fast_field_values("doc_id", addresses),
+        searcher.fast_field_values("page", addresses),
+        addresses,
     )
+    for number, page, address in sorted(places, key=lambda place: place[:2]):
+        yield {
+            "doc_id": number,
+            "title": titles[number],
+            "page": page,
+            "content": searcher.doc(address).get_first("content"),
+        }
 
 
-def page_range(conn: sqlite3.Connection, doc_id: int, start: int, end: int) -> list[sqlite3.Row]:
-    return conn.execute(
-        "SELECT page, content FROM pages WHERE doc_id = ? AND page BETWEEN ? AND ? ORDER BY page",
-        (doc_id, start, end),
-    ).fetchall()
+def page_range(store: Store, doc_id: int, start: int, end: int) -> list[dict]:
+    within = Query.range_query(SCHEMA, "page", tantivy.FieldType.Integer, start, end)
+    pages = [
+        {"page": page.get_first("page"), "content": page.get_first("content")}
+        for page in _fetch(store.searcher, _all(_term("doc_id", doc_id), within))
+    ]
+    return sorted(pages, key=lambda page: page["page"])
 
 
-def set_catalogue(conn: sqlite3.Connection, doc: Document) -> None:
-    with conn:
-        conn.execute(
-            "UPDATE documents SET title = ?, doc_type = ?, doc_date = ?, summary = ? "
-            "WHERE path = ?",
-            (doc.title, doc.doc_type, doc.doc_date, doc.summary, doc.path),
-        )
+def set_catalogue(store: Store, doc: Document) -> None:
+    old = _records(store.searcher, "document", doc.path)
+    if not old:
+        return
+    entry = {name: getattr(doc, name) for name in ("title", "doc_type", "doc_date", "summary")}
+
+    def change(writer: tantivy.IndexWriter) -> None:
+        _delete(writer, doc.path, "document")
+        _add_record(writer, "document", old[0] | entry)
+
+    store.write(change)
 
 
-def document_hashes(conn: sqlite3.Connection) -> dict[str, str]:
-    return {row["path"]: row["sha256"] for row in conn.execute("SELECT path, sha256 FROM documents")}
+def document_hashes(store: Store) -> dict[str, str]:
+    return {doc["path"]: doc["sha256"] for doc in _records(store.searcher, "document")}
 
 
-def file_records(conn: sqlite3.Connection) -> dict[str, sqlite3.Row]:
-    return {row["path"]: row for row in conn.execute("SELECT * FROM files ORDER BY path")}
+def file_records(store: Store) -> dict[str, dict]:
+    return {record["path"]: record for record in _records(store.searcher, "file")}
 
 
-FILE_ORDERS = {
-    "newest": "coalesce(d.ingested_at, f.updated_at) DESC, d.doc_id DESC, f.path",
-    "name": "f.path COLLATE NOCASE",
-    "pages": "d.page_count DESC, f.path",
-    "size": "f.size DESC, f.path",
+# Applied after sorting by path, so files that tie stay in path order.
+FILE_ORDERS: dict[str, tuple[Callable[[dict], object], bool]] = {
+    "newest": (lambda file: (file["updated_at"], file["doc_id"] or 0), True),
+    "name": (lambda file: file["path"].casefold(), False),
+    "pages": (lambda file: file["page_count"] or 0, True),
+    "size": (lambda file: file["size"], True),
 }
+SEARCHED = ("path", "title", "doc_type", "doc_date", "summary")
+CATALOGUED = ("doc_id", "title", "doc_type", "doc_date", "summary", "page_count")
 
 
 def find_files(
-    conn: sqlite3.Connection,
+    store: Store,
     text: str = "",
     status: str = "",
     order: str = "newest",
     limit: int = 50,
     offset: int = 0,
-) -> tuple[list[sqlite3.Row], dict[str, int]]:
+) -> tuple[list[dict], dict[str, int]]:
     """One page of files, and how many match text by status.
 
     Every word of text must appear in the path, title, type, date or summary.
     """
-    words = [
-        "%" + re.sub(r"([\\\\%_])", r"\\\1", word) + "%" for word in text.split()
-    ]
-    source = "FROM files f LEFT JOIN documents d ON d.path = f.path WHERE 1"
-    source += (
-        " AND f.path || ' ' || coalesce(d.title, '') || ' ' || coalesce(d.doc_type, '')"
-        " || ' ' || coalesce(d.doc_date, '') || ' ' || coalesce(d.summary, '') LIKE ? ESCAPE '\\'"
-    ) * len(words)
-    counts = {
-        row["status"]: row["n"]
-        for row in conn.execute(f"SELECT f.status, count(*) AS n {source} GROUP BY f.status", words)
-    }
-    rows = conn.execute(
-        "SELECT f.path, f.status, f.size, f.sha256, f.duplicate_of, f.error, f.first_seen, "
-        "coalesce(d.ingested_at, f.updated_at) AS updated_at, d.doc_id, d.title, d.doc_type, "
-        f"d.doc_date, d.summary, d.page_count {source} AND (? = '' OR f.status = ?) "
-        f"ORDER BY {FILE_ORDERS[order]} LIMIT ? OFFSET ?",
-        (*words, status, status, limit, offset),
-    ).fetchall()
-    return rows, counts
+    searcher = store.searcher
+    documents = {doc["path"]: doc for doc in _records(searcher, "document")}
+    words = text.casefold().split()
+    files = []
+    for record in _records(searcher, "file"):
+        doc = documents.get(record["path"], {})
+        file = record | {name: doc.get(name) for name in CATALOGUED}
+        file["updated_at"] = doc.get("ingested_at") or record["updated_at"]
+        described = " ".join(file[name] or "" for name in SEARCHED).casefold()
+        if all(word in described for word in words):
+            files.append(file)
+    counts = dict(Counter(file["status"] for file in files))
+    key, descending = FILE_ORDERS[order]
+    chosen = sorted(
+        (file for file in files if not status or file["status"] == status),
+        key=key,
+        reverse=descending,
+    )
+    return chosen[offset : offset + limit], counts
 
 
 def record_file(
-    conn: sqlite3.Connection,
+    store: Store,
     path: str,
     sha256: str,
     size: int,
@@ -217,57 +333,52 @@ def record_file(
     error: str | None = None,
 ) -> None:
     """Insert or update a file's entry. An entry that has not changed is left alone."""
-    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    values = (sha256, size, mtime_ns, status, duplicate_of, error)
-    with conn:
-        conn.execute(
-            "INSERT INTO files (path, sha256, size, mtime_ns, status, duplicate_of, error, "
-            "first_seen, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT (path) DO UPDATE SET sha256 = excluded.sha256, size = excluded.size, "
-            "mtime_ns = excluded.mtime_ns, status = excluded.status, "
-            "duplicate_of = excluded.duplicate_of, error = excluded.error, "
-            "updated_at = excluded.updated_at "
-            "WHERE (sha256, size, mtime_ns, status, duplicate_of, error) IS NOT (?, ?, ?, ?, ?, ?)",
-            (path, *values, now, now, *values),
-        )
+    values = {
+        "path": path,
+        "sha256": sha256,
+        "size": size,
+        "mtime_ns": mtime_ns,
+        "status": status,  # ingested, duplicate or failed
+        "duplicate_of": duplicate_of,
+        "error": error,
+    }
+    found = _records(store.searcher, "file", path)
+    old = found[0] if found else {}
+    if old and old | values == old:
+        return
+    now = _now()
+    record = values | {"first_seen": old.get("first_seen", now), "updated_at": now}
+
+    def change(writer: tantivy.IndexWriter) -> None:
+        _delete(writer, path, "file")
+        _add_record(writer, "file", record)
+
+    store.write(change)
 
 
-def forget_file(conn: sqlite3.Connection, path: str) -> None:
-    with conn:
-        conn.execute("DELETE FROM files WHERE path = ?", (path,))
+def forget_file(store: Store, path: str) -> None:
+    store.write(lambda writer: _delete(writer, path, "file"))
 
 
-def _delete_rows(conn: sqlite3.Connection, path: str) -> None:
-    conn.execute(
-        "DELETE FROM pages WHERE doc_id IN (SELECT doc_id FROM documents WHERE path = ?)", (path,)
-    )
-    conn.execute("DELETE FROM documents WHERE path = ?", (path,))
+def replace_document(store: Store, doc: Document, pages: Sequence[str]) -> None:
+    """Insert a document and one entry per page, replacing any earlier version atomically."""
+    doc_id = max((old["doc_id"] for old in list_documents(store)), default=0) + 1
+    record = asdict(doc) | {"doc_id": doc_id, "page_count": len(pages), "ingested_at": _now()}
+
+    def change(writer: tantivy.IndexWriter) -> None:
+        _delete(writer, doc.path, "page", "document")
+        for number, content in enumerate(pages, start=1):
+            page = tantivy.Document()
+            page.add_text("kind", "page")
+            page.add_text("path", doc.path)
+            page.add_integer("doc_id", doc_id)
+            page.add_integer("page", number)
+            page.add_text("content", content)
+            writer.add_document(page)
+        _add_record(writer, "document", record)
+
+    store.write(change)
 
 
-def replace_document(conn: sqlite3.Connection, doc: Document, pages: Sequence[str]) -> None:
-    """Insert a document and one row per page, replacing any earlier version atomically."""
-    with conn:  # one transaction: commit on success, roll back on any error
-        _delete_rows(conn, doc.path)
-        cursor = conn.execute(
-            "INSERT INTO documents (path, sha256, title, doc_type, doc_date, summary, "
-            "page_count, ingested_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                doc.path,
-                doc.sha256,
-                doc.title,
-                doc.doc_type,
-                doc.doc_date,
-                doc.summary,
-                len(pages),
-                datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            ),
-        )
-        conn.executemany(
-            "INSERT INTO pages (doc_id, page, content) VALUES (?, ?, ?)",
-            ((cursor.lastrowid, number, content) for number, content in enumerate(pages, start=1)),
-        )
-
-
-def delete_document(conn: sqlite3.Connection, path: str) -> None:
-    with conn:
-        _delete_rows(conn, path)
+def delete_document(store: Store, path: str) -> None:
+    store.write(lambda writer: _delete(writer, path, "page", "document"))

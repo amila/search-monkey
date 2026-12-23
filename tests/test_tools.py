@@ -68,7 +68,7 @@ def test_search_punctuation_finds_the_page(library):
     assert pages(tools.search(conn, "R&D"))[0] == ("policy", 3)
 
 
-def test_search_does_not_run_sql(library):
+def test_search_treats_code_as_words(library):
     conn, *_ = library
     tools.search(conn, "'; DROP TABLE documents; --")
     assert len(tools.list_docs(conn)) == 2
@@ -143,7 +143,7 @@ def test_bad_calls_return_messages(library, name, args, message):
 
 def test_cli_search(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("SEARCH_MONKEY_HOME", str(tmp_path))
-    conn = store.connect(str(tmp_path / "data" / "docs.db"))
+    conn = store.connect(str(tmp_path / "data" / "index"))
     store.replace_document(conn, store.Document("policy.pdf", "1", "policy"), POLICY)
     conn.close()
 

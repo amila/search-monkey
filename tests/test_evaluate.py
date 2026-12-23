@@ -114,7 +114,7 @@ def test_sample_is_repeatable_and_mixes_types():
 
 def test_cli_eval_leaves_the_questions_file_alone(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("SEARCH_MONKEY_HOME", str(tmp_path))
-    conn = store.connect(str(tmp_path / "data" / "docs.db"))
+    conn = store.connect(str(tmp_path / "data" / "index"))
     store.replace_document(conn, store.Document("a.pdf", "1", "A"), ["text"])
     conn.close()
     path = tmp_path / "eval" / "questions.jsonl"

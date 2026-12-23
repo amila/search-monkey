@@ -6,7 +6,6 @@ returns text, never an exception.
 """
 
 import re
-import sqlite3
 from dataclasses import dataclass
 
 from . import store
@@ -100,28 +99,37 @@ def _clamp(limit: int) -> int:
 
 
 def _one_line(text: str) -> str:
-    """Collapse whitespace and markdown table rules so a snippet stays short."""
+    """Collapse whitespace and ruled lines so a snippet stays short."""
     return " ".join(re.sub(r"-{3,}", "-", text).split())
 
 
-def _require_document(conn: sqlite3.Connection, doc_id: int) -> sqlite3.Row:
+def _require_document(conn: store.Store, doc_id: int) -> dict:
     document = store.get_document(conn, doc_id)
     if document is None:
         raise ToolError(f"No document with id {doc_id}. Use list_docs to see the ids.")
     return document
 
 
-def list_docs(conn: sqlite3.Connection) -> list[dict]:
-    return [dict(row) for row in store.list_documents(conn)]
+def list_docs(conn: store.Store) -> list[dict]:
+    return store.list_documents(conn)
+
+
+# Anything but words, "phrases" and brackets: R&D, T4-A, property, plant & equipment.
+PUNCTUATION = re.compile(r"[^\w\s()]")
+
+
+def _plain(query: str) -> bool:
+    """Whether the query is only words and phrases, all of which must then be on the page."""
+    return not PUNCTUATION.search(re.sub(r'"[^"]*"', " ", query))
 
 
 def quote_terms(query: str) -> str:
-    """Turn any text into a safe FTS5 query: each term quoted, joined by OR."""
-    return " OR ".join('"' + term.replace('"', '""') + '"' for term in query.split())
+    """Turn any text into a safe search query: each term quoted, joined by OR."""
+    return " OR ".join('"' + re.sub(r'([\\"])', r"\\\1", term) + '"' for term in query.split())
 
 
 def search(
-    conn: sqlite3.Connection, query: str, doc_id: int | None = None, limit: int = 10
+    conn: store.Store, query: str, doc_id: int | None = None, limit: int = 10
 ) -> list[Hit]:
     if not query.strip():
         raise ToolError("The search query is empty.")
@@ -129,17 +137,18 @@ def search(
         _require_document(conn, doc_id)
     try:
         try:
-            rows = store.search_pages(conn, query, doc_id, _clamp(limit))
-        except sqlite3.OperationalError:
-            # Punctuation such as 147(5) or T4-A is not valid FTS5 syntax.
+            # A query with punctuation is seldom printed that way, so any of its words will do.
+            text = query if _plain(query) else quote_terms(query)
+            rows = store.search_pages(conn, text, doc_id, _clamp(limit))
+        except store.BadQuery:  # such as 147(5)
             rows = store.search_pages(conn, quote_terms(query), doc_id, _clamp(limit))
-    except sqlite3.Error as exc:
+    except ValueError as exc:
         raise ToolError(f"Search failed: {exc}") from exc
     return [Hit(r["doc_id"], r["title"], r["page"], _one_line(r["snippet"])) for r in rows]
 
 
 def _find(
-    conn: sqlite3.Connection, regex: re.Pattern, doc_id: int | None, limit: int
+    conn: store.Store, regex: re.Pattern, doc_id: int | None, limit: int
 ) -> tuple[list[Hit], bool]:
     hits: list[Hit] = []
     for row in store.iter_pages(conn, doc_id):
@@ -159,7 +168,7 @@ def _find(
 
 
 def grep(
-    conn: sqlite3.Connection, pattern: str, doc_id: int | None = None, limit: int = 20
+    conn: store.Store, pattern: str, doc_id: int | None = None, limit: int = 20
 ) -> GrepResult:
     """Case-insensitive. Looks for the exact text first, then tries it as a regex.
 
@@ -181,8 +190,8 @@ def grep(
     return GrepResult(hits, "regex", truncated)
 
 
-def read_pages(conn: sqlite3.Connection, doc_id: int, start: int, end: int) -> list[Page]:
-    """Full markdown of pages start to end inclusive.
+def read_pages(conn: store.Store, doc_id: int, start: int, end: int) -> list[Page]:
+    """Full text of pages start to end inclusive.
 
     A longer range is cut to the first MAX_READ_PAGES rather than refused: a refusal
     costs the model one of its tool calls and gives it nothing.
@@ -249,9 +258,15 @@ def _text(args: dict, name: str) -> str:
     return value
 
 
-def _compact(markdown: str) -> str:
-    """Drop table padding, which costs the model context and says nothing."""
-    return re.sub(r"-{4,}", "---", re.sub(r" {2,}", " ", markdown))
+PADDING = re.compile(r" {4,}")
+
+
+def text_size(text: str) -> int:
+    """Characters, with each run of spaces counted as three at most.
+
+    The spaces that line up table columns can double a page's length but add few tokens.
+    """
+    return len(PADDING.sub("   ", text))
 
 
 def _format_pages(pages: list[Page], max_chars: int | None) -> ToolResult:
@@ -260,9 +275,9 @@ def _format_pages(pages: list[Page], max_chars: int | None) -> ToolResult:
     shown: list[Page] = []
     size = 0
     for page in pages:
-        body = _compact(page.content) or "(no text on this page)"
+        body = page.content or "(no text on this page)"
         block = f"=== doc {page.doc_id}, p. {page.page} ({page.title}) ===\n{body}"
-        if max_chars is not None and size + len(block) > max_chars:
+        if max_chars is not None and size + text_size(block) > max_chars:
             if shown:
                 blocks.append(
                     f"(Stopped before p. {page.page} to save space. Read it separately.)"
@@ -271,12 +286,12 @@ def _format_pages(pages: list[Page], max_chars: int | None) -> ToolResult:
             block = block[:max_chars] + "\n(page cut short here)"
         blocks.append(block)
         shown.append(page)
-        size += len(block)
+        size += text_size(block)
     return ToolResult("\n\n".join(blocks), tuple((p.doc_id, p.page) for p in shown))
 
 
 def _dispatch(
-    conn: sqlite3.Connection, name: str, args: dict, max_read_chars: int | None
+    conn: store.Store, name: str, args: dict, max_read_chars: int | None
 ) -> ToolResult:
     if name == "list_docs":
         return ToolResult(_format_catalogue(list_docs(conn)))
@@ -318,7 +333,7 @@ def _dispatch(
 
 
 def run_tool(
-    conn: sqlite3.Connection, name: str, args: dict, max_read_chars: int | None = None
+    conn: store.Store, name: str, args: dict, max_read_chars: int | None = None
 ) -> ToolResult:
     try:
         return _dispatch(conn, name, args, max_read_chars)

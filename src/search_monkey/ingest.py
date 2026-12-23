@@ -1,34 +1,30 @@
-"""Change detection, extraction and indexing.
+"""Change detection, reading and indexing.
 
-data/markdown/ is the durable copy of the converted text, one folder per document.
-The database can always be rebuilt from it without converting the files again.
+The index is always rebuilt from the original files. Only the catalogue entries are kept
+apart from it, in catalogue.json, because each one costs a call to the model.
 """
 
 import hashlib
 import json
 import os
 import re
-import shutil
-import sqlite3
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import store
 from .config import Settings
+from .extract import READERS
 from .llm import LLM, LLMError
 
 Extractor = Callable[[Path], list[str]]
-
-META_FILE = "meta.json"
-SUFFIXES = {".pdf", ".docx", ".pptx", ".xlsx", ".html", ".htm", ".md", ".csv"}
 
 
 @dataclass
 class DocumentReport:
     path: str
-    status: str  # "added", "updated", "unchanged" or "reindexed"
+    status: str  # "added", "updated" or "unchanged"
     page_count: int
     low_text_pages: list[int]
 
@@ -40,6 +36,7 @@ class Report:
     failed: dict[str, str] = field(default_factory=dict)
     duplicates: dict[str, str] = field(default_factory=dict)  # path -> the path ingested
     missing: list[str] = field(default_factory=list)  # source folders that were not there
+    unsupported: list[str] = field(default_factory=list)  # files of kinds that are not read
 
 
 def file_sha256(path: Path) -> str:
@@ -47,80 +44,51 @@ def file_sha256(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def find_documents(pdf_dir: Path) -> dict[str, Path]:
-    """Map each supported file's path relative to pdf_dir to its full path."""
+def _visible_files(folder: Path) -> dict[str, Path]:
+    """Each file's path relative to the folder, and its full path."""
     return {
-        path.relative_to(pdf_dir).as_posix(): path
-        for path in sorted(pdf_dir.rglob("*"))
-        if path.is_file()
-        and path.suffix.lower() in SUFFIXES
-        and not path.name.startswith((".", "~$"))  # hidden files and Office lock files
+        path.relative_to(folder).as_posix(): path
+        for path in sorted(folder.rglob("*"))
+        if path.is_file() and not path.name.startswith((".", "~$"))  # hidden and Office lock files
     }
 
 
-def markdown_folder(markdown_dir: Path, rel_path: str) -> Path:
-    """A readable folder name that stays unique for files sharing a name."""
-    stem = re.sub(r"[^\w.-]+", "-", Path(rel_path).stem).strip("-.")[:60]
-    digest = hashlib.sha256(rel_path.encode()).hexdigest()[:8]
-    return markdown_dir / f"{stem}-{digest}"
+def _supported(path: Path) -> bool:
+    return path.suffix.lower() in READERS
 
 
-def _write_meta(folder: Path, doc: store.Document, page_count: int) -> None:
-    meta = asdict(doc) | {"page_count": page_count}
-    tmp = folder / (META_FILE + ".tmp")
-    tmp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
-    tmp.replace(folder / META_FILE)
+def find_documents(folder: Path) -> dict[str, Path]:
+    return {rel: path for rel, path in _visible_files(folder).items() if _supported(path)}
 
 
-def _write_markdown(folder: Path, doc: store.Document, pages: list[str]) -> None:
-    tmp = folder.with_name(folder.name + ".tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
-    for number, content in enumerate(pages, start=1):
-        (tmp / f"page-{number:04d}.md").write_text(content, encoding="utf-8")
-    _write_meta(tmp, doc, len(pages))
-    shutil.rmtree(folder, ignore_errors=True)
-    tmp.rename(folder)
+ENTRY = ("title", "doc_type", "doc_date", "summary")
 
 
-def _read_markdown(folder: Path) -> tuple[store.Document, list[str]] | None:
-    """Return the saved document, or None if the folder is missing or incomplete."""
+def read_catalogue(path: Path) -> dict[str, dict]:
+    """The model's catalogue entries by file hash, so that a copy or a moved file keeps its own."""
     try:
-        meta = json.loads((folder / META_FILE).read_text(encoding="utf-8"))
-        pages = [
-            (folder / f"page-{number:04d}.md").read_text(encoding="utf-8")
-            for number in range(1, meta["page_count"] + 1)
-        ]
-        doc = store.Document(
-            meta["path"],
-            meta["sha256"],
-            meta["title"],
-            meta.get("doc_type"),
-            meta.get("doc_date"),
-            meta.get("summary"),
-        )
-        return doc, pages
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+        entries = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except ValueError as exc:
+        raise store.IndexUnusable(f"{path} is not valid JSON ({exc}); repair or delete it") from exc
+    if not isinstance(entries, dict):
+        raise store.IndexUnusable(f"{path} is not a catalogue; repair or delete it")
+    return entries
 
 
-def load_from_markdown(conn: sqlite3.Connection, markdown_dir: Path) -> int:
-    """Index every saved document. Used to fill an in-memory database at startup."""
-    count = 0
-    for folder in sorted(markdown_dir.glob("*")):
-        if folder.suffix == ".tmp" or (saved := _read_markdown(folder)) is None:
-            continue
-        store.replace_document(conn, *saved)
-        count += 1
-    return count
+def write_catalogue(path: Path, entries: dict[str, dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(entries, indent=1, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
 
 
 def _low_text_pages(pages: list[str], min_chars: int) -> list[int]:
-    def text_length(markdown: str) -> int:
-        without_comments = re.sub(r"<!--.*?-->", "", markdown, flags=re.DOTALL)
-        return sum(char.isalnum() for char in without_comments)
-
-    return [n for n, page in enumerate(pages, start=1) if text_length(page) < min_chars]
+    return [
+        number for number, page in enumerate(pages, start=1)
+        if sum(char.isalnum() for char in page) < min_chars
+    ]
 
 
 def _sources(settings: Settings) -> list[tuple[str, Path]]:
@@ -149,6 +117,15 @@ def find_sources(settings: Settings) -> tuple[dict[str, Path], list[str]]:
     return files, missing
 
 
+def find_unsupported(settings: Settings) -> list[str]:
+    """Files in the source folders that no reader exists for."""
+    return [
+        f"{name}/{rel}" if name else rel
+        for name, folder in _sources(settings) if folder.is_dir()
+        for rel, path in _visible_files(folder).items() if not _supported(path)
+    ]
+
+
 @dataclass(frozen=True)
 class _Seen:
     """A file as it is now, on disk."""
@@ -157,15 +134,6 @@ class _Seen:
     sha256: str
     size: int
     mtime_ns: int
-
-
-def _saved_hashes(markdown_dir: Path) -> dict[str, tuple[str, str]]:
-    """Path and hash of every saved document, by folder name."""
-    saved = {}
-    for folder in markdown_dir.glob("*"):
-        if folder.suffix != ".tmp" and (document := _read_markdown(folder)):
-            saved[folder.name] = (document[0].path, document[0].sha256)
-    return saved
 
 
 def _originals(
@@ -184,7 +152,7 @@ def _originals(
 
 
 def ingest(
-    conn: sqlite3.Connection,
+    conn: store.Store,
     settings: Settings,
     extract: Extractor,
     force: bool = False,
@@ -194,14 +162,16 @@ def ingest(
 ) -> Report:
     """Bring the index in line with the source folders.
 
-    Content that is already ingested is not converted or indexed again, wherever it is.
+    Content that is already indexed is not read or indexed again, whatever its name.
     With watching, files whose size and time are unchanged are not hashed again, and
     files that failed before are left until they change.
     """
     files, missing = find_sources(settings)
     indexed = store.document_hashes(conn)
     records = store.file_records(conn)
-    report = Report(missing=missing)
+    catalogue = read_catalogue(settings.catalogue_path)
+    before = {doc["path"]: doc for doc in store.list_documents(conn)}
+    report = Report(missing=missing, unsupported=find_unsupported(settings))
     prefixes = tuple(f"{name}/" for name in missing)
     kept = {path for path in {*indexed, *records} if path.startswith(prefixes)} if missing else set()
 
@@ -222,78 +192,55 @@ def ingest(
     originals = _originals(seen, indexed, kept)
     todo = [path for path, file in seen.items() if originals[file.sha256] == path]
 
-    # Converted text of the same content under another path (a copy, a move, a rename).
-    # Read before anything is written, because the loop below replaces and removes folders.
-    saved_hashes = _saved_hashes(settings.markdown_dir)
-    folders_by_hash = {sha256: name for name, (_, sha256) in saved_hashes.items()}
-    reusable = {}
-    for rel_path in todo:
-        sha256 = seen[rel_path].sha256
-        own = saved_hashes.get(markdown_folder(settings.markdown_dir, rel_path).name)
-        if not force and (not own or own[1] != sha256) and sha256 in folders_by_hash:
-            if document := _read_markdown(settings.markdown_dir / folders_by_hash[sha256]):
-                reusable[rel_path] = document
-
     events({"event": "start", "total": len(todo)})
     for position, rel_path in enumerate(todo, start=1):
         file = seen[rel_path]
-        folder = markdown_folder(settings.markdown_dir, rel_path)
         old = records.get(rel_path)
         if watching and old and old["status"] == "failed" and old["sha256"] == file.sha256:
             report.failed[rel_path] = old["error"]
             continue
-        saved = None
         started = time.monotonic()
-        reused = False
+        entry = catalogue.get(file.sha256)
+        doc = store.Document(rel_path, file.sha256, file.source.stem)
+        if entry:
+            doc = replace(doc, **{name: entry.get(name) for name in ENTRY})
         try:
-            saved = _read_markdown(folder)
-            if not force and saved and saved[0].sha256 == file.sha256:
-                doc, pages = saved
-                if indexed.get(rel_path) == file.sha256:
-                    status = "unchanged"
-                else:
-                    store.replace_document(conn, doc, pages)
-                    status = "reindexed"
+            if indexed.get(rel_path) == file.sha256 and not force:
+                old_doc = before[rel_path]
+                if entry and not old_doc["summary"]:
+                    store.set_catalogue(conn, doc)
+                pages = [page["content"] for page in store.iter_pages(conn, old_doc["doc_id"])]
+                status = "unchanged"
             else:
-                if rel_path in reusable:
-                    old_doc, pages = reusable[rel_path]
-                    # Without a catalogue entry the title is only the old file name.
-                    title = old_doc.title if old_doc.summary else file.source.stem
-                    doc = replace(old_doc, path=rel_path, title=title)
-                    reused = True
-                else:
-                    progress(f"converting {rel_path}")
-                    events({"event": "converting", "path": rel_path, "position": position,
-                            "total": len(todo)})
-                    pages = extract(file.source)
-                    if not pages:
-                        raise ValueError("no pages found")
-                    doc = store.Document(rel_path, file.sha256, file.source.stem)
-                _write_markdown(folder, doc, pages)
+                progress(f"reading {rel_path}")
+                events({"event": "converting", "path": rel_path, "position": position,
+                        "total": len(todo)})
+                pages = extract(file.source)
+                if not pages:
+                    raise ValueError("no pages found")
                 store.replace_document(conn, doc, pages)
                 status = "updated" if rel_path in indexed else "added"
+        except store.IndexBusy:
+            raise
         except Exception as exc:  # one bad file must not stop the run
             error = f"{type(exc).__name__}: {exc}"
             report.failed[rel_path] = error
             events({"event": "failed", "path": rel_path, "error": error})
             # Drop an earlier version only if the file has changed since, so that stale
             # text is never cited but a failed --force run loses nothing.
-            earlier = {indexed.get(rel_path), saved[0].sha256 if saved else None} - {None}
-            if earlier - {file.sha256}:
-                _remove(conn, settings, rel_path)
             still_indexed = indexed.get(rel_path) == file.sha256
+            if rel_path in indexed and not still_indexed:
+                store.delete_document(conn, rel_path)
             store.record_file(
                 conn, rel_path, file.sha256, file.size, file.mtime_ns,
                 "ingested" if still_indexed else "failed", error=error,
             )
             continue
         store.record_file(conn, rel_path, file.sha256, file.size, file.mtime_ns, "ingested")
-        # Only a PDF can be a scan; a short slide or note is nothing to report.
-        is_pdf = file.source.suffix.lower() == ".pdf"
-        low_text = _low_text_pages(pages, settings.min_page_chars) if is_pdf else []
+        low_text = _low_text_pages(pages, settings.min_page_chars)
         report.documents.append(DocumentReport(rel_path, status, len(pages), low_text))
         if status != "unchanged":
-            events({"event": status, "path": rel_path, "pages": len(pages), "reused": reused,
+            events({"event": status, "path": rel_path, "pages": len(pages),
                     "low_text_pages": low_text, "seconds": round(time.monotonic() - started, 1)})
 
     for rel_path, file in seen.items():
@@ -301,8 +248,8 @@ def ingest(
         if original == rel_path:
             continue
         if rel_path in indexed:  # it was ingested before it became a copy
-            _remove(conn, settings, rel_path)
-        # A copy of something that could not be converted has failed too.
+            store.delete_document(conn, rel_path)
+        # A copy of something that could not be read has failed too.
         error = report.failed.get(original)
         status = "failed" if error else "duplicate"
         old = records.get(rel_path)
@@ -315,18 +262,25 @@ def ingest(
         if is_news:
             events({"event": "duplicate", "path": rel_path, "duplicate_of": original})
 
-    saved_paths = {path for path, _ in _saved_hashes(settings.markdown_dir).values()}
-    for rel_path in sorted((set(indexed) | saved_paths) - set(files) - kept):
-        _remove(conn, settings, rel_path)
+    for rel_path in sorted(set(indexed) - set(files) - kept):
+        store.delete_document(conn, rel_path)
         report.removed.append(rel_path)
         events({"event": "removed", "path": rel_path})
     for rel_path in set(records) - set(files) - kept:
         store.forget_file(conn, rel_path)
 
+    # Forget the entries of content that was indexed and is now gone.
+    current = {file.sha256 for file in seen.values()} | {indexed.get(path) for path in kept}
+    unreadable = {indexed.get(path) for path in set(files) - set(seen)}
+    if gone := (set(indexed.values()) - current - unreadable) & set(catalogue):
+        write_catalogue(
+            settings.catalogue_path,
+            {sha256: entry for sha256, entry in catalogue.items() if sha256 not in gone},
+        )
     return report
 
 
-def has_changes(conn: sqlite3.Connection, settings: Settings) -> bool:
+def has_changes(conn: store.Store, settings: Settings) -> bool:
     """A quick look, without reading any file: is anything new, changed or gone?"""
     files, missing = find_sources(settings)
     records = store.file_records(conn)
@@ -344,11 +298,6 @@ def has_changes(conn: sqlite3.Connection, settings: Settings) -> bool:
     prefixes = tuple(f"{name}/" for name in missing)
     known = {*records, *store.document_hashes(conn)} - set(files)
     return any(not (prefixes and path.startswith(prefixes)) for path in known)
-
-
-def _remove(conn: sqlite3.Connection, settings: Settings, rel_path: str) -> None:
-    store.delete_document(conn, rel_path)
-    shutil.rmtree(markdown_folder(settings.markdown_dir, rel_path), ignore_errors=True)
 
 
 CATALOGUE_PAGES = 4
@@ -371,7 +320,7 @@ CATALOGUE_SCHEMA = {
 
 
 def _catalogue_entry(llm: LLM, doc: store.Document, pages: list[str]) -> store.Document:
-    opening = re.sub(r" {2,}|-{4,}", " ", "\n\n".join(pages[:CATALOGUE_PAGES]))
+    opening = re.sub(r" {2,}|-{4,}", " ", "\n\n".join(pages))
     reply = llm.chat(
         [
             {"role": "system", "content": CATALOGUE_PROMPT},
@@ -395,7 +344,7 @@ def _catalogue_entry(llm: LLM, doc: store.Document, pages: list[str]) -> store.D
 
 
 def summarise(
-    conn: sqlite3.Connection,
+    conn: store.Store,
     settings: Settings,
     llm: LLM,
     progress: Callable[[str], None] = lambda message: None,
@@ -403,13 +352,15 @@ def summarise(
 ) -> dict[str, str]:
     """Write catalogue entries for documents that lack one. Returns failures by path."""
     failed: dict[str, str] = {}
-    todo = sorted(row["path"] for row in store.list_documents(conn) if not row["summary"])
-    for position, rel_path in enumerate(todo, start=1):
-        folder = markdown_folder(settings.markdown_dir, rel_path)
-        saved = _read_markdown(folder)
-        if not saved or saved[0].summary:
-            continue
-        doc, pages = saved
+    todo = sorted(
+        (doc for doc in store.list_documents(conn) if not doc["summary"]),
+        key=lambda doc: doc["path"],
+    )
+    for position, row in enumerate(todo, start=1):
+        rel_path = row["path"]
+        doc = store.Document(rel_path, row["sha256"], row["title"])
+        opening = store.page_range(conn, row["doc_id"], 1, CATALOGUE_PAGES)
+        pages = [page["content"] for page in opening]
         progress(f"summarising {rel_path}")
         events({"event": "summarising", "path": rel_path, "position": position, "total": len(todo)})
         try:
@@ -420,9 +371,19 @@ def summarise(
         except (ValueError, AttributeError) as exc:
             failed[rel_path] = f"unusable reply from the model: {exc}"
             continue
-        _write_meta(folder, doc, len(pages))
+        entry = {name: getattr(doc, name) for name in ENTRY}
+        write_catalogue(
+            settings.catalogue_path,
+            read_catalogue(settings.catalogue_path) | {doc.sha256: entry},
+        )
         store.set_catalogue(conn, doc)
     return failed
+
+
+def format_unsupported(paths: list[str], shown: int = 5) -> str:
+    more = f" and {len(paths) - shown} more" if len(paths) > shown else ""
+    kinds = ", ".join(suffix.removeprefix(".").upper() for suffix in READERS)
+    return f"Not read, because only {kinds} files are: {', '.join(paths[:shown])}{more}"
 
 
 def format_report(report: Report) -> str:
@@ -441,6 +402,8 @@ def format_report(report: Report) -> str:
         f"{'MISSING':<10} source folder {name!r}; its documents are kept" for name in report.missing
     ]
     lines += [f"{'FAILED':<10} {path}: {reason}" for path, reason in report.failed.items()]
+    if report.unsupported:
+        lines.append(format_unsupported(report.unsupported))
 
     pages = sum(doc.page_count for doc in report.documents)
     low = sum(len(doc.low_text_pages) for doc in report.documents)

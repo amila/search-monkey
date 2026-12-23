@@ -36,7 +36,7 @@ datasources:
   # - ~/Documents/reports
   # - {{name: contracts, path: /path/to/contracts}}
 
-# Everything the agent needs to answer is kept here: the converted text, the search index
+# Everything the agent needs to answer is kept here: the search index, the summaries
 # and the logs. It is created on the first start.
 agent_workspace: workspace
 
@@ -55,7 +55,6 @@ questions:
 
 ingest:
   watch_minutes: 5          # how often to look for new or changed files; 0 turns it off
-  ocr: false                # true reads scanned pages, but is slower
   summaries: true           # one model call per document, to help pick the right one
 """
 

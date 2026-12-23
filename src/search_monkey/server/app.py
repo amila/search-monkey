@@ -99,7 +99,7 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
         )
 
     def documents(request: Request) -> JSONResponse:
-        conn = store.connect(settings.db_path)
+        conn = store.connect(settings.index_path)
         try:
             return JSONResponse({"documents": [dict(row) for row in store.list_documents(conn)]})
         finally:
@@ -163,7 +163,7 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
             return _error(400, "status must be ingested, duplicate or failed.")
         if order not in store.FILE_ORDERS:
             return _error(400, f"sort must be one of: {', '.join(store.FILE_ORDERS)}.")
-        conn = store.connect(settings.db_path)
+        conn = store.connect(settings.index_path)
         try:
             rows, counts = store.find_files(
                 conn, query.get("q", "")[:200], status, order,
@@ -283,7 +283,7 @@ def _announce(config: AgentConfig, url: str, port: int) -> None:
         say(f"  also on this machine's other addresses, port {port}")
     if config.host not in LOOPBACK and not config.tls_cert:
         say("  warning: without server.tls, the token and answers cross the network unencrypted")
-    conn = store.connect(config.settings.db_path)
+    conn = store.connect(config.settings.index_path)
     try:
         count = len(store.document_hashes(conn))
     finally:
@@ -295,14 +295,13 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
     """Run until stopped. Raises LLMError, ConfigError, Busy or PortBusy if it cannot start."""
     llm = llm or build_llm(config.settings)
     with locks.workspace(config.workspace):
-        store.use_wal(config.settings.db_path)
         sock = open_socket(config.host, config.port)
         port = sock.getsockname()[1]
         url = base_url(config, port)
         questions = Questions(
             config.settings, llm, config.concurrent_questions, config.queue_size
         )
-        ingestion = Ingestion(config, questions, llm)
+        ingestion = Ingestion(config, llm)
         uvicorn_config = uvicorn.Config(
             create_app(config, questions, ingestion),
             log_level="warning",

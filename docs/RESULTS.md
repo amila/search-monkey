@@ -1,8 +1,10 @@
-# Keyword expansion and Gemini results (2026-12-22)
+# Results: keyword expansion, Gemini, and PDF text with Tantivy (2026-12-23)
 
 This follows the baseline in [METHODOLOGY.md](METHODOLOGY.md) and the miss analysis in
-[SEARCH_ANALYSIS.md](SEARCH_ANALYSIS.md). It covers two changes: generating extra
-search terms, and running the same questions on `gemini-3.5-flash-lite`.
+[SEARCH_ANALYSIS.md](SEARCH_ANALYSIS.md). It covers three changes: generating extra
+search terms, running the same questions on `gemini-3.5-flash-lite`, and
+[replacing Docling and SQLite](#pdf-text-and-tantivy-against-docling-and-fts5). The first two were
+measured with Docling and SQLite FTS5.
 
 The test set is 164 questions: 156 with an answer and 8 without. Most come from
 [FinanceBench](https://github.com/patronus-ai/financebench) (CC BY-NC 4.0).
@@ -92,6 +94,141 @@ six already contained the right information:
 | Ulta Beauty buybacks (00605) | Had the Q4 figure and rejected it over the year label |
 
 Another four seem to use the wrong figure or definition (04458, 03473, 04784, 02981).
+
+## PDF text and Tantivy against Docling and FTS5
+
+Added 2026-12-23. The same questions were run on the version that reads text straight from the
+PDF and searches it with Tantivy. The model (local Qwen 3.5 9B), prompt, limits, documents and
+document summaries were the same as in the baseline. Only the page text and the index changed.
+
+**The answers are about as good, and most table mistakes were fixed by lining up the columns.**
+The two tables below are for the first version, before that fix. [What changed after
+it](#lining-up-the-columns) follows.
+
+Hand-checked, on questions that have an answer:
+
+| Question set | Setup | Clearly correct | Borderline | Wrong | Expected page read |
+|---|---|---|---|---|---|
+| 156 on filings | Docling, FTS5 | 112 (72%) | 7 | 37 | 89 (57%) |
+| | PDF text, Tantivy | 115 (74%) | 8 | 33 | 90 (58%) |
+| 47 on invented documents | Docling, FTS5 | 35 (74%) | 1 | 11 | 31 (66%) |
+| | PDF text, Tantivy | 33 (70%) | 1 | 13 | 30 (64%) |
+
+Both setups handled all 8 filings questions with no answer, and 8 of the 9 invented ones.
+
+How each answer changed, by hand and by Qwen's own grading, with all questions counted:
+
+| Old to new | Filings, by hand | Filings, automatic | Invented, by hand | Invented, automatic |
+|---|---|---|---|---|
+| Right to right | 108 | 99 | 39 | 35 |
+| Right to wrong | 9 | 14 | 4 | 5 |
+| Wrong to right | 13 | 14 | 2 | 3 |
+| Wrong to wrong | 23 | 37 | 10 | 13 |
+| Borderline in either run | 11 | - | 1 | - |
+
+Each setup ran once, so differences of a few questions may be ordinary variation. Time per
+question was about the same: 115 seconds against 126 on the filings.
+
+**What was lost.** None of the 9 filings answers lost is a clear column mistake. The model gave up
+too early (07966, 06741), took figures from the wrong table (06272), slipped on units or
+a sum (07661, 00882), or drew the wrong conclusion (01865, 10130, 00669, 02416). Of the 4 invented
+ones, three never opened a document they needed (f21, f24, f32) and one is a column mistake (f39).
+
+**What was gained.** Mostly calculations where the model now found the right statement, for example
+fixed asset turnover (02987), cash conversion cycle (04103) and inventory turnover (04080).
+
+### Tables
+
+Plain text keeps each row on one line but loses the column borders. That caused clear mistakes:
+
+- **f39:** a row has three figures, one for each product. The model gave the first instead of the
+  third.
+- **3M capital expenditure, 2022 (00499, n03):** the table has the years 2022, 2021 and 2020 twice,
+  for depreciation and then for capital expenditure. The model gave depreciation, $1,831 million,
+  instead of $1,749 million. Neither answer counts as wrong above, because the conclusion was right.
+
+To measure this alone, Qwen was given one page at a time and asked for a single figure by row and
+column: 45 figures from 15 filings, once from the Docling markdown and once from the plain text.
+
+| Page text | Right figure |
+|---|---|
+| Docling markdown | 41 of 45 |
+| Plain PDF text | 36 of 45 |
+
+All 5 that differ went against plain text. The questions used the column names in the markdown,
+and skipped the first column, so the test favours markdown and is harder than usual.
+
+### Lining up the columns
+
+The PDF reader now uses the position of each character to space out table columns, and those spaces
+reach the model. They made pages longer, so the limit on one read (18,000 characters) returned fewer
+pages, and the first six filings questions run that way had no clearly right answer. A run of spaces
+now counts as three characters at most: padding can double a page's length but added only 1 to 17%
+to Qwen's tokens on the eight pages measured.
+
+| Page text | Same 45 figures | 45 new figures |
+|---|---|---|
+| Docling markdown | 41 | 45 |
+| PDF text, first version | 36 | - |
+| PDF text, columns lined up | 39 | 43 |
+
+Two of the 6 misses in the first set are unfair, because the row is on the page twice, and in a third
+the expected figure is not a percentage although the question asks for one.
+
+The affected questions were asked again. By hand, against Docling and FTS5:
+
+| Docling to columns lined up | 22 filings questions where the earlier two differed | 16 filings questions both had right | 56 invented |
+|---|---|---|---|
+| Right to right | 6 | 14 | 40 |
+| Right to wrong | 3 | 1 | 2 |
+| Wrong to right | 8 | - | 2 |
+| Wrong to wrong | 4 | - | 10 |
+| Borderline in either run | 1 | 1 | 2 |
+| **Clearly right, Docling** | 9 | 16 | 43 |
+| **Clearly right, first version** | 13 | 16 | 41 |
+| **Clearly right, columns lined up** | 14 | 14 | 42 |
+
+The 22 are not a fair sample, since Docling had only 9 of them right to begin with. The 16 were drawn
+at random. The other 126 filings questions were not asked again, so there is no new total for all 164.
+The invented set ran before the read limit was changed, but none of its reads came near the limit.
+
+- **Fixed:** f39, and 3M's 2022 capital expenditure in 00499.
+- **Not fixed:** n03 still gives depreciation for capital expenditure, and f52 still gives a figure for
+  a station that is not in the table.
+- **Lost against Docling, filings:** 07966 and 06741 never opened a statement they needed, 00669 gives
+  no reasons, and 00299 leaves out a segment although it read its figure correctly. None is a misread
+  column.
+- **Borderline:** 00521 says "not found" but also that acquisitions were zero.
+
+### Pictures and charts
+
+Only text stored in the PDF is read. A scan of the 85 PDFs in the folder (12,199 pages, 18 seconds)
+found 182 pages with a picture over at least 5% of the page. 31 of them are scanned pages with no text at all (Walmart
+2019, American Water 2021), and 41 are pages whose text can be read anyway (Amcor 2020). The other 110
+include charts, such as the AES 2022 dashboards, whose figures are lost.
+
+Qwen can read images. In a small test it copied all 77 values printed on 12 bar and ring charts. On
+one line chart with no printed values its estimates were within 4 points, but it reversed one trend.
+It got most arrows of a flow diagram wrong. Of the 77 values, 67 were already next to their labels in
+the PDF text.
+
+### Recommendation
+
+**Merge.** Answers are level with Docling, table reading is close to markdown, and reading and indexing
+takes about a minute instead of hours. The small differences either way may be ordinary variation.
+
+Merging drops three things: Word, PowerPoint, Excel and web files; OCR of scanned pages (off by
+default before); and Docling's explicit table borders. Reading scanned pages and pictures at ingest
+is the most useful next step.
+
+### Notes on this comparison
+
+- The hand check was done by Claude, not blind, with the same standard as the baseline review. Answers
+  where Qwen's grade was the same as before were only skimmed when both were right.
+- One question in each set failed because Qwen's grading reply was unusable, and was run again.
+- Gemini has not been run on this version.
+- The last filings run was slower, 168 seconds a question in the control set, because the computer was
+  short of memory.
 
 ## How to read these numbers
 

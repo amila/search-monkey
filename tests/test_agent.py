@@ -4,7 +4,7 @@ from dataclasses import replace
 import pytest
 
 from search_monkey import agent, store
-from search_monkey.ingest import ingest, load_from_markdown, summarise
+from search_monkey.ingest import ingest, summarise
 from search_monkey.llm import LLMError, Reply, ToolCall
 
 
@@ -168,18 +168,19 @@ def test_long_reads_only_count_the_pages_returned(setup):
     assert result.pages_read == ((2, 1),) and "Stopped before p. 2" in result.text
 
 
-def test_summaries_are_saved_and_survive_a_rebuild(conn, settings):
-    (settings.pdf_dir / "a.pdf").write_text("x")
-    ingest(conn, settings, lambda path: ["Annual report of Acme."])
-    entry = {"title": "Acme report", "doc_type": "10-K", "doc_date": "2020", "summary": "About."}
+def test_column_spacing_does_not_use_up_the_read_limit(setup):
+    from search_monkey import tools
 
-    assert summarise(conn, settings, ScriptedLLM(say(json.dumps(entry)))) == {}
-    assert summarise(conn, settings, ScriptedLLM()) == {}  # nothing left to do
+    conn, _ = setup
+    table = "\n".join(f"Row {n}{' ' * 60}1,234" for n in range(10))
+    store.replace_document(conn, store.Document("wide.pdf", "2", "Wide"), [table] * 3)
 
-    fresh = store.connect(settings.db_path)
-    load_from_markdown(fresh, settings.markdown_dir)
-    assert store.list_documents(fresh)[0]["title"] == "Acme report"
-    assert store.list_documents(fresh)[0]["summary"] == "About."
+    result = tools.run_tool(
+        conn, "read_pages", {"doc_id": 2, "start": 1, "end": 3}, max_read_chars=1000
+    )
+
+    assert len(result.text) > 1000 and result.pages_read == ((2, 1), (2, 2), (2, 3))
+    assert " " * 60 in result.text
 
 
 def test_summary_failure_leaves_the_document_indexed(conn, settings):

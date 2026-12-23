@@ -78,7 +78,7 @@ const SOURCES = { web: "Test screen", rest: "REST", mcp: "MCP", cli: "Command li
 
 function outcome(question) {
   switch (question.status) {
-    case "queued": return ["", question.held ? "Waiting for files to be converted" : "Waiting"];
+    case "queued": return ["", "Waiting"];
     case "running": return ["good", "Answering"];
     case "failed": return ["bad", "Failed"];
   }
@@ -318,8 +318,7 @@ function statusText(state) {
   const progress = state.total ? `, ${state.position} of ${state.total}` : "";
   switch (state.status) {
     case "checking": return "Checking the folders for changes";
-    case "waiting": return "Waiting for another agent on this machine to finish converting";
-    case "converting": return `Converting ${state.current}${progress}`;
+    case "converting": return `Reading ${state.current}${progress}`;
     case "summarising": return `Describing ${state.current}${progress}`;
   }
   if (state.error) return "Ingestion needs attention";
@@ -328,7 +327,7 @@ function statusText(state) {
 
 function drawIngestion(state) {
   const working = state.status === "converting" || state.status === "summarising";
-  const done = working && state.total ? (state.position - 1) / state.total : state.status === "waiting" ? 0 : 1;
+  const done = working && state.total ? (state.position - 1) / state.total : 1;
   $("lens").style.setProperty("--done", done);
   $("lens").classList.toggle("busy", working);
   $("lens").setAttribute("aria-label", `Ingestion ${Math.round(done * 100)}% complete`);
@@ -340,6 +339,7 @@ function drawIngestion(state) {
   const problems = [];
   if (state.error) problems.push(state.error);
   if (state.missing.length) problems.push(`Folder not found: ${state.missing.join(", ")}. Its documents are kept.`);
+  if (state.unsupported) problems.push(state.unsupported);
   $("problem").textContent = problems.join(" ");
   $("problem").hidden = !problems.length;
   const { ingested, duplicate, failed } = state.files;
@@ -369,9 +369,6 @@ function drawAbout() {
   $("facts").replaceChildren(...facts.flatMap(([k, v]) => [element("dt", "", k), element("dd", "", v)]));
 }
 
-const withHeld = (questions, state) =>
-  questions.map((q) => ({ ...q, held: q.status === "queued" && state.questions_held }));
-
 async function refresh() {
   const latest = await api("/api/agent");
   if (JSON.stringify(latest) !== JSON.stringify(about)) {
@@ -387,7 +384,7 @@ async function refresh() {
   if (view().test) {
     const [state, asked] = await Promise.all([api("/api/ingest"), api("/api/questions")]);
     drawIngestion(state);
-    const tests = withHeld(asked.questions, state).filter((q) => q.source === "web");
+    const tests = asked.questions.filter((q) => q.source === "web");
     drawList($("tests"), tests, (q) => q.id, drawTest);
     $("no-tests").hidden = tests.length > 0;
     return;
@@ -396,7 +393,7 @@ async function refresh() {
     api("/api/ingest"), api("/api/files?status=ingested&limit=10"), api("/api/questions"),
   ]);
   drawIngestion(state);
-  const questions = withHeld(asked.questions, state);
+  const { questions } = asked;
   drawList($("questions"), questions, (q) => q.id, drawQuestion);
   $("no-questions").hidden = questions.length > 0;
   const count = (status) => questions.filter((q) => q.status === status).length;

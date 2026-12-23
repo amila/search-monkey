@@ -3,32 +3,36 @@ from pathlib import Path
 import pytest
 
 from search_monkey import store
-from search_monkey.config import MEMORY_DB, Settings
+from search_monkey.config import MEMORY_INDEX, Settings
 
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     pdf_dir = tmp_path / "pdfs"
     pdf_dir.mkdir()
-    return Settings(pdf_dir=pdf_dir, markdown_dir=tmp_path / "markdown", db_path=MEMORY_DB)
+    return Settings(pdf_dir=pdf_dir, catalogue_path=tmp_path / "catalogue.json", index_path=MEMORY_INDEX)
 
 
 @pytest.fixture
 def conn(settings: Settings):
-    connection = store.connect(settings.db_path)
+    connection = store.connect(settings.index_path)
     yield connection
     connection.close()
 
 
-def make_pdf(pages: list[list[str]]) -> bytes:
-    """A minimal text PDF: one list of lines per page. An empty list is a blank page."""
+def make_pdf(pages: list[list[str | list[tuple[int, str]]]]) -> bytes:
+    """A minimal text PDF: one list of lines per page. An empty list is a blank page.
+
+    A line is text, or for a table row a list of (distance from the left edge, text).
+    """
     objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
     kids = []
     for lines in pages:
         text = b"".join(
-            b"BT /F1 12 Tf 72 %d Td (%s) Tj ET\n"
-            % (720 - 30 * i, line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)").encode("latin-1"))
+            b"BT /F1 12 Tf %d %d Td (%s) Tj ET\n"
+            % (x, 720 - 30 * i, text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)").encode("latin-1"))
             for i, line in enumerate(lines)
+            for x, text in ([(72, line)] if isinstance(line, str) else line)
         )
         page_number = len(objects) + 1
         kids.append(b"%d 0 R" % page_number)

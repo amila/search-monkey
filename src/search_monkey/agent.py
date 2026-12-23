@@ -2,14 +2,13 @@
 
 import json
 import re
-import sqlite3
 import threading
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import keywords, tools
+from . import keywords, store, tools
 from .config import Settings
 from .llm import LLM, LLMError, Reply
 
@@ -151,7 +150,7 @@ def _problem(text: str, citations: list[Citation], tool_calls: list[dict]) -> st
 
 def _size(messages: list[dict]) -> int:
     chars = sum(
-        len(m["content"]) + sum(len(json.dumps(c.args)) for c in m.get("tool_calls", ()))
+        tools.text_size(m["content"]) + sum(len(json.dumps(c.args)) for c in m.get("tool_calls", ()))
         for m in messages
     )
     return int(chars / CHARS_PER_TOKEN) + TOOL_SCHEMA_TOKENS
@@ -279,7 +278,7 @@ def _log(path: Path, answer: Answer, model: str, error: str | None) -> None:
 
 
 def ask(
-    conn: sqlite3.Connection,
+    conn: store.Store,
     llm: LLM,
     question: str,
     settings: Settings,

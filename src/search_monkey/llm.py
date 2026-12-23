@@ -119,18 +119,6 @@ class OllamaLLM:
         )
 
 
-    def unload(self) -> None:
-        """Ask Ollama to give the model's memory back now, not after its usual five minutes."""
-        url = self._url.removesuffix("/api/chat") + "/api/generate"
-        body = json.dumps({"model": self.model, "keep_alive": 0}).encode()
-        request = urllib.request.Request(url, body, {"Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                response.read()
-        except OSError:
-            pass  # not running, so nothing is loaded
-
-
 def _to_gemini(messages: list[dict]) -> tuple[str, list[dict]]:
     """Split off the system text and merge neighbouring turns of the same role."""
     system: list[str] = []
