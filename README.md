@@ -92,8 +92,9 @@ Make as many agents as you like. To start one, give `serve` its folder, not its 
 ### 4. Add your documents
 
 Copy PDF files into `my-agent/documents/`. Subfolders are fine. Other kinds of file are listed on
-the web page but not read ([details](#file-formats)). Reading is quick, at hundreds of pages a
-second. The summaries take longer, at one model call for each document, once.
+the web page but not read ([details](#file-formats)). Reading is quick, at over a hundred pages a
+second. The summaries take longer, at one model call for each document, once. To have scanned pages
+and charts read too, set a [vision model](#file-formats).
 
 ### 5. Describe the agent
 
@@ -169,7 +170,7 @@ claude mcp add --transport http my-agent http://127.0.0.1:8437/mcp
 | `search-monkey serve my-agent` | Runs an agent, with its web page, REST and MCP. |
 | `search-monkey ingest` | Reads and indexes new or changed PDFs, and writes catalogue summaries. `--force` reads everything again, `--no-summaries` skips the summaries, `--no-figures` the pictures. |
 | `search-monkey docs` | Lists indexed documents and their ids. |
-| `search-monkey search "query"` | Ranked pages for a keyword search. `--doc ID`, `--limit N`. |
+| `search-monkey search "query"` | Ranked pages for a keyword search. `--exact` finds the text as written, such as a figure or a section number. `--doc ID`, `--limit N`. |
 | `search-monkey ask "question"` | Answers with page citations. |
 | `search-monkey eval` | Runs and scores the [test questions](#the-financebench-test-set). `--sample N`, `--ids a,b`, `--name`, `--resume DIR`, `--no-mlflow`. |
 
@@ -185,10 +186,11 @@ start from the file, and keys can go in a `.env` beside it. [docs/AGENTS.md](doc
 setting. Commands take the folder and expect the `agent.yaml` to be there.
 
 `agent_workspace` is the folder where the agent keeps everything it needs to answer: the
-search index, the summaries and the logs. Give each agent its own; agents may share document
-folders. Documents are listed as `folder-name/file`. A workspace from an earlier version still
+search index, the summaries, what was read from pictures, and the logs. Give each agent its own;
+agents may share document folders. Documents are listed as `folder-name/file`. A workspace from the first version still
 works, but its files are read again. To keep its summaries, see
-[AGENTS.md](docs/AGENTS.md#common-tasks).
+[AGENTS.md](docs/AGENTS.md#common-tasks). An index from a version between that one and this must be
+deleted first; the agent says so when it starts.
 
 ### Run it as a service
 
@@ -253,12 +255,19 @@ indexed again. If the original goes away, a copy takes its place and keeps its s
 Only PDF is read for now, and "p. N" in a citation is page N of the file. Other files are left
 alone and listed by `ingest` and on the web page. The text comes from the PDF itself.
 
-**Scanned pages, charts and diagrams** saved as pictures are skipped unless you name a vision model:
-`SEARCH_MONKEY_VISION_MODEL=qwen3.5:9b-32k` in `.env`, or `ingest.vision_model` in an agent file.
+**Scanned pages, charts and diagrams** saved as pictures are skipped unless you name a vision model
+in `agent.yaml`:
+
+```yaml
+ingest:
+  vision_model: qwen3.5:9b
+```
+
+For the [commands without an agent](#command-line-without-an-agent), it is `SEARCH_MONKEY_VISION_MODEL` in `.env`.
 
 - The model always runs in Ollama, so no page image is sent to a hosted service. Use the same name
   as your answering model if that is a local one, so that only one is loaded.
-- It reads each page with a picture over at least 5% of it, about 25 seconds a page on an M1 Pro.
+- It reads each page with a picture over at least 5% of it, about 20 seconds a page on an M1 Pro.
   This is done once; the readings are kept in `figures.json`, and an interrupted run carries on.
 - What it reads is added to the page's text, so it is searched and cited like the rest. An answer
   that cites such a page says so, because the model can misread. Values estimated from a chart
@@ -274,15 +283,24 @@ On 164 questions about 84 company filings (12,013 pages). For the 156 that have 
 
 | Model | Text and index | Correct | Correct, with borderline ones |
 |---|---|---|---|
-| Local `qwen3.5:9b`, 32k context | PDF text, Tantivy (this version, before table columns were lined up) | 115 (74%) | 123 (79%) |
+| Local `qwen3.5:9b`, 32k context | PDF text, Tantivy (first version) | 115 (74%) | 123 (79%) |
 | Local `qwen3.5:9b`, 32k context | Docling, SQLite FTS5 (earlier) | 112 (72%) | 119 (76%) |
 | `gemini-3.5-flash-lite`, with extra search keywords | Docling, SQLite FTS5 (earlier) | 134 (86%) | 141 (90%) |
 
 All three correctly declined the 8 questions with no answer. The two Qwen runs are too close to
-call either better. Lining up the columns was checked on 38 of the questions, not all 164. Gemini has
-not been run on this version. The Gemini run differs from the
-others in more than the model, and the answers were reviewed by an AI coding assistant, not by a person. The local model
-took about two minutes a question on a 16 GB Apple M1 Pro.
+call either better. The Gemini run differs from the others in more than the model, and the answers
+were reviewed by an AI coding assistant, not by a person. The local model took about two minutes a
+question on a 16 GB Apple M1 Pro.
+
+Since then, table columns are lined up, `search` can look for exact text, and pictures can be read.
+Each was checked on part of the questions, and all 164 have not been run again:
+
+| Change | Questions | Correct, before to after |
+|---|---|---|
+| Table columns lined up | 38 filings questions, 22 of them chosen because earlier runs differed | 29 to 28 |
+| Exact search | 40 that had used an earlier exact-text tool | 27 to 29 |
+| Pictures read | 10 answered in pictures | 1 to 6 |
+| Pictures read | 30 others | 25 to 24 |
 
 These runs used the command line, not the service. Extra keywords are off by default and are not
 available to agents yet. Details: [results](docs/RESULTS.md),
@@ -419,6 +437,7 @@ and the Apache licence does not apply to it.
 src/search_monkey/
   config.py     settings and .env
   extract.py    a PDF to plain text, page by page (PDFium)
+  figures.py    scans, charts and diagrams to text, with a vision model
   store.py      the Tantivy index
   ingest.py     change detection, reading, catalogue
   tools.py      list_docs, search, read_pages

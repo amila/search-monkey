@@ -1,6 +1,6 @@
 """Compare the Tantivy index with the old SQLite FTS5 one, without calling a model.
 
-Run from the project folder, with pdfs/ and the old data/docs.db (made by the main branch):
+Run from the project folder, with pdfs/ and the old data/docs.db (made by commit 1313cea or earlier):
 
     python eval/compare_search.py [index folder]
 
@@ -41,7 +41,7 @@ def build(folder: Path, paths: list[str]) -> None:
 
 
 class Old:
-    """The search and grep of the main branch."""
+    """The search and exact-text scan of the first version."""
 
     def __init__(self):
         self.db = sqlite3.connect(f"file:{OLD_INDEX}?mode=ro", uri=True)

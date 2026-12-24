@@ -1,28 +1,35 @@
-# Results: keyword expansion, Gemini, and PDF text with Tantivy (2026-12-23)
+# Results (2026-12-23)
 
 This follows the baseline in [METHODOLOGY.md](METHODOLOGY.md) and the miss analysis in
-[SEARCH_ANALYSIS.md](SEARCH_ANALYSIS.md). It covers three changes: generating extra
-search terms, running the same questions on `gemini-3.5-flash-lite`, and
-[replacing Docling and SQLite](#pdf-text-and-tantivy-against-docling-and-fts5). The first two were
-measured with Docling and SQLite FTS5.
+[SEARCH_ANALYSIS.md](SEARCH_ANALYSIS.md), in the order the changes were made:
+
+1. [Extra keywords](#extra-keywords) and [Gemini](#gemini-flash-lite), measured on the first version,
+   which used Docling and SQLite FTS5.
+2. [Text straight from the PDF, searched with Tantivy](#pdf-text-and-tantivy-against-docling-and-fts5),
+   which replaced both.
+3. [Reading pictures](#reading-pictures-with-a-vision-model).
+4. [Exact search](#exact-search).
+
+The present version has all of these. It has not been run on all 164 questions.
 
 The test set is 164 questions: 156 with an answer and 8 without. Most come from
 [FinanceBench](https://github.com/patronus-ai/financebench) (CC BY-NC 4.0).
 
 ## Summary
 
-Hand-checked, on the 156 questions that have an answer:
+Full runs, all on the first version except the last. Hand-checked, on the 156 questions that have an answer:
 
 | Run | Clearly correct | Borderline | Wrong | Expected page read |
 |---|---|---|---|---|
 | Qwen 3.5 9B, baseline | 112 (72%) | 7 | 37 | 89 (57%) |
 | Qwen 3.5 9B, extra keywords | 115 (74%) | 9 | 32 | 94 (60%) |
 | Gemini Flash-lite, extra keywords | 134 (86%) | 7 | 15 | 125 (80%) |
+| Qwen 3.5 9B, PDF text and Tantivy | 115 (74%) | 8 | 33 | 90 (58%) |
 
 The targets were a correct answer 85% of the time and the right page found 90% of the
 time. The Gemini run is just over the first and short of the second.
 
-Of the 8 questions with no answer, the baseline and Gemini runs handled all 8 correctly.
+Of the 8 questions with no answer, all runs but one handled all 8 correctly.
 The Qwen keyword run handled 7: asked for Pfizer's 2023 revenue, it gave the forecast
 without saying that the actual figure was not available.
 
@@ -137,6 +144,23 @@ ones, three never opened a document they needed (f21, f24, f32) and one is a col
 **What was gained.** Mostly calculations where the model now found the right statement, for example
 fixed asset turnover (02987), cash conversion cycle (04103) and inventory turnover (04080).
 
+### Search without a model
+
+On the 84 evaluation filings (12,013 pages), without calling a model:
+
+| | Docling and SQLite FTS5 | PDF text and Tantivy |
+|---|---|---|
+| Expected page in the top 10, searching all filings | 33 of 156 | 32 of 156 |
+| Expected page in the top 10, searching the right filing | 79 of 156 | 87 of 156 |
+| Searches models made earlier that find an expected page | 261 of 720 | 260 of 720 |
+| Median time per search | 2.9 ms | 1.9 ms |
+| Index size | 84 MB | 33 MB |
+| Reading and indexing everything | about 3.6 hours | under a minute |
+
+The first two rows search for any word of the question. The index has since gained a second word list
+for [exact search](#exact-search), which adds about 14 MB and brings indexing to about a minute.
+`eval/compare_search.py` repeats the comparison, if you still have an index made by the first version.
+
 ### Tables
 
 Plain text keeps each row on one line but loses the column borders. That caused clear mistakes:
@@ -202,31 +226,32 @@ The invented set ran before the read limit was changed, but none of its reads ca
 
 ### Pictures and charts
 
-Only text stored in the PDF is read. A scan of the 85 PDFs in the folder (12,199 pages, 18 seconds)
-found 182 pages with a picture over at least 5% of the page. 31 of them are scanned pages with no text at all (Walmart
-2019, American Water 2021), and 41 are pages whose text can be read anyway (Amcor 2020). The other 110
-include charts, such as the AES 2022 dashboards, whose figures are lost.
+This was measured before [pictures were read](#reading-pictures-with-a-vision-model), when only text
+stored in the PDF was. A scan of the 85 PDFs in the folder (12,199 pages, 18 seconds)
+found 182 pages with a picture over at least 5% of the page. 31 of them are scanned
+pages with no text at all (Walmart 2019, American Water 2021), and 41 are pages whose text can be
+read anyway (Amcor 2020). The other 110 include charts, such as the AES 2022 dashboards, whose
+figures were lost.
 
 Qwen can read images. In a small test it copied all 77 values printed on 12 bar and ring charts. On
 one line chart with no printed values its estimates were within 4 points, but it reversed one trend.
 It got most arrows of a flow diagram wrong. Of the 77 values, 67 were already next to their labels in
 the PDF text.
 
-### Recommendation
+### Conclusion
 
-**Merge.** Answers are level with Docling, table reading is close to markdown, and reading and indexing
+Answers are level with Docling, table reading is close to markdown, and reading and indexing
 takes about a minute instead of hours. The small differences either way may be ordinary variation.
 
-Merging drops three things: Word, PowerPoint, Excel and web files; OCR of scanned pages (off by
-default before); and Docling's explicit table borders. Reading scanned pages and pictures at ingest
-is the most useful next step.
+Three things were given up: Word, PowerPoint, Excel and web files; OCR of scanned pages, which was off
+by default and which the vision model below replaces; and Docling's explicit table borders.
 
 ### Notes on this comparison
 
 - The hand check was done by Claude, not blind, with the same standard as the baseline review. Answers
   where Qwen's grade was the same as before were only skimmed when both were right.
 - One question in each set failed because Qwen's grading reply was unusable, and was run again.
-- Gemini has not been run on this version.
+- Gemini has not been run on this version, or on any later one.
 - The last filings run was slower, 168 seconds a question in the control set, because the computer was
   short of memory.
 
@@ -248,7 +273,7 @@ The picture questions are in `eval/picture-questions.jsonl`.
 
 - **Wrong to right:** v04, v06, v07, v08, v09.
 - **Wrong to wrong:** v01, v02 and v03 are about AES pages whose large heading was left out of the
-  reading and is not in the PDF text, so search could not find them. In v05 a printed 28% was read
+  reading and is not in the PDF text, so search could not find them (fixed since, see below). In v05 a printed 28% was read
   as 26%.
 - **Right both times:** v10 turned out to be answerable from a table, so it does not test pictures.
 - **Right to wrong:** 10420, AES return on assets. The page used without pictures was at the same
@@ -269,19 +294,20 @@ now also asked for the large title, as a separate question. The four AES overvie
 right title and the other four were left as they were. One more rule in the main instruction did
 this too, but changed a correct 58% to 56% and made the model invent a list of countries, so it was
 dropped. v01 to v03 were then asked again, with the other readings unchanged, on a version
-that also had exact search: 1 of 3 right without the titles (v01), 3 of 3 with them. The other questions were
-not asked again.
+that also had exact search: 1 of 3 right without the titles (v01), 3 of 3 with them. The other
+questions were not asked again.
 
 **Limits.** The test is small, and its picture questions were written from pages already used to
 choose the model. They show that the feature works, not how often it will on other documents.
 
-## Two word lists instead of `grep`
+## Exact search
 
-`grep` was removed. The index now also keeps every word unstemmed, with punctuation, and `search` takes
-`exact` for figures, codes and section numbers. The 40 questions that had used `grep` were asked
-again with `qwen3.5:9b`, and the answers checked by hand against the same baseline.
+The index also keeps every word unstemmed, with punctuation, and `search` takes `exact` for figures,
+codes and section numbers. This replaced a separate tool that scanned every page for a text or
+pattern. The 40 questions that had used that tool were asked again with `qwen3.5:9b`, and the answers
+checked by hand against the same baseline.
 
-| Docling version to newest | Questions |
+| First version to exact search | Questions |
 |---|---|
 | Right to right | 24 |
 | Right to wrong | 2 |
@@ -291,16 +317,16 @@ again with `qwen3.5:9b`, and the answers checked by hand against the same baseli
 | **Right, before to after** | **27 to 29** |
 
 - **Right to wrong:** 06655 used the wrong inventory change. 05915 searched for words the filing does
-  not use and ran out of tool calls; `grep` had missed them too in the earlier run.
+  not use and ran out of tool calls; the scanning tool had missed them too in the earlier run.
 - **Wrong to right:** 02987, 00956, x02.
 - **Borderline:** 01319 right to borderline, 00494 and 00302 borderline to right, 01290 borderline
   both times, 00566 wrong to borderline (it says yes, then corrects itself to no).
-- **Possible cost:** 00476 was right in the plain-text run with `grep`, which found the phrase, and is
-  wrong here, as it was with Docling. That run had 28 of the 40 right.
+- **Possible cost:** 00476 was right in the plain-text run with the scanning tool, which found the phrase, and
+  is wrong here, as it was with Docling. That run had 28 of the 40 right.
 
 **Limits.** The other 124 questions were not run again. The model seldom used `exact`, so this shows
-that `grep` was not missed much, not that exact search replaces it. Patterns such as `revenue.*2022`
-are no longer possible.
+that the scanning tool was not missed much, not that exact search does the same job. Patterns such as
+`revenue.*2022` are no longer possible.
 
 ## How to read these numbers
 
@@ -308,7 +334,7 @@ are no longer possible.
   a second grader, and it was not blind to which model wrote each answer.
 - Automatic grades are by the model being tested, so they are not compared here.
 - Reference answers judged wrong or unclear in the baseline check were treated the same
-  way for both models.
+  way for every run.
 - One Qwen request timed out in the keyword run and was run again later.
 - The runs used a working tree with uncommitted changes, while other features were being
   added to it. The code behind each run is therefore not tied to a commit.
@@ -317,5 +343,6 @@ are no longer possible.
 
 1. Ask the model to calculate or judge from the figures when a report does not state
    the answer.
-2. Run Gemini without extra keywords, to measure what they add.
-3. Give the model a calculator, so it does not do sums itself.
+2. Run all 164 questions, and Gemini, on the present version.
+3. Run Gemini without extra keywords, to measure what they add.
+4. Give the model a calculator, so it does not do sums itself.

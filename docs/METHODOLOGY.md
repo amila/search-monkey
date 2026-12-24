@@ -9,12 +9,12 @@ index is a plain keyword index, so it is small, rebuildable and easy to inspect.
 
 ![How a question is answered: the AI chooses a search by words or for exact text, the index finds pages and BM25 ranks them, it reads pages, looks again if needed, then answers with page numbers](how-it-answers.svg)
 
-## Why an index and not just grep
+## Why an index
 
-The model could be given nothing but grep over the text of the pages. We index it mainly to get
-**ranking**.
+The model could be given a tool that scans every page for a piece of text. We index the pages
+mainly to get **ranking**.
 
-- **Best pages first.** Grep says which lines match, not which page is worth reading. Over
+- **Best pages first.** A scan says which lines match, not which page is worth reading. Over
   many long filings (the evaluation corpus is 12,013 pages), a common phrase matches far
   too often. The index orders pages by BM25, which favours rarer words and denser matches. This
   matters because each question has at most 15 tool calls and every page read takes context.
@@ -22,10 +22,10 @@ The model could be given nothing but grep over the text of the pages. We index i
 - **A page as the unit.** One entry per page is what gets ranked, read and cited, and each
   result comes with a snippet.
 - **Little extra to run.** [Tantivy](https://github.com/quickwit-oss/tantivy) is a library, not
-  a server. The index is a folder that can be rebuilt from the PDFs in under a minute, and a
+  a server. The index is a folder that can be rebuilt from the PDFs in about a minute, and a
   changed document is replaced in one commit.
 
-The model has no grep. The index holds the text of each page twice, and `search` can use either:
+The index holds the text of each page twice, and `search` can use either:
 
 - **By word forms**, the default: words are cut to their stem and punctuation is dropped, so
   `depreciation` also finds `depreciated`.
@@ -34,30 +34,13 @@ The model has no grep. The index holds the text of each page twice, and `search`
   `*` stands for any letters in a word (`deprec*`). If nothing matches, the ending of the last word is
   left open, so `capital expenditure` finds `capital expenditures`; numbers are never widened.
 
-Both look words up in the index, so neither slows down like a scan of every page. What is lost is
-free patterns over several words, such as `revenue.*2022`; `"revenue 2022"~8` finds the words near
+Both look words up in the index, so neither slows down like a scan of every page. Patterns over
+several words, such as `revenue.*2022`, are not supported; `"revenue 2022"~8` finds the words near
 each other. The second list adds about 14 MB for 12,013 pages.
 
-This is the reasoning behind the design, not a measured result: we have not compared it
-with a grep-only setup.
-
-### Compared with SQLite FTS5
-
-Earlier versions converted PDFs to markdown with Docling and searched them with SQLite FTS5. On
-the 84 evaluation filings (12,013 pages), without calling a model:
-
-| | Docling and SQLite FTS5 | PDF text and Tantivy |
-|---|---|---|
-| Expected page in the top 10, searching all filings | 33 of 156 | 32 of 156 |
-| Expected page in the top 10, searching the right filing | 79 of 156 | 87 of 156 |
-| Searches models made earlier that find an expected page | 261 of 720 | 260 of 720 |
-| Median time per search | 2.9 ms | 1.9 ms |
-| Index size | 84 MB | 33 MB |
-| Reading and indexing everything | about 3.6 hours | under a minute |
-
-The first two rows search for any word of the question. `eval/compare_search.py` repeats the
-comparison. Tables are now plain text with the columns lined up by spaces. The
-[answers](RESULTS.md#pdf-text-and-tantivy-against-docling-and-fts5) came out about level overall.
+The case for ranking is reasoning, not a measured result: we have not compared it with a setup that
+only scans. How this index compares with the one used before it is in
+[RESULTS.md](RESULTS.md#search-without-a-model).
 
 ## Ingest
 
@@ -66,10 +49,11 @@ comparison. Tables are now plain text with the columns lined up by spaces. The
   formats are listed but not read. Pages with almost no text are reported as probable scans.
 - **Pictures** (optional). A vision model in Ollama reads each page with a picture over at least 5%
   of it. A scan is copied out whole. Otherwise the part of the page with the pictures is cut out,
-  between lines of text, and its charts become tables. If the page has little text of its own, the model is
-  also asked for the large title, which may exist only in the picture. The reading goes below the page's own text,
-  under a line that says where it came from. A page that is a scan with good text of its own is
-  skipped. The program, not the model, adds the note to answers that cite such a page.
+  between lines of text, and its charts become tables. If the page has little text of its
+  own, the model is also asked for the large title, which may exist only in the picture. The reading
+  goes below the page's own text, under a line that says where it came from. A page that is a scan
+  with good text of its own is skipped. The program, not the model, adds the note to answers that
+  cite such a page.
 - **One entry per page.** A page is what gets ranked, read and cited. Page numbers are
   positions in the PDF, not the numbers printed on the page.
 - **Change detection.** A file with an unchanged SHA-256 is skipped. A changed file is
@@ -100,20 +84,26 @@ flowchart TD
   E --> F{summary in the catalogue<br/>for this hash?}
   F -->|yes| G[used again]
   F -->|no| H[model writes one]
+  E --> I{vision model set,<br/>and the page has a sizeable picture?}
+  I -->|read before| J[saved reading used again]
+  I -->|new| K[vision model reads it]
+  J --> E
+  K --> E
 ```
 
 What follows from this:
 
-- Losing the index costs under a minute for thousands of pages, and no model calls.
-- A deleted file goes from the index, and its summary from the catalogue. If a whole document
+- Losing the index costs about a minute for 12,000 pages, and no model calls.
+- A deleted file goes from the index, and its summary and picture readings are dropped too. If a whole document
   folder is missing, such as an unplugged drive, its documents are kept.
-- A renamed, moved or copied file is read again, but keeps its summary.
+- A renamed, moved or copied file is read again, but keeps its summary and picture
+  readings.
 
 **Duplicates.** The index records each file's hash, size, time and
 status (ingested, duplicate or failed). Content that is already ingested is not
 indexed again, whatever its name or folder. If the original goes away, a copy takes its place.
 
-**Summaries.** After all files are read, the model is called once for each document
+**Summaries.** After the text of all files is read, the model is called once for each document
 without a summary. It gets the first 4 pages, up to 10,000 characters, and returns the
 title, type, date and a summary of at most 30 words. The entry is stored by
 the file's hash, so it lasts until the content changes.
@@ -122,12 +112,11 @@ the file's hash, so it lasts until the content changes.
 
 | Tool | Returns | Notes |
 |---|---|---|
-| `list_docs` | the catalogue | |
+| `list_docs` | the catalogue | Each document's id, title, type, date, page count and summary. |
 | `search` | BM25-ranked pages with snippets | English stemming. Every word must be on the page. If the query has punctuation (`147(5)`, `R&D`), any of its words will do. With `exact`, the query is looked for as written. |
 | `read_pages` | full text, at most 10 pages | A longer range returns the first 10 with a note. |
 
-A bad call returns a
-short message to the model instead of raising.
+A bad call returns a short message to the model instead of raising.
 
 ## The question loop
 
@@ -170,10 +159,7 @@ settings; this is how it works.
 - **Questions queue** once the set number are being answered, and are refused once the queue
   is full.
 
-The evaluation below used an earlier version, with Docling and SQLite FTS5, and the command line,
-not the service. The same questions on the current version are in
-[RESULTS.md](RESULTS.md#pdf-text-and-tantivy-against-docling-and-fts5). The optional keyword expansion
-(`SEARCH_MONKEY_KEYWORDS`) is not available to agents.
+The optional keyword expansion (`SEARCH_MONKEY_KEYWORDS`) is not available to agents.
 
 ## Evaluation
 
@@ -189,10 +175,11 @@ It also records false refusals, flagged citations, tool calls, tokens, seconds a
 for each failure. Each run is saved under `data/eval/` and logged to a local MLflow store
 with fingerprints of the prompt, code, questions and documents. MLflow telemetry is off.
 
-## Results
+## Results of the first version
 
-Later runs, with extra search keywords and with Gemini on the full index, are in
-[RESULTS.md](RESULTS.md).
+This is the baseline that later versions are compared with. It converted PDFs with Docling, searched
+with SQLite FTS5, and used the command line, not the service. Everything measured since, including
+the present reader, index, exact search and picture reading, is in [RESULTS.md](RESULTS.md).
 
 ### Full baseline: local `qwen3.5:9b-32k`, all 84 filings (12,013 pages)
 
@@ -243,6 +230,8 @@ reads, and the fix that returns 10 pages instead of refusing a longer range. Fig
 first attempts.
 
 ## What has gone wrong, and why
+
+Seen in the baseline, and mostly still true.
 
 - **Expected page not read.** The largest cause with the local model. Questions use analyst
   terms ("capital expenditure") while statements use line items ("purchases of property,

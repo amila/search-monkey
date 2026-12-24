@@ -1,4 +1,4 @@
-"""Copy titles and summaries made by the main branch into this branch's catalogue.json.
+"""Copy titles and summaries made by the first version, up to commit 1313cea, into catalogue.json.
 
 Each one cost a call to the model. Entries already in the catalogue are kept.
 
