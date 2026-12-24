@@ -4,17 +4,17 @@
 
 # search-monkey: question answering over documents without embeddings
 
-Point an agent at your folders of documents and ask it questions in plain English. It answers
+Point an agent at your folders of PDFs and ask it questions in plain English. It answers
 with page citations, and says so when the documents hold no answer. Use it from its web page,
 over REST, or from AI tools over MCP, with a model on your own machine or a hosted one.
 
-A language model searches a keyword index (SQLite FTS5), reads the promising pages, searches
+A language model searches a keyword index ([Tantivy](https://github.com/quickwit-oss/tantivy)), reads the promising pages, searches
 again if needed, then answers. There are no embeddings and no vector database.
 
 <p align="center">
   <img src="docs/media/demo.gif" width="860" alt="Recording: one command creates an agent for a folder of filings, its settings are edited, another command starts it, it converts the filings, answers a question with a page citation, says when the documents hold no answer, and searches its files">
 </p>
-<p align="center"><sub>A real run on seven public company filings with Gemini. Waiting time is cut, and five of the filings were converted beforehand. <a href="docs/media/demo.mp4">Watch it as a video</a>.</sub></p>
+<p align="center"><sub>A real run on seven public company filings with Gemini. Waiting time is cut, and five of the filings were converted beforehand. Recorded with an earlier version, which was slower to read files. <a href="docs/media/demo.mp4">Watch it as a video</a>.</sub></p>
 
 - [Quick start](#quick-start): from nothing to a running agent, step by step
 - [Agent settings](docs/AGENTS.md): what every line of `agent.yaml` does, and common problems
@@ -46,8 +46,7 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-The last step takes a while, because the PDF converter ([Docling](https://github.com/docling-project/docling))
-brings PyTorch with it. Run the commands below from this folder too.
+Run the commands below from this folder too.
 
 ### 2. Choose a model
 
@@ -92,9 +91,10 @@ Make as many agents as you like. To start one, give `serve` its folder, not its 
 
 ### 4. Add your documents
 
-Copy files into `my-agent/documents/`. Subfolders are fine. PDF, Word, PowerPoint, Excel, HTML,
-Markdown and CSV files are read ([details](#file-formats)). Start with a few: a PDF takes
-one to two seconds a page to convert, once.
+Copy PDF files into `my-agent/documents/`. Subfolders are fine. Other kinds of file are listed on
+the web page but not read ([details](#file-formats)). Reading is quick, at over a hundred pages a
+second. The summaries take longer, at one model call for each document, once. To have scanned pages
+and charts read too, set a [vision model](#file-formats).
 
 ### 5. Describe the agent
 
@@ -134,9 +134,8 @@ my-agent is running (Ctrl-C to stop)
   MCP   http://127.0.0.1:8437/mcp
 ```
 
-Open the **Web** address. The magnifying glass fills up as your files are converted. The first PDF
-takes longer, because the converter downloads its own models. When the page says **Up to date**,
-the agent is ready.
+Open the **Web** address. The magnifying glass fills up as your files are read. When the page
+says **Up to date**, the agent is ready.
 
 ### 7. Ask it something
 
@@ -159,7 +158,7 @@ claude mcp add --transport http my-agent http://127.0.0.1:8437/mcp
 ### 8. Keep it going
 
 - **New or changed files** are picked up every five minutes, or at once with **Re-scan folders**.
-- **After editing `agent.yaml`,** stop the agent with Ctrl-C and start it again. Converted files are kept.
+- **After editing `agent.yaml`,** stop the agent with Ctrl-C and start it again. Files are not read again.
 - **Another agent** is another `search-monkey new`. Agents can run side by side.
 - **Something wrong?** See [the list of common problems](docs/AGENTS.md#if-something-is-wrong).
 
@@ -169,9 +168,9 @@ claude mcp add --transport http my-agent http://127.0.0.1:8437/mcp
 |---|---|
 | `search-monkey new my-agent` | Creates an agent and its folder, with a sample `agent.yaml`. `--folder DIR`, `--documents DIR`, `--provider`. |
 | `search-monkey serve my-agent` | Runs an agent, with its web page, REST and MCP. |
-| `search-monkey ingest` | Converts and indexes new or changed files, and writes catalogue summaries. `--force` converts everything again, `--ocr` reads scanned pages (only in files being converted), `--no-summaries` skips the model. |
+| `search-monkey ingest` | Reads and indexes new or changed PDFs, and writes catalogue summaries. `--force` reads everything again, `--no-summaries` skips the summaries, `--no-figures` the pictures. |
 | `search-monkey docs` | Lists indexed documents and their ids. |
-| `search-monkey search "query"` | Ranked pages for a keyword search. `--doc ID`, `--limit N`. |
+| `search-monkey search "query"` | Ranked pages for a keyword search. `--exact` finds the text as written, such as a figure or a section number. `--doc ID`, `--limit N`. |
 | `search-monkey ask "question"` | Answers with page citations. |
 | `search-monkey eval` | Runs and scores the [test questions](#the-financebench-test-set). `--sample N`, `--ids a,b`, `--name`, `--resume DIR`, `--no-mlflow`. |
 
@@ -187,9 +186,11 @@ start from the file, and keys can go in a `.env` beside it. [docs/AGENTS.md](doc
 setting. Commands take the folder and expect the `agent.yaml` to be there.
 
 `agent_workspace` is the folder where the agent keeps everything it needs to answer: the
-converted text, the search index, the summaries and the logs. Give each agent its own; agents
-may share document folders. Documents are listed as `folder-name/file`. To reuse files already
-converted, copy `data/markdown/` to `markdown/` inside the workspace before the first run.
+search index, the summaries, what was read from pictures, and the logs. Give each agent its own;
+agents may share document folders. Documents are listed as `folder-name/file`. A workspace from the first version still
+works, but its files are read again. To keep its summaries, see
+[AGENTS.md](docs/AGENTS.md#common-tasks). An index from a version between that one and this must be
+deleted first; the agent says so when it starts.
 
 ### Run it as a service
 
@@ -203,9 +204,8 @@ needs a fixed address. To run more agents, serve more folders. One agent cannot 
 
 **Ingestion** runs when the agent starts, when you press Re-scan, and when a check every
 `watch_minutes` finds a new, changed or deleted file. Re-scan also retries files that failed.
-Converting happens in a separate process, and agents on one machine take turns at it. With
-local Ollama, questions wait while files are converted, because the model and the converter
-may not fit in memory together; `pause_questions` changes that.
+Reading happens in a separate process, and questions are answered meanwhile. With a `vision_model`
+set, pictures are read last, when the text can already be searched.
 
 **The web page** at the printed address shows the questions being handled, ingestion progress and
 the last ten files ingested.
@@ -220,8 +220,8 @@ The logs themselves are in `logs/` in the `agent_workspace`.
 |---|---|
 | ![An answer with the page cited and each search the agent made](docs/media/answer.png) | ![The agent's front page, with questions from the test screen and MCP](docs/media/overview.png) |
 | Every answer shows its cited pages and steps | Questions from the page, REST and MCP in one place |
-| ![A PDF being converted, with the magnifying glass ring as progress](docs/media/ingesting.png) | ![The file search, with one filing opened to show its summary](docs/media/file-details.png) |
-| The magnifying glass fills as files are converted | Search every file, with its summary and status |
+| ![A PDF being read, with the magnifying glass ring as progress](docs/media/ingesting.png) | ![The file search, with one filing opened to show its summary](docs/media/file-details.png) |
+| The magnifying glass fills as files are read | Search every file, with its summary and status |
 
 | Address | What it does |
 |---|---|
@@ -246,36 +246,61 @@ without it the token crosses the network unencrypted.
 
 ### Duplicate files
 
-The index has a `files` table with the hash of every file seen. A file with the same content
+The index records the hash of every file seen. A file with the same content
 as one already ingested, in any folder and under any name, is recorded as a duplicate and not
-converted or indexed again. If the original goes away, a copy takes its place without being
-converted again.
+indexed again. If the original goes away, a copy takes its place and keeps its summary.
 
 ## File formats
 
-| Format | What a citation's "p. N" means |
-|---|---|
-| PDF | page N of the file |
-| PowerPoint (`.pptx`) | slide N |
-| Excel (`.xlsx`) | part N of the workbook; each sheet starts a new part and is labelled with its name |
-| Word, HTML, Markdown, CSV (`.docx`, `.html`, `.htm`, `.md`, `.csv`) | part N, about 3,000 characters, broken at headings where possible |
+Only PDF is read for now, and "p. N" in a citation is page N of the file. Other files are left
+alone and listed by `ingest` and on the web page. The text comes from the PDF itself.
 
-The last two groups have no printed pages, so open the converted text to
-find a cited part: `markdown/` in the agent's workspace, or `data/markdown/` without an agent. Older `.doc`, `.xls` and `.ppt` files and images
-are ignored.
+**Scanned pages, charts and diagrams** saved as pictures are skipped unless you name a vision model
+in `agent.yaml`:
+
+```yaml
+ingest:
+  vision_model: qwen3.5:9b
+```
+
+For the [commands without an agent](#command-line-without-an-agent), it is `SEARCH_MONKEY_VISION_MODEL` in `.env`.
+
+- The model always runs in Ollama, so no page image is sent to a hosted service. Use the same name
+  as your answering model if that is a local one, so that only one is loaded.
+- It reads each page with a picture over at least 5% of it, about 20 seconds a page on an M1 Pro.
+  This is done once; the readings are kept in `figures.json`, and an interrupted run carries on.
+- What it reads is added to the page's text, so it is searched and cited like the rest. An answer
+  that cites such a page says so, because the model can misread. Values estimated from a chart
+  without printed numbers are marked `~`.
+- Charts drawn as shapes, not saved as pictures, are not read. Their labels are often in the text.
+
+The reader is chosen by file extension in `extract.py`, and the index only ever sees plain text, so
+another format needs only another reader.
 
 ## How well it works
 
 On 164 questions about 84 company filings (12,013 pages). For the 156 that have an answer:
 
-| Model | Correct | Correct, with borderline ones |
-|---|---|---|
-| Local `qwen3.5:9b`, 32k context | 112 (72%) | 119 (76%) |
-| `gemini-3.5-flash-lite`, with extra search keywords | 134 (86%) | 141 (90%) |
+| Model | Text and index | Correct | Correct, with borderline ones |
+|---|---|---|---|
+| Local `qwen3.5:9b`, 32k context | PDF text, Tantivy (first version) | 115 (74%) | 123 (79%) |
+| Local `qwen3.5:9b`, 32k context | Docling, SQLite FTS5 (earlier) | 112 (72%) | 119 (76%) |
+| `gemini-3.5-flash-lite`, with extra search keywords | Docling, SQLite FTS5 (earlier) | 134 (86%) | 141 (90%) |
 
-Both correctly declined all 8 questions with no answer. The two runs differ in more than the
-model, and the answers were reviewed by an AI coding assistant, not by a person. The local model
-took about two minutes a question on a 16 GB Apple M1 Pro.
+All three correctly declined the 8 questions with no answer. The two Qwen runs are too close to
+call either better. The Gemini run differs from the others in more than the model, and the answers
+were reviewed by an AI coding assistant, not by a person. The local model took about two minutes a
+question on a 16 GB Apple M1 Pro.
+
+Since then, table columns are lined up, `search` can look for exact text, and pictures can be read.
+Each was checked on part of the questions, and all 164 have not been run again:
+
+| Change | Questions | Correct, before to after |
+|---|---|---|
+| Table columns lined up | 38 filings questions, 22 of them chosen because earlier runs differed | 29 to 28 |
+| Exact search | 40 that had used an earlier exact-text tool | 27 to 29 |
+| Pictures read | 10 answered in pictures | 1 to 6 |
+| Pictures read | 30 others | 25 to 24 |
 
 These runs used the command line, not the service. Extra keywords are off by default and are not
 available to agents yet. Details: [results](docs/RESULTS.md),
@@ -330,7 +355,7 @@ ANTHROPIC_API_KEY=your-key
 
 ### Use
 
-Put your files in `pdfs/` (the folder keeps that name whatever the format), then:
+Put your PDFs in `pdfs/`, then:
 
 ```bash
 .venv/bin/search-monkey ingest
@@ -351,8 +376,9 @@ Put your files in `pdfs/` (the folder keeps that name whatever the format), then
 | `SEARCH_MONKEY_LLM_URL` | the provider's own; `http://127.0.0.1:11434` for Ollama |
 | `SEARCH_MONKEY_NUM_CTX` | `32768` (Ollama), `128000` (OpenAI), `200000` (Gemini, Claude) |
 | `SEARCH_MONKEY_KEYWORDS` | off; `1` also searches for terms the model suggests once per question |
+| `SEARCH_MONKEY_VISION_MODEL` | off; an Ollama model that reads scanned pages, charts and diagrams |
 | `SEARCH_MONKEY_THINK` | off; `1` enables thinking on Ollama |
-| `SEARCH_MONKEY_PDF_DIR`, `SEARCH_MONKEY_MARKDOWN_DIR`, `SEARCH_MONKEY_DB` | `pdfs/`, `data/markdown/`, `data/docs.db` |
+| `SEARCH_MONKEY_PDF_DIR`, `SEARCH_MONKEY_INDEX` | `pdfs/`, `data/index/` |
 | `SEARCH_MONKEY_HOME` | the current directory |
 
 ## The FinanceBench test set
@@ -393,10 +419,8 @@ MLFLOW_DISABLE_TELEMETRY=true .venv/bin/mlflow ui --backend-store-uri sqlite:///
 ## Tests
 
 ```bash
-.venv/bin/python -m pytest -m "not slow"
+.venv/bin/python -m pytest
 ```
-
-Leave out `-m "not slow"` to also run the real PDF converter.
 
 ## Licence
 
@@ -412,11 +436,11 @@ and the Apache licence does not apply to it.
 ```
 src/search_monkey/
   config.py     settings and .env
-  extract.py    documents to per-page markdown (Docling)
-  sections.py   splits formats that have no pages
-  store.py      SQLite schema and queries
-  ingest.py     change detection, extraction, catalogue
-  tools.py      list_docs, search, grep, read_pages
+  extract.py    a PDF to plain text, page by page (PDFium)
+  figures.py    scans, charts and diagrams to text, with a vision model
+  store.py      the Tantivy index
+  ingest.py     change detection, reading, catalogue
+  tools.py      list_docs, search, read_pages
   keywords.py   optional extra search terms
   llm.py        the only code that talks to a model (Ollama, Gemini, OpenAI-style, Claude)
   agent.py      question loop, citation check, log
@@ -428,7 +452,7 @@ src/search_monkey/
     new_agent.py     search-monkey new
     app.py           REST, ports, serve  mcp_server.py  MCP tools
     security.py      token, Host, Origin locks.py       one writer per agent
-    ingestion.py     watcher, log        ingest_worker.py  converts in its own process
+    ingestion.py     watcher, log        ingest_worker.py  reads files in its own process
     static/          the web page
 examples/       a sample agent.yaml
 docs/           guides, results, and the README's pictures

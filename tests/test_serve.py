@@ -15,19 +15,21 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx2
 import pytest
+from conftest import make_pdf
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 
 from search_monkey import agent as agent_module
 from search_monkey import store
 from search_monkey.config import Settings
+from search_monkey.extract import extract
 from search_monkey.ingest import ingest
 from search_monkey.llm import Reply
 from search_monkey.server import app as server_app
 from search_monkey.server.agent_config import load_agent
 from search_monkey.server.jobs import NotReady, Questions, QueueFull
 
-LEAVE = "# Leave policy\n\nStaff get 23 days of annual leave."
+LEAVE = "Leave policy. Staff get 23 days of annual leave."
 
 
 class FakeModel(BaseHTTPRequestHandler):
@@ -66,17 +68,17 @@ def model():
 
 def make_agent(folder, model, extra="", ingest_section="{summaries: false}"):
     (folder / "docs").mkdir(parents=True)
-    (folder / "docs" / "leave.md").write_text(LEAVE)
+    (folder / "docs" / "leave.pdf").write_bytes(make_pdf([[LEAVE]]))
     path = folder / "monkey.yaml"
     path.write_text(
         "description: Knows the leave policy.\nmeta_prompt: Be brief.\ndatasources: [docs]\n"
         "agent_workspace: out\nllm: {provider: openai, model: fake, base_url: "
         f"'http://127.0.0.1:{model.server_port}/v1'}}\ningest: {ingest_section}\n{extra}"
     )
-    # Already ingested, so that starting the agent does not load the real converter.
+    # Already ingested, so that the first question need not wait.
     settings = load_agent(path).settings
-    conn = store.connect(settings.db_path)
-    ingest(conn, settings, lambda file: [file.read_text()])
+    conn = store.connect(settings.index_path)
+    ingest(conn, settings, extract)
     conn.close()
     return path
 
@@ -149,7 +151,7 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
     assert status == 200
     assert answer["answer"] == "They get 23 days [leave, p. 1]."
     assert answer["citations"] == [
-        {"doc_id": 1, "label": "leave", "page": 1, "verified": True, "path": "docs/leave.md"}
+        {"doc_id": 1, "label": "leave", "page": 1, "verified": True, "path": "docs/leave.pdf"}
     ]
     assert "Be brief." in model.seen[0]["messages"][0]["content"]
 
@@ -165,7 +167,7 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
     listed, reply, failed, documents, progress = asyncio.run(use_mcp(url + "/mcp"))
     assert [t.name for t in listed] == ["ask", "list_documents"]
     assert "Knows the leave policy." in listed[0].description
-    assert "23 days" in reply.content[0].text and "docs/leave.md, p. 1" in reply.content[0].text
+    assert "23 days" in reply.content[0].text and "docs/leave.pdf, p. 1" in reply.content[0].text
     assert reply.structured_content["source"] == "mcp"
     assert failed.is_error and "400" in failed.content[0].text
     assert "leave" in documents.content[0].text
@@ -178,7 +180,7 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
     log = [json.loads(line) for line in (tmp_path / "out/logs/questions.jsonl").open()]
     assert [r["source"] for r in log] == ["rest", "rest", "mcp", "mcp"] and log[0]["id"]
 
-    assert call(url + "/api/documents")[1]["documents"][0]["path"] == "docs/leave.md"
+    assert call(url + "/api/documents")[1]["documents"][0]["path"] == "docs/leave.pdf"
     assert call(url + "/api/agent")[1]["model"] == "fake"
     assert call(url + "/api/questions/none")[0] == 404
     for bad in ({}, {"question": 3}, {"question": " "}, [], {"question": "x" * 5000}, {"question": "x" * 70000}):
@@ -285,7 +287,7 @@ class SlowModel:
 
 @pytest.fixture
 def queue_settings(tmp_path):
-    return Settings(tmp_path, tmp_path / "m", str(tmp_path / "docs.db"), log_path=tmp_path / "q.jsonl")
+    return Settings(tmp_path, tmp_path / "m", str(tmp_path / "index"), log_path=tmp_path / "q.jsonl")
 
 
 def test_queue_is_bounded_and_needs_documents(queue_settings):
@@ -293,8 +295,8 @@ def test_queue_is_bounded_and_needs_documents(queue_settings):
     questions = Questions(queue_settings, slow, concurrent=1, queue_size=1)
     with pytest.raises(NotReady):
         questions.submit("q", "rest")
-    conn = store.connect(queue_settings.db_path)
-    store.replace_document(conn, store.Document("a.md", "1", "a"), [LEAVE])
+    conn = store.connect(queue_settings.index_path)
+    store.replace_document(conn, store.Document("a.pdf", "1", "a"), [LEAVE])
 
     first = questions.submit("one", "rest")
     while first.status == "queued":
@@ -308,8 +310,8 @@ def test_queue_is_bounded_and_needs_documents(queue_settings):
 
 
 def test_questions_run_side_by_side_with_no_queue(queue_settings):
-    conn = store.connect(queue_settings.db_path)
-    store.replace_document(conn, store.Document("a.md", "1", "a"), [LEAVE])
+    conn = store.connect(queue_settings.index_path)
+    store.replace_document(conn, store.Document("a.pdf", "1", "a"), [LEAVE])
     slow = SlowModel()
     questions = Questions(queue_settings, slow, concurrent=3, queue_size=0)
 
@@ -327,16 +329,15 @@ def test_questions_run_side_by_side_with_no_queue(queue_settings):
 
 
 def test_a_question_keeps_its_view_of_the_index(queue_settings):
-    path = queue_settings.db_path
-    store.use_wal(path)
+    path = queue_settings.index_path
     writer = store.connect(path)
-    store.replace_document(writer, store.Document("a.md", "1", "a"), ["old text"])
+    store.replace_document(writer, store.Document("a.pdf", "1", "a"), ["old text"])
     reader = store.snapshot(path)
-    store.delete_document(writer, "a.md")
-    store.replace_document(writer, store.Document("b.md", "2", "b"), ["new text"])  # reuses id 1
+    store.delete_document(writer, "a.pdf")
+    store.replace_document(writer, store.Document("b.pdf", "2", "b"), ["new text"])  # reuses id 1
 
     assert store.page_range(reader, 1, 1, 1)[0]["content"] == "old text"
-    assert agent_module.tools.list_docs(reader)[0]["path"] == "a.md"
+    assert agent_module.tools.list_docs(reader)[0]["path"] == "a.pdf"
 
 
 def test_prompts_from_the_page(tmp_path, model, serve):

@@ -98,9 +98,6 @@ class Questions:
         self._room = concurrent + queue_size  # being answered, plus waiting
         self._jobs = OrderedDict((job.id, job) for job in _history(settings))
         self._lock = threading.Lock()
-        self._turn = threading.Condition()
-        self._running = 0
-        self.paused = False
         for number in range(concurrent):
             threading.Thread(target=self._work, name=f"questions-{number}", daemon=True).start()
 
@@ -111,7 +108,7 @@ class Questions:
             raise ValueError("The question is empty.")
         if len(question) > MAX_QUESTION_CHARS:
             raise ValueError(f"The question is longer than {MAX_QUESTION_CHARS} characters.")
-        conn = store.connect(self._settings.db_path)
+        conn = store.connect(self._settings.index_path)
         try:
             if not store.document_hashes(conn):
                 raise NotReady("No documents are indexed yet.")
@@ -138,23 +135,9 @@ class Questions:
         with self._lock:
             return list(reversed(self._jobs.values()))
 
-    def pause(self) -> None:
-        """Start no more questions, and return once those being answered are done."""
-        with self._turn:
-            self.paused = True
-            self._turn.wait_for(lambda: not self._running)
-
-    def resume(self) -> None:
-        with self._turn:
-            self.paused = False
-            self._turn.notify_all()
-
     def _work(self) -> None:
         while True:
             job = self._waiting.get()
-            with self._turn:
-                self._turn.wait_for(lambda: not self.paused)
-                self._running += 1
             job.status = "running"
             status = "failed"
             try:
@@ -167,12 +150,9 @@ class Questions:
             job.finished_at = _now()
             job.status = status
             job.finished.set()
-            with self._turn:
-                self._running -= 1
-                self._turn.notify_all()
 
     def _answer(self, job: Job) -> None:
-        conn = store.snapshot(self._settings.db_path)
+        conn = store.snapshot(self._settings.index_path)
         try:
             agent.ask(conn, self._llm, job.answer.question, self._settings, job.answer)
             job.paths = {row["doc_id"]: row["path"] for row in store.list_documents(conn)}

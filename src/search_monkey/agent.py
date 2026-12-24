@@ -2,14 +2,13 @@
 
 import json
 import re
-import sqlite3
 import threading
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import keywords, tools
+from . import figures, keywords, store, tools
 from .config import Settings
 from .llm import LLM, LLMError, Reply
 
@@ -22,7 +21,7 @@ How to work:
   words than the question does. Try at least three different phrasings, including synonyms and
   formal terms (for example "capital expenditure", "purchases of property, plant and equipment",
   "capital spending"), before concluding that something is not there.
-- Use grep for exact figures, codes, IDs and section numbers.
+- For exact figures, codes, IDs and section numbers, use search with exact set to true.
 - Always read a page with read_pages before citing it. A search snippet is not enough.
 - If a table or clause continues, read the neighbouring pages too.
 
@@ -33,6 +32,9 @@ Rules for the answer:
 - Search before answering "Not found", and never say you searched or read something
   unless you made that tool call.
 - If documents conflict, say so and give the date of each.
+- On a page, everything below the line "[Read from a picture by a model" came from a chart or a
+  scan. Call a number marked ~ approximate. Prefer the page's own text, above that line, when it
+  has the same number.
 - Check units (thousands or millions) and the year of each column before using a number.
 - Cite every fact as [doc 3, p. 12], using the document id and the page number shown by
   read_pages, not any number printed on the page.
@@ -50,7 +52,7 @@ LIMIT_MESSAGE = (
     "You have used all your tool calls. Answer now from what you have found, with citations, "
     "and say what is missing."
 )
-SEARCH_TOOLS = ("search", "grep", "read_pages")
+SEARCH_TOOLS = ("search", "read_pages")
 ELIDED = "[Removed to save space. Call the tool again if you still need this.]"
 # Deliberately low: digits and table markup use many tokens.
 CHARS_PER_TOKEN = 2.5
@@ -134,6 +136,22 @@ def check_citations(
     return BRACKET.sub(rewrite, text), citations
 
 
+def _picture_notice(conn: store.Store, citations: list[Citation]) -> str:
+    """Name the cited pages that hold text read from a picture. Models forget to say so."""
+    pages = dict.fromkeys((c.doc_id, c.label, c.page) for c in citations if c.doc_id)
+    found = [
+        f"{label}, p. {page}"
+        for doc_id, label, page in pages
+        if any(figures.NOTE in r["content"] for r in store.page_range(conn, doc_id, page, page))
+    ]
+    if not found:
+        return ""
+    return (
+        f"\n\nNote: {'; '.join(found)} includes text read from a picture by a model, "
+        "which can make mistakes. Check important figures against the page."
+    )
+
+
 def _is_not_found(text: str) -> bool:
     return re.sub(r"^[\W_]+", "", text).lower().startswith("not found")
 
@@ -143,7 +161,7 @@ def _problem(text: str, citations: list[Citation], tool_calls: list[dict]) -> st
     if unread:
         return "these citations are to pages you did not read: " + ", ".join(unread)
     if _is_not_found(text) and not any(c["name"] in SEARCH_TOOLS for c in tool_calls):
-        return "you answered Not found without searching; use search or grep first"
+        return "you answered Not found without searching; use search first"
     if not citations and not _is_not_found(text):
         return "the answer has no citations"
     return None
@@ -151,7 +169,7 @@ def _problem(text: str, citations: list[Citation], tool_calls: list[dict]) -> st
 
 def _size(messages: list[dict]) -> int:
     chars = sum(
-        len(m["content"]) + sum(len(json.dumps(c.args)) for c in m.get("tool_calls", ()))
+        tools.text_size(m["content"]) + sum(len(json.dumps(c.args)) for c in m.get("tool_calls", ()))
         for m in messages
     )
     return int(chars / CHARS_PER_TOKEN) + TOOL_SCHEMA_TOKENS
@@ -279,7 +297,7 @@ def _log(path: Path, answer: Answer, model: str, error: str | None) -> None:
 
 
 def ask(
-    conn: sqlite3.Connection,
+    conn: store.Store,
     llm: LLM,
     question: str,
     settings: Settings,
@@ -312,6 +330,7 @@ def ask(
             if problem := _problem(raw, answer.citations, answer.tool_calls):
                 answer.flags.append(f"Citation check failed: {problem}.")
         answer.not_found = _is_not_found(raw)
+        answer.text += _picture_notice(conn, answer.citations)
     except LLMError as exc:
         error = str(exc)
         raise

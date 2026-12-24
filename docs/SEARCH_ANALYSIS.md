@@ -2,7 +2,11 @@
 
 Analysis of the full baseline with local `qwen3.5:9b-32k` (164 questions, 84 filings,
 12,013 pages). Of the 37 answers judged wrong by hand review, **27 never read the expected
-page**. This looks at those 27. No code was changed.
+page**. This looks at those 27.
+
+The baseline is the first version, which used Docling and SQLite FTS5. The text reader and the index
+have been replaced since ([results](RESULTS.md)), but `search` still requires every word on the page
+by default. The suggestions below are as they were written at the time.
 
 ## Summary
 
@@ -97,7 +101,7 @@ None of these needs embeddings. How many questions each would fix is not known u
 
 ## Method and limits
 
-Each logged `search` and `grep` call was run again against the same index, and the expected
+Each logged search, by words or for exact text, was run again against the same index, and the expected
 pages were looked for in what it returned. One run of one model, on one machine. The 27 come
 from a hand review by an AI coding assistant that no person has verified. Correct answers
 reached from other pages were not examined.

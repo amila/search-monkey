@@ -46,7 +46,7 @@ def agent(tmp_path):
 
 def run(agent, **options):
     """Ingest with a fresh connection, as a restart would."""
-    conn = store.connect(agent.settings.db_path)
+    conn = store.connect(agent.settings.index_path)
     try:
         extract, events = FakeExtractor(), []
         report = ingest(conn, agent.settings, extract, events=events.append, **options)
@@ -73,7 +73,6 @@ def test_defaults_and_paths_are_relative_to_the_file(tmp_path, monkeypatch):
     assert [name for name, _ in agent.settings.sources] == ["a", "b"]
     assert agent.workspace == (path.parent / "out").resolve()
     assert (agent.host, agent.port, agent.protocols) == ("127.0.0.1", None, ("mcp", "rest"))
-    assert agent.pause_questions  # local Ollama
     assert agent.settings.instructions == "Use {braces}"
 
 
@@ -85,7 +84,6 @@ def test_key_comes_from_the_env_file_beside_the_agent(tmp_path, monkeypatch):
 
     assert agent.settings.api_key == "sk-secret"
     assert agent.settings.model == "claude-opus-5-6"
-    assert not agent.pause_questions
     assert "sk-secret" not in repr(agent)
 
 
@@ -101,6 +99,7 @@ def test_key_comes_from_the_env_file_beside_the_agent(tmp_path, monkeypatch):
         ("server: {protocols: [soap]}\n", "[a]", "protocols"),
         ("llm: {provider: openai}\n", "[a]", "llm.model"),
         ("llm: {provider: cohere}\n", "[a]", "llm.provider"),
+        ("ingest: {ocr: true}\n", "[a]", "vision_model: qwen3.5:9b"),
         ("", "[]", "datasources"),
         ("", "[a, {name: a, path: b}]", "Two datasources"),
         ("", "[.]", "index its own output"),
@@ -127,6 +126,10 @@ def test_question_limits(tmp_path, extra, expected):
     assert (agent.concurrent_questions, agent.queue_size) == expected
 
 
+def test_settings_of_earlier_versions_are_accepted(tmp_path):
+    load_agent(agent_file(tmp_path, "ingest: {ocr: false, pause_questions: true}\n"))
+
+
 def test_the_example_file_loads():
     load_agent(Path(__file__).parents[1] / "examples" / "agent.yaml")
 
@@ -145,48 +148,48 @@ def test_a_yaml_error_does_not_quote_the_file(tmp_path):
 
 
 def test_several_folders_may_hold_the_same_file_name(agent):
-    put(agent, "a/x.md", "one " + TEXT)
-    put(agent, "b/x.md", "two " + TEXT)
+    put(agent, "a/x.pdf", "one " + TEXT)
+    put(agent, "b/x.pdf", "two " + TEXT)
     _, _, indexed, _, _ = run(agent)
-    assert indexed == ["a/x.md", "b/x.md"]
+    assert indexed == ["a/x.pdf", "b/x.pdf"]
 
 
 def test_the_same_content_is_ingested_once(agent):
-    put(agent, "a/x.md")
-    put(agent, "a/copy.md")
-    put(agent, "b/other-name.md")
+    put(agent, "a/x.pdf")
+    put(agent, "a/copy.pdf")
+    put(agent, "b/other-name.pdf")
     report, calls, indexed, statuses, events = run(agent)
 
-    assert indexed == ["a/copy.md"] and calls == ["copy.md"]
-    assert report.duplicates == {"a/x.md": "a/copy.md", "b/other-name.md": "a/copy.md"}
-    assert statuses["a/x.md"] == "duplicate"
+    assert indexed == ["a/copy.pdf"] and calls == ["copy.pdf"]
+    assert report.duplicates == {"a/x.pdf": "a/copy.pdf", "b/other-name.pdf": "a/copy.pdf"}
+    assert statuses["a/x.pdf"] == "duplicate"
     assert events.count("duplicate") == 2
 
     # Nothing changes on the next scan, and it is not reported again.
     _, calls, indexed, _, events = run(agent, watching=True)
-    assert calls == [] and indexed == ["a/copy.md"] and "duplicate" not in events
+    assert calls == [] and indexed == ["a/copy.pdf"] and "duplicate" not in events
 
 
 def test_a_later_copy_does_not_displace_the_original(agent):
-    put(agent, "b/x.md")
+    put(agent, "b/x.pdf")
     run(agent)
-    put(agent, "a/x.md")  # sorts before the original
+    put(agent, "a/x.pdf")  # sorts before the original
     report, calls, indexed, _, _ = run(agent, watching=True)
-    assert indexed == ["b/x.md"] and calls == [] and report.duplicates == {"a/x.md": "b/x.md"}
+    assert indexed == ["b/x.pdf"] and calls == [] and report.duplicates == {"a/x.pdf": "b/x.pdf"}
 
 
 def test_touching_a_file_does_not_load_it_again(agent):
-    file = put(agent, "a/x.md")
+    file = put(agent, "a/x.pdf")
     run(agent)
     os.utime(file, ns=(1, 1))
     _, calls, indexed, _, events = run(agent, watching=True)
-    assert calls == [] and indexed == ["a/x.md"] and events == ["start"]
+    assert calls == [] and indexed == ["a/x.pdf"] and events == ["start"]
 
 
 @pytest.mark.parametrize("change", ["delete", "edit"])
-def test_a_copy_takes_over_without_converting(agent, change):
-    original = put(agent, "a/x.md")
-    put(agent, "b/y.md")
+def test_a_copy_takes_over(agent, change):
+    original = put(agent, "a/x.pdf")
+    put(agent, "b/y.pdf")
     run(agent)
     if change == "delete":
         original.unlink()
@@ -194,52 +197,42 @@ def test_a_copy_takes_over_without_converting(agent, change):
         original.write_text("new " + TEXT)
     _, calls, indexed, statuses, _ = run(agent)
 
-    assert "b/y.md" in indexed and statuses["b/y.md"] == "ingested"
-    assert calls == ([] if change == "delete" else ["x.md"])
+    assert "b/y.pdf" in indexed and statuses["b/y.pdf"] == "ingested"
+    assert calls == (["y.pdf"] if change == "delete" else ["x.pdf", "y.pdf"])
 
 
-def test_a_moved_file_is_not_converted_again(agent):
-    file = put(agent, "a/x.md")
+def test_a_moved_file(agent):
+    file = put(agent, "a/x.pdf")
     run(agent)
-    shutil.move(file, agent.path.parent / "b" / "z.md")
+    shutil.move(file, agent.path.parent / "b" / "z.pdf")
     report, calls, indexed, _, _ = run(agent)
-    assert calls == [] and indexed == ["b/z.md"] and report.removed == ["a/x.md"]
-
-
-def test_converted_text_copied_from_elsewhere_is_reused(tmp_path, agent):
-    put(agent, "a/x.md")
-    run(agent)
-    second = load_agent(agent_file(tmp_path / "two", sources="[{name: other, path: a}]"))
-    put(second, "a/x.md")
-    shutil.copytree(agent.settings.markdown_dir, second.settings.markdown_dir)
-    _, calls, indexed, _, _ = run(second)
-    assert calls == [] and indexed == ["other/x.md"]
+    assert calls == ["z.pdf"] and indexed == ["b/z.pdf"] and report.removed == ["a/x.pdf"]
 
 
 def test_a_missing_folder_keeps_its_documents(agent):
-    put(agent, "a/x.md", "one " + TEXT)
-    put(agent, "b/y.md", "two " + TEXT)
+    put(agent, "a/x.pdf", "one " + TEXT)
+    put(agent, "b/y.pdf", "two " + TEXT)
     run(agent)
     shutil.rmtree(agent.path.parent / "b")
-    put(agent, "a/copy.md", "two " + TEXT)
+    put(agent, "a/copy.pdf", "two " + TEXT)
     report, _, indexed, statuses, _ = run(agent)
 
     assert report.missing == ["b"] and report.removed == []
-    assert indexed == ["a/x.md", "b/y.md"] and statuses["a/copy.md"] == "duplicate"
+    assert indexed == ["a/x.pdf", "b/y.pdf"] and statuses["a/copy.pdf"] == "duplicate"
 
 
 def test_a_failed_file_waits_for_a_change_or_a_rescan(agent):
-    file = put(agent, "a/x.md", "BROKEN")
-    put(agent, "a/y.md", "BROKEN")
+    file = put(agent, "a/x.pdf", "BROKEN")
+    put(agent, "a/y.pdf", "BROKEN")
     report, calls, _, statuses, _ = run(agent)
-    assert calls == ["x.md"] and set(statuses.values()) == {"failed"}
-    assert list(report.failed) == ["a/x.md"]
+    assert calls == ["x.pdf"] and set(statuses.values()) == {"failed"}
+    assert list(report.failed) == ["a/x.pdf"]
 
     assert run(agent, watching=True)[1] == []
-    assert run(agent)[1] == ["x.md"]  # asked for by hand
+    assert run(agent)[1] == ["x.pdf"]  # asked for by hand
     file.write_text(TEXT)
     _, calls, indexed, _, _ = run(agent, watching=True)
-    assert "x.md" in calls and "a/x.md" in indexed
+    assert "x.pdf" in calls and "a/x.pdf" in indexed
 
 
 def test_one_writer_per_workspace(tmp_path):
@@ -252,7 +245,7 @@ def test_one_writer_per_workspace(tmp_path):
 
 
 def test_cli_uses_the_agent_file(tmp_path, agent, capsys, monkeypatch):
-    put(agent, "a/x.md", "# Bananas\n\nMonkeys eat bananas. " + TEXT)
+    put(agent, "a/x.pdf", "# Bananas\n\nMonkeys eat bananas. " + TEXT)
     monkeypatch.chdir(tmp_path)
     run(agent)
 
@@ -283,7 +276,7 @@ def test_meta_prompt_reaches_the_model_with_every_call(tmp_path):
             return Reply("Not found.")  # without a search, so it is asked again
 
     conn = store.connect(":memory:")
-    store.replace_document(conn, store.Document("a.md", "1", "a"), ["text"])
+    store.replace_document(conn, store.Document("a.pdf", "1", "a"), ["text"])
     ask(conn, Recorder(), "How much leave?", settings)
     ask(conn, Recorder(), "How much leave?", replace(settings, instructions=""))
     assert len(systems) == 4

@@ -1,7 +1,8 @@
 """The only module that talks to a model. Swap the provider here.
 
 Messages are plain dicts: {"role", "content"}, plus "tool_calls" (a list of ToolCall)
-on assistant messages and "name" on tool messages.
+on assistant messages and "name" on tool messages. A user message can carry "images", a list
+of base64 pictures, which only Ollama is given.
 """
 
 import json
@@ -62,6 +63,8 @@ def _to_ollama(message: dict) -> dict:
         ]
     if message["role"] == "tool":
         out["tool_name"] = message["name"]
+    if message.get("images"):
+        out["images"] = message["images"]
     return out
 
 
@@ -117,18 +120,6 @@ class OllamaLLM:
             data.get("prompt_eval_count", 0),
             data.get("eval_count", 0),
         )
-
-
-    def unload(self) -> None:
-        """Ask Ollama to give the model's memory back now, not after its usual five minutes."""
-        url = self._url.removesuffix("/api/chat") + "/api/generate"
-        body = json.dumps({"model": self.model, "keep_alive": 0}).encode()
-        request = urllib.request.Request(url, body, {"Content-Type": "application/json"})
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                response.read()
-        except OSError:
-            pass  # not running, so nothing is loaded
 
 
 def _to_gemini(messages: list[dict]) -> tuple[str, list[dict]]:
@@ -463,6 +454,21 @@ class AnthropicLLM(_HostedLLM):
         )
         raw = {"content": content, "tools": body.get("tools")}
         return Reply(text, calls, read, usage.get("output_tokens") or 0, raw)
+
+
+VISION_NUM_CTX = 8192  # one picture and what is written about it
+
+
+def build_vision_llm(settings: Settings) -> LLM:
+    """The model that reads pictures. Always Ollama, so that no hosted service is sent pages."""
+    same_server = settings.provider == "ollama"
+    # The same model with another context size would be loaded again for every switch.
+    same_model = same_server and settings.vision_model == settings.model
+    return OllamaLLM(
+        settings.vision_model,
+        settings.llm_url if same_server else "",
+        settings.num_ctx if same_model else VISION_NUM_CTX,
+    )
 
 
 def build_llm(settings: Settings) -> LLM:

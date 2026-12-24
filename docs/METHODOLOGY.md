@@ -7,104 +7,116 @@ the chunks closest to the question. This project instead lets the model do what 
 with a search box would do: look up words, open pages, try other words, and read on. The
 index is a plain keyword index, so it is small, rebuildable and easy to inspect.
 
-![How a question is answered: the AI chooses a keyword search (FTS5 finds pages, BM25 ranks them) or grep (exact text), reads pages, looks again if needed, then answers with page numbers](how-it-answers.svg)
+![How a question is answered: the AI chooses a search by words or for exact text, the index finds pages and BM25 ranks them, it reads pages, looks again if needed, then answers with page numbers](how-it-answers.svg)
 
-## Why SQLite FTS5 and not just grep
+## Why an index
 
-The text is already on disk as one markdown file per page, so the model could be given
-nothing but grep. We index it mainly to get **ranking**.
+The model could be given a tool that scans every page for a piece of text. We index the pages
+mainly to get **ranking**.
 
-- **Best pages first.** Grep says which lines match, not which page is worth reading. Over
+- **Best pages first.** A scan says which lines match, not which page is worth reading. Over
   many long filings (the evaluation corpus is 12,013 pages), a common phrase matches far
-  too often. FTS5 orders pages by BM25, which favours rarer words and denser matches. This
+  too often. The index orders pages by BM25, which favours rarer words and denser matches. This
   matters because each question has at most 15 tool calls and every page read takes context.
-- **Word forms.** Porter stemming lets `purchases` find `purchase`.
-- **A page as the unit.** One row per page is what gets ranked, read and cited, and each
+- **Word forms.** English stemming lets `purchases` find `purchase`.
+- **A page as the unit.** One entry per page is what gets ranked, read and cited, and each
   result comes with a snippet.
-- **Little extra to run.** SQLite is a library inside Python, not a server. The index is one
-  file that can be rebuilt from the markdown, and a changed document is replaced in one
-  transaction.
+- **Little extra to run.** [Tantivy](https://github.com/quickwit-oss/tantivy) is a library, not
+  a server. The index is a folder that can be rebuilt from the PDFs in about a minute, and a
+  changed document is replaced in one commit.
 
-Grep is still one of the model's tools, for exact strings and patterns such as `147(5)` or
-`T4-A`, which the FTS5 tokenizer splits at punctuation. It is a Python regex scan over the
-page text in the same database, and returns hits in document and page order.
+The index holds the text of each page twice, and `search` can use either:
 
-This is the reasoning behind the design, not a measured result: we have not compared it
-with a grep-only setup.
+- **By word forms**, the default: words are cut to their stem and punctuation is dropped, so
+  `depreciation` also finds `depreciated`.
+- **As written**, with `exact`: words stay whole and every punctuation mark is a word of its own.
+  `147(5)` is found in `147(5)(a)` but not in `147.5`, and spaces and line breaks do not matter.
+  `*` stands for any letters in a word (`deprec*`). If nothing matches, the ending of the last word is
+  left open, so `capital expenditure` finds `capital expenditures`; numbers are never widened.
+
+Both look words up in the index, so neither slows down like a scan of every page. Patterns over
+several words, such as `revenue.*2022`, are not supported; `"revenue 2022"~8` finds the words near
+each other. The second list adds about 14 MB for 12,013 pages.
+
+The case for ranking is reasoning, not a measured result: we have not compared it with a setup that
+only scans. How this index compares with the one used before it is in
+[RESULTS.md](RESULTS.md#search-without-a-model).
 
 ## Ingest
 
-- **Extraction.** Docling converts each file to markdown, keeping tables. PDFs are split by
-  page and slide decks by slide. Word, HTML, Markdown, CSV and spreadsheets have no pages, so
-  they are cut into parts of about 3,000 characters, which is what their citations refer to.
-  Only PDFs have been evaluated. Text
-  is not HTML-escaped, so `R&D` stays searchable. OCR is off by default, and pages with
-  almost no text are reported as probable scans.
-- **One row per page.** A page is what gets ranked, read and cited. Page numbers are
+- **Reading.** PDFium takes the text of each page from the PDF, one table row to a line,
+  with columns spaced out by the position of each character. Other
+  formats are listed but not read. Pages with almost no text are reported as probable scans.
+- **Pictures** (optional). A vision model in Ollama reads each page with a picture over at least 5%
+  of it. A scan is copied out whole. Otherwise the part of the page with the pictures is cut out,
+  between lines of text, and its charts become tables. If the page has little text of its
+  own, the model is also asked for the large title, which may exist only in the picture. The reading
+  goes below the page's own text, under a line that says where it came from. A page that is a scan
+  with good text of its own is skipped. The program, not the model, adds the note to answers that
+  cite such a page.
+- **One entry per page.** A page is what gets ranked, read and cited. Page numbers are
   positions in the PDF, not the numbers printed on the page.
 - **Change detection.** A file with an unchanged SHA-256 is skipped. A changed file is
-  replaced in one transaction, and a deleted file is removed. A failed or partial
-  conversion is reported and does not stop the run.
-- **Rebuildable.** The markdown is the durable copy. The database can be rebuilt from
-  it without converting again, or held in memory.
+  replaced in one commit, and a deleted file is removed. A file that cannot be
+  read is reported and does not stop the run.
+- **Rebuildable.** The PDFs are the only source of the text. The summaries and the readings
+  of pictures, which cost model calls, are kept apart in `catalogue.json` and `figures.json`.
 - **Catalogue.** The model writes a title, type, date and short summary from each
   document's opening pages.
 
 ### From file to index
 
-A question is answered from converted text, never by opening the original file. There are
-three layers:
+A question is answered from the text in the index, never by opening the original file:
 
-| Layer | Where (`.env` setup / agent) | Used for |
+| What | Where (`.env` setup / agent) | Used for |
 |---|---|---|
-| Original files | `pdfs/` / the `datasources` | Finding new, changed and deleted files, and converting them. |
-| Markdown | `data/markdown/` / `markdown/` in the `agent_workspace` | The durable copy of the text: a folder per document, a file per page, and a `meta.json` with the file's hash and catalogue entry. |
-| Index | `data/docs.db` / `docs.db` in the `agent_workspace` | What `search`, `grep` and `read_pages` read. It holds the full text of every page. |
-
-The original files decide what is in the index, and the markdown supplies its text:
+| Original files | `pdfs/` / the `datasources` | Finding new, changed and deleted files, and reading them. |
+| Index | `data/index/` / `index/` in the `agent_workspace` | What `search` and `read_pages` read. It holds the full text of every page. |
+| Catalogue | `data/catalogue.json` / `catalogue.json` in the `agent_workspace` | The model's title, type, date and summary for each file, by its hash. |
+| Pictures | `data/figures.json` / `figures.json` in the `agent_workspace` | What the vision model read on each page, by file hash, model and prompt version. |
 
 ```mermaid
 flowchart TD
   A[file in a document folder] --> B{same content as a file<br/>already ingested?}
   B -->|yes| C[recorded as a duplicate, not indexed]
-  B -->|no| D{markdown saved<br/>with the same hash?}
-  D -->|yes| E[text reused]
-  D -->|no| F[converted with Docling,<br/>markdown saved]
-  E --> G[(loaded into docs.db)]
-  F --> G
-  G --> H{has a summary?}
-  H -->|no| I[model writes the catalogue entry]
+  B -->|no| D[text read from the PDF]
+  D --> E[(index)]
+  E --> F{summary in the catalogue<br/>for this hash?}
+  F -->|yes| G[used again]
+  F -->|no| H[model writes one]
+  E --> I{vision model set,<br/>and the page has a sizeable picture?}
+  I -->|read before| J[saved reading used again]
+  I -->|new| K[vision model reads it]
+  J --> E
+  K --> E
 ```
 
 What follows from this:
 
-- Losing `docs.db` costs seconds. It refills from the markdown, titles and summaries included.
-- Markdown without its original file is not enough: the document counts as deleted, and its
-  index entry and markdown are removed. If a whole document folder is missing, such as an
-  unplugged drive, its documents are kept.
-- Markdown edited by hand is not picked up, because only the original files are checked.
-- A renamed, moved or copied file keeps its converted text, because it is matched by hash.
+- Losing the index costs about a minute for 12,000 pages, and no model calls.
+- A deleted file goes from the index, and its summary and picture readings are dropped too. If a whole document
+  folder is missing, such as an unplugged drive, its documents are kept.
+- A renamed, moved or copied file is read again, but keeps its summary and picture
+  readings.
 
-**Duplicates.** The `files` table in the index records each file's hash, size, time and
-status (ingested, duplicate or failed). Content that is already ingested is not converted or
+**Duplicates.** The index records each file's hash, size, time and
+status (ingested, duplicate or failed). Content that is already ingested is not
 indexed again, whatever its name or folder. If the original goes away, a copy takes its place.
 
-**Summaries.** After all files are converted, the model is called once for each document
+**Summaries.** After the text of all files is read, the model is called once for each document
 without a summary. It gets the first 4 pages, up to 10,000 characters, and returns the
-title, type, date and a summary of at most 30 words. The entry is kept until the file's
-content changes.
+title, type, date and a summary of at most 30 words. The entry is stored by
+the file's hash, so it lasts until the content changes.
 
-## The four tools
+## The three tools
 
 | Tool | Returns | Notes |
 |---|---|---|
-| `list_docs` | the catalogue | |
-| `search` | BM25-ranked pages with snippets | Porter stemming. If the query is not valid FTS5 syntax (`147(5)`, `T4-A`), each term is quoted and joined with OR. |
-| `grep` | exact or regex matches | Tries the exact text first, because `147(5)` as a regex means `1475`. |
-| `read_pages` | full markdown, at most 10 pages | A longer range returns the first 10 with a note. |
+| `list_docs` | the catalogue | Each document's id, title, type, date, page count and summary. |
+| `search` | BM25-ranked pages with snippets | English stemming. Every word must be on the page. If the query has punctuation (`147(5)`, `R&D`), any of its words will do. With `exact`, the query is looked for as written. |
+| `read_pages` | full text, at most 10 pages | A longer range returns the first 10 with a note. |
 
-All values are bound as SQL parameters; the model never writes SQL. A bad call returns a
-short message to the model instead of raising.
+A bad call returns a short message to the model instead of raising.
 
 ## The question loop
 
@@ -123,7 +135,7 @@ the same way.
 
 The check proves that the cited page was read, **not** that the page supports the claim.
 
-**Context budget.** Table padding is compacted, one `read_pages` result is capped in size,
+**Context budget.** Runs of spaces are compacted, one `read_pages` result is capped in size,
 and the oldest tool results are blanked when the conversation nears the model's limit. A
 server that runs out of context can otherwise drop instructions silently.
 
@@ -136,13 +148,10 @@ server that runs out of context can otherwise drop instructions silently.
 settings; this is how it works.
 
 - **Ingestion** runs at startup, on request, and when a regular check finds a difference
-  between the folders and the `files` table. The check compares sizes and times, and only
+  between the folders and the files recorded in the index. The check compares sizes and times, and only
   files that differ are hashed. A failed file is left until it changes or a re-scan is asked for.
-- **Conversion runs in its own process**, so a crash in it does not stop the agent and its
-  memory is freed afterwards. One process at a time converts on a machine, however many
-  agents there are.
-- **With a local Ollama model**, running questions are finished, new ones are held and the
-  model is unloaded before converting, because both may not fit in memory.
+- **Reading runs in its own process**, so a crash in it does not stop the agent. Questions are
+  answered meanwhile. Pictures are read last, and broken off when new files are waiting.
 - **Each question reads a snapshot of the index**, so ingestion can replace documents
   meanwhile without changing what an answer cites.
 - **The meta prompt** is added after the built-in instructions, which still apply. The
@@ -150,8 +159,7 @@ settings; this is how it works.
 - **Questions queue** once the set number are being answered, and are refused once the queue
   is full.
 
-The evaluation below used the command line, not the service. The optional keyword expansion
-(`SEARCH_MONKEY_KEYWORDS`) is not available to agents.
+The optional keyword expansion (`SEARCH_MONKEY_KEYWORDS`) is not available to agents.
 
 ## Evaluation
 
@@ -167,10 +175,11 @@ It also records false refusals, flagged citations, tool calls, tokens, seconds a
 for each failure. Each run is saved under `data/eval/` and logged to a local MLflow store
 with fingerprints of the prompt, code, questions and documents. MLflow telemetry is off.
 
-## Results
+## Results of the first version
 
-Later runs, with extra search keywords and with Gemini on the full index, are in
-[RESULTS.md](RESULTS.md).
+This is the baseline that later versions are compared with. It converted PDFs with Docling, searched
+with SQLite FTS5, and used the command line, not the service. Everything measured since, including
+the present reader, index, exact search and picture reading, is in [RESULTS.md](RESULTS.md).
 
 ### Full baseline: local `qwen3.5:9b-32k`, all 84 filings (12,013 pages)
 
@@ -222,6 +231,8 @@ first attempts.
 
 ## What has gone wrong, and why
 
+Seen in the baseline, and mostly still true.
+
 - **Expected page not read.** The largest cause with the local model. Questions use analyst
   terms ("capital expenditure") while statements use line items ("purchases of property,
   plant and equipment").
@@ -240,10 +251,11 @@ first attempts.
 
 ## Known limitations
 
-- Docling drops running headers and footers, including any reference numbers in them.
+- Tables are plain text with columns lined up by spaces, without borders. A figure can still be
+  taken for another column's, mostly where the same years appear twice in one table.
+- Scanned pages, and charts saved as pictures, are read only with a vision model, which can misread
+  them. Its estimates from charts without printed values are rough.
 - Some PDFs split words in their own text layer ("Balance Shee t"), which keyword search misses.
-- On a 16 GB Apple M1 Pro, a 9B local model and Docling conversion cannot run at once.
-- Conversion is slow: roughly 1.1 to 1.5 seconds a page on that machine.
 - Each model call resends the instructions, the catalogue and the pages read so far, so
   input tokens dominate.
 - Gemini's free tier limits requests per minute and per day, per project and model. A

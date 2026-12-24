@@ -2,8 +2,9 @@
 # Run from the project folder:  python -m pip install -r requirements.txt
 # pyproject.toml lists what the package needs; keep the two in step.
 
-docling==2.159.1
-pypdfium2==5.16.0  # used directly by eval/check_sources.py
+pypdfium2==5.16.0
+pillow==13.0.0
+tantivy==0.27.0
 pytest==9.2.0
 mlflow==3.19.0
 mcp==2.4.0

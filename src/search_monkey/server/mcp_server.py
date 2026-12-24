@@ -15,10 +15,8 @@ POLL_SECONDS = 0.2
 PROGRESS_SECONDS = 5
 
 
-def _progress_text(job: Job, held: bool) -> str:
+def _progress_text(job: Job) -> str:
     if job.status == "queued":
-        if held:
-            return "waiting for new files to be converted"
         return "waiting for earlier questions"
     calls = list(job.answer.tool_calls)
     if not calls:
@@ -58,7 +56,7 @@ def build_mcp(config: AgentConfig, questions: Questions) -> MCPServer:
             raise ToolError(str(exc)) from None
         said, silent, step = None, 0.0, 0
         while not job.finished.is_set():
-            text = _progress_text(job, questions.paused)
+            text = _progress_text(job)
             if text != said or silent >= PROGRESS_SECONDS:
                 step += 1
                 await ctx.report_progress(step, message=text)
@@ -76,7 +74,7 @@ def build_mcp(config: AgentConfig, questions: Questions) -> MCPServer:
     )
     async def list_documents() -> str:
         def read() -> str:
-            conn = store.connect(config.settings.db_path)
+            conn = store.connect(config.settings.index_path)
             try:
                 return tools.run_tool(conn, "list_docs", {}).text
             finally:

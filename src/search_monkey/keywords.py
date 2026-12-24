@@ -49,7 +49,7 @@ def generate(llm: LLM, question: str) -> tuple[list[str], Reply]:
 
 
 def any_word_query(question: str, terms: list[str]) -> str:
-    """An FTS5 query matching any meaningful word of the question or the terms."""
+    """A search query matching any meaningful word of the question or the terms."""
     text = " ".join([question, *terms])
     words = re.findall(r"[A-Za-z][A-Za-z&'-]+|\d{4}", text)
     unique = dict.fromkeys(w.lower() for w in words if w.lower() not in STOPWORDS)

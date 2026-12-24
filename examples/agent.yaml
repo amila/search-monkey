@@ -8,8 +8,8 @@ meta_prompt: |
 datasources:                  # one or more; a plain path, or {name, path}
   - ../pdfs
 
-# Everything the agent needs to answer questions is kept here: the converted text, the
-# search index and the logs. It is created if missing. Give each agent its own.
+# Everything the agent needs to answer questions is kept here: the search index,
+# the summaries and the logs. It is created if missing. Give each agent its own.
 agent_workspace: ../data/agents/finance
 
 llm:
@@ -33,6 +33,5 @@ questions:
 
 ingest:
   watch_minutes: 5            # 0 turns watching off
-  ocr: false
   summaries: true
-  # pause_questions:          # hold questions during ingestion; default true for local Ollama
+  vision_model: qwen3.5:9b    # an Ollama model that reads scans and charts; without it they are skipped

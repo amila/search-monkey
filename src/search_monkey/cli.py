@@ -4,17 +4,16 @@ import argparse
 import json
 import shlex
 import shutil
-import sqlite3
 import sys
 from contextlib import nullcontext
-from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
 from . import agent, evaluate, store, tools, tracking
-from .config import KEY_VARIABLES, MEMORY_DB, PROVIDERS, Settings, load_settings
-from .ingest import format_report, ingest, load_from_markdown, summarise
-from .llm import LLMError, build_llm
+from .config import KEY_VARIABLES, PROVIDERS, Settings, load_settings
+from .extract import extract
+from .ingest import format_report, ingest, read_pictures, summarise
+from .llm import LLMError, build_llm, build_vision_llm
 from .server import locks
 from .server.agent_config import AgentConfig, ConfigError, load_agent
 from .server.new_agent import DOCUMENTS, MODELS, create_agent
@@ -64,11 +63,14 @@ def main(argv: list[str] | None = None) -> int:
         help="who runs the model: ollama is this machine, the others are hosted and need "
         "an API key (default: ollama)"
     )
-    ingest_parser = commands.add_parser("ingest", help="convert and index new or changed files")
-    ingest_parser.add_argument("--force", action="store_true", help="convert every file again")
-    ingest_parser.add_argument("--ocr", action="store_true", help="run OCR on scanned pages")
+    ingest_parser = commands.add_parser("ingest", help="read and index new or changed PDFs")
+    ingest_parser.add_argument("--force", action="store_true", help="read every file again")
     ingest_parser.add_argument(
         "--no-summaries", action="store_true", help="skip the catalogue entries"
+    )
+    ingest_parser.add_argument(
+        "--no-figures", action="store_true",
+        help="skip reading pictures, which needs a vision model in the settings"
     )
     ask_parser = commands.add_parser("ask", help="answer a question with page citations")
     ask_parser.add_argument("question")
@@ -82,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
     search_parser.add_argument("query")
     search_parser.add_argument("--doc", type=int, help="only search the document with this id")
     search_parser.add_argument("--limit", type=int, default=10)
+    search_parser.add_argument(
+        "--exact", action="store_true", help="find the text exactly as written; * is any letters"
+    )
     serve_parser = commands.add_parser("serve", help="run an agent as a REST and MCP service")
     serve_parser.add_argument("agent", type=Path, metavar="folder", help="the agent's folder, with its agent.yaml")
     docs_parser = commands.add_parser("docs", help="list indexed documents and their ids")
@@ -102,25 +107,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     settings = config.settings if config else load_settings()
-    try:
-        store.check_fts5()
-    except store.FTS5Missing as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
-
     if args.command == "serve":
         return _serve(config)
 
-    conn = store.connect(settings.db_path)
     try:
-        if settings.db_path == MEMORY_DB:
-            load_from_markdown(conn, settings.markdown_dir)
-
+        conn = store.connect(settings.index_path)
+    except store.IndexUnusable as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    try:
         if args.command == "ingest":
-            settings = replace(settings, ocr=args.ocr or settings.ocr)
             summaries = not args.no_summaries and (config is None or config.summaries)
             with locks.workspace(config.workspace) if config else nullcontext():
-                return _ingest(conn, settings, args.force, summaries)
+                return _ingest(conn, settings, args.force, summaries, not args.no_figures)
         if args.command == "ask":
             return _ask(conn, settings, args.question)
         if args.command == "eval":
@@ -128,10 +127,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "docs":
             print(tools.run_tool(conn, "list_docs", {}).text)
             return 0
-        hits = tools.search(conn, args.query, args.doc, args.limit)
+        hits = tools.search(conn, args.query, args.doc, args.limit, args.exact)
         print(tools.format_hits(hits) or "no matches")
         return 0
-    except (FileNotFoundError, tools.ToolError, LLMError, locks.Busy) as exc:
+    except (FileNotFoundError, tools.ToolError, LLMError, locks.Busy, store.IndexBusy,
+            store.IndexUnusable) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     finally:
@@ -174,7 +174,7 @@ def _serve(config: AgentConfig) -> int:
         return 2
     try:
         return app.serve(config)
-    except (LLMError, ConfigError, locks.Busy, app.PortBusy) as exc:
+    except (LLMError, ConfigError, locks.Busy, app.PortBusy, store.IndexUnusable) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
@@ -183,7 +183,7 @@ def _progress(message: str) -> None:
     print(message, file=sys.stderr, flush=True)
 
 
-def _ask(conn: sqlite3.Connection, settings: Settings, question: str) -> int:
+def _ask(conn: store.Store, settings: Settings, question: str) -> int:
     if not tools.list_docs(conn):
         print("error: nothing is indexed yet; run search-monkey ingest", file=sys.stderr)
         return 2
@@ -199,7 +199,7 @@ def _ask(conn: sqlite3.Connection, settings: Settings, question: str) -> int:
     return 0
 
 
-def _eval(conn: sqlite3.Connection, settings: Settings, args: argparse.Namespace) -> int:
+def _eval(conn: store.Store, settings: Settings, args: argparse.Namespace) -> int:
     documents = store.list_documents(conn)
     indexed = {row["path"] for row in documents}
     everything = evaluate.load_questions(settings.questions_path)
@@ -240,32 +240,18 @@ def _eval(conn: sqlite3.Connection, settings: Settings, args: argparse.Namespace
     return 0
 
 
-def _ingest(conn: sqlite3.Connection, settings: Settings, force: bool, summaries: bool) -> int:
-    # Imported here because loading Docling is slow.
-    if settings.sources:  # an agent: take turns with other agents on this machine
-        from .server.ingest_worker import LazyConverter
-
-        extract = LazyConverter(
-            settings.ocr,
-            waiting=lambda: _progress("waiting for another agent to finish converting"),
-            ready=lambda: None,
-        )
-    else:
-        from .extract import DoclingExtractor
-
-        extract = DoclingExtractor(ocr=settings.ocr)
-
-    report = ingest(
-        conn,
-        settings,
-        extract,
-        force=force,
-        progress=_progress,
-    )
+def _ingest(
+    conn: store.Store, settings: Settings, force: bool, summaries: bool, pictures: bool
+) -> int:
+    report = ingest(conn, settings, extract, force=force, progress=_progress)
     print(format_report(report))
     if summaries:
         for path, reason in summarise(conn, settings, build_llm(settings), _progress).items():
             print(f"no summary for {path}: {reason}", file=sys.stderr)
+    if pictures and settings.vision_model:
+        llm = build_vision_llm(settings)
+        for place, reason in read_pictures(conn, settings, llm, _progress).items():
+            print(f"pictures not read in {place}: {reason}", file=sys.stderr)
     return 1 if report.failed else 0
 
 

@@ -23,7 +23,7 @@ KEYS = {
     "server": ("host", "port", "protocols", "auth_token", "auth_token_env", "tls"),
     "server.tls": ("cert", "key"),
     "questions": ("concurrent", "queue_size"),
-    "ingest": ("watch_minutes", "ocr", "summaries", "pause_questions"),
+    "ingest": ("watch_minutes", "ocr", "summaries", "vision_model", "pause_questions"),
     "datasources": ("name", "path"),
 }
 
@@ -37,7 +37,7 @@ class AgentConfig:
     path: Path
     name: str
     description: str
-    workspace: Path  # converted files, the index and logs
+    workspace: Path  # the index, the catalogue and logs
     settings: Settings
     host: str = "127.0.0.1"
     port: int | None = None  # None: pick a free one
@@ -48,9 +48,7 @@ class AgentConfig:
     concurrent_questions: int = 1  # answered at the same time
     queue_size: int = 50  # waiting beyond those; more are refused
     watch_minutes: float = 5
-    ocr: bool = False
     summaries: bool = True
-    pause_questions: bool = False  # hold questions while files are being converted
 
 
 def _section(value, name: str) -> dict:
@@ -204,9 +202,13 @@ def load_agent(path: Path | str) -> AgentConfig:
                 raise ConfigError(f"TLS file not found: {file}")
 
     ingest = _section(data.get("ingest"), "ingest")
-    ocr = _flag(ingest, "ocr", False)
+    if _flag(ingest, "ocr", False):
+        raise ConfigError(
+            "ingest.ocr is not available; to read scanned pages, replace it with "
+            "vision_model: qwen3.5:9b"
+        )
+    _flag(ingest, "pause_questions", False)  # from earlier versions; no longer needed
     on_this_machine = any(name in base_url for name in ("127.0.0.1", "localhost", "[::1]"))
-    # A local model and Docling together can run a machine out of memory.
     local_model = provider == "ollama" and (not base_url or on_this_machine)
     questions = _section(data.get("questions"), "questions")
     # Questions to a model on this machine would only slow each other down.
@@ -215,8 +217,8 @@ def load_agent(path: Path | str) -> AgentConfig:
     settings = Settings(
         pdf_dir=sources[0][1],
         sources=sources,
-        markdown_dir=workspace / "markdown",
-        db_path=str(workspace / "docs.db"),
+        catalogue_path=workspace / "catalogue.json",
+        index_path=str(workspace / "index"),
         log_path=workspace / "logs" / "questions.jsonl",
         data_dir=workspace,
         provider=provider,
@@ -228,8 +230,8 @@ def load_agent(path: Path | str) -> AgentConfig:
         num_ctx=_number(llm, "context_tokens", context_tokens, minimum=4096),
         max_read_chars=max_read_chars,
         think=_flag(llm, "think", False),
-        ocr=ocr,
         instructions=_text(data, "meta_prompt"),
+        vision_model=_text(ingest, "vision_model"),
     )
     return AgentConfig(
         path=path,
@@ -246,7 +248,5 @@ def load_agent(path: Path | str) -> AgentConfig:
         concurrent_questions=_number(questions, "concurrent", concurrent, minimum=1),
         queue_size=_number(questions, "queue_size", 50),
         watch_minutes=_number(ingest, "watch_minutes", 5, kind=float),
-        ocr=ocr,
         summaries=_flag(ingest, "summaries", True),
-        pause_questions=_flag(ingest, "pause_questions", local_model),
     )
