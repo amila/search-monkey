@@ -65,8 +65,10 @@ function drawList(list, items, key, draw) {
 
 function step({ name, args }) {
   const where = args.doc_id ? ` in document ${args.doc_id}` : "";
-  if (name === "search") return `Searched for “${args.query}”${where}`;
-  if (name === "grep") return `Looked for the exact text “${args.pattern}”${where}`;
+  if (name === "search") {
+    const exact = String(args.exact).toLowerCase() === "true";
+    return `${exact ? "Looked for the exact text" : "Searched for"} “${args.query}”${where}`;
+  }
   if (name === "read_pages") {
     const pages = args.start === args.end ? `page ${args.start}` : `pages ${args.start} to ${args.end}`;
     return `Read ${pages} of document ${args.doc_id}`;

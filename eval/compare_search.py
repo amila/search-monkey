@@ -23,7 +23,7 @@ from search_monkey.keywords import any_word_query
 
 OLD_INDEX = Path("data/docs.db")
 FULL_INDEX_SINCE = "2026-12-22T04"  # before this, not all filings were indexed
-GREPS = ["Balance Shee t", "147(5)", "no such text anywhere"]
+EXACT = ["Balance Shee t", "147(5)", "no such text anywhere"]
 
 
 def build(folder: Path, paths: list[str]) -> None:
@@ -62,7 +62,7 @@ class Old:
             rows = self.db.execute(sql, (quoted, doc_id, doc_id)).fetchall()
         return [(self.paths[doc_id], page) for doc_id, page, _ in rows]
 
-    def grep(self, text: str) -> None:
+    def exact(self, text: str) -> None:
         regex = re.compile(re.escape(text), re.I)
         rows = self.db.execute("SELECT content FROM pages ORDER BY doc_id, page")
         sum(1 for (content,) in rows if regex.search(content))
@@ -78,9 +78,8 @@ class New:
         hits = tools.search(self.index, query, self.ids[path] if path else None)
         return [(self.paths[hit.doc_id], hit.page) for hit in hits]
 
-    def grep(self, text: str) -> None:
-        regex = re.compile(re.escape(text), re.I)
-        sum(1 for page in store.iter_pages(self.index, None) if regex.search(page["content"]))
+    def exact(self, text: str) -> None:
+        tools.search(self.index, text, exact=True)
 
 
 def logged_searches(old: Old, expected: dict[str, set]) -> list[tuple[str, str | None, set]]:
@@ -136,9 +135,9 @@ def main() -> None:
         useful = sum(bool(hits & pages) for hits, pages in results)
         empty = sum(not hits for hits, _ in results)
         started = time.perf_counter()
-        for text in GREPS:
-            engine.grep(text)
-        grep = (time.perf_counter() - started) / len(GREPS)
+        for text in EXACT:
+            engine.exact(text)
+        exact = (time.perf_counter() - started) / len(EXACT)
         print(
             f"\n{name}\n"
             f"  question words, all filings:       {anywhere} of {len(expected)}\n"
@@ -147,7 +146,7 @@ def main() -> None:
             f"{empty} returned nothing\n"
             f"  time per search:                   {statistics.median(times):.1f} ms median, "
             f"{max(times):.0f} ms slowest\n"
-            f"  grep of every page:                {grep:.2f} s"
+            f"  exact text, all filings:           {exact * 1000:.0f} ms"
         )
 
 

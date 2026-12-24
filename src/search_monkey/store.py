@@ -5,6 +5,8 @@ its pages together. The index can always be rebuilt from the original files.
 """
 
 import json
+import re
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict, dataclass
@@ -18,7 +20,10 @@ from .config import MEMORY_INDEX
 
 WRITER_BYTES = 50_000_000
 SNIPPET_CHARS = 200
+SNIPPET_CONTEXT = 80  # characters on each side of an exact match
+MATCHES_PER_PAGE = 3
 ANALYZER = "pages"
+EXACT_ANALYZER = "exact"
 
 
 def _schema() -> tantivy.Schema:
@@ -29,6 +34,7 @@ def _schema() -> tantivy.Schema:
         .add_integer_field("doc_id", stored=True, indexed=True, fast=True)
         .add_integer_field("page", stored=True, indexed=True, fast=True)
         .add_text_field("content", stored=True, tokenizer_name=ANALYZER)
+        .add_text_field("exact", tokenizer_name=EXACT_ANALYZER)  # the same text, as written
         .add_bytes_field("data", stored=True)  # JSON of a document or file record
         .build()
     )
@@ -46,7 +52,22 @@ def _analyzer() -> tantivy.TextAnalyzer:
     )
 
 
+def _exact_analyzer() -> tantivy.TextAnalyzer:
+    """Keep words as written, and every punctuation mark as a word of its own.
+
+    So 147(5) is found in 147(5)(a), but not in 147.5. Case and accents are still ignored.
+    """
+    return (
+        tantivy.TextAnalyzerBuilder(tantivy.Tokenizer.regex(r"\w+|[^\w\s]"))
+        .filter(Filter.remove_long(255))
+        .filter(Filter.lowercase())
+        .filter(Filter.ascii_fold())
+        .build()
+    )
+
+
 SCHEMA = _schema()
+EXACT = _exact_analyzer()
 
 
 class IndexUnusable(RuntimeError):
@@ -89,6 +110,7 @@ class Store:
                 "delete that folder and ingest again."
             ) from exc
         self._index.register_tokenizer(ANALYZER, _analyzer())
+        self._index.register_tokenizer(EXACT_ANALYZER, EXACT)
         self._writer: tantivy.IndexWriter | None = None
         self._fixed = self._index.searcher() if snapshot else None
 
@@ -186,9 +208,10 @@ def get_document(store: Store, doc_id: int) -> dict | None:
     return next((doc for doc in list_documents(store) if doc["doc_id"] == doc_id), None)
 
 
-def search_pages(store: Store, text: str, doc_id: int | None, limit: int) -> list[dict]:
-    """BM25-ranked pages. Raises BadQuery if the query syntax cannot be parsed."""
-    query = store.parse(text)
+def _ranked(
+    store: Store, query: Query, doc_id: int | None, limit: int
+) -> Iterator[tuple[float, dict, tantivy.Document]]:
+    """Score, result and stored page of the best matches."""
     # Which pages may match must not change how they are ranked, so these score nothing.
     filters = [_term("kind", "page")]
     if doc_id is not None:
@@ -197,22 +220,100 @@ def search_pages(store: Store, text: str, doc_id: int | None, limit: int) -> lis
 
     searcher = store.searcher
     titles = {doc["doc_id"]: doc["title"] for doc in _records(searcher, "document")}
-    snippets = tantivy.SnippetGenerator.create(searcher, query, SCHEMA, "content")
-    snippets.set_max_num_chars(SNIPPET_CHARS)
-    rows = []
     for score, address in searcher.search(matching, limit=limit, count=False).hits:
-        if score <= 0:  # a query such as * matches every page and says nothing
-            continue
         page = searcher.doc(address)
         number = page.get_first("doc_id")
-        rows.append((-score, {
-            "doc_id": number,
-            "title": titles[number],
-            "page": page.get_first("page"),
-            "snippet": _mark(snippets.snippet_from_doc(page)),
-        }))
-    rows.sort(key=lambda row: (row[0], row[1]["doc_id"], row[1]["page"]))
+        yield score, {
+            "doc_id": number, "title": titles[number], "page": page.get_first("page")
+        }, page
+
+
+def _in_order(rows: list[tuple[float, dict]]) -> list[dict]:
+    rows.sort(key=lambda row: (-row[0], row[1]["doc_id"], row[1]["page"]))
     return [row for _, row in rows]
+
+
+def search_pages(store: Store, text: str, doc_id: int | None, limit: int) -> list[dict]:
+    """BM25-ranked pages. Raises BadQuery if the query syntax cannot be parsed."""
+    query = store.parse(text)
+    snippets = tantivy.SnippetGenerator.create(store.searcher, query, SCHEMA, "content")
+    snippets.set_max_num_chars(SNIPPET_CHARS)
+    rows = []
+    for score, row, page in _ranked(store, query, doc_id, limit):
+        if score > 0:  # a query such as * matches every page and says nothing
+            rows.append((score, row | {"snippet": _mark(snippets.snippet_from_doc(page))}))
+    return _in_order(rows)
+
+
+def search_exact(store: Store, text: str, doc_id: int | None, limit: int) -> list[dict]:
+    """Pages with this text as written, best first. In a word, * stands for any letters.
+
+    Spaces and line breaks do not count. Raises BadQuery if there is nothing to look for, or
+    if * fits too many words.
+    """
+    terms = _exact_terms(text)
+    if not terms:
+        raise BadQuery("there is nothing to look for")
+    patterns = [".*".join(re.escape(part) for part in term) for term in terms]
+    if all(len(term) == 1 for term in terms):
+        words = [term[0] for term in terms]
+        query = _term("exact", words[0])
+        if len(words) > 1:
+            query = Query.phrase_query(SCHEMA, "exact", words)
+    elif len(terms) == 1:
+        query = Query.regex_query(SCHEMA, "exact", patterns[0])
+    else:
+        query = Query.regex_phrase_query(SCHEMA, "exact", patterns)
+    match = _exact_pattern(terms)
+    try:
+        return _in_order([
+            (score, row | {"snippet": _around(match, page.get_first("content"))})
+            for score, row, page in _ranked(store, query, doc_id, limit)
+        ])
+    except ValueError as exc:
+        raise BadQuery(str(exc)) from exc
+
+
+def _exact_terms(text: str) -> list[list[str]]:
+    """Each word as the index holds it, split where a * stands for any letters."""
+    terms = []
+    for term in re.findall(r"[\w*]*\w[\w*]*|[^\w\s]", text):
+        if term == "*":
+            terms.append(["*"])
+            continue
+        terms.append(["".join(EXACT.analyze(part)) for part in term.split("*")])
+    return terms
+
+
+def _exact_pattern(terms: list[list[str]]) -> re.Pattern:
+    """The same match on the text of a page, to show where it is."""
+    parts = []
+    for term in terms:
+        body = r"\w*".join(re.escape(part) for part in term)
+        word = any(re.search(r"\w", part) for part in term)
+        parts.append(rf"(?<!\w){body}(?!\w)" if word else body)
+    return re.compile(r"\s*".join(parts), re.IGNORECASE)
+
+
+def _fold(text: str) -> str:
+    """Without accents, and with plain quotes and hyphens. The length stays the same."""
+    if text.isascii():
+        return text
+    plain = {"‘": "'", "’": "'", "“": '"', "”": '"', **dict.fromkeys("‐‑‒–—", "-")}
+    return "".join(plain.get(c) or unicodedata.normalize("NFKD", c)[0] for c in text)
+
+
+def _around(match: re.Pattern, content: str) -> str:
+    """The first few places where the text stands on the page, in square brackets."""
+    excerpts = []
+    for found in match.finditer(_fold(content)):
+        start, end = found.span()
+        before = content[max(0, start - SNIPPET_CONTEXT) : start]
+        after = content[end : end + SNIPPET_CONTEXT]
+        excerpts.append(f"{before}[{content[start:end]}]{after}")
+        if len(excerpts) == MATCHES_PER_PAGE:
+            break
+    return " … ".join(excerpts) or content[:SNIPPET_CHARS]
 
 
 def _mark(snippet: tantivy.Snippet) -> str:
@@ -367,6 +468,7 @@ def _add_page(writer: tantivy.IndexWriter, path: str, doc_id: int, number: int, 
     page.add_integer("doc_id", doc_id)
     page.add_integer("page", number)
     page.add_text("content", content)
+    page.add_text("exact", content)
     writer.add_document(page)
 
 

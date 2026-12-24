@@ -275,6 +275,33 @@ not asked again.
 **Limits.** The test is small, and its picture questions were written from pages already used to
 choose the model. They show that the feature works, not how often it will on other documents.
 
+## Two word lists instead of `grep`
+
+`grep` was removed. The index now also keeps every word unstemmed, with punctuation, and `search` takes
+`exact` for figures, codes and section numbers. The 40 questions that had used `grep` were asked
+again with `qwen3.5:9b`, and the answers checked by hand against the same baseline.
+
+| Docling version to newest | Questions |
+|---|---|
+| Right to right | 24 |
+| Right to wrong | 2 |
+| Wrong to right | 3 |
+| Wrong to wrong | 6 |
+| Borderline in either version | 5 |
+| **Right, before to after** | **27 to 29** |
+
+- **Right to wrong:** 06655 used the wrong inventory change. 05915 searched for words the filing does
+  not use and ran out of tool calls; `grep` had missed them too in the earlier run.
+- **Wrong to right:** 02987, 00956, x02.
+- **Borderline:** 01319 right to borderline, 00494 and 00302 borderline to right, 01290 borderline
+  both times, 00566 wrong to borderline (it says yes, then corrects itself to no).
+- **Possible cost:** 00476 was right in the plain-text run with `grep`, which found the phrase, and is
+  wrong here, as it was with Docling. That run had 28 of the 40 right.
+
+**Limits.** The other 124 questions were not run again. The model seldom used `exact`, so this shows
+that `grep` was not missed much, not that exact search replaces it. Patterns such as `revenue.*2022`
+are no longer possible.
+
 ## How to read these numbers
 
 - The hand check was done by Claude against the reference answers, not by a person or

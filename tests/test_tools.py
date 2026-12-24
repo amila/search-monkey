@@ -74,26 +74,30 @@ def test_search_treats_code_as_words(library):
     assert len(tools.list_docs(conn)) == 2
 
 
-def test_grep_prefers_exact_text(library):
-    conn, *_ = library
-    result = tools.grep(conn, "147(5)")
-    assert result.mode == "exact"
-    assert pages(result.hits) == [("policy", 1)]  # not the "1475" on page 3
-
-
-def test_grep_regex_fallback_and_invalid_pattern(library):
+def test_exact_search_finds_the_text_as_written(library):
     conn, policy, _ = library
-    result = tools.grep(conn, r"\$\d+\.\d{2}", doc_id=policy)
-    assert result.mode == "regex"
-    assert pages(result.hits) == [("policy", 2), ("policy", 2)]
-    assert tools.grep(conn, "([unclosed").hits == []
+    assert pages(tools.search(conn, "147(5)", exact=True)) == [("policy", 1)]  # not page 3's 1475
+    assert pages(tools.search(conn, "allowance", exact=True)) == [("policy", 1)]  # not allowances
+    assert pages(tools.search(conn, "$45.00", doc_id=policy, exact=True)) == [("policy", 2)]
+    assert len(tools.search(conn, "filler", limit=5, exact=True)) == 5
 
 
-def test_grep_limit_and_per_page_cap(library):
+@pytest.mark.parametrize("exact", [True, "true", "True"])
+def test_exact_search_as_the_model_calls_it(library, exact):
     conn, *_ = library
-    result = tools.grep(conn, "filler", limit=5)
-    assert len(result.hits) == 5 and result.truncated
-    assert len(tools.grep(conn, "a", limit=50, doc_id=1).hits) <= 3 * len(POLICY)
+    result = tools.run_tool(conn, "search", {"query": "T4-A", "exact": exact})
+    assert "p. 1 (policy)" in result.text and "[T4-A]" in result.text
+    missing = tools.run_tool(conn, "search", {"query": "T4-B", "exact": exact})
+    assert missing.text.startswith("No exact matches")
+
+
+def test_exact_search_without_a_match_tries_longer_words_but_not_longer_numbers(library):
+    conn, *_ = library
+    result = tools.run_tool(conn, "search", {"query": "Travelling expense", "exact": True})
+    assert "Matches for Travelling expense*" in result.text and "p. 1 (report)" in result.text
+    number = tools.run_tool(conn, "search", {"query": "147(5) sets the travel 14", "exact": True})
+    assert number.text.startswith("No exact matches. Try")
+    assert "p. 3" not in tools.run_tool(conn, "search", {"query": "14", "exact": True}).text
 
 
 def test_read_pages(library):
@@ -130,7 +134,9 @@ def test_long_range_returns_the_first_ten_pages(library):
         ("search", {"query": "  "}, "empty"),
         ("search", {"query": 5}, "must be text"),
         ("search", {}, "Missing argument: query"),
-        ("grep", {"pattern": ""}, "empty"),
+        ("search", {"query": " ", "exact": True}, "empty"),
+        ("search", {"query": "x", "exact": "maybe"}, "true or false"),
+        ("grep", {"pattern": "x"}, "Unknown tool"),
         ("delete_docs", {}, "Unknown tool"),
     ],
 )
@@ -149,4 +155,6 @@ def test_cli_search(tmp_path, monkeypatch, capsys):
 
     assert main(["search", "147(5)"]) == 0
     assert "p. 1 (policy)" in capsys.readouterr().out
+    assert main(["search", "allowances", "--exact"]) == 0
+    assert "p. 1 (policy)" not in capsys.readouterr().out
     assert main(["search", "x", "--doc", "9"]) == 2

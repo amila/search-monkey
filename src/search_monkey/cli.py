@@ -84,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
     search_parser.add_argument("query")
     search_parser.add_argument("--doc", type=int, help="only search the document with this id")
     search_parser.add_argument("--limit", type=int, default=10)
+    search_parser.add_argument(
+        "--exact", action="store_true", help="find the text exactly as written; * is any letters"
+    )
     serve_parser = commands.add_parser("serve", help="run an agent as a REST and MCP service")
     serve_parser.add_argument("agent", type=Path, metavar="folder", help="the agent's folder, with its agent.yaml")
     docs_parser = commands.add_parser("docs", help="list indexed documents and their ids")
@@ -124,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "docs":
             print(tools.run_tool(conn, "list_docs", {}).text)
             return 0
-        hits = tools.search(conn, args.query, args.doc, args.limit)
+        hits = tools.search(conn, args.query, args.doc, args.limit, args.exact)
         print(tools.format_hits(hits) or "no matches")
         return 0
     except (FileNotFoundError, tools.ToolError, LLMError, locks.Busy, store.IndexBusy,

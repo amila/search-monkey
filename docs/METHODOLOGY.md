@@ -7,7 +7,7 @@ the chunks closest to the question. This project instead lets the model do what 
 with a search box would do: look up words, open pages, try other words, and read on. The
 index is a plain keyword index, so it is small, rebuildable and easy to inspect.
 
-![How a question is answered: the AI chooses a keyword search (the index finds pages, BM25 ranks them) or grep (exact text), reads pages, looks again if needed, then answers with page numbers](how-it-answers.svg)
+![How a question is answered: the AI chooses a search by words or for exact text, the index finds pages and BM25 ranks them, it reads pages, looks again if needed, then answers with page numbers](how-it-answers.svg)
 
 ## Why an index and not just grep
 
@@ -25,9 +25,18 @@ The model could be given nothing but grep over the text of the pages. We index i
   a server. The index is a folder that can be rebuilt from the PDFs in under a minute, and a
   changed document is replaced in one commit.
 
-Grep is still one of the model's tools, for exact strings and patterns such as `147(5)` or
-`T4-A`, which the index splits at punctuation. It is a Python regex scan over the page text
-stored in the same index, and returns hits in document and page order.
+The model has no grep. The index holds the text of each page twice, and `search` can use either:
+
+- **By word forms**, the default: words are cut to their stem and punctuation is dropped, so
+  `depreciation` also finds `depreciated`.
+- **As written**, with `exact`: words stay whole and every punctuation mark is a word of its own.
+  `147(5)` is found in `147(5)(a)` but not in `147.5`, and spaces and line breaks do not matter.
+  `*` stands for any letters in a word (`deprec*`). If nothing matches, the ending of the last word is
+  left open, so `capital expenditure` finds `capital expenditures`; numbers are never widened.
+
+Both look words up in the index, so neither slows down like a scan of every page. What is lost is
+free patterns over several words, such as `revenue.*2022`; `"revenue 2022"~8` finds the words near
+each other. The second list adds about 14 MB for 12,013 pages.
 
 This is the reasoning behind the design, not a measured result: we have not compared it
 with a grep-only setup.
@@ -78,7 +87,7 @@ A question is answered from the text in the index, never by opening the original
 | What | Where (`.env` setup / agent) | Used for |
 |---|---|---|
 | Original files | `pdfs/` / the `datasources` | Finding new, changed and deleted files, and reading them. |
-| Index | `data/index/` / `index/` in the `agent_workspace` | What `search`, `grep` and `read_pages` read. It holds the full text of every page. |
+| Index | `data/index/` / `index/` in the `agent_workspace` | What `search` and `read_pages` read. It holds the full text of every page. |
 | Catalogue | `data/catalogue.json` / `catalogue.json` in the `agent_workspace` | The model's title, type, date and summary for each file, by its hash. |
 | Pictures | `data/figures.json` / `figures.json` in the `agent_workspace` | What the vision model read on each page, by file hash, model and prompt version. |
 
@@ -109,13 +118,12 @@ without a summary. It gets the first 4 pages, up to 10,000 characters, and retur
 title, type, date and a summary of at most 30 words. The entry is stored by
 the file's hash, so it lasts until the content changes.
 
-## The four tools
+## The three tools
 
 | Tool | Returns | Notes |
 |---|---|---|
 | `list_docs` | the catalogue | |
-| `search` | BM25-ranked pages with snippets | English stemming. Every word must be on the page. If the query has punctuation (`147(5)`, `R&D`), any of its words will do. |
-| `grep` | exact or regex matches | Tries the exact text first, because `147(5)` as a regex means `1475`. |
+| `search` | BM25-ranked pages with snippets | English stemming. Every word must be on the page. If the query has punctuation (`147(5)`, `R&D`), any of its words will do. With `exact`, the query is looked for as written. |
 | `read_pages` | full text, at most 10 pages | A longer range returns the first 10 with a note. |
 
 A bad call returns a

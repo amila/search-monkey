@@ -421,7 +421,7 @@ src/search_monkey/
   extract.py    a PDF to plain text, page by page (PDFium)
   store.py      the Tantivy index
   ingest.py     change detection, reading, catalogue
-  tools.py      list_docs, search, grep, read_pages
+  tools.py      list_docs, search, read_pages
   keywords.py   optional extra search terms
   llm.py        the only code that talks to a model (Ollama, Gemini, OpenAI-style, Claude)
   agent.py      question loop, citation check, log

@@ -1,4 +1,4 @@
-"""The four tools the LLM can call: list_docs, search, grep and read_pages.
+"""The three tools the LLM can call: list_docs, search and read_pages.
 
 The functions return data and raise ToolError with a short readable message.
 run_tool() is the boundary for the agent: it takes untrusted arguments and always
@@ -12,8 +12,6 @@ from . import store
 
 MAX_READ_PAGES = 10
 MAX_RESULTS = 50
-MATCHES_PER_PAGE = 3
-CONTEXT_CHARS = 80
 # A catalogue longer than this leaves the summaries out, to save the model's context.
 MAX_CATALOGUE_CHARS = 16000
 
@@ -35,19 +33,14 @@ TOOL_SPECS = [
     _spec(
         "search",
         "Keyword search for pages, best first. All words must be on the same page. "
-        "Give doc_id to search one document.",
+        "Give doc_id to search one document. Set exact to true to find the query exactly as "
+        "written: figures, codes, section numbers and phrases. Then * stands for any letters "
+        "in a word.",
         ["query"],
         query="string",
         doc_id="integer",
         limit="integer",
-    ),
-    _spec(
-        "grep",
-        "Find exact text (or a regular expression): figures, IDs, section numbers.",
-        ["pattern"],
-        pattern="string",
-        doc_id="integer",
-        limit="integer",
+        exact="boolean",
     ),
     _spec(
         "read_pages",
@@ -70,13 +63,6 @@ class Hit:
     title: str
     page: int
     snippet: str
-
-
-@dataclass(frozen=True)
-class GrepResult:
-    hits: list[Hit]
-    mode: str  # "exact" or "regex"
-    truncated: bool
 
 
 @dataclass(frozen=True)
@@ -128,66 +114,34 @@ def quote_terms(query: str) -> str:
     return " OR ".join('"' + re.sub(r'([\\"])', r"\\\1", term) + '"' for term in query.split())
 
 
+def _search_words(conn: store.Store, query: str, doc_id: int | None, limit: int) -> list[dict]:
+    try:
+        # A query with punctuation is seldom printed that way, so any of its words will do.
+        text = query if _plain(query) else quote_terms(query)
+        return store.search_pages(conn, text, doc_id, limit)
+    except store.BadQuery:  # such as 147(5)
+        return store.search_pages(conn, quote_terms(query), doc_id, limit)
+
+
 def search(
-    conn: store.Store, query: str, doc_id: int | None = None, limit: int = 10
+    conn: store.Store,
+    query: str,
+    doc_id: int | None = None,
+    limit: int = 10,
+    exact: bool = False,
 ) -> list[Hit]:
     if not query.strip():
         raise ToolError("The search query is empty.")
     if doc_id is not None:
         _require_document(conn, doc_id)
     try:
-        try:
-            # A query with punctuation is seldom printed that way, so any of its words will do.
-            text = query if _plain(query) else quote_terms(query)
-            rows = store.search_pages(conn, text, doc_id, _clamp(limit))
-        except store.BadQuery:  # such as 147(5)
-            rows = store.search_pages(conn, quote_terms(query), doc_id, _clamp(limit))
+        if exact:
+            rows = store.search_exact(conn, query, doc_id, _clamp(limit))
+        else:
+            rows = _search_words(conn, query, doc_id, _clamp(limit))
     except ValueError as exc:
         raise ToolError(f"Search failed: {exc}") from exc
     return [Hit(r["doc_id"], r["title"], r["page"], _one_line(r["snippet"])) for r in rows]
-
-
-def _find(
-    conn: store.Store, regex: re.Pattern, doc_id: int | None, limit: int
-) -> tuple[list[Hit], bool]:
-    hits: list[Hit] = []
-    for row in store.iter_pages(conn, doc_id):
-        content = row["content"]
-        found_on_page = 0
-        for match in regex.finditer(content):
-            if match.start() == match.end():
-                continue
-            if len(hits) == limit:
-                return hits, True
-            excerpt = content[max(0, match.start() - CONTEXT_CHARS) : match.end() + CONTEXT_CHARS]
-            hits.append(Hit(row["doc_id"], row["title"], row["page"], _one_line(excerpt)))
-            found_on_page += 1
-            if found_on_page == MATCHES_PER_PAGE:
-                break
-    return hits, False
-
-
-def grep(
-    conn: store.Store, pattern: str, doc_id: int | None = None, limit: int = 20
-) -> GrepResult:
-    """Case-insensitive. Looks for the exact text first, then tries it as a regex.
-
-    Exact text goes first because "147(5)" is also a valid regex that means "1475".
-    """
-    if not pattern:
-        raise ToolError("The pattern is empty.")
-    if doc_id is not None:
-        _require_document(conn, doc_id)
-
-    hits, truncated = _find(conn, re.compile(re.escape(pattern), re.I), doc_id, _clamp(limit))
-    if hits:
-        return GrepResult(hits, "exact", truncated)
-    try:
-        regex = re.compile(pattern, re.I | re.M)
-    except re.error:
-        return GrepResult([], "exact", False)
-    hits, truncated = _find(conn, regex, doc_id, _clamp(limit))
-    return GrepResult(hits, "regex", truncated)
 
 
 def read_pages(conn: store.Store, doc_id: int, start: int, end: int) -> list[Page]:
@@ -258,6 +212,15 @@ def _text(args: dict, name: str) -> str:
     return value
 
 
+def _flag(args: dict, name: str) -> bool:
+    value = args.get(name)
+    if value is None or isinstance(value, bool):
+        return bool(value)
+    if str(value).lower() in ("true", "false"):  # small models quote it
+        return str(value).lower() == "true"
+    raise ToolError(f"{name} must be true or false.")
+
+
 PADDING = re.compile(r" {4,}")
 
 
@@ -297,19 +260,21 @@ def _dispatch(
         return ToolResult(_format_catalogue(list_docs(conn)))
 
     if name == "search":
+        exact = _flag(args, "exact")
         hits = search(
-            conn, _text(args, "query"), _integer(args, "doc_id"), _integer(args, "limit", 10)
+            conn, _text(args, "query"), _integer(args, "doc_id"), _integer(args, "limit", 10), exact
         )
+        if not hits and exact:
+            # Models ask for "capital expenditure" where the page says "expenditures".
+            longer = f"{_text(args, 'query').rstrip()}*"
+            if longer[-2].isalpha():
+                hits = search(
+                    conn, longer, _integer(args, "doc_id"), _integer(args, "limit", 10), exact
+                )
+            if not hits:
+                return ToolResult("No exact matches. Try a shorter text, or search without exact.")
+            return ToolResult(f"No exact matches. Matches for {longer}:\n{format_hits(hits)}")
         return ToolResult(format_hits(hits) or "No matches. Try other words or synonyms.")
-
-    if name == "grep":
-        result = grep(
-            conn, _text(args, "pattern"), _integer(args, "doc_id"), _integer(args, "limit", 20)
-        )
-        if not result.hits:
-            return ToolResult("No matches.")
-        more = "\n(more matches not shown)" if result.truncated else ""
-        return ToolResult(f"{result.mode} matches:\n{format_hits(result.hits)}{more}")
 
     if name == "read_pages":
         for required in ("doc_id", "start", "end"):

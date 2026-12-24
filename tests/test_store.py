@@ -1,6 +1,9 @@
 """The Tantivy index: query syntax, snapshots, several handles, and failed writes."""
 
+from pathlib import Path
+
 import pytest
+import tantivy
 
 from search_monkey import store, tools
 from search_monkey.store import Document
@@ -51,6 +54,65 @@ def index_path(tmp_path):
 def test_query_syntax(conn, query, pages):
     add(conn)
     assert found(conn, query) == pages
+
+
+EXACT_PAGES = [
+    "Under section 147(5) of the Act",
+    "under 147(5)(a), as amended",
+    "147.5 million, or 147   5 in two columns, or 1475",
+    "Depreciated value of $ 1,749 and capital\n      expenditures (T4-A)",
+    "Depreciation and amortization of R&D at Nestlé’s long‑term plant * restated",
+]
+
+
+@pytest.mark.parametrize(
+    "text, pages",
+    [
+        ("147(5)", [1, 2]),
+        ("147(5)(a)", [2]),
+        ("147.5", [3]),
+        ("depreciated", [4]),
+        ("DEPRECIATION", [5]),
+        ("deprec*", [4, 5]),
+        ("*preciat*", [4, 5]),
+        ("deprec* and amort*", [5]),
+        ("capital expenditures", [4]),  # over a line break
+        ("$1,749", [4]),  # tables put a space after the sign
+        ("749", [4]),
+        ("49", []),  # part of a number is not the number
+        ("T4-A", [4]),
+        ("r&d", [5]),
+        ("nestle's", [5]),  # accents and curly quotes
+        ("long-term", [5]),
+        ("* restated", [5]),  # on its own, * is a character like any other
+        ("expenditures capital", []),
+        ('"capital', []),
+        ("content:capital", []),
+    ],
+)
+def test_exact_search(conn, text, pages):
+    add(conn, pages=EXACT_PAGES)
+    assert found(conn, text, exact=True) == pages
+
+
+def test_exact_snippet_shows_each_place(conn):
+    add(conn, pages=["naïve résumé 1,749 " + "x " * 200 + "Resume 1,749"])
+    (hit,) = tools.search(conn, "resume 1,749", exact=True)
+    assert "naïve [résumé 1,749]" in hit.snippet and "[Resume 1,749]" in hit.snippet
+
+
+def test_exact_search_with_too_wide_a_pattern_is_an_error_not_a_crash(conn):
+    add(conn, pages=[" ".join(f"word{n}" for n in range(3000))])
+    result = tools.run_tool(conn, "search", {"query": "w* w* w*", "exact": True})
+    assert result.text.startswith(("Error: Search failed", "doc "))
+
+
+def test_index_from_before_exact_search_says_what_to_do(index_path):
+    old = tantivy.SchemaBuilder().add_text_field("content", stored=True).build()
+    Path(index_path).mkdir()
+    tantivy.Index(old, path=index_path)
+    with pytest.raises(store.IndexUnusable, match="ingest again"):
+        store.connect(index_path)
 
 
 def test_snippet_marks_words_after_accents(conn):

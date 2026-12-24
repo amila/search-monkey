@@ -21,7 +21,7 @@ How to work:
   words than the question does. Try at least three different phrasings, including synonyms and
   formal terms (for example "capital expenditure", "purchases of property, plant and equipment",
   "capital spending"), before concluding that something is not there.
-- Use grep for exact figures, codes, IDs and section numbers.
+- For exact figures, codes, IDs and section numbers, use search with exact set to true.
 - Always read a page with read_pages before citing it. A search snippet is not enough.
 - If a table or clause continues, read the neighbouring pages too.
 
@@ -52,7 +52,7 @@ LIMIT_MESSAGE = (
     "You have used all your tool calls. Answer now from what you have found, with citations, "
     "and say what is missing."
 )
-SEARCH_TOOLS = ("search", "grep", "read_pages")
+SEARCH_TOOLS = ("search", "read_pages")
 ELIDED = "[Removed to save space. Call the tool again if you still need this.]"
 # Deliberately low: digits and table markup use many tokens.
 CHARS_PER_TOKEN = 2.5
@@ -161,7 +161,7 @@ def _problem(text: str, citations: list[Citation], tool_calls: list[dict]) -> st
     if unread:
         return "these citations are to pages you did not read: " + ", ".join(unread)
     if _is_not_found(text) and not any(c["name"] in SEARCH_TOOLS for c in tool_calls):
-        return "you answered Not found without searching; use search or grep first"
+        return "you answered Not found without searching; use search first"
     if not citations and not _is_not_found(text):
         return "the answer has no citations"
     return None
