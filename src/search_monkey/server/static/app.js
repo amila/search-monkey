@@ -26,6 +26,9 @@ function element(tag, className, text) {
   return node;
 }
 
+// Models mark key figures as **bold**; every second part was between the asterisks.
+const rich = (text) => text.split(/\*\*(\S(?:.*?\S)?)\*\*/).map((part, i) => (i % 2 ? element("strong", "", part) : part));
+
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 function time(stamp) {
@@ -63,20 +66,72 @@ function drawList(list, items, key, draw) {
   }
 }
 
-function step({ name, args }) {
-  const where = args.doc_id ? ` in document ${args.doc_id}` : "";
+function step({ name, args, path }) {
+  const which = path || `document ${args.doc_id}`;
+  const where = args.doc_id ? ` in ${which}` : "";
   if (name === "search") {
     const exact = String(args.exact).toLowerCase() === "true";
     return `${exact ? "Looked for the exact text" : "Searched for"} “${args.query}”${where}`;
   }
   if (name === "read_pages") {
     const pages = args.start === args.end ? `page ${args.start}` : `pages ${args.start} to ${args.end}`;
-    return `Read ${pages} of document ${args.doc_id}`;
+    return `Read ${pages} of ${which}`;
   }
   return name === "list_docs" ? "Listed the documents" : name;
 }
 
-const SOURCES = { web: "Test screen", rest: "REST", mcp: "MCP", cli: "Command line" };
+const places = (pages) => {
+  const byPath = new Map();
+  for (const [path, page] of pages) byPath.set(path, [...(byPath.get(path) || []), page]);
+  return [...byPath].map(([path, numbers]) =>
+    `${path || "a document"}, ${numbers.length > 1 ? "pages" : "page"} ${numbers.sort((a, b) => a - b).join(", ")}`).join("; ");
+};
+
+// Each search and page read, in order, with when it began and what it gave.
+// `holding` has the pages known to hold the answer, as [path, page].
+function drawTrace(calls, seconds, holding = []) {
+  const held = new Set(holding.map(String));
+  const timed = calls.some((call) => call.at !== undefined); // not in older checks
+  const list = element("ol", timed ? "trace" : "trace untimed");
+  const row = (at, verb, tone, ...what) => {
+    const item = element("li");
+    const text = element("div", "what");
+    text.append(...what);
+    if (timed) item.append(element("span", "at", `${at.toFixed(1)} s`));
+    item.append(element("span", `verb ${tone}`, verb), text);
+    list.append(item);
+  };
+  for (const call of calls) {
+    const { name, args, path } = call;
+    const where = path || (args.doc_id ? `document ${args.doc_id}` : "");
+    const what = [];
+    let verb = name;
+    if (name === "search") {
+      verb = "Searched";
+      const exact = String(args.exact).toLowerCase() === "true";
+      what.push(element("p", "", `“${args.query}”${exact ? ", the exact text" : ""}${where ? `, in ${where}` : ""}`));
+      if (call.found) {
+        const holds = call.found.filter((p) => held.has(String(p)));
+        what.push(element("p", "note", call.found.length ? `Found ${places(call.found)}` : "Found nothing"));
+        if (holds.length) what.push(element("p", "holds", `Holds the answer: ${places(holds)}`));
+      }
+    } else if (name === "read_pages") {
+      verb = "Read";
+      what.push(element("p", "", `${where}, ${args.start === args.end ? `page ${args.start}` : `pages ${args.start} to ${args.end}`}`));
+      const holds = holding.filter(([p, page]) => p === path && page >= args.start && page <= args.end);
+      if (holds.length && !call.failed) what.push(element("p", "holds", `Holds the answer: ${places(holds)}`));
+    } else if (name === "list_docs") {
+      verb = "Listed";
+      what.push(element("p", "", "the documents"));
+    }
+    if (call.failed) what.push(element("p", "bad", "This step failed"));
+    row(call.at, verb, "", ...what);
+  }
+  if (seconds && timed) row(seconds, "Finished", "");
+  return list;
+}
+
+const SOURCES = { web: "This page", rest: "REST", mcp: "MCP", cli: "Command line" };
 
 function outcome(question) {
   switch (question.status) {
@@ -108,10 +163,7 @@ function drawQuestion(question, old, open = false) {
   const body = element("div", "body");
   if (question.answer) {
     const answer = element("p", "answer");
-    // Models mark key figures as **bold**; every second part was between the asterisks.
-    question.answer.split(/\*\*(\S(?:.*?\S)?)\*\*/).forEach((part, i) => {
-      answer.append(i % 2 ? element("strong", "", part) : part);
-    });
+    answer.append(...rich(question.answer));
     body.append(answer);
   }
   if (question.error) body.append(element("p", "answer bad", question.error));
@@ -125,7 +177,9 @@ function drawQuestion(question, old, open = false) {
   const cited = question.citations.map((c) =>
     `${c.path || c.label}, page ${c.page}${c.verified ? "" : " (not read by the agent)"}`);
   list("Pages cited", [...new Set(cited)]);
-  list("Steps", question.tool_calls.map(step));
+  if (question.tool_calls.length) {
+    body.append(element("h3", "", "What the agent did"), drawTrace(question.tool_calls, question.finished_at && question.seconds));
+  }
   if (!body.children.length) body.append(element("p", "", "No steps yet."));
   details.append(summary, body);
   item.append(details);
@@ -142,7 +196,7 @@ function drawTest(question, old) {
       $("prompt").focus();
       $("prompt").scrollIntoView({ block: "center" });
     });
-    item.querySelector(".body").append(again);
+    item.querySelector(".body").prepend(bar(again));
   }
   return item;
 }
@@ -207,7 +261,7 @@ function drawFile(file, old) {
   summary.append(element("span", STATUSES[file.status]?.[0], STATUSES[file.status]?.[1] || file.status));
   summary.append(element("span", "number", file.page_count ? plural(file.page_count, "page") : ""));
   summary.append(element("span", "number", fileSize(file.size)));
-  summary.append(element("span", "when", time(file.updated_at)));
+  summary.append(element("span", "when-seen", time(file.updated_at)));
 
   const body = element("div", "body");
   if (file.error) body.append(element("p", "bad", file.error));
@@ -225,15 +279,20 @@ function drawFile(file, old) {
   return item;
 }
 
-// The files view lives in the address, as #files?q=...&status=..., so links and Back work.
+// Each view has an address, such as #files?q=...&status=..., so links and Back work.
 const PAGE = 50;
+const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "test"];
+const WITHIN = { compare: "runs", question: "checks" }; // views without a link of their own in the header
 
 function view() {
   const [name, query] = location.hash.slice(1).split("?");
   const given = new URLSearchParams(query);
   return {
-    files: name === "files",
-    test: name === "test",
+    name: VIEWS.includes(name) || name in WITHIN ? name : "overview",
+    before: given.get("before") || "",
+    after: given.get("after") || "",
+    run: given.get("run") || "",
+    question: given.get("question") || "",
     q: given.get("q") || "",
     status: given.get("status") || "",
     sort: given.get("sort") || "newest",
@@ -241,34 +300,73 @@ function view() {
   };
 }
 
-function filesLink({ q = "", status = "", sort = "newest", page = 0 }) {
+function address(name, values = {}) {
   const query = new URLSearchParams();
-  if (q) query.set("q", q);
-  if (status) query.set("status", status);
-  if (sort !== "newest") query.set("sort", sort);
-  if (page) query.set("page", page);
-  return query.size ? `#files?${query}` : "#files";
+  for (const [key, value] of Object.entries(values)) {
+    if (value && !(key === "sort" && value === "newest")) query.set(key, value);
+  }
+  return query.size ? `#${name}?${query}` : `#${name}`;
 }
 
-function showView(focus) {
+const filesLink = ({ q, status, sort, page }) => address("files", { q, status, sort, page });
+const questionLink = (question, page) => address("question", { question, page });
+const compareLink = (before, after) => address("compare", { before, after });
+const runLink = (run, question) => address("runs", { run, question });
+
+let shownAs = null; // the address last shown, to notice arriving at another one
+
+function showView() {
   const now = view();
-  $("overview").hidden = $("overview-header").hidden = now.files || now.test;
-  $("library").hidden = !now.files;
-  $("test").hidden = !now.test;
-  if (about) document.title = (now.files ? "Files, " : now.test ? "Test prompts, " : "") + about.name;
-  if (now.test && focus) {
-    scrollTo(0, 0);
-    $("prompt").focus({ preventScroll: true });
+  const arrived = shownAs !== location.hash;
+  shownAs = location.hash;
+  for (const name of [...VIEWS, ...Object.keys(WITHIN)]) $(name).hidden = name !== now.name;
+  const tab = WITHIN[now.name] || now.name;
+  const links = [...document.querySelectorAll("[data-view]")];
+  links.forEach((link) => {
+    if (link.dataset.view === tab) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
+  $("run-list").hidden = Boolean(now.run);
+  $("run-page").hidden = !now.run;
+  $("tip").hidden = true;
+  if (about) document.title = (now.name === "overview" ? "" : `${links.find((link) => link.dataset.view === tab).textContent}, `) + about.name;
+  if (now.name === "files") {
+    $("browser").hidden = now.status === "activity";
+    $("activity").hidden = now.status !== "activity";
+    if ($("search").value.trim() !== now.q) $("search").value = now.q;
+    $("sort").value = now.sort;
   }
-  if (!now.files) return;
-  $("browser").hidden = now.status === "activity";
-  $("activity").hidden = now.status !== "activity";
-  if ($("search").value.trim() !== now.q) $("search").value = now.q;
-  $("sort").value = now.sort;
-  if (focus) {
-    scrollTo(0, 0);
-    $("library-title").focus({ preventScroll: true });
-  }
+  if (now.name === "questions" && $("question-search").value.trim() !== now.q) $("question-search").value = now.q;
+  if (!arrived) return;
+  scrollTo(0, 0);
+  if (now.name === "test") $("prompt").focus({ preventScroll: true });
+  else $(now.run ? "run-page" : now.name).querySelector("h1").focus({ preventScroll: true });
+}
+
+function setText(id, text) {
+  if ($(id).textContent !== text) $(id).textContent = text;
+}
+
+// Beside a button's icon.
+function setLabel(button, text) {
+  const label = button.querySelector("span");
+  if (label.textContent !== text) label.textContent = text;
+}
+
+function problem(id, text) {
+  setText(id, text || "");
+  $(id).hidden = !text;
+}
+
+// Older and newer, or previous and next.
+function drawPager(id, total, now, link) {
+  const [back, words, on] = $(id).children;
+  $(id).hidden = total <= PAGE;
+  words.textContent = `${now.page * PAGE + 1} to ${Math.min(total, (now.page + 1) * PAGE)} of ${total}`;
+  back.disabled = !now.page;
+  on.disabled = (now.page + 1) * PAGE >= total;
+  back.onclick = () => { location.hash = link(now.page - 1); };
+  on.onclick = () => { location.hash = link(now.page + 1); };
 }
 
 function drawTabs(now, counts) {
@@ -286,9 +384,7 @@ function drawTabs(now, counts) {
   });
 }
 
-async function refreshFiles() {
-  const now = view();
-  const asked = location.hash;
+async function refreshFiles(now) {
   const activity = now.status === "activity";
   const query = new URLSearchParams({
     q: now.q, status: activity ? "" : now.status, sort: now.sort, limit: PAGE, offset: now.page * PAGE,
@@ -296,24 +392,19 @@ async function refreshFiles() {
   const [found, log] = await Promise.all([
     api(`/api/files?${query}`), activity ? api("/api/ingest/log?limit=200") : null,
   ]);
-  if (location.hash !== asked) return; // an answer to an earlier search
+  if (location.hash !== shownAs) return; // an answer to an earlier search
   drawTabs(now, found.counts);
   if (activity) {
     drawList($("activity"), log.entries, (e) => `${e.time} ${e.event} ${e.path || ""}`, drawEvent);
     return;
   }
   if (!found.files.length && found.total && now.page) { // the last page has gone
-    history.replaceState(null, "", filesLink({ ...now, page: Math.ceil(found.total / PAGE) - 1 }));
-    return refreshFiles();
+    location.replace(filesLink({ ...now, page: Math.ceil(found.total / PAGE) - 1 }));
+    return;
   }
-  drawList($("files"), found.files, (f) => f.path, drawFile);
-  const first = now.page * PAGE + 1;
-  $("shown").textContent = found.total > PAGE
-    ? `Showing ${first} to ${first + found.files.length - 1} of ${found.total}`
-    : found.total ? plural(found.total, "file") : now.q ? "No files match this search." : "No files here.";
-  $("pager").hidden = found.total <= PAGE;
-  $("previous").disabled = !now.page;
-  $("next").disabled = (now.page + 1) * PAGE >= found.total;
+  drawList($("file-list"), found.files, (f) => f.path, drawFile);
+  setText("shown", found.total ? plural(found.total, "file") : now.q ? "No files match this search." : "No files here.");
+  drawPager("files-pager", found.total, now, (page) => filesLink({ ...now, page }));
 }
 
 function statusText(state) {
@@ -325,86 +416,1037 @@ function statusText(state) {
     case "picturing": return `Reading pictures in ${state.current}${progress}`;
   }
   if (state.error) return "Ingestion needs attention";
-  return state.next_check_at ? `Up to date, next check at ${time(state.next_check_at)}` : "Up to date, folder watching is off";
+  return state.next_check_at ? `Up to date, next look at ${time(state.next_check_at)}` : "Up to date, folder watching is off";
 }
 
 function drawIngestion(state) {
   const working = ["converting", "summarising", "picturing"].includes(state.status);
-  const done = working && state.total ? (state.position - 1) / state.total : 1;
-  $("lens").style.setProperty("--done", done);
-  $("lens").classList.toggle("busy", working);
-  $("lens").setAttribute("aria-label", `Ingestion ${Math.round(done * 100)}% complete`);
+  setText("state", working ? "reading files" : "online");
   const text = statusText(state);
-  if ($("status").textContent !== text) $("status").textContent = text;
-  $("library-status").textContent = text;
-  $("rescan").disabled = state.rescan_requested;
-  $("rescan").textContent = state.rescan_requested ? "Re-scan requested" : "Re-scan folders";
+  for (const node of document.querySelectorAll(".ingest-status")) if (node.textContent !== text) node.textContent = text;
+  for (const bar of document.querySelectorAll(".ingest-progress")) {
+    bar.hidden = !working || !state.total;
+    if (state.total) bar.value = (state.position - 1) / state.total;
+  }
+  for (const button of document.querySelectorAll(".rescan")) {
+    button.disabled = state.rescan_requested;
+    setLabel(button, state.rescan_requested ? "Re-scan requested" : "Re-scan folders");
+  }
   const problems = [];
   if (state.error) problems.push(state.error);
   if (state.missing.length) problems.push(`Folder not found: ${state.missing.join(", ")}. Its documents are kept.`);
   if (state.unsupported) problems.push(state.unsupported);
-  $("problem").textContent = problems.join(" ");
-  $("problem").hidden = !problems.length;
+  problem("problem", problems.join(" "));
   const { ingested, duplicate, failed } = state.files;
-  const counts = [`${ingested} ingested, ${plural(duplicate, "duplicate")}, `];
-  if (failed) {
-    const link = element("a", "bad", `${failed} failed`);
-    link.href = filesLink({ status: "failed" });
-    counts.push(link);
-  } else counts.push("0 failed");
   const line = element("p");
-  line.append(...counts);
+  line.append(`${ingested} ingested, ${plural(duplicate, "duplicate")}, `);
+  if (failed) {
+    const link = element("a", "", `${failed} failed`);
+    link.href = filesLink({ status: "failed" });
+    line.append(link);
+  } else line.append("0 failed");
   if ($("counts").innerHTML !== line.innerHTML) $("counts").replaceChildren(...line.childNodes);
-  const all = ingested + duplicate + failed;
-  $("all-files").textContent = `Search all ${plural(all, "file")}`;
-  $("all-files").hidden = !all;
+}
+
+function factList(node, facts) {
+  const version = JSON.stringify(facts);
+  if (node.dataset.version === version) return;
+  node.dataset.version = version;
+  node.replaceChildren(...facts.flatMap(([k, v]) => [element("dt", "", k), element("dd", "", v)]));
+}
+
+async function copyText(button, text) {
+  await navigator.clipboard.writeText(text).then(() => { button.textContent = "Copied"; }, () => { button.textContent = "Not copied"; });
+  setTimeout(() => { button.textContent = "Copy"; }, 1500);
 }
 
 function drawAbout() {
-  for (const link of document.querySelectorAll(".back")) link.textContent = `Back to ${about.name}`;
   $("name").textContent = about.name;
   $("description").textContent = about.description;
   const facts = [];
   if (about.protocols.includes("rest")) facts.push(["REST", `${location.origin}/api/ask`]);
   if (about.protocols.includes("mcp")) facts.push(["MCP", `${location.origin}/mcp`]);
   facts.push(["Model", `${about.model} (${about.provider})`]);
-  for (const source of about.datasources) facts.push(["Folder", source.path]);
-  $("facts").replaceChildren(...facts.flatMap(([k, v]) => [element("dt", "", k), element("dd", "", v)]));
+  const folders = about.datasources.map((source) => source.path);
+  facts.push([folders.length === 1 ? "Folder" : "Folders", folders.join("\n") || "None set"]);
+  $("facts").replaceChildren(...facts.map(([name, value]) => {
+    const fact = element("div");
+    const text = element("dd", "", value);
+    const label = element("dt", "", name);
+    fact.append(label, text);
+    const address = value.startsWith("http");
+    if (address) fact.className = "address";
+    if (address && navigator.clipboard) { // only there on this machine or over TLS
+      const copy = element("button", "copy", "Copy");
+      copy.type = "button";
+      copy.setAttribute("aria-label", `Copy the ${name} address`);
+      copy.addEventListener("click", () => copyText(copy, value));
+      label.append(copy);
+    }
+    return fact;
+  }));
 }
 
 async function refresh() {
-  const latest = await api("/api/agent");
+  const [latest, state, found] = await Promise.all([api("/api/agent"), api("/api/ingest"), api("/api/checks")]);
   if (JSON.stringify(latest) !== JSON.stringify(about)) {
     about = latest;
     drawAbout();
-    showView();
   }
-  if (view().files) {
-    const [state] = await Promise.all([api("/api/ingest"), refreshFiles()]);
-    drawIngestion(state);
-    return;
-  }
-  if (view().test) {
-    const [state, asked] = await Promise.all([api("/api/ingest"), api("/api/questions")]);
-    drawIngestion(state);
-    const tests = asked.questions.filter((q) => q.source === "web");
-    drawList($("tests"), tests, (q) => q.id, drawTest);
-    $("no-tests").hidden = tests.length > 0;
-    return;
-  }
-  const [state, recent, asked] = await Promise.all([
-    api("/api/ingest"), api("/api/files?status=ingested&limit=10"), api("/api/questions"),
-  ]);
+  if (shownAs === null) shownAs = location.hash; // opened here: leave the focus alone
+  showView();
   drawIngestion(state);
-  const { questions } = asked;
-  drawList($("questions"), questions, (q) => q.id, drawQuestion);
-  $("no-questions").hidden = questions.length > 0;
-  const count = (status) => questions.filter((q) => q.status === status).length;
-  $("load").textContent = `${count("running")} of ${about.concurrent_questions} being answered, `
-    + `${count("queued")} waiting (room for ${about.queue_size})`;
+  checks = found;
+  drawChecking(found);
+  $("agent").hidden = false; // shown before drawing, so that charts know their width
+  const now = view();
+  await {
+    overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
+    questions: refreshQuestions, files: refreshFiles, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion,
+  }[now.name](now);
+}
+
+async function refreshTests() {
+  const { questions } = await api("/api/questions?limit=200");
+  const tests = questions.filter((q) => q.source === "web").slice(0, PAGE);
+  drawList($("tests"), tests, (q) => q.id, drawTest);
+  $("no-tests").hidden = tests.length > 0;
+}
+
+async function refreshQuestions(now) {
+  const query = new URLSearchParams({ q: now.q, limit: PAGE, offset: now.page * PAGE });
+  const { questions, total } = await api(`/api/questions?${query}`);
+  if (location.hash !== shownAs) return;
+  const editable = checks.editable;
+  drawList($("all-questions"), questions.map((q) => ({ ...q, editable })), (q) => q.id, drawKept);
+  setText("questions-shown", total ? plural(total, "question") : now.q ? "No questions match this search." : "No questions yet.");
+  drawPager("questions-pager", total, now, (page) => address("questions", { q: now.q, page }));
+}
+
+function drawKept(question, old) {
+  const item = drawQuestion(question, old);
+  if (question.editable && question.finished_at) {
+    const button = element("button", "", "Add to check questions");
+    button.type = "button";
+    button.addEventListener("click", () => {
+      addNext = { question: question.question, answer: question.answer };
+      location.hash = "#checks";
+    });
+    item.querySelector(".body").prepend(bar(button));
+  }
+  return item;
+}
+
+// How the check questions went.
+const HEALTH = {
+  healthy: ["good", "Healthy"], deteriorating: ["warn", "Deteriorating"],
+  poor: ["bad", "Poor"], unknown: ["", "Not checked yet"],
+};
+const runDetails = new Map(); // a finished check never changes
+let checks = null;
+let addNext = null; // open the form on arriving at the check questions, perhaps with these words
+let editing = null; // { version, questions, index } from when the form was opened
+
+function progress(state) {
+  const { running } = state;
+  if (running) {
+    return running.waiting ? "A check is waiting for users' questions or new files to finish"
+      : `${running.trial ? "Trial" : "Checking"}, question ${Math.max(1, running.position)} of ${running.total}`;
+  }
+  if (state.requested) return "Starting";
+  if (state.next_run_at) return `Next check ${time(state.next_run_at)}`;
+  return state.every === "off" ? "No scheduled checks" : "Checks start once there are questions";
+}
+
+function drawChecking(state) {
+  problem("check-problem", state.error);
+  const busy = Boolean(state.running || state.requested);
+  for (const button of document.querySelectorAll(".run-now")) {
+    button.hidden = !state.questions.length;
+    button.disabled = busy;
+    setLabel(button, state.running?.trial ? "Trial running" : busy ? "Checking" : "Run now");
+  }
+}
+
+async function detailsOf(id) {
+  if (!runDetails.has(id)) runDetails.set(id, await api(`/api/checks/runs/${encodeURIComponent(id)}`));
+  return runDetails.get(id);
+}
+
+const lastFinished = (state) => state.runs.find((r) => r.outcome === "finished");
+
+// Each question with how it went in the check that the health comes from.
+async function pairsWithResults(state) {
+  const last = lastFinished(state);
+  const results = last ? (await detailsOf(last.id)).results : [];
+  return state.questions.map((pair) => {
+    const result = results.find((r) => r.question === pair.question);
+    // A result says nothing about an expected answer that was changed after it.
+    const same = result && result.answerable === !pair.not_in_documents
+      && (pair.not_in_documents || result.expected === pair.expected);
+    return { ...pair, editable: state.editable, run: last?.id, result: same ? result : null };
+  });
+}
+
+function checkOutcome(result) {
+  if (!result) return ["", "Not checked yet"];
+  if (result.correct) return ["good", "Right"];
+  return ["bad", result.error === "It was not asked." ? "Not asked" : result.error ? "Failed" : "Wrong"];
+}
+
+const svg = (tag, attributes, text) => {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  if (text !== undefined) node.textContent = text;
+  return node;
+};
+
+function drawGauge({ health, healthy, deteriorating }) {
+  const [tone, word] = HEALTH[health.status];
+  const version = JSON.stringify([health, healthy, deteriorating]);
+  if ($("gauge").dataset.version === version) return;
+  $("gauge").dataset.version = version;
+  const score = health.score === null ? "–" : `${health.score}%`;
+  const drawing = svg("svg", { viewBox: "0 0 160 156", role: "img", class: tone,
+    "aria-label": health.score === null ? word : `${word}, ${score} correct` });
+  const round = 2 * Math.PI * 58;
+  drawing.append(svg("circle", { class: "dots", cx: 80, cy: 78, r: 72 }), svg("circle", { class: "track", cx: 80, cy: 78, r: 58 }));
+  if (health.total) {
+    drawing.append(svg("circle", { class: "arc", cx: 80, cy: 78, r: 58, transform: "rotate(-90 80 78)",
+      "stroke-dasharray": `${(round * health.correct) / health.total} ${round}` }));
+  }
+  for (const limit of [healthy, deteriorating]) {
+    drawing.append(svg("line", { x1: 80, x2: 80, y1: 11, y2: 27, transform: `rotate(${limit * 3.6} 80 78)` }));
+  }
+  drawing.append(svg("text", { x: 80, y: 88 }, score));
+  $("gauge").replaceChildren(drawing);
+  $("health-word").className = `verdict ${tone}`;
+  setText("health-word", word);
+  setText("health-detail", health.score === null ? "" : `${health.correct} of ${health.total} right`);
+  setText("health-limits", `Healthy from ${healthy}%, deteriorating from ${deteriorating}%`);
+}
+
+function tip(link, text) {
+  const show = () => {
+    const box = link.getBoundingClientRect();
+    setText("tip", text);
+    $("tip").hidden = false;
+    const left = Math.min(Math.max(8, box.left + box.width / 2 - $("tip").offsetWidth / 2), innerWidth - $("tip").offsetWidth - 8);
+    $("tip").style.left = `${left + scrollX}px`;
+    $("tip").style.top = `${box.bottom + scrollY + 6}px`;
+  };
+  for (const come of ["pointerenter", "focus"]) link.addEventListener(come, show);
+  for (const leave of ["pointerleave", "blur", "click"]) link.addEventListener(leave, () => { $("tip").hidden = true; });
+}
+
+// One square for each question, crossed when it went wrong.
+function drawCell(pair) {
+  const [tone, word] = checkOutcome(pair.result);
+  const item = element("li");
+  const link = element("a", pair.result ? tone : "unknown", tone === "bad" ? "×" : "");
+  link.href = pair.result ? runLink(pair.run, pair.result.id) : "#checks";
+  link.setAttribute("aria-label", `${word}: ${pair.question}`);
+  tip(link, `${word}: ${pair.question}`);
+  item.append(link);
+  return item;
+}
+
+function drawRow(pair) {
+  const { result } = pair;
+  const item = element("li", "row");
+  const cell = (label, content, className = "clip") => {
+    const node = element("p", className);
+    if (label) node.append(element("span", "label", `${label} `));
+    node.append(...(typeof content === "string" ? rich(content) : [content]));
+    item.append(node);
+  };
+  if (result) {
+    const link = element("a", "", pair.question);
+    link.href = runLink(pair.run, result.id);
+    cell("", link);
+  } else cell("", pair.question);
+  cell("Expected", pair.not_in_documents ? "Not in the documents" : pair.expected);
+  cell("Answered", result ? result.answer || result.error : "–");
+  cell("", ...checkOutcome(result).reverse());
+  return item;
+}
+
+const ROWS = 5;
+
+async function refreshOverview() {
+  const state = checks;
+  const [pairs, recent, asked] = await Promise.all([
+    pairsWithResults(state), api("/api/files?status=ingested&limit=5"), api("/api/questions?limit=5"),
+  ]);
+  if (location.hash !== shownAs) return;
+  drawGauge(state);
+  const last = lastFinished(state);
+  setText("last-title", last ? `Last check, ${time(last.finished_at)}` : "Last check");
+  const how = pairs.map((p) => checkOutcome(p.result)[1]);
+  const right = how.filter((w) => w === "Right").length, none = how.filter((w) => w === "Not checked yet").length;
+  setText("last-counts", pairs.length ? [`${right} right`, `${pairs.length - right - none} wrong`,
+    none && `${none} not checked yet`].filter(Boolean).join(", ") : "");
+  drawList($("cells"), pairs, (p) => p.question, drawCell);
+  $("no-cells").hidden = pairs.length > 0;
+  setText("no-cells", "One square for each check question will show here.");
+  setText("next-check", progress(state));
+  $("no-trend").hidden = drawChart($("trend"), state, "", 170);
+
+  // Wrong ones first: they are what needs a look.
+  const rank = ({ result }) => (!result ? 1 : result.correct ? 2 : 0);
+  const top = [...pairs].sort((a, b) => rank(a) - rank(b)).slice(0, ROWS);
+  drawList($("top-pairs"), top, (p) => p.question, drawRow);
+  $("pair-heads").hidden = $("all-pairs").hidden = !pairs.length;
+  $("no-top-pairs").hidden = pairs.length > 0;
+  $("first-pair").hidden = !state.editable;
+  setLabel($("all-pairs"), state.editable ? `See and edit all ${pairs.length}` : `See all ${pairs.length}`);
+
+  drawList($("recent-questions"), asked.questions, (q) => q.id, drawQuestion);
+  $("no-questions").hidden = asked.total > 0;
+  setText("load", `${asked.running} of ${about.concurrent_questions} being answered, ${asked.waiting} waiting`);
   drawList($("recent"), recent.files, (f) => f.path, drawRecent);
   $("no-files").hidden = recent.files.length > 0;
 }
+
+// Returns whether there was enough to draw.
+function drawChart(box, state, chosen, height) {
+  const runs = state.runs.filter((r) => r.outcome === "finished").reverse();
+  box.hidden = runs.length < 2; // one point is no history
+  if (box.hidden) return false;
+  const width = Math.max(240, box.clientWidth);
+  const version = JSON.stringify([runs, chosen, width, state.healthy, state.deteriorating]);
+  if (box.dataset.version === version) return true;
+  const focused = box.contains(document.activeElement);
+  box.dataset.version = version;
+
+  const left = 46, right = 14, top = 18, bottom = 24;
+  const x = (i) => left + (i * (width - left - right)) / (runs.length - 1);
+  const y = (score) => top + ((100 - score) * (height - top - bottom)) / 100;
+  const chart = svg("svg", { width, height, role: "group", "aria-label": "Score by check, oldest first" });
+  const label = (text, at, down, anchor) => chart.append(svg("text", { x: at, y: down, "text-anchor": anchor }, text));
+  for (const score of [0, 100]) {
+    chart.append(svg("line", { class: "grid", x1: left, x2: width - right, y1: y(score), y2: y(score) }));
+    label(`${score}%`, left - 8, y(score) + 4, "end");
+  }
+  for (const score of [state.healthy, state.deteriorating]) {
+    chart.append(svg("line", { class: "limit", x1: left, x2: width - right, y1: y(score), y2: y(score) }));
+  }
+  // Where the model, prompt, settings or documents changed.
+  let free = 0;
+  runs.forEach((run, i) => {
+    if (!i || run.setup === runs[i - 1].setup) return;
+    const at = (x(i - 1) + x(i)) / 2, words = `Setup ${run.setup}`;
+    chart.append(svg("line", { class: "change", x1: at, x2: at, y1: top - 4, y2: y(0) }));
+    const from = Math.min(at + 4, width - words.length * 7.5);
+    if (from < free) return; // no room for the words
+    label(words, from, 11, "start");
+    free = from + words.length * 7.5 + 8;
+  });
+  chart.append(svg("polyline", { class: "line", points: runs.map((r, i) => `${x(i)},${y(100 * r.correct / r.total)}`).join(" ") }));
+  runs.forEach((run, i) => {
+    const px = x(i), py = y(100 * run.correct / run.total);
+    const text = `${run.name || time(run.started_at)}: ${run.score}%, ${run.correct} of ${run.total} right, setup ${run.setup}`;
+    const link = svg("a", { href: runLink(run.id), "aria-label": text });
+    link.append(svg("circle", { class: "hit", cx: px, cy: py, r: 13 }), svg("rect", { class: "dot", x: px - 5, y: py - 5, width: 10, height: 10 }));
+    tip(link, text);
+    chart.append(link);
+  });
+  label(time(runs[0].started_at), left, height - 5, "start");
+  label(time(runs.at(-1).started_at), width - right, height - 5, "end");
+  box.replaceChildren(chart);
+  if (focused) chart.querySelector("a:last-of-type")?.focus();
+  return true;
+}
+
+function scoreText(run) {
+  if (run.outcome === "running") return "Checking";
+  if (run.outcome !== "finished") return "Did not finish";
+  return `${run.score}%, ${run.correct} of ${run.total} right`;
+}
+
+function drawRun(run, old, middle = ["Setup", run.setup ? String(run.setup) : "–"]) {
+  const item = element("li");
+  const open = run.outcome !== "running";
+  const row = element(open ? "a" : "div", "run");
+  if (open) row.href = runLink(run.id);
+  const cell = (label, text, className) => {
+    const node = element("span", className);
+    node.append(element("span", "label", label ? `${label} ` : ""), text);
+    row.append(node);
+  };
+  cell("", (run.name ? `${run.name}, ` : "") + time(run.started_at) + (run.trial && middle[0] === "Setup" ? ", trial" : ""), "when");
+  cell("", scoreText(run), run.status ? HEALTH[run.status][0] : "");
+  cell(...middle);
+  cell("Each question", run.avg_seconds === null ? "–" : `${run.avg_seconds} s`);
+  cell("Tokens each", run.avg_tokens === null ? "–" : Math.round(run.avg_tokens).toLocaleString());
+  item.append(row);
+  return item;
+}
+
+async function refreshRuns(now) {
+  if (now.run) return refreshRun(now);
+  const state = checks;
+  const { runs, total } = await api(`/api/checks/runs?limit=${PAGE}&offset=${now.page * PAGE}`);
+  if (location.hash !== shownAs) return;
+  setText("run-progress", progress(state));
+  $("compare-link").hidden = total < 2;
+  $("history").hidden = state.runs.filter((r) => r.outcome === "finished").length < 2;
+  drawChart($("chart"), state, "", 220);
+  drawList($("all-runs"), runs, (r) => r.id, drawRun);
+  $("no-runs").hidden = total > 0;
+  setText("no-runs", state.questions.length ? "No checks yet. Run one now, or wait for the schedule."
+    : "Nothing to check yet. Add check questions first.");
+  drawPager("runs-pager", total, now, (page) => address("runs", { page }));
+}
+
+const NAMES = {
+  think: "Thinking", num_ctx: "Context", max_tool_calls: "Most steps", keywords: "Extra search terms", pictures: "Pictures read by",
+};
+
+function drawSetup(run) {
+  const setup = run.setup_details;
+  const nodes = [heading(setup ? `Setup ${setup.id}` : "Setup")];
+  if (!setup) nodes.push(element("p", "empty", "The check ended before the agent was asked anything."));
+  else {
+    const { settings, documents } = setup;
+    const facts = [["Model", `${settings.model} (${settings.provider})`]];
+    for (const [key, name] of Object.entries(NAMES)) {
+      const value = settings[key];
+      if (value === "" || value === undefined || value === null) continue;
+      facts.push([name, value === true ? "On" : value === false ? "Off"
+        : key === "num_ctx" ? `${value.toLocaleString()} tokens` : String(value)]);
+    }
+    const list = element("dl", "facts");
+    factList(list, facts);
+    nodes.push(list);
+    for (const [title, text] of [["Your prompt", setup.instructions], ["Built-in prompt", setup.prompt],
+      [plural(documents.length, "document"), documents.map((d) => d.path).join("\n")]]) {
+      if (!text) continue;
+      const details = element("details");
+      details.append(element("summary", "", title), element("pre", "kept", text));
+      nodes.push(details);
+    }
+  }
+  $("setup").replaceChildren(...nodes);
+}
+
+function drawChanges(run) {
+  const { changes } = run;
+  const title = run.trial ? "Against the live agent" : "Since the check before";
+  const nodes = [changes ? heading(title, buttonTo(compareLink(changes.previous, run.id), "Compare the two")) : heading(title)];
+  if (!changes) {
+    nodes.push(element("p", "empty", run.outcome === "finished" ? "There is no earlier check of the live agent to compare with." : "It did not finish."));
+    return $("changes").replaceChildren(...nodes);
+  }
+  const groups = [["right_right", "stayed right"], ["right_wrong", "went from right to wrong", "bad"],
+    ["wrong_right", "went from wrong to right", "good"], ["wrong_wrong", "stayed wrong"],
+    ["added", "added"], ["removed", "removed"]];
+  const table = element("dl", "groups");
+  for (const [key, text, tone] of groups) {
+    const found = changes[key];
+    if (!found.length && (key === "added" || key === "removed")) continue;
+    const words = element("dd");
+    words.append(element("p", found.length ? tone : "", text));
+    if (tone) {
+      for (const q of found) words.append(element("p", "named", q.question + (q.expected_changed ? " (its expected answer was changed)" : "")));
+    }
+    table.append(element("dt", "", String(found.length)), words);
+  }
+  nodes.push(table, element("p", "note", changes.conditions.length
+    ? `Also different since then: ${changes.conditions.join(", ")}.`
+    : "The model, prompt and documents are the same as then."));
+  $("changes").replaceChildren(...nodes);
+}
+
+// Where it went wrong, going by the pages that hold the answer.
+function pageNote({ sources, pages_read: read = [], steps = [] }) {
+  if (!sources?.length || !steps.some((s) => s.at !== undefined)) return "";
+  const holding = sources.flatMap((s) => s.pages.map((page) => [s.path, page]));
+  const seen = new Set(read.map(String));
+  const unread = holding.filter((p) => !seen.has(String(p)));
+  if (!unread.length) return "It read every page that holds the answer.";
+  const found = new Set(steps.flatMap((s) => s.found || []).map(String));
+  const passed = unread.filter((p) => found.has(String(p)));
+  if (passed.length) return `Its searches found ${places(passed)}, which holds the answer, but it did not read that.`;
+  return `It did not find or read ${places(unread)}, which holds the answer.`;
+}
+
+// The answer, why it was marked so, and what the agent did.
+function answerParts(result) {
+  const parts = [];
+  const part = (title, text, tone) => {
+    if (!text) return;
+    const words = element("p", `answer ${tone || ""}`);
+    words.append(...rich(text));
+    parts.push(element("h3", "", title), words);
+  };
+  part("Answered", result.answer);
+  part("Error", result.error, "bad");
+  const cause = result.cause && result.cause[0].toUpperCase() + result.cause.slice(1);
+  part(result.correct ? "Why it was marked right" : "Why it was marked wrong", [cause, result.judge_reason].filter(Boolean).join(". "));
+  if (result.steps?.length) {
+    const holding = (result.sources || []).flatMap((s) => s.pages.map((page) => [s.path, page]));
+    parts.push(element("h3", "", "What the agent did"), drawTrace(result.steps, result.seconds, holding));
+    const note = pageNote(result);
+    if (note) parts.push(element("p", "", note));
+  } else if (result.steps && result.answer) {
+    parts.push(element("h3", "", "What the agent did"), element("p", "", "It answered without searching or reading anything."));
+  }
+  return parts;
+}
+
+const expectedText = (result) => (result.answerable ? result.expected : "Not in the documents");
+
+// The buttons of a section or an opened answer go at its top.
+function bar(...buttons) {
+  const node = element("div", "actions");
+  node.append(...buttons);
+  return node;
+}
+
+function heading(title, ...buttons) {
+  const node = element("div", "head");
+  node.append(element("h2", "", title));
+  if (buttons.length) node.append(bar(...buttons));
+  return node;
+}
+
+function buttonTo(href, text) {
+  const link = linkTo(href, text);
+  link.className = "button";
+  return link;
+}
+
+function linkTo(href, text) {
+  const link = element("a", "", text);
+  link.href = href;
+  return link;
+}
+
+function drawAnswer(result, old) {
+  const item = element("li");
+  const details = element("details");
+  details.open = old ? old.querySelector("details").open : view().question === result.id;
+  const summary = element("summary");
+  const meta = element("p", "meta");
+  meta.append(element("span", ...checkOutcome(result)));
+  if (result.seconds) meta.append(element("span", "", duration(result.seconds)));
+  if (result.tokens) meta.append(element("span", "", `${result.tokens.toLocaleString()} tokens`));
+  summary.append(element("p", "asked", result.question), meta);
+  const body = element("div", "body");
+  body.append(bar(buttonTo(questionLink(result.id), "See it in every check")), element("h3", "", "Expected"), element("p", "answer", expectedText(result)), ...answerParts(result));
+  details.append(summary, body);
+  item.append(details);
+  return item;
+}
+
+async function refreshRun(now) {
+  const page = $("run-page");
+  let run;
+  try {
+    run = await detailsOf(now.run);
+  } catch (error) {
+    if (error instanceof NeedsToken || error instanceof TypeError) throw error;
+    run = null;
+  }
+  if (location.hash !== shownAs) return;
+  const version = JSON.stringify([run, now.question, checks.healthy, checks.deteriorating, checks.editable]);
+  if (page.dataset.version === version) return;
+  const same = page.dataset.run === now.run;
+  page.dataset.version = version;
+  page.dataset.run = now.run;
+  for (const part of [...page.children].slice(2)) part.hidden = !run;
+  if (!run) return setText("run-title", "This check is not here, or has not ended yet");
+  const started = new Date(run.started_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  setText("run-title", run.name ? `${run.name}, ${started}` : `${run.trial ? "Trial" : "Check"} of ${started}`);
+  const finished = run.outcome === "finished";
+  const share = finished ? (100 * run.correct) / run.total : 0;
+  const [tone, word] = HEALTH[!finished ? "unknown" : share >= checks.healthy ? "healthy" : share >= checks.deteriorating ? "deteriorating" : "poor"];
+  $("run-verdict").className = `verdict ${tone}`;
+  $("keep").hidden = !run.agent_lines || !finished;
+  setText("agent-lines", run.agent_lines || "");
+  setText("run-verdict", finished ? `${run.trial ? "Trial, not counted in the health" : word}, ${Math.floor(share)}%, ${run.correct} of ${run.total} right` : "Did not finish");
+  setText("run-note", run.note);
+  problem("run-error", run.error && `${run.trial ? "This trial did not finish." : "This check did not finish, so it does not count."} ${run.error}`);
+  $("describe").hidden = !checks.editable;
+  if (!same) {
+    $("describe").open = false;
+    $("describe-name").value = run.name;
+    $("describe-note").value = run.note;
+    $("describe-problem").textContent = "";
+  }
+  drawChanges(run);
+  drawSetup(run);
+  const answers = [...run.results].sort((a, b) => a.correct - b.correct);
+  drawList($("answers"), answers, (r) => `${run.id} ${r.id}`, drawAnswer);
+  if (now.question) {
+    const chosen = [...$("answers").children].find((n) => n.dataset.key === `${run.id} ${now.question}`);
+    if (chosen) {
+      chosen.querySelector("details").open = true;
+      chosen.scrollIntoView({ block: "center" });
+      chosen.querySelector("summary").focus({ preventScroll: true });
+    }
+  }
+}
+
+$("describe-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const id = view().run;
+  $("describe-problem").textContent = "";
+  try {
+    const body = JSON.stringify({ name: $("describe-name").value, note: $("describe-note").value });
+    await api(`/api/checks/runs/${encodeURIComponent(id)}`, { method: "PUT", body });
+    runDetails.delete(id);
+    comparisons.clear();
+    $("describe").open = false;
+    poll();
+  } catch (error) {
+    $("describe-problem").textContent = `Not saved. ${error.message}`;
+  }
+});
+
+// Two runs beside each other.
+const comparisons = new Map(); // finished checks never change
+const runLabel = (run) => `${run.name ? `${run.name}, ` : ""}${time(run.started_at)}, ${run.score ?? Math.floor((100 * run.correct) / run.total)}%, setup ${run.setup}${run.trial ? ", trial" : ""}`;
+
+async function refreshCompare(now) {
+  const { runs } = await api("/api/checks/runs?limit=200");
+  if (location.hash !== shownAs) return;
+  const finished = runs.filter((r) => r.outcome === "finished");
+  const after = now.after || finished[0]?.id || "";
+  const before = now.before || (finished.find((r) => r.id !== after && !r.trial) || finished.find((r) => r.id !== after))?.id || "";
+  let found = null, failed = finished.length < 2 ? "Two finished checks are needed to compare." : "";
+  if (!failed) {
+    const key = `${before} ${after}`;
+    try {
+      if (!comparisons.has(key)) comparisons.set(key, await api(`/api/checks/compare?${new URLSearchParams({ before, after })}`));
+      found = comparisons.get(key);
+    } catch (error) {
+      if (error instanceof NeedsToken || error instanceof TypeError) throw error;
+      failed = "One of these checks is not here any more. Choose another.";
+    }
+    if (location.hash !== shownAs) return;
+  }
+  problem("compare-problem", failed);
+  $("compare-found").hidden = !found;
+  const listed = [...finished];
+  for (const run of found ? [found.before, found.after] : []) {
+    if (!listed.some((r) => r.id === run.id)) listed.push(run); // older than those listed
+  }
+  for (const [id, chosen] of [["compare-before", before], ["compare-after", after]]) {
+    const version = JSON.stringify([listed, chosen]);
+    if ($(id).dataset.version === version || document.activeElement === $(id)) continue;
+    $(id).dataset.version = version;
+    $(id).replaceChildren(...listed.map((run) => new Option(runLabel(run), run.id)));
+    $(id).value = chosen;
+  }
+  if (found) drawComparison(found);
+}
+
+function drawComparison(found) {
+  const page = $("compare-found");
+  const version = JSON.stringify(found);
+  if (page.dataset.version === version) return;
+  page.dataset.version = version;
+  const { questions, worse, better, totals } = found;
+  const more = better - worse;
+  setText("compare-verdict", !questions.length ? "These two share no questions, so they cannot be compared."
+    : found.before.id === found.after.id ? "This is the same check twice."
+      : more ? `The second got ${Math.abs(more)} ${more > 0 ? "more" : "fewer"} right, of the ${plural(questions.length, "question")} they share.`
+        : `Both got the same number right, of the ${plural(questions.length, "question")} they share.`);
+  $("compare-verdict").className = `verdict ${more > 0 ? "good" : more < 0 ? "bad" : ""}`;
+  setText("compare-chance", !more ? ""
+    : found.could_be_chance ? "This could be chance: the same agent asked twice can differ this much. More check questions, or running both again, would tell."
+      : "This is more than chance would usually give.");
+  const number = (value, unit) => (value === null ? "–" : `${Math.round(value * 10) / 10}${unit}`);
+  const share = (n) => (questions.length ? `${Math.floor((100 * n) / questions.length)}%, ${n} of ${questions.length}` : "–");
+  const rows = [["", "Before", "After"],
+    ["Right", share(totals.before.correct), share(totals.after.correct)],
+    ["Each question", number(totals.before.avg_seconds, " s"), number(totals.after.avg_seconds, " s")],
+    ["Tokens each", ...[totals.before, totals.after].map((t) => (t.avg_tokens === null ? "–" : Math.round(t.avg_tokens).toLocaleString()))]];
+  $("totals").replaceChildren(...rows.map((cells, r) => {
+    const row = element("tr");
+    row.append(...cells.map((text, c) => {
+      const cell = element(r && c ? "td" : "th", "", text);
+      if (!(r && c) && text) cell.scope = r ? "row" : "col";
+      return cell;
+    }));
+    return row;
+  }));
+  $("left-out").replaceChildren(...(found.left_out.length ? [element("h3", "", "Left out")] : []),
+    ...found.left_out.map((q) => element("p", "named", `${q.question} (${q.why})`)));
+  drawSetupChanges(found);
+  const changed = questions.filter((q) => q.before.correct !== q.after.correct);
+  const same = questions.filter((q) => q.before.correct === q.after.correct);
+  setText("flipped-title", changed.length ? `${plural(changed.length, "answer")} went from right to wrong or back` : "No answer went from right to wrong or back");
+  const keyed = (q) => `${found.before.id} ${found.after.id} ${q.id}`;
+  drawList($("flipped"), changed, keyed, drawTwo);
+  drawList($("unchanged"), same, keyed, drawTwo);
+  $("same-answers").hidden = !same.length;
+  $("same-answers").querySelector("summary").textContent = `${plural(same.length, "question")} with the same result`;
+}
+
+function drawTwo(q, old) {
+  const item = element("li");
+  const details = element("details");
+  details.open = Boolean(old?.querySelector("details").open);
+  const summary = element("summary");
+  const meta = element("p", "meta");
+  const [toneBefore, wordBefore] = checkOutcome(q.before), [toneAfter, wordAfter] = checkOutcome(q.after);
+  meta.append(element("span", toneBefore, `Before: ${wordBefore}`), element("span", toneAfter, `After: ${wordAfter}`));
+  summary.append(element("p", "asked", q.question), meta);
+  const body = element("div", "body");
+  body.append(bar(buttonTo(questionLink(q.id), "See it in every check")), element("h3", "", "Expected"), element("p", "answer", expectedText(q)));
+  const both = element("div", "pair");
+  for (const [title, tone, result] of [["Before", toneBefore, q.before], ["After", toneAfter, q.after]]) {
+    const side = element("section");
+    side.append(element("h3", tone, `${title}: ${checkOutcome(result)[1]}`), ...answerParts(result));
+    both.append(side);
+  }
+  body.append(both);
+  details.append(summary, body);
+  item.append(details);
+  return item;
+}
+
+const settingText = (value) => (value === true ? "on" : value === false ? "off" : value === null || value === "" ? "none" : String(value));
+
+// Removed and added words, with long stretches that stayed the same cut short.
+function drawWords(parts) {
+  const box = element("pre", "kept");
+  parts.forEach(([kind, text], i) => {
+    if (kind !== "same") return box.append(element(kind === "added" ? "ins" : "del", "", text));
+    const lead = i ? 80 : 0, tail = i < parts.length - 1 ? 80 : 0;
+    if (text.length <= lead + tail + 40) return box.append(text);
+    if (lead) box.append(text.slice(0, lead));
+    box.append(element("span", "skip", " … "));
+    if (tail) box.append(text.slice(-tail));
+  });
+  return box;
+}
+
+function drawSetupChanges({ before, after, setup }) {
+  const nodes = [heading("What was different", buttonTo(runLink(before.id), "Open first run"), buttonTo(runLink(after.id), "Open second run"))];
+  if (setup.settings.length) {
+    const table = element("table");
+    for (const { name, before: was, after: now } of setup.settings) {
+      const row = element("tr");
+      const label = element("th", "", { model: "Model", provider: "Provider", code_sha: "search-monkey itself", ...NAMES }[name] || name);
+      label.scope = "row";
+      row.append(label, ...(name === "code_sha" ? [element("td", "", "another version"), element("td")]
+        : [element("td", "", settingText(was)), element("td", "", settingText(now))]));
+      table.append(row);
+    }
+    nodes.push(table);
+  }
+  for (const [title, words] of [["Your prompt", setup.instructions], ["Built-in prompt", setup.prompt]]) {
+    if (words) nodes.push(element("h3", "", title), drawWords(words));
+  }
+  for (const [kind, paths] of Object.entries(setup.documents)) {
+    if (paths.length) nodes.push(element("h3", "", `${plural(paths.length, "document")} ${kind}`), element("pre", "kept", paths.join("\n")));
+  }
+  if (nodes.length === 1) nodes.push(element("p", "empty", "Nothing: the model, prompt, settings and documents are the same."));
+  $("setup-changes").replaceChildren(...nodes);
+}
+
+// A run with another model or prompt, which the live agent does not notice.
+let tryingFrom = null; // the live model and prompt that the form was filled from
+
+function fillTrial(live) {
+  tryingFrom = JSON.stringify(live);
+  $("try-model").value = live.model;
+  $("try-prompt").value = live.instructions;
+  $("try-problem").textContent = "";
+}
+
+async function refreshTry(now) {
+  const state = checks;
+  const { runs, total } = await api(`/api/checks/runs?trials=only&limit=${PAGE}&offset=${now.page * PAGE}`);
+  if (location.hash !== shownAs) return;
+  const { live, running } = state;
+  const count = state.questions.length;
+  if (tryingFrom !== JSON.stringify(live)) fillTrial(live);
+  problem("try-closed", !state.editable ? "Changes from this page are turned off, trials too. Set server.page_edits in the agent's file to allow them."
+    : count ? "" : "Add check questions first: a trial asks those.");
+  const busy = Boolean(running || state.requested);
+  $("try-form").hidden = !state.editable || !count;
+  $("start-trial").disabled = busy;
+  setLabel($("start-trial"), busy && !running?.trial ? "A check is running" : "Start trial");
+  setText("try-provider", `Now ${live.model}. The provider stays ${live.provider}.`);
+  setText("try-cost", live.provider === "ollama"
+    ? `Asks ${plural(count, "question")}. Another model must be installed in Ollama already, and answers to users may be slower meanwhile.`
+    : `Asks ${plural(count, "question")}, with several model calls for each, from the same quota as users' questions.`);
+  $("try-running").hidden = !running?.trial;
+  if (running?.trial) {
+    setText("try-progress", state.stopping ? "Stopping after this question" : `${progress(state)}, with ${running.model}`);
+    $("try-bar").value = Math.max(0, running.position - 1) / running.total;
+    $("stop-trial").disabled = state.stopping;
+    $("stop-trial").hidden = !state.editable;
+  }
+  drawList($("trials"), runs, (r) => r.id, (run, old) => drawRun(run, old, ["Model", run.model]));
+  $("no-trials").hidden = total > 0;
+  drawPager("trials-pager", total, now, (page) => address("try", { page }));
+}
+
+$("try-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if ($("start-trial").disabled) return;
+  $("start-trial").disabled = true;
+  $("try-problem").textContent = "";
+  try {
+    const body = JSON.stringify({ model: $("try-model").value, meta_prompt: $("try-prompt").value });
+    checks = await api("/api/checks/try", { method: "POST", body });
+  } catch (error) {
+    $("try-problem").textContent = `Not started. ${error.message}`;
+  }
+  poll();
+});
+$("reset-trial").addEventListener("click", () => fillTrial(checks.live));
+$("stop-trial").addEventListener("click", async () => {
+  try {
+    checks = await api("/api/checks/try/stop", { method: "POST" });
+  } catch (error) {
+    $("try-problem").textContent = error.message;
+  }
+  poll();
+});
+$("copy-lines").hidden = !navigator.clipboard;
+$("copy-lines").addEventListener("click", () => copyText($("copy-lines"), $("agent-lines").textContent));
+
+function chooseRuns(before, after) {
+  if (before && after) location.hash = compareLink(before, after);
+}
+for (const id of ["compare-before", "compare-after"]) {
+  $(id).addEventListener("change", () => chooseRuns($("compare-before").value, $("compare-after").value));
+}
+$("compare-swap").addEventListener("click", () => chooseRuns($("compare-after").value, $("compare-before").value));
+
+// One check question in every run it was part of.
+async function refreshQuestion(now) {
+  const page = $("question");
+  let found = null;
+  try {
+    found = await api(`/api/checks/questions/${encodeURIComponent(now.question)}?limit=${PAGE}&offset=${now.page * PAGE}`);
+  } catch (error) {
+    if (error instanceof NeedsToken || error instanceof TypeError) throw error;
+  }
+  if (location.hash !== shownAs) return;
+  for (const part of [...page.children].slice(2)) part.hidden = !found;
+  if (!found?.results.length) return setText("question-title", "No finished check has this question");
+  const { results, total, correct } = found;
+  setText("question-title", results[0].question);
+  setText("question-verdict", `Right in ${correct} of ${plural(total, "check")}`);
+  drawList($("question-cells"), [...results].reverse(), (r) => r.run.id, drawQuestionCell);
+  setText("question-note", "Oldest first. A mark on the left edge shows where the setup changed. Trials are not included.");
+  const entries = results.map((r, i) => ({ ...r, newSetup: Boolean(results[i + 1]) && results[i + 1].run.setup !== r.run.setup }));
+  const cells = [...$("question-cells").children];
+  entries.forEach((r, i) => cells[cells.length - 1 - i].classList.toggle("new-setup", r.newSetup));
+  drawList($("question-results"), entries, (r) => `${now.question} ${r.run.id}`, drawInRun);
+  drawPager("question-pager", total, now, (to) => questionLink(now.question, to));
+}
+
+function drawQuestionCell(result) {
+  const [tone, word] = checkOutcome(result);
+  const item = element("li");
+  const link = linkTo(runLink(result.run.id, result.id), tone === "bad" ? "×" : "");
+  link.className = tone;
+  const text = `${word}, ${result.run.name || time(result.run.started_at)}, setup ${result.run.setup}`;
+  link.setAttribute("aria-label", text);
+  tip(link, text);
+  item.append(link);
+  return item;
+}
+
+function drawInRun(result, old) {
+  const item = element("li");
+  const details = element("details");
+  details.open = Boolean(old?.querySelector("details").open);
+  const summary = element("summary");
+  const meta = element("p", "meta");
+  meta.append(element("span", ...checkOutcome(result)), element("span", "", `Setup ${result.run.setup}${result.newSetup ? ", changed here" : ""}`),
+    element("span", "", result.run.model));
+  if (result.seconds) meta.append(element("span", "", duration(result.seconds)));
+  if (result.tokens) meta.append(element("span", "", `${result.tokens.toLocaleString()} tokens`));
+  summary.append(element("p", "asked", result.run.name ? `${result.run.name}, ${time(result.run.started_at)}` : time(result.run.started_at)), meta);
+  const body = element("div", "body");
+  body.append(bar(buttonTo(runLink(result.run.id, result.id), "Open this run")), element("h3", "", "Expected"), element("p", "answer", expectedText(result)), ...answerParts(result));
+  details.append(summary, body);
+  item.append(details);
+  return item;
+}
+
+const DAYS = { off: "Off", day: "Every day" };
+
+function schedule({ every, at }) {
+  const interval = /^(\d+)\s*([mhd])$/.exec(every);
+  if (interval) return `Every ${plural(Number(interval[1]), { m: "minute", h: "hour", d: "day" }[interval[2]])}`;
+  if (every === "off") return "Off";
+  return `${DAYS[every] || `Every ${every[0].toUpperCase()}${every.slice(1)}`} at ${at}`;
+}
+
+const sourceLines = (sources) => sources.map((s) => `${s.path}: ${s.pages.join(", ")}`).join("\n");
+
+function drawPair(pair) {
+  const item = element("li");
+  const text = element("div");
+  const line = (label, value) => {
+    const node = element("p", "answer");
+    node.append(element("span", "label", `${label} `), ...rich(value));
+    text.append(node);
+  };
+  text.append(element("p", "asked", pair.question));
+  line("Expected", pair.not_in_documents ? "Not in the documents" : pair.expected);
+  if (pair.result && !pair.result.correct && pair.result.answer) line("Answered", pair.result.answer);
+  if (pair.sources.length) text.append(element("p", "note", sourceLines(pair.sources)));
+  const [tone, word] = checkOutcome(pair.result);
+  const how = element(pair.result ? "a" : "p", tone, word);
+  if (pair.result) how.href = questionLink(pair.result.id);
+  text.append(how);
+  item.append(text);
+  if (pair.editable) {
+    const actions = element("div", "actions");
+    for (const [name, act] of [["Edit", openPair], ["Delete", deletePair]]) {
+      const button = element("button", "", name);
+      button.type = "button";
+      button.setAttribute("aria-label", `${name}: ${pair.question}`);
+      button.addEventListener("click", () => act(pair.question));
+      actions.append(button);
+    }
+    item.append(actions);
+  }
+  return item;
+}
+
+async function refreshPairs() {
+  const state = checks;
+  const pairs = await pairsWithResults(state);
+  if (state !== checks || location.hash !== shownAs) return; // something newer was drawn meanwhile
+  factList($("check-facts"), [["Schedule", schedule(state)], ["Now", progress(state)],
+    ["Healthy", `${state.healthy}% or more`], ["Deteriorating", `${state.deteriorating}% or more`],
+    ["Keep runs", state.keep_runs === "all" ? "All" : plural(parseInt(state.keep_runs, 10), "day")],
+    ["Set in", state.file]]);
+  $("tell-users").disabled = !state.editable;
+  if (document.activeElement !== $("tell-users")) $("tell-users").value = state.tell_users;
+  drawList($("pair-list"), pairs, (q) => q.question, drawPair);
+  $("no-pairs").hidden = pairs.length > 0;
+  $("add-pair").hidden = !state.editable || Boolean(editing);
+  setText("pairs-note", state.editable ? "Changes count from the next check."
+    : "Changes from this page are turned off. Edit the file named above, or set server.page_edits in the agent's file.");
+  if (addNext && state.editable) {
+    const words = addNext;
+    addNext = null;
+    if (!editing) openPair(undefined, words);
+  }
+}
+
+async function saveChecks(version, changes) {
+  checks = await api("/api/checks", { method: "PUT", body: JSON.stringify({ version, ...changes }) });
+  drawChecking(checks);
+  await refreshPairs();
+}
+
+function openPair(question, words = {}) {
+  const index = question === undefined ? -1 : checks.questions.findIndex((q) => q.question === question);
+  const pair = checks.questions[index] || { question: words.question || "", expected: "", not_in_documents: false, sources: [] };
+  editing = { version: checks.version, questions: checks.questions, index };
+  setText("pair-title", index < 0 ? "Add a question" : "Edit the question");
+  $("pair-question").value = pair.question;
+  $("pair-expected").value = pair.expected;
+  $("pair-missing").checked = pair.not_in_documents;
+  $("pair-sources").value = sourceLines(pair.sources);
+  // Shown, not filled in: the agent's own answer may be the mistake to catch.
+  setText("pair-given", words.answer ? `The agent answered: ${words.answer}` : "");
+  $("pair-problem").textContent = "";
+  $("pair-form").hidden = false;
+  $("add-pair").hidden = true;
+  showAnswerFields();
+  $(words.question ? "pair-expected" : "pair-question").focus();
+  $("pair-form").scrollIntoView({ block: "nearest" });
+}
+
+function closePair() {
+  editing = null;
+  $("pair-form").hidden = true;
+  $("add-pair").hidden = !checks?.editable;
+  $("add-pair").focus();
+}
+
+function showAnswerFields() {
+  $("pair-answer").hidden = $("pair-missing").checked;
+  $("pair-expected").required = !$("pair-missing").checked;
+}
+
+function readSources(text) {
+  return text.split("\n").map((line) => line.trim()).filter(Boolean).map((line) => {
+    const match = /^(.+):\s*(\d+(?:\s*,\s*\d+)*)$/.exec(line);
+    if (!match) throw new Error(`Write the pages as "docs/leave.pdf: 1, 3", not "${line}".`);
+    return { path: match[1].trim(), pages: match[2].split(",").map(Number) };
+  });
+}
+
+async function deletePair(question) {
+  if (!confirm(`Delete this check question?\n\n${question}`)) return;
+  if (editing) closePair();
+  try {
+    await saveChecks(checks.version, { questions: checks.questions.filter((q) => q.question !== question) });
+  } catch (error) {
+    problem("check-problem", `Not deleted. ${error.message}`);
+  }
+}
+
+$("add-pair").addEventListener("click", () => openPair());
+$("first-pair").addEventListener("click", () => { addNext = {}; });
+$("cancel-pair").addEventListener("click", closePair);
+$("pair-missing").addEventListener("change", showAnswerFields);
+$("pair-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!editing || $("save-pair").disabled) return;
+  $("save-pair").disabled = true;
+  $("pair-problem").textContent = "";
+  try {
+    const missing = $("pair-missing").checked;
+    const pair = missing
+      ? { question: $("pair-question").value, not_in_documents: true }
+      : { question: $("pair-question").value, expected: $("pair-expected").value, sources: readSources($("pair-sources").value) };
+    const questions = [...editing.questions];
+    if (editing.index < 0) questions.push(pair);
+    else questions[editing.index] = pair;
+    await saveChecks(editing.version, { questions });
+    closePair();
+  } catch (error) {
+    $("pair-problem").textContent = `Not saved. ${error.message}`;
+  }
+  $("save-pair").disabled = false;
+});
+$("tell-users").addEventListener("change", async () => {
+  $("tell-problem").textContent = "";
+  const before = checks.version;
+  try {
+    await saveChecks(before, { tell_users: $("tell-users").value });
+    if (editing?.version === before) editing.version = checks.version; // our own change
+  } catch (error) {
+    $("tell-problem").textContent = `Not saved. ${error.message}`;
+    $("tell-users").value = checks.tell_users;
+  }
+});
+for (const button of document.querySelectorAll(".run-now")) {
+  button.addEventListener("click", async () => {
+    let failed = "";
+    button.disabled = true;
+    try {
+      await api("/api/checks/run", { method: "POST" });
+    } catch (error) {
+      failed = error.message;
+    }
+    for (const node of document.querySelectorAll(".run-problem")) node.textContent = failed;
+    poll();
+  });
+}
+addEventListener("resize", () => {
+  if (!checks) return;
+  if (view().name === "overview") drawChart($("trend"), checks, "", 170);
+  if (view().name === "runs" && !view().run) drawChart($("chart"), checks, "", 220);
+});
 
 let timer;
 async function poll() {
@@ -438,15 +1480,17 @@ $("sign-in").addEventListener("submit", (event) => {
   $("token").value = "";
   poll();
 });
-$("rescan").addEventListener("click", async () => {
-  $("rescan").disabled = true;
-  try {
-    await api("/api/ingest", { method: "POST" });
-  } catch (error) {
-    console.error(error);
-  }
-  poll();
-});
+for (const button of document.querySelectorAll(".rescan")) {
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    try {
+      await api("/api/ingest", { method: "POST" });
+    } catch (error) {
+      console.error(error);
+    }
+    poll();
+  });
+}
 $("prompt-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const question = $("prompt").value.trim();
@@ -467,21 +1511,28 @@ $("prompt").addEventListener("keydown", (event) => {
   event.preventDefault();
   $("prompt-form").requestSubmit();
 });
-addEventListener("hashchange", () => { showView(true); if ($("sign-in").hidden) poll(); });
-let typing;
-$("search").addEventListener("input", () => {
-  clearTimeout(typing);
-  typing = setTimeout(() => {
-    history.replaceState(null, "", filesLink({ ...view(), q: $("search").value.trim(), page: 0 }));
-    poll();
-  }, 200);
-});
-$("sort").addEventListener("change", () => {
-  history.replaceState(null, "", filesLink({ ...view(), sort: $("sort").value, page: 0 }));
+addEventListener("hashchange", () => {
+  if (!$("sign-in").hidden) return;
+  showView();
   poll();
 });
-for (const [id, by] of [["previous", -1], ["next", 1]]) {
-  $(id).addEventListener("click", () => { location.hash = filesLink({ ...view(), page: view().page + by }); });
+let typing;
+for (const [id, link] of [
+  ["search", (q) => filesLink({ ...view(), q, page: 0 })], ["question-search", (q) => address("questions", { q })],
+]) {
+  $(id).addEventListener("input", () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      history.replaceState(null, "", link($(id).value.trim()));
+      shownAs = location.hash; // still in the same place: the focus stays in the field
+      poll();
+    }, 200);
+  });
 }
+$("sort").addEventListener("change", () => {
+  history.replaceState(null, "", filesLink({ ...view(), sort: $("sort").value, page: 0 }));
+  shownAs = location.hash;
+  poll();
+});
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("sign-in").hidden) poll(); });
 poll();

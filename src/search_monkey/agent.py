@@ -200,6 +200,7 @@ class _Conversation:
             {"role": "system", "content": system},
             {"role": "user", "content": answer.question},
         ]
+        self._started = time.monotonic()
         self._keyword_query: str | None = None
         self._expanded: set[int] = set()  # documents already given the extra results
 
@@ -221,11 +222,15 @@ class _Conversation:
     def _run_tool(self, name: str, args: dict) -> str:
         if len(self.answer.tool_calls) >= self.settings.max_tool_calls:
             return "Error: no tool calls left."
+        at = time.monotonic() - self._started
         result = tools.run_tool(
             self.conn, name, args, max_read_chars=self.settings.max_read_chars
         )
         self.answer.tool_calls.append(
-            {"name": name, "args": args, "result_chars": len(result.text)}
+            {
+                "name": name, "args": args, "result_chars": len(result.text),
+                "at": round(at, 1), "found": result.found, "failed": result.text.startswith("Error:"),
+            }
         )
         self.answer.pages_read += [p for p in result.pages_read if p not in self.answer.pages_read]
         if name == "search" and self.settings.keywords:
@@ -283,6 +288,23 @@ class _Conversation:
             self.messages.append({"role": "user", "content": "Give your answer now."})
 
 
+def steps(tool_calls: list[dict], paths: dict[int, str]) -> list[dict]:
+    """What the agent did, with documents by their path. Older records lack some of it."""
+    listed = []
+    for call in tool_calls:
+        step = {"name": call["name"], "args": call["args"]}
+        try:
+            step["path"] = paths.get(int(call["args"].get("doc_id")))
+        except (TypeError, ValueError, OverflowError):
+            step["path"] = None  # none given, or something a model made up
+        if "at" in call:
+            step |= {"at": call["at"], "failed": call["failed"]}
+            if call["name"] == "search":
+                step["found"] = [[paths.get(doc_id), page] for doc_id, page in call["found"]]
+        listed.append(step)
+    return listed
+
+
 _LOG_LOCK = threading.Lock()  # questions may finish at the same moment
 
 
@@ -336,5 +358,6 @@ def ask(
         raise
     finally:
         answer.seconds = round(time.monotonic() - started, 1)
-        _log(settings.log_path, answer, llm.model, error)
+        if settings.log_path:
+            _log(settings.log_path, answer, llm.model, error)
     return answer

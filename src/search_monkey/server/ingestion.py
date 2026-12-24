@@ -35,6 +35,7 @@ class Ingestion:
         self._wake = threading.Event()
         self._rescan = False
         self._stopping = False
+        self._checked = False  # whether the folders have been gone through since the start
         self._process: subprocess.Popen | None = None
         self._pictures_due = True
         self._picture_error: str | None = None  # stays until they are tried again
@@ -98,6 +99,16 @@ class Ingestion:
                 "files": {name: files[name] for name in ("ingested", "duplicate", "failed")},
             }
 
+    def busy(self) -> bool:
+        """Whether files are being read or summarised, or have yet to be looked at.
+
+        Reading pictures does not count: it can take hours, and the text is there already.
+        """
+        with self._lock:
+            return not self._checked or self._state["status"] in (
+                "checking", "converting", "summarising"
+            )
+
     def log(self, limit: int = 100) -> list[dict]:
         """Newest first."""
         with self._lock:
@@ -127,6 +138,7 @@ class Ingestion:
             except Exception as exc:  # the watcher must survive anything
                 self._fail(f"{type(exc).__name__}: {exc}")
             first = False
+            self._checked = True
             next_check = _stamp(_now() + timedelta(seconds=interval)) if interval else None
             self._set(status="idle", current=None, position=0, total=0, next_check_at=next_check)
             again, self._broken_off = self._broken_off, False

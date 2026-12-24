@@ -24,6 +24,7 @@ server:
   # host: 127.0.0.1           # anything else needs a token
   # port: 8420                # default: a free one above 8000
   protocols: [mcp, rest]
+  # page_edits: false         # whether the web page may change checks.yaml; default: only on this machine
   # auth_token_env: MONKEY_TOKEN
   # tls: {cert: cert.pem, key: key.pem}
 

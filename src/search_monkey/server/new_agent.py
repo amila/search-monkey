@@ -5,6 +5,7 @@ from pathlib import Path
 
 from ..config import KEY_VARIABLES
 from .agent_config import AGENT_FILE, ConfigError
+from .checks import HEADER
 
 DOCUMENTS = "documents"
 # Ones that anybody can get; an OpenAI-style server has no usual model.
@@ -59,6 +60,23 @@ ingest:
   # vision_model: qwen3.5:9b   # an Ollama model that reads scans and charts; slow, once per page
 """
 
+CHECKS = HEADER + """
+every: off
+at: "02:00"
+healthy: 80
+deteriorating: 60
+tell_users: when_not_healthy
+keep_runs: all
+
+# Write your own in place of these, and take away the first # of each line.
+# questions:
+#   - question: How many days of annual leave do staff get?
+#     expected: 23 days
+#     sources: [{path: documents/leave.pdf, pages: [1]}]
+#   - question: What is the dental allowance?
+#     not_in_documents: true
+"""
+
 
 def _keys(provider: str) -> str:
     lines = ["# API keys for this agent. Keep this file private. Ollama needs none."]
@@ -104,10 +122,11 @@ def create_agent(
             provider=provider,
             model=MODELS[provider],
         )
-        (folder / ".gitignore").write_text(".env\nworkspace/\n", encoding="utf-8")
+        (folder / ".gitignore").write_text(".env\nworkspace/\nhistory.db*\n", encoding="utf-8")
         keys = folder / ".env"
         keys.touch(mode=0o600)
         keys.write_text(_keys(provider), encoding="utf-8")
+        (folder / "checks.yaml").write_text(CHECKS, encoding="utf-8")
         path = folder / AGENT_FILE
         path.write_text(config, encoding="utf-8")
     except OSError as exc:

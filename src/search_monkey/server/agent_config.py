@@ -20,11 +20,15 @@ KEYS = {
          "questions", "ingest"),
     "llm": ("provider", "model", "api_key", "api_key_env", "base_url", "context_tokens",
             "requests_per_minute", "think"),
-    "server": ("host", "port", "protocols", "auth_token", "auth_token_env", "tls"),
+    "server": ("host", "port", "protocols", "auth_token", "auth_token_env", "tls", "page_edits"),
     "server.tls": ("cert", "key"),
     "questions": ("concurrent", "queue_size"),
     "ingest": ("watch_minutes", "ocr", "summaries", "vision_model", "pause_questions"),
     "datasources": ("name", "path"),
+    # The checks file, which is separate.
+    "checks": ("every", "at", "healthy", "deteriorating", "tell_users", "keep_runs", "questions"),
+    "checks.questions": ("question", "expected", "not_in_documents", "sources"),
+    "checks.questions.sources": ("path", "pages"),
 }
 
 
@@ -49,6 +53,20 @@ class AgentConfig:
     queue_size: int = 50  # waiting beyond those; more are refused
     watch_minutes: float = 5
     summaries: bool = True
+    page_edits: bool = True  # whether the web page may change the checks file
+
+    @property
+    def checks_path(self) -> Path:
+        """Beside the agent file. Several agent files can share a folder, so named after it."""
+        return self._beside("checks.yaml")
+
+    @property
+    def history_path(self) -> Path:
+        """Not in the workspace, which can be deleted and built again."""
+        return self._beside("history.db")
+
+    def _beside(self, name: str) -> Path:
+        return self.path.with_name(name if self.path.name == AGENT_FILE else f"{self.path.stem}.{name}")
 
 
 def _section(value, name: str) -> dict:
@@ -249,4 +267,6 @@ def load_agent(path: Path | str) -> AgentConfig:
         queue_size=_number(questions, "queue_size", 50),
         watch_minutes=_number(ingest, "watch_minutes", 5, kind=float),
         summaries=_flag(ingest, "summaries", True),
+        # Everyone on a network shares one token, so there it has to be asked for.
+        page_edits=_flag(server, "page_edits", host in LOOPBACK),
     )

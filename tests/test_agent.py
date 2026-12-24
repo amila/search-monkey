@@ -207,3 +207,18 @@ def test_summary_failure_leaves_the_document_indexed(conn, settings):
     failed = summarise(conn, settings, ScriptedLLM(say("not json")))
 
     assert "a.pdf" in failed and len(store.list_documents(conn)) == 1
+
+
+def test_steps_say_what_was_found_and_when(setup):
+    conn, settings = setup
+    llm = ScriptedLLM(
+        call("search", query="rate"), call("search", query="zebra"), call("read_pages", doc_id=[9], start=1, end=1),
+        call("read_pages", doc_id="1", start=1, end=1), say("$45 [doc 1, p. 1]."),
+    )
+    answer = agent.ask(conn, llm, "What is the rate?", settings)
+    steps = agent.steps(answer.tool_calls, {1: "policy.pdf"})
+    assert steps[0]["found"][0][0] == "policy.pdf" and steps[1]["found"] == []
+    assert [s["failed"] for s in steps] == [False, False, True, False]
+    assert [s["path"] for s in steps] == [None, None, None, "policy.pdf"]
+    assert all(s["at"] >= 0 for s in steps)
+    assert agent.steps([{"name": "search", "args": {}}], {}) == [{"name": "search", "args": {}, "path": None}]

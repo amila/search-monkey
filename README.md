@@ -82,6 +82,7 @@ The new folder has everything in it:
 ```
 my-agent/
   agent.yaml    the agent's settings, ready to edit
+  checks.yaml   questions with known answers, to keep an eye on the agent (optional)
   documents/    put your files here
   .env          API keys, if the model needs one
   .gitignore    keeps your keys and the workspace out of Git
@@ -207,14 +208,20 @@ needs a fixed address. To run more agents, serve more folders. One agent cannot 
 Reading happens in a separate process, and questions are answered meanwhile. With a `vision_model`
 set, pictures are read last, when the text can already be searched.
 
-**The web page** at the printed address shows the questions being handled, ingestion progress and
-the last ten files ingested.
+**The web page** at the printed address follows your computer's light or dark theme.
 
-- **Test a prompt** asks the agent a question and shows each search and page read.
-- **Search all files** lists every file, including duplicates and failures, with its summary, and
-  has the ingestion log.
+- **Overview** has the agent's addresses, model and folders, its health, the latest questions and files, and ingestion progress.
+- **Runs** and **Check questions** show how well the agent does on questions whose answers you know,
+  asked on a schedule you set, with the model, prompt and documents behind every score. Compare two runs to see what a change did, or use **Try a change** to run them with another model or prompt while the live agent stays as it is. You decide
+  what counts as healthy, deteriorating or poor, and whether the agent tells its users. See
+  [Checks and health](docs/AGENTS.md#checks-and-health).
+- **Users' questions** keeps every question asked, with its answer, and can turn one into a check question.
+- **Files** lists every file, including duplicates and failures, with its summary, and has the
+  ingestion log.
+- **Ask a question**, at the top of every view, puts a question to the agent and shows each search and page read.
 
-The logs themselves are in `logs/` in the `agent_workspace`.
+Checks and questions are kept in `history.db`, beside `agent.yaml`. The ingestion log is in `logs/`
+in the `agent_workspace`.
 
 | | |
 |---|---|
@@ -226,9 +233,13 @@ The logs themselves are in `logs/` in the `agent_workspace`.
 | Address | What it does |
 |---|---|
 | `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. With `?wait=false` it returns an id at once. |
-| `GET /api/questions`, `/api/questions/{id}` | The latest questions, with their status and tool calls. `POST /api/questions` is how the web page asks. |
+| `GET /api/questions`, `/api/questions/{id}` | Users' questions, newest first, with their status and tool calls. Takes `q`, `limit` and `offset`. `POST /api/questions` is how the web page asks. |
 | `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
 | `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |
+| `GET /api/checks` | The agent's health and check questions. `PUT /api/checks` changes the questions, `POST /api/checks/run` runs them now. |
+| `GET /api/checks/runs`, `/api/checks/runs/{id}` | Past checks, with `limit` and `offset`, and one with its answers and setup. `PUT /api/checks/runs/{id}` changes its `name` and `note`. |
+| `GET /api/checks/compare`, `/api/checks/questions/{id}` | Two checks, `before` and `after`, on the questions they share, and one question in every check. |
+| `POST /api/checks/try` | `{"model": "...", "meta_prompt": "..."}` starts a trial, `POST /api/checks/try/stop` ends it. `GET /api/checks/runs` takes `trials=only` or `trials=none`. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
 | `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |
 
@@ -453,8 +464,10 @@ src/search_monkey/
     app.py           REST, ports, serve  mcp_server.py  MCP tools
     security.py      token, Host, Origin locks.py       one writer per agent
     ingestion.py     watcher, log        ingest_worker.py  reads files in its own process
+    checks.py        check questions, schedule, health
+    history.py       checks and users' questions, in SQLite
     static/          the web page
-examples/       a sample agent.yaml
+examples/       a sample agent.yaml and checks.yaml
 docs/           guides, results, and the README's pictures
 eval/           test questions and review aids
 tests/

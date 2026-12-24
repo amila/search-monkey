@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import shutil
 import socket
 import ssl
@@ -12,6 +13,7 @@ import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -27,6 +29,7 @@ from search_monkey.ingest import ingest
 from search_monkey.llm import Reply
 from search_monkey.server import app as server_app
 from search_monkey.server.agent_config import load_agent
+from search_monkey.server.history import History
 from search_monkey.server.jobs import NotReady, Questions, QueueFull
 
 LEAVE = "Leave policy. Staff get 23 days of annual leave."
@@ -43,7 +46,10 @@ class FakeModel(BaseHTTPRequestHandler):
             self.send_response(400)
             self.end_headers()
             return
-        if body["messages"][-1]["role"] == "tool":
+        if "You grade an answer" in body["messages"][0]["content"]:
+            right = "Expected answer: 23" in question
+            message = {"content": json.dumps({"reason": "compared", "correct": right})}
+        elif body["messages"][-1]["role"] == "tool":
             message = {"content": "They get 23 days [doc 1, p. 1]."}
         else:
             args = json.dumps({"doc_id": 1, "start": 1, "end": 1})
@@ -177,8 +183,10 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
     assert [(q["source"], q["status"]) for q in questions] == [
         ("mcp", "failed"), ("mcp", "done"), ("rest", "done"), ("rest", "done")
     ]
-    log = [json.loads(line) for line in (tmp_path / "out/logs/questions.jsonl").open()]
-    assert [r["source"] for r in log] == ["rest", "rest", "mcp", "mcp"] and log[0]["id"]
+    found = call(url + "/api/questions?q=LEAVE&limit=1&offset=1")[1]
+    assert found["total"] == 2 and [q["source"] for q in found["questions"]] == ["rest"]
+    assert not (tmp_path / "out/logs/questions.jsonl").exists()  # they are in the history
+    assert (tmp_path / "monkey.history.db").stat().st_mode & 0o077 == 0
 
     assert call(url + "/api/documents")[1]["documents"][0]["path"] == "docs/leave.pdf"
     assert call(url + "/api/agent")[1]["model"] == "fake"
@@ -290,9 +298,9 @@ def queue_settings(tmp_path):
     return Settings(tmp_path, tmp_path / "m", str(tmp_path / "index"), log_path=tmp_path / "q.jsonl")
 
 
-def test_queue_is_bounded_and_needs_documents(queue_settings):
+def test_queue_is_bounded_and_needs_documents(queue_settings, tmp_path):
     slow = SlowModel()
-    questions = Questions(queue_settings, slow, concurrent=1, queue_size=1)
+    questions = Questions(queue_settings, slow, History(tmp_path / "h.db"), concurrent=1, queue_size=1)
     with pytest.raises(NotReady):
         questions.submit("q", "rest")
     conn = store.connect(queue_settings.index_path)
@@ -304,16 +312,17 @@ def test_queue_is_bounded_and_needs_documents(queue_settings):
     second = questions.submit("two", "mcp")
     with pytest.raises(QueueFull):
         questions.submit("three", "rest")
-    assert [j.status for j in questions.recent()] == ["queued", "running"]
+    assert [q["status"] for q in questions.find()[0]] == ["queued", "running"]
+    assert questions.load() == {"running": 1, "waiting": 1}
     slow.go.set()
     assert second.finished.wait(10) and second.status == "done"
 
 
-def test_questions_run_side_by_side_with_no_queue(queue_settings):
+def test_questions_run_side_by_side_with_no_queue(queue_settings, tmp_path):
     conn = store.connect(queue_settings.index_path)
     store.replace_document(conn, store.Document("a.pdf", "1", "a"), [LEAVE])
     slow = SlowModel()
-    questions = Questions(queue_settings, slow, concurrent=3, queue_size=0)
+    questions = Questions(queue_settings, slow, History(tmp_path / "h.db"), concurrent=3, queue_size=0)
 
     jobs = [questions.submit(f"q{n}", "rest") for n in range(3)]
     deadline = time.monotonic() + 10
@@ -325,7 +334,8 @@ def test_questions_run_side_by_side_with_no_queue(queue_settings):
     slow.go.set()
     assert all(j.finished.wait(10) and j.status == "done" for j in jobs)
     assert questions.submit("room again", "rest").finished.wait(10)
-    assert len([json.loads(line) for line in queue_settings.log_path.open()]) == 4
+    assert questions.find()[1] == 4 and not questions.busy()
+    assert questions.find("q", limit=2)[1] == 3
 
 
 def test_a_question_keeps_its_view_of_the_index(queue_settings):
@@ -355,3 +365,107 @@ def test_prompts_from_the_page(tmp_path, model, serve):
             break
         time.sleep(0.05)
     assert [(q["id"], q["status"]) for q in listed] == [(job["id"], "done")]
+
+
+CHECKS = """
+questions:
+  - {question: "How much leave?", expected: 23 days}
+  - {question: "How much sick leave?", expected: Ten weeks}
+"""
+
+
+def change(url, data, method="PUT"):
+    request = urllib.request.Request(url, json.dumps(data).encode(), method=method)
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status, json.load(response)
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.load(exc)
+
+
+def test_checks_and_what_users_are_told(tmp_path, model, serve):
+    path = make_agent(tmp_path, model)
+    (tmp_path / "monkey.checks.yaml").write_text(CHECKS)
+    _, url = serve(path)
+    ask = {"question": "How much leave?"}
+    assert call(url + "/api/checks")[1]["health"]["status"] == "unknown"
+    assert "health" not in call(url + "/api/ask", ask)[1]
+
+    assert call(url + "/api/checks/run", {})[0] == 202
+    for _ in range(200):
+        state = call(url + "/api/checks")[1]
+        if state["runs"] and state["runs"][0]["outcome"] == "finished":
+            break
+        time.sleep(0.05)
+    assert state["health"]["status"] == "poor" and state["health"]["score"] == 50
+    run = call(f"{url}/api/checks/runs/{state['runs'][0]['id']}")[1]
+    assert [r["correct"] for r in run["results"]] == [True, False]
+    assert call(url + "/api/checks/runs/nothing")[0] == 404
+    assert call(url + "/api/checks/try", {"model": "fake"})[0] == 400
+    assert call(url + "/api/checks/try/stop", {})[0] == 409
+    asked = call(f"{url}/api/checks/questions/{run['results'][0]['id']}")[1]
+    assert asked["total"] == 1 and asked["results"][0]["run"]["id"] == run["id"]
+    assert call(url + "/api/checks/questions/nothing")[0] == 404
+    both = call(f"{url}/api/checks/compare?before={run['id']}&after={run['id']}")[1]
+    assert both["questions"] and both["setup"]["settings"] == [] and both["worse"] == 0
+    assert call(url + "/api/checks/compare")[0] == 404
+
+
+    answer = call(url + "/api/ask", ask)[1]
+    assert answer["health"]["status"] == "poor" and answer["answer"] == "They get 23 days [leave, p. 1]."
+    assert call(f"{url}/api/questions/{answer['id']}")[1]["health"]["score"] == 50
+    assert call(url + "/api/agent")[1]["health"]["status"] == "poor"
+    assert "health" not in call(url + "/api/ask", {"question": "explode"})[1]
+    reply = asyncio.run(use_mcp(url + "/mcp"))[1]
+    assert "NOTE: This agent's health is poor: 1 of 2" in reply.content[0].text
+    assert reply.structured_content["health"]["status"] == "poor"
+
+    asked = [q["question"] for q in call(url + "/api/questions")[1]["questions"]]
+    assert "How much sick leave?" not in asked
+
+    one = f"{url}/api/checks/runs/{run['id']}"
+    assert change(one, {"name": "first", "note": ""})[0] == 200
+    assert call(url + "/api/checks/runs")[1]["runs"][0]["name"] == "first"
+    assert change(one, {"name": "first"})[0] == 400
+    assert change(url + "/api/checks/runs/nothing", {"name": "", "note": ""})[0] == 404
+
+    status, saved = change(url + "/api/checks", {"version": state["version"], "tell_users": "never"})
+    assert status == 200 and saved["tell_users"] == "never" and len(saved["questions"]) == 2
+    assert "health" not in call(url + "/api/ask", ask)[1]
+    assert "health" not in call(url + "/api/agent")[1]
+    assert "NOTE" not in asyncio.run(use_mcp(url + "/mcp"))[1].content[0].text
+    assert change(url + "/api/checks", {"version": state["version"], "tell_users": "always"})[0] == 409
+    for bad in ({"tell_users": "never"}, {"version": saved["version"]}, [],
+                {"version": saved["version"], "healthy": 1},
+                {"version": saved["version"], "questions": [{"question": "q"}]},
+                {"version": saved["version"], "questions": "x" * 1100000}):
+        assert change(url + "/api/checks", bad)[0] == 400
+    many = [{"question": f"q{n} " + "x" * 1000, "expected": "a"} for n in range(100)]
+    assert change(url + "/api/checks", {"version": saved["version"], "questions": many})[0] == 200
+
+
+def test_checks_can_be_closed_to_changes(tmp_path, model, serve):
+    _, url = serve(make_agent(tmp_path, model, "server: {page_edits: false}\n"))
+    state = call(url + "/api/checks")[1]
+    assert state["editable"] is False
+    assert change(url + "/api/checks", {"version": "", "tell_users": "never"})[0] == 403
+    assert change(url + "/api/checks/runs/x", {"name": "", "note": ""})[0] == 403
+    assert call(url + "/api/checks/try", {"model": "m", "meta_prompt": ""})[0] == 403
+    assert call(url + "/api/checks/try/stop", {})[0] == 403
+    assert call(url + "/api/checks/run", {})[0] == 409  # no questions
+
+
+def test_a_wrong_checks_file_stops_the_start(tmp_path, model):
+    path = make_agent(tmp_path, model)
+    (tmp_path / "monkey.checks.yaml").write_text("healthy: lots")
+    done = subprocess.run(
+        [sys.executable, "-m", "search_monkey.cli", "serve", str(path)], capture_output=True, text=True, timeout=20
+    )
+    assert done.returncode == 2 and "healthy must be a number" in done.stderr
+
+
+def test_the_page_defines_nothing_twice():
+    """In a script, a second function of the same name silently replaces the first."""
+    page = (Path(server_app.__file__).parent / "static" / "app.js").read_text()
+    names = re.findall(r"^(?:async )?(?:function|const|let) (\w+)", page, re.M)
+    assert sorted(names) == sorted(set(names))
