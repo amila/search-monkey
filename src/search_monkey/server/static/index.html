@@ -8,69 +8,275 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <form id="sign-in" class="sign-in" hidden>
-    <img src="/static/monkey.png" alt="" width="96" height="96">
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-overview" viewBox="0 0 24 24"><path d="M4 4h7v9H4zM13 4h7v5h-7zM13 12h7v8h-7zM4 16h7v4H4z"/></symbol>
+    <symbol id="i-runs" viewBox="0 0 24 24"><path d="M4 5v5h5M4.5 10a8 8 0 1 1-.4 4M12 8v4.5l3 2"/></symbol>
+    <symbol id="i-checks" viewBox="0 0 24 24"><path d="M4 6l1.5 1.5L8 5M4 12.5l1.5 1.5L8 11.5M4 19l1.5 1.5L8 18M12 6.5h8M12 13h8M12 19.5h8"/></symbol>
+    <symbol id="i-questions" viewBox="0 0 24 24"><path d="M4 5h12v8H9l-3.5 3v-3H4zM19 9h1v8h-1.5v3L15 17h-5"/></symbol>
+    <symbol id="i-files" viewBox="0 0 24 24"><path d="M8 3h7l4 4v10H8zM15 3v4h4M5 7v14h10"/></symbol>
+    <symbol id="i-ask" viewBox="0 0 24 24"><path d="M4 5h16v11h-8l-4 4v-4H4zM12 7.5v6M9 10.5h6"/></symbol>
+    <symbol id="i-try" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3M7.5 15h9"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 4L20 15M20 20v-5h-5"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="M4 8h13M13 4l4 4-4 4M20 16H7M11 12l-4 4 4 4"/></symbol>
+  </svg>
+  <form id="sign-in" class="sign-in panel" hidden>
+    <img class="mark" src="/static/monkey.png" alt="">
     <label for="token">Access token</label>
     <input id="token" type="password" autocomplete="off" required>
-    <button>Open agent</button>
-    <p id="sign-in-problem" role="alert"></p>
+    <button class="primary">Open agent</button>
+    <p id="sign-in-problem" class="bad" role="alert"></p>
   </form>
 
   <div id="agent" hidden>
-    <header id="overview-header">
-      <div class="lens" id="lens" role="img" aria-label="Ingestion progress">
-        <img src="/static/monkey.png" alt="" width="132" height="132">
-      </div>
-      <div class="about">
-        <h1 id="name"></h1>
-        <p id="description"></p>
-        <p id="status" class="status" aria-live="polite"></p>
-        <button id="rescan" type="button">Re-scan folders</button>
-      </div>
-      <dl id="facts"></dl>
+    <header>
+      <a class="brand" href="#"><img class="mark" src="/static/monkey.png" alt=""><span id="name"></span></a>
+      <p id="state" aria-live="polite"></p>
+      <a id="ask" class="button primary" href="#test" data-view="test"><svg class="icon" aria-hidden="true"><use href="#i-ask"/></svg><span>Ask a question</span></a>
+      <nav id="nav" aria-label="Views">
+        <a href="#" data-view="overview"><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg><span>Overview</span></a>
+        <a href="#runs" data-view="runs"><svg class="icon" aria-hidden="true"><use href="#i-runs"/></svg><span>Runs</span></a>
+        <a href="#checks" data-view="checks"><svg class="icon" aria-hidden="true"><use href="#i-checks"/></svg><span>Check questions</span></a>
+        <a href="#try" data-view="try"><svg class="icon" aria-hidden="true"><use href="#i-try"/></svg><span>Try a change</span></a>
+        <a href="#questions" data-view="questions"><svg class="icon" aria-hidden="true"><use href="#i-questions"/></svg><span>Users' questions</span></a>
+        <a href="#files" data-view="files"><svg class="icon" aria-hidden="true"><use href="#i-files"/></svg><span>Files</span></a>
+      </nav>
     </header>
 
+    <div id="content">
     <p id="offline" class="alert" role="alert" hidden>The agent is not responding. Start it again with search-monkey serve; this page will reconnect.</p>
     <p id="problem" class="alert" role="alert" hidden></p>
+    <p id="check-problem" class="alert" role="alert" hidden></p>
 
-    <main id="overview">
-      <section aria-labelledby="questions-title">
-        <h2 id="questions-title">Questions</h2>
-        <p id="load" class="note"></p>
-        <a class="button" href="#test">Test a prompt</a>
-        <ol id="questions" class="questions"></ol>
-        <p id="no-questions" class="empty" hidden>No questions yet. Test a prompt, or send a question to the REST or MCP address above, and it shows up here.</p>
+    <main id="overview" hidden>
+      <h1 class="unseen" tabindex="-1">Overview</h1>
+      <section class="panel" id="about" aria-labelledby="about-title">
+        <div class="head"><h2 id="about-title">Agent</h2><p id="description" class="note"></p></div>
+        <dl id="facts"></dl>
       </section>
-      <section aria-labelledby="files-title">
-        <h2 id="files-title">Recently ingested</h2>
-        <p id="counts" class="note"></p>
-        <a id="all-files" class="button" href="#files" hidden></a>
+      <section class="panel" id="health" aria-labelledby="health-title">
+        <div class="head"><h2 id="health-title">Health</h2><p id="next-check" class="note" aria-live="polite"></p><div class="actions"><button type="button" class="run-now primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button></div></div>
+        <p class="run-problem bad" role="alert"></p>
+        <div id="health-parts">
+          <div id="score">
+            <div id="gauge"></div>
+            <p id="health-word" class="verdict"></p>
+            <p id="health-detail"></p>
+            <p id="health-limits" class="note"></p>
+          </div>
+          <div>
+            <div class="sub"><h3 id="last-title">Last check</h3><p id="last-counts"></p></div>
+            <ol id="cells" class="cells"></ol>
+            <p id="no-cells" class="empty" hidden></p>
+            <h3>Score by check</h3>
+            <div id="trend" class="chart"></div>
+            <p id="no-trend" class="empty" hidden>A line appears here after two checks.</p>
+          </div>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="pairs-title">
+        <div class="head"><h2 id="pairs-title">Check questions</h2>
+          <div class="actions">
+            <a id="first-pair" class="button" href="#checks"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a>
+            <a id="all-pairs" class="button" href="#checks"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span></span></a>
+          </div>
+        </div>
+        <div id="pair-heads" class="row heads" aria-hidden="true"><span>Question</span><span>Expected</span><span>Answered</span><span>Result</span></div>
+        <ol id="top-pairs"></ol>
+        <p id="no-top-pairs" class="empty" hidden>Add questions whose answers you know. The agent is asked them on a schedule and scored, and that score is its health.</p>
+      </section>
+      <section class="panel" aria-labelledby="recent-questions-title">
+        <div class="head"><h2 id="recent-questions-title">Users' questions</h2><p id="load" class="note"></p>
+          <div class="actions"><a class="button" href="#questions"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span>See all</span></a></div>
+        </div>
+        <ol id="recent-questions" class="entries"></ol>
+        <p id="no-questions" class="empty" hidden>None yet. Send one to the REST or MCP address above, or use Ask a question.</p>
+      </section>
+      <section class="panel" aria-labelledby="recent-files-title">
+        <div class="head"><h2 id="recent-files-title">Files</h2><p id="counts" class="note"></p>
+          <div class="actions"><button type="button" class="rescan"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Re-scan folders</span></button><a class="button" href="#files"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span>See all</span></a></div>
+        </div>
+        <p class="ingest-status note"></p>
+        <progress class="ingest-progress" max="1" aria-label="Reading files" hidden></progress>
         <ol id="recent"></ol>
         <p id="no-files" class="empty" hidden>Nothing ingested yet. Put documents in one of the folders above, then re-scan.</p>
       </section>
     </main>
 
-    <main id="test" hidden>
-      <a class="back" href="#">Back to the agent</a>
-      <h1 id="test-title" tabindex="-1">Test prompts</h1>
-      <form id="prompt-form">
-        <label for="prompt">Prompt</label>
-        <textarea id="prompt" rows="3" maxlength="4000" required aria-describedby="prompt-help"></textarea>
-        <p id="prompt-help" class="note">Enter sends it, Shift+Enter starts a new line. Each prompt is answered on its own, without the ones before it.</p>
-        <button id="send">Ask</button>
-        <p id="prompt-problem" class="bad" role="alert"></p>
-      </form>
-      <ol id="tests" class="questions"></ol>
-      <p id="no-tests" class="empty" hidden>Answers appear here, with the pages cited and each step the agent took.</p>
+    <main id="runs" hidden>
+      <div id="run-list">
+        <div class="head"><h1 tabindex="-1">Runs</h1><div class="actions"><a id="compare-link" class="button" href="#compare" hidden><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg><span>Compare runs</span></a><button type="button" class="run-now primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button></div></div>
+        <p class="run-problem bad" role="alert"></p>
+        <p id="run-progress" class="note" aria-live="polite"></p>
+        <section class="panel" id="history" aria-label="Score by check" hidden><div id="chart" class="chart"></div></section>
+        <section class="panel" aria-label="All runs">
+          <div class="run heads" aria-hidden="true"><span>Started</span><span>Score</span><span>Setup</span><span>Each question</span><span>Tokens each</span></div>
+          <ol id="all-runs" class="run-rows"></ol>
+          <p id="no-runs" class="empty" hidden></p>
+        </section>
+        <div class="pager" id="runs-pager" hidden><button type="button">Newer</button><p class="note"></p><button type="button">Older</button></div>
+        <p class="note">A setup is one combination of model, prompt, settings and documents. When it changes, the next run gets a new number.</p>
+      </div>
+      <div id="run-page" hidden>
+        <p><a href="#runs">All runs</a></p>
+        <h1 id="run-title" tabindex="-1"></h1>
+        <p id="run-verdict" class="verdict"></p>
+        <p id="run-note" class="answer"></p>
+        <p id="run-error" class="alert" hidden></p>
+        <details id="describe" class="panel">
+          <summary>Name this run</summary>
+          <form id="describe-form" class="form">
+            <label for="describe-name">Name</label>
+            <input id="describe-name" maxlength="100" placeholder="Shorter prompt">
+            <label for="describe-note">Note</label>
+            <textarea id="describe-note" rows="2" maxlength="2000"></textarea>
+            <p id="describe-problem" class="bad" role="alert"></p>
+            <div class="actions"><button class="primary">Save</button></div>
+          </form>
+        </details>
+        <section id="keep" class="panel" aria-labelledby="keep-title" hidden>
+          <div class="head"><h2 id="keep-title">To keep this change</h2><div class="actions"><button id="copy-lines" type="button">Copy</button></div></div>
+          <p>Put these lines in the agent's file, in place of the ones there, and restart the agent. Under llm, leave the other lines as they are.</p>
+          <pre id="agent-lines" class="kept"></pre>
+        </section>
+        <div class="columns">
+          <section class="panel" id="changes" aria-label="What changed"></section>
+          <section class="panel" id="setup" aria-label="Setup"></section>
+        </div>
+        <h2>Answers</h2>
+        <ol id="answers" class="entries"></ol>
+      </div>
     </main>
 
-    <main id="library" hidden>
-      <a class="back" href="#">Back to the agent</a>
-      <div class="library-top">
-        <h1 id="library-title" tabindex="-1">Files</h1>
-        <p id="library-status" class="note"></p>
+    <main id="try" hidden>
+      <h1 tabindex="-1">Try a change</h1>
+      <p class="note">Asks your check questions with another model or prompt. The live agent, its health and its schedule stay as they are.</p>
+      <p id="try-closed" class="empty" hidden></p>
+      <form id="try-form" class="panel">
+        <div class="head"><h2>New trial</h2>
+          <div class="actions"><button id="start-trial" class="primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Start trial</span></button><button id="reset-trial" type="button">Reset to live</button></div>
+        </div>
+        <div class="form">
+          <label for="try-model">Model</label>
+          <input id="try-model" maxlength="200" autocomplete="off" spellcheck="false" required aria-describedby="try-provider">
+          <p id="try-provider" class="note"></p>
+          <label for="try-prompt">Your prompt (meta_prompt)</label>
+          <textarea id="try-prompt" rows="7" maxlength="50000"></textarea>
+          <p id="try-cost"></p>
+          <p id="try-problem" class="bad" role="alert"></p>
+        </div>
+      </form>
+      <section id="try-running" class="panel" aria-labelledby="try-running-title" hidden>
+        <div class="head"><h2 id="try-running-title">Trial running</h2><div class="actions"><button id="stop-trial" type="button"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg><span>Stop trial</span></button></div></div>
+        <p id="try-progress" aria-live="polite"></p>
+        <progress id="try-bar" max="1" aria-label="Questions asked"></progress>
+      </section>
+      <section class="panel" aria-labelledby="trials-title">
+        <div class="head"><h2 id="trials-title">Trials</h2></div>
+        <div class="run heads" aria-hidden="true"><span>Started</span><span>Score</span><span>Model</span><span>Each question</span><span>Tokens each</span></div>
+        <ol id="trials" class="run-rows"></ol>
+        <p id="no-trials" class="empty" hidden>No trials yet. Open a finished one to compare it with the live agent.</p>
+      </section>
+      <div class="pager" id="trials-pager" hidden><button type="button">Newer</button><p class="note"></p><button type="button">Older</button></div>
+    </main>
+
+    <main id="compare" hidden>
+      <p><a href="#runs">All runs</a></p>
+      <h1 tabindex="-1">Compare runs</h1>
+      <div class="tools">
+        <label class="search">Before<select id="compare-before"></select></label>
+        <label class="search">After<select id="compare-after"></select></label>
+        <button type="button" id="compare-swap">Swap</button>
       </div>
-      <nav id="tabs" aria-label="Which files to show"></nav>
+      <p id="compare-problem" class="empty" hidden></p>
+      <div id="compare-found">
+        <p id="compare-verdict" class="verdict"></p>
+        <p id="compare-chance" class="note"></p>
+        <div class="columns">
+          <section class="panel" aria-labelledby="totals-title">
+            <div class="head"><h2 id="totals-title">On the questions they share</h2></div>
+            <table id="totals"></table>
+            <div id="left-out"></div>
+          </section>
+          <section class="panel" id="setup-changes" aria-label="What was different"></section>
+        </div>
+        <h2 id="flipped-title"></h2>
+        <ol id="flipped" class="entries"></ol>
+        <details id="same-answers" class="panel">
+          <summary></summary>
+          <ol id="unchanged" class="entries"></ol>
+        </details>
+      </div>
+    </main>
+
+    <main id="checks" hidden>
+      <div class="head"><h1 tabindex="-1">Check questions</h1>
+        <div class="actions"><button id="add-pair" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></button><button type="button" class="run-now primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button></div>
+      </div>
+      <p class="run-problem bad" role="alert"></p>
+      <div class="columns">
+        <form id="pair-form" class="form panel" hidden>
+          <div class="head"><h2 id="pair-title"></h2><div class="actions"><button id="save-pair" class="primary">Save</button><button id="cancel-pair" type="button">Cancel</button></div></div>
+          <label for="pair-question">Question</label>
+          <textarea id="pair-question" rows="2" maxlength="4000" required></textarea>
+          <label class="tick"><input id="pair-missing" type="checkbox"> The documents do not say, so the right reply is &ldquo;Not found&rdquo;</label>
+          <div id="pair-answer">
+            <label for="pair-expected">Expected answer</label>
+            <textarea id="pair-expected" rows="2" aria-describedby="pair-given"></textarea>
+            <p id="pair-given" class="note"></p>
+            <label for="pair-sources">Pages that hold the answer (optional)</label>
+            <textarea id="pair-sources" rows="2" aria-describedby="sources-help" placeholder="docs/leave.pdf: 1, 3"></textarea>
+            <p id="sources-help" class="note">One file on each line, then a colon and its page numbers. They help explain a wrong answer, and do not change the score.</p>
+          </div>
+          <p id="pair-problem" class="bad" role="alert"></p>
+        </form>
+        <section class="panel" aria-labelledby="schedule-title">
+          <div class="head"><h2 id="schedule-title">When and how</h2></div>
+          <dl id="check-facts" class="facts"></dl>
+          <label for="tell-users">Tell users of REST and MCP
+            <select id="tell-users">
+              <option value="never">Never</option>
+              <option value="when_not_healthy">When not healthy</option>
+              <option value="always">With every answer</option>
+            </select>
+          </label>
+          <p id="tell-problem" class="bad" role="alert"></p>
+        </section>
+      </div>
+      <section class="panel" aria-label="All check questions">
+        <p id="pairs-note" class="note"></p>
+        <ol id="pair-list"></ol>
+        <p id="no-pairs" class="empty" hidden>No check questions yet. Add some whose answers you know, and the agent is scored on them.</p>
+      </section>
+    </main>
+
+    <main id="question" hidden>
+      <p><a href="#checks">All check questions</a></p>
+      <h1 id="question-title" tabindex="-1"></h1>
+      <p id="question-verdict" class="verdict"></p>
+      <ol id="question-cells" class="cells" aria-label="Each check, oldest first"></ol>
+      <p id="question-note" class="note"></p>
+      <ol id="question-results" class="entries"></ol>
+      <div class="pager" id="question-pager" hidden><button type="button">Newer</button><p class="note"></p><button type="button">Older</button></div>
+    </main>
+
+    <main id="questions" hidden>
+      <h1 tabindex="-1">Users' questions</h1>
+      <div class="tools"><label class="search">Search questions
+        <input id="question-search" type="search" autocomplete="off" spellcheck="false"></label></div>
+      <p id="questions-shown" class="note" aria-live="polite"></p>
+      <ol id="all-questions" class="entries"></ol>
+      <div class="pager" id="questions-pager" hidden><button type="button">Newer</button><p class="note"></p><button type="button">Older</button></div>
+    </main>
+
+    <main id="files" hidden>
+      <div class="head"><h1 tabindex="-1">Files</h1><div class="actions"><button type="button" class="rescan"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Re-scan folders</span></button></div></div>
+      <p class="ingest-status note"></p>
+      <progress class="ingest-progress" max="1" aria-label="Reading files" hidden></progress>
+      <nav id="tabs" class="tabs" aria-label="Which files to show"></nav>
       <div id="browser">
         <div class="tools">
           <label class="search">Search files
@@ -86,15 +292,27 @@
           </label>
         </div>
         <p id="shown" class="note" aria-live="polite"></p>
-        <ol id="files"></ol>
-        <div id="pager" hidden>
-          <button id="previous" type="button">Previous</button>
-          <button id="next" type="button">Next</button>
-        </div>
+        <ol id="file-list" class="entries"></ol>
+        <div class="pager" id="files-pager" hidden><button type="button">Previous</button><p class="note"></p><button type="button">Next</button></div>
       </div>
       <ol id="activity" hidden></ol>
     </main>
+
+    <main id="test" hidden>
+      <h1 tabindex="-1">Ask a question</h1>
+      <form id="prompt-form" class="form panel">
+        <label for="prompt">Question</label>
+        <textarea id="prompt" rows="3" maxlength="4000" required aria-describedby="prompt-help"></textarea>
+        <p id="prompt-help" class="note">Enter sends it, Shift+Enter starts a new line. Each question is answered on its own, without the ones before it.</p>
+        <div class="actions"><button id="send" class="primary">Ask</button></div>
+        <p id="prompt-problem" class="bad" role="alert"></p>
+      </form>
+      <ol id="tests" class="entries"></ol>
+      <p id="no-tests" class="empty" hidden>Answers appear here, with the pages cited and each step the agent took.</p>
+    </main>
+    </div>
   </div>
+  <p id="tip" class="tip" hidden></p>
   <script src="/static/app.js"></script>
 </body>
 </html>

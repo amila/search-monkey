@@ -91,13 +91,15 @@ def judge(llm: LLM, question: str, expected: str, answer: str) -> tuple[bool, st
 
 def score(llm: LLM, question: dict, answer: agent.Answer, paths: dict[int, str]) -> dict:
     sources = question["sources"]
+    # A question may have an answer without saying which pages hold it.
+    answerable = question.get("answerable", bool(sources))
     result = {
         "id": question["id"],
         "type": question.get("type", ""),
         "question": question["question"],
         "expected": question["expected_answer"],
         "answer": answer.text,
-        "answerable": bool(sources),
+        "answerable": answerable,
         "refused": answer.not_found,
         "flags": answer.flags,
         "tool_calls": len(answer.tool_calls),
@@ -106,15 +108,17 @@ def score(llm: LLM, question: dict, answer: agent.Answer, paths: dict[int, str])
         "hit_limit": answer.hit_limit,
         "pages_read": [[paths[doc_id], page] for doc_id, page in answer.pages_read],
     }
-    if not sources:
+    if not answerable:
         result["correct"] = answer.not_found
         result["cause"] = None if answer.not_found else "answered instead of saying not found"
         return result
 
     read = {(path, page) for path, page in result["pages_read"]}
     # A question spanning documents needs a correct page from each of them.
-    result["right_document"] = all(any(p == s["path"] for p, _ in read) for s in sources)
-    result["page_found"] = all(any((s["path"], n) in read for n in s["pages"]) for s in sources)
+    result["right_document"] = result["page_found"] = None
+    if sources:
+        result["right_document"] = all(any(p == s["path"] for p, _ in read) for s in sources)
+        result["page_found"] = all(any((s["path"], n) in read for n in s["pages"]) for s in sources)
 
     if answer.not_found:
         result["correct"], result["graded_by"] = False, "refused"
@@ -128,6 +132,8 @@ def score(llm: LLM, question: dict, answer: agent.Answer, paths: dict[int, str])
 
     if result["correct"]:
         result["cause"] = None
+    elif not sources:
+        result["cause"] = "answer wrong"
     elif result["page_found"]:
         result["cause"] = "page read, answer wrong"
     elif result["right_document"]:
@@ -153,7 +159,7 @@ def summarise_results(results: list[dict]) -> dict:
         "errors": len(results) - len(scored),
         "answerable": len(answerable),
         "unanswerable": len(unanswerable),
-        "page_found": rate(answerable, "page_found"),
+        "page_found": rate([r for r in answerable if r["page_found"] is not None], "page_found"),
         "answer_correct": rate(answerable, "correct"),
         "correct_refusals": rate(unanswerable, "correct"),
         "false_refusals": rate(answerable, "refused"),
@@ -193,8 +199,16 @@ def run(
     questions: list[dict],
     out_dir: Path,
     progress: Callable[[str], None] = lambda message: None,
+    wait: Callable[[], None] = lambda: None,
+    record: Callable[[dict, agent.Answer | None], None] = lambda result, answer: None,
+    marker: LLM | None = None,
 ) -> list[dict]:
-    """Ask and score each question, saving as it goes so an interrupted run can resume."""
+    """Ask and score each question, saving as it goes so an interrupted run can resume.
+
+    wait is called before each question; it may take its time, or raise to end the run.
+    record is given each result, and the answer unless there was none.
+    marker marks the answers, if not the model that gives them.
+    """
     paths = {row["doc_id"]: row["path"] for row in store.list_documents(conn)}
     results_file = out_dir / "results.jsonl"
     done = {}
@@ -210,15 +224,18 @@ def run(
     pending = [q for q in questions if q["id"] not in done]
     failures_in_a_row = 0
     for number, question in enumerate(pending, start=1):
+        wait()
+        answer = None
         progress(f"[{number}/{len(pending)}] {question['id']}")
         try:
             answer = agent.ask(conn, llm, question["question"], settings)
-            result = score(llm, question, answer, paths)
+            result = score(marker or llm, question, answer, paths)
             failures_in_a_row = 0
         except LLMError as exc:
             result = {"id": question["id"], "error": str(exc)}
             failures_in_a_row += 1
         results.append(result)
+        record(result, answer)
         with results_file.open("a", encoding="utf-8") as out:
             out.write(json.dumps(result, ensure_ascii=False) + "\n")
         verdict = result.get("error") or ("correct" if result["correct"] else result["cause"])

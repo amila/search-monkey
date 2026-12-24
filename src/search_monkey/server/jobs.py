@@ -1,19 +1,25 @@
 """The questions an agent is handling: a bounded queue answered by worker threads."""
 
+import hashlib
 import json
+import os
 import queue
+import sqlite3
+import sys
 import threading
 import uuid
-from collections import OrderedDict, deque
-from dataclasses import asdict, dataclass, field, fields
+from collections import OrderedDict
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timezone
+from pathlib import Path
 
 from .. import agent, store
 from ..config import Settings
 from ..llm import LLM, LLMError
+from .history import History
 
 MAX_QUESTION_CHARS = 4000
-KEEP = 200  # finished questions kept in memory; all of them are in the log
+KEEP = 200  # finished questions kept in memory when they cannot be saved
 
 
 class QueueFull(RuntimeError):
@@ -35,7 +41,7 @@ class Job:
     asked_at: str = field(default_factory=_now)
     finished_at: str | None = None
     error: str | None = None
-    paths: dict[int, str] = field(default_factory=dict)  # file of each cited document
+    paths: dict[int, str] = field(default_factory=dict)  # file of each document
     finished: threading.Event = field(default_factory=threading.Event)
 
     @property
@@ -58,45 +64,57 @@ class Job:
                 asdict(c) | {"path": self.paths.get(c.doc_id)} for c in answer.citations
             ] if done else [],
             "warnings": list(answer.flags),
-            "tool_calls": [{"name": c["name"], "args": c["args"]} for c in list(answer.tool_calls)],
+            "tool_calls": agent.steps(list(answer.tool_calls), self.paths),
             "tokens": answer.prompt_tokens + answer.completion_tokens,
             "seconds": answer.seconds,
             "error": self.error,
         }
 
 
-def _history(settings: Settings) -> list[Job]:
-    """Questions from before the last restart, and from the command line, out of the log."""
-    jobs = []
+def _logged(path: Path, start: int) -> tuple[list[dict], int]:
+    """Questions in the log from there on, and where it ends.
+
+    The log is from versions without a history, and from the command line.
+    """
+    records = []
     try:
-        with settings.log_path.open(encoding="utf-8") as log:
-            lines = deque(log, KEEP)
+        with path.open("rb") as log:
+            if log.seek(0, os.SEEK_END) < start:  # begun afresh
+                start = 0
+            log.seek(start)
+            lines = log.readlines()
+            end = log.tell()
     except OSError:
-        return []
+        return [], start
     names = {f.name for f in fields(agent.Answer)}
     for line in lines:
         try:
             record = json.loads(line)
             answer = agent.Answer(**{k: v for k, v in record.items() if k in names})
             answer.citations = [agent.Citation(**c) for c in answer.citations]
-            answer.id = answer.id or uuid.uuid4().hex[:12]
+            answer.id = answer.id or hashlib.sha256(line).hexdigest()[:12]
             answer.source = answer.source or "cli"
             job = Job(answer, asked_at=record["time"], finished_at=record["time"])
+            job.error = record.get("error") or (None if answer.text else "It did not finish.")
+            job.status = "failed" if job.error else "done"
+            records.append(job.as_dict())
         except (ValueError, KeyError, TypeError, AttributeError):
             continue  # a damaged line, or one from another version
-        job.error = record.get("error") or (None if answer.text else "It did not finish.")
-        job.status = "failed" if job.error else "done"
-        job.finished.set()
-        jobs.append(job)
-    return jobs
+    return records, end
 
 
 class Questions:
-    def __init__(self, settings: Settings, llm: LLM, concurrent: int = 1, queue_size: int = 50):
-        self._settings, self._llm = settings, llm
+    def __init__(
+        self, settings: Settings, llm: LLM, history: History, concurrent: int = 1, queue_size: int = 50
+    ):
+        records, end = _logged(settings.log_path, history.fact("log_read") or 0)
+        history.add_questions(records)
+        history.set_fact("log_read", end)
+        self._history = history
+        self._settings, self._llm = replace(settings, log_path=None), llm
         self._waiting: queue.Queue[Job] = queue.Queue()
         self._room = concurrent + queue_size  # being answered, plus waiting
-        self._jobs = OrderedDict((job.id, job) for job in _history(settings))
+        self._jobs: OrderedDict[str, Job] = OrderedDict()  # those not in the history yet
         self._lock = threading.Lock()
         for number in range(concurrent):
             threading.Thread(target=self._work, name=f"questions-{number}", daemon=True).start()
@@ -126,14 +144,30 @@ class Questions:
                 del self._jobs[old]
         return job
 
-    def get(self, job_id: str) -> Job | None:
+    def get(self, job_id: str) -> dict | None:
         with self._lock:
-            return self._jobs.get(job_id)
+            job = self._jobs.get(job_id)
+        return job.as_dict() if job else self._history.question(job_id)
 
-    def recent(self) -> list[Job]:
-        """Newest first."""
+    def find(self, text: str = "", limit: int = 200, offset: int = 0) -> tuple[list[dict], int]:
+        """Newest first, and how many there are in all."""
         with self._lock:
-            return list(reversed(self._jobs.values()))
+            jobs = [job.as_dict() for job in reversed(self._jobs.values())]
+        now = [job for job in jobs if text.casefold() in job["question"].casefold()]
+        found, total = self._history.find_questions(text, limit, max(0, offset - len(now)))
+        ids = {job["id"] for job in now}  # one may have been saved a moment ago
+        listed = now[offset:] + [record for record in found if record["id"] not in ids]
+        return listed[:limit], len(now) + total
+
+    def load(self) -> dict:
+        with self._lock:
+            states = [job.status for job in self._jobs.values()]
+        return {"running": states.count("running"), "waiting": states.count("queued")}
+
+    def busy(self) -> bool:
+        """Whether any question is waiting or being answered."""
+        with self._lock:
+            return any(not job.finished.is_set() for job in self._jobs.values())
 
     def _work(self) -> None:
         while True:
@@ -149,12 +183,18 @@ class Questions:
                 job.error = f"{type(exc).__name__}: {exc}"
             job.finished_at = _now()
             job.status = status
+            try:
+                self._history.add_questions([job.as_dict()])
+                with self._lock:
+                    self._jobs.pop(job.id, None)
+            except sqlite3.Error as exc:  # it stays in memory
+                print(f"  could not save a question: {exc}", file=sys.stderr, flush=True)
             job.finished.set()
 
     def _answer(self, job: Job) -> None:
         conn = store.snapshot(self._settings.index_path)
         try:
-            agent.ask(conn, self._llm, job.answer.question, self._settings, job.answer)
             job.paths = {row["doc_id"]: row["path"] for row in store.list_documents(conn)}
+            agent.ask(conn, self._llm, job.answer.question, self._settings, job.answer)
         finally:
             conn.close()

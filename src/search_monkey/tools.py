@@ -78,6 +78,8 @@ class ToolResult:
     text: str
     # (doc_id, page) pairs returned by read_pages; only these may be cited.
     pages_read: tuple[tuple[int, int], ...] = ()
+    # The same for the pages a search listed.
+    found: tuple[tuple[int, int], ...] = ()
 
 
 def _clamp(limit: int) -> int:
@@ -273,8 +275,10 @@ def _dispatch(
                 )
             if not hits:
                 return ToolResult("No exact matches. Try a shorter text, or search without exact.")
-            return ToolResult(f"No exact matches. Matches for {longer}:\n{format_hits(hits)}")
-        return ToolResult(format_hits(hits) or "No matches. Try other words or synonyms.")
+            text = f"No exact matches. Matches for {longer}:\n{format_hits(hits)}"
+        else:
+            text = format_hits(hits) or "No matches. Try other words or synonyms."
+        return ToolResult(text, found=tuple((h.doc_id, h.page) for h in hits))
 
     if name == "read_pages":
         for required in ("doc_id", "start", "end"):

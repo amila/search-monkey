@@ -28,7 +28,7 @@ class Settings:
     index_path: str  # a folder, or ":memory:" in tests
     # Pages with fewer letters and digits than this are reported as probable scans.
     min_page_chars: int = 50
-    log_path: Path = Path("data/logs/questions.jsonl")
+    log_path: Path | None = Path("data/logs/questions.jsonl")  # None: no log
     provider: str = "ollama"
     model: str = "qwen3.5:9b-32k"
     gemini_api_key: str = field(default="", repr=False)

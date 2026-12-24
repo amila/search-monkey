@@ -8,6 +8,7 @@ from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
 from .. import store, tools
 from .agent_config import AgentConfig
+from .checks import Checks
 from .jobs import Job, NotReady, Questions, QueueFull
 
 POLL_SECONDS = 0.2
@@ -25,19 +26,22 @@ def _progress_text(job: Job) -> str:
     return f"{calls[-1]['name']} {args}"[:200]
 
 
-def _result(job: Job) -> CallToolResult:
+def _result(job: Job, health: dict | None) -> CallToolResult:
     data = job.as_dict()
     lines = [data["answer"]]
     sources = dict.fromkeys(f"- {c['path']}, p. {c['page']}" for c in data["citations"] if c["path"])
     if sources:
         lines += ["", "Sources:", *sources]
     lines += [f"\nWARNING: {warning}" for warning in data["warnings"]]
+    if health:
+        data["health"] = health
+        lines.append(f"\nNOTE: {health['message']}")
     return CallToolResult(
         content=[TextContent(type="text", text="\n".join(lines))], structured_content=data
     )
 
 
-def build_mcp(config: AgentConfig, questions: Questions) -> MCPServer:
+def build_mcp(config: AgentConfig, questions: Questions, checks: Checks) -> MCPServer:
     about = config.description or "Answers questions about a set of documents."
     server = MCPServer(config.name, instructions=about, log_level="WARNING")
     read_only = ToolAnnotations(read_only_hint=True)
@@ -65,7 +69,7 @@ def build_mcp(config: AgentConfig, questions: Questions) -> MCPServer:
             silent += POLL_SECONDS
         if job.status == "failed":
             raise ToolError(job.error or "The question failed.")
-        return _result(job)
+        return _result(job, await asyncio.to_thread(checks.notice))
 
     @server.tool(
         name="list_documents",

@@ -1,0 +1,19 @@
+# Questions with known answers, asked on a schedule to see how well the agent does.
+# Keep it beside agent.yaml. Changes apply without a restart.
+
+every: day                    # day, a weekday such as monday, an interval such as 6h, or off
+at: "02:00"                   # this machine's time; not used with an interval
+
+healthy: 80                   # this % of correct answers or more
+deteriorating: 60             # this % up to healthy; below it the health is poor
+
+tell_users: when_not_healthy  # never | when_not_healthy | always; in REST and MCP answers
+
+keep_runs: all                # or a time such as 365d; older checks are deleted
+
+questions:
+  - question: What was 3M's capital expenditure in fiscal year 2018, in USD millions?
+    expected: 1,577
+    sources: [{path: pdfs/3M_2018_10K.pdf, pages: [60]}]   # optional
+  - question: What will 3M's capital expenditure be in fiscal year 2035?
+    not_in_documents: true    # the right reply is "Not found"

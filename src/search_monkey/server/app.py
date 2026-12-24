@@ -21,6 +21,8 @@ from .. import store
 from ..llm import LLM, build_llm
 from . import locks
 from .agent_config import LOOPBACK, AgentConfig, ConfigError
+from .checks import CheckConflict, Checks, ChecksFile
+from .history import History
 from .ingestion import Ingestion
 from .jobs import Job, NotReady, Questions, QueueFull
 from .mcp_server import build_mcp
@@ -28,6 +30,7 @@ from .security import Guard
 
 FIRST_PORT, LAST_RANDOM_PORT, LAST_PORT = 8001, 9999, 65535
 MAX_BODY = 64 * 1024
+MAX_CHECKS_BODY = 1024 * 1024
 STATIC = Path(__file__).parent / "static"
 PAGES = {
     "/": "index.html",
@@ -43,6 +46,10 @@ PAGE_HEADERS = {
     "img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; "
     "frame-ancestors 'none'",
 }
+CLOSED = (
+    "Changes from here are turned off. Edit the checks file, or set "
+    "server.page_edits: true in the agent's file."
+)
 WILDCARDS = ("0.0.0.0", "::")
 
 
@@ -54,18 +61,18 @@ def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status)
 
 
-async def _read_json(request: Request) -> dict:
+async def _read_json(request: Request, limit: int = MAX_BODY) -> dict:
     body = b""
     async for chunk in request.stream():
         body += chunk
-        if len(body) > MAX_BODY:
+        if len(body) > limit:
             raise ValueError("The request is too large.")
     try:
         data = json.loads(body)
     except ValueError:
         data = None
     if not isinstance(data, dict):
-        raise ValueError('Send a JSON object such as {"question": "..."}.')
+        raise ValueError("Send a JSON object.")
     return data
 
 
@@ -76,8 +83,18 @@ def _page(name: str):
     return send
 
 
-def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) -> Guard:
+def create_app(
+    config: AgentConfig, questions: Questions, ingestion: Ingestion, checks: Checks
+) -> Guard:
     settings = config.settings
+
+    def health_note() -> dict:
+        """The agent's health, for those who use it, if they are to be told."""
+        notice = checks.notice()
+        return {"health": notice} if notice else {}
+
+    def answered(job: Job) -> dict:
+        return job.as_dict() | (health_note() if job.status == "done" else {})
 
     async def health(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok"})
@@ -96,6 +113,7 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
                     {"name": name, "path": str(path)} for name, path in settings.sources
                 ],
             }
+            | health_note()
         )
 
     def documents(request: Request) -> JSONResponse:
@@ -129,35 +147,38 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
             return JSONResponse(job.as_dict(), 202, location)
         while not job.finished.is_set():
             await asyncio.sleep(0.1)
-        return JSONResponse(job.as_dict(), 200 if job.status == "done" else 502)
+        return JSONResponse(answered(job), 200 if job.status == "done" else 502)
 
     async def test_prompt(request: Request) -> JSONResponse:
         # For the web page, so there whatever server.protocols says.
         job = await submit(request, "web")
         return job if isinstance(job, JSONResponse) else JSONResponse(job.as_dict(), 202)
 
-    async def list_questions(request: Request) -> JSONResponse:
-        return JSONResponse({"questions": [job.as_dict() for job in questions.recent()]})
+    def number(request: Request, name: str, default: int, most: int) -> int:
+        text = request.query_params.get(name, "")
+        return min(int(text), most) if text.isascii() and text.isdigit() and len(text) < 10 else default
 
-    async def one_question(request: Request) -> JSONResponse:
-        job = questions.get(request.path_params["id"])
-        return JSONResponse(job.as_dict()) if job else _error(404, "No such question.")
+    def list_questions(request: Request) -> JSONResponse:
+        found, total = questions.find(
+            request.query_params.get("q", "")[:200],
+            number(request, "limit", 50, 200), number(request, "offset", 0, 10**9),
+        )
+        return JSONResponse({"questions": found, "total": total} | questions.load())
+
+    def one_question(request: Request) -> JSONResponse:
+        question = questions.get(request.path_params["id"])
+        if question is None:
+            return _error(404, "No such question.")
+        return JSONResponse(question | (health_note() if question["status"] == "done" else {}))
 
     def ingest_state(request: Request) -> JSONResponse:
         return JSONResponse(ingestion.state())
 
     def ingest_log(request: Request) -> JSONResponse:
-        text = request.query_params.get("limit", "100")
-        limit = int(text) if text.isascii() and text.isdigit() else 100
-        return JSONResponse({"entries": ingestion.log(min(limit, 500))})
+        return JSONResponse({"entries": ingestion.log(number(request, "limit", 100, 500))})
 
     def files(request: Request) -> JSONResponse:
         query = request.query_params
-
-        def number(name: str, default: int, most: int) -> int:
-            text = query.get(name, "")
-            return min(int(text), most) if text.isascii() and text.isdigit() and len(text) < 10 else default
-
         status, order = query.get("status", ""), query.get("sort", "newest")
         if status not in ("", "ingested", "duplicate", "failed"):
             return _error(400, "status must be ingested, duplicate or failed.")
@@ -167,7 +188,7 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
         try:
             rows, counts = store.find_files(
                 conn, query.get("q", "")[:200], status, order,
-                number("limit", 50, 200), number("offset", 0, 10**9),
+                number(request, "limit", 50, 200), number(request, "offset", 0, 10**9),
             )
         finally:
             conn.close()
@@ -178,6 +199,90 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
         ingestion.rescan()
         return JSONResponse(ingestion.state(), 202)
 
+    def check_state(request: Request) -> JSONResponse:
+        return JSONResponse(checks.state())
+
+    async def change_checks(request: Request) -> JSONResponse:
+        if not checks.editable:
+            return _error(403, CLOSED)
+        try:
+            data = await _read_json(request, MAX_CHECKS_BODY)
+            version = data.pop("version", None)
+            if not isinstance(version, str) or not data or set(data) - {"questions", "tell_users"}:
+                raise ValueError("Send version, and questions or tell_users.")
+            await asyncio.to_thread(checks.file.save, version, data)
+        except CheckConflict as exc:
+            return _error(409, str(exc))
+        except ValueError as exc:  # also a ConfigError
+            return _error(400, str(exc))
+        return JSONResponse(await asyncio.to_thread(checks.state))
+
+    def run_checks(request: Request) -> JSONResponse:
+        try:
+            checks.request()
+        except CheckConflict as exc:
+            return _error(409, str(exc))
+        return JSONResponse(checks.state(), 202)
+
+    async def try_change(request: Request) -> JSONResponse:
+        if not checks.editable:
+            return _error(403, CLOSED)
+        try:
+            data = await _read_json(request, MAX_CHECKS_BODY)
+            model, prompt = data.get("model"), data.get("meta_prompt")
+            if not isinstance(model, str) or not isinstance(prompt, str):
+                raise ValueError("Send model and meta_prompt, as text.")
+            await asyncio.to_thread(checks.try_change, model, prompt)
+        except CheckConflict as exc:
+            return _error(409, str(exc))
+        except ValueError as exc:
+            return _error(400, str(exc))
+        return JSONResponse(await asyncio.to_thread(checks.state), 202)
+
+    def stop_trial(request: Request) -> JSONResponse:
+        if not checks.editable:
+            return _error(403, CLOSED)
+        try:
+            checks.stop_trial()
+        except CheckConflict as exc:
+            return _error(409, str(exc))
+        return JSONResponse(checks.state(), 202)
+
+    def check_run(request: Request) -> JSONResponse:
+        run = checks.run_details(request.path_params["id"])
+        return JSONResponse(run) if run else _error(404, "No such finished check.")
+
+    def check_runs(request: Request) -> JSONResponse:
+        runs, total = checks.list_runs(
+            number(request, "limit", 50, 200), number(request, "offset", 0, 10**9),
+            {"only": True, "none": False}.get(request.query_params.get("trials")),
+        )
+        return JSONResponse({"runs": runs, "total": total})
+
+    def compare_runs(request: Request) -> JSONResponse:
+        query = request.query_params
+        found = checks.compare_runs(query.get("before", ""), query.get("after", ""))
+        return JSONResponse(found) if found else _error(404, "Both must be finished checks.")
+
+    def check_question(request: Request) -> JSONResponse:
+        found = checks.question_details(
+            request.path_params["id"], number(request, "limit", 50, 200), number(request, "offset", 0, 10**9)
+        )
+        return JSONResponse(found) if found else _error(404, "No finished check has this question.")
+
+    async def describe_run(request: Request) -> JSONResponse:
+        if not checks.editable:
+            return _error(403, CLOSED)
+        try:
+            data = await _read_json(request)
+            name, note = data.get("name"), data.get("note")
+            if not isinstance(name, str) or not isinstance(note, str):
+                raise ValueError("Send name and note, as text.")
+            found = await asyncio.to_thread(checks.describe, request.path_params["id"], name, note)
+        except ValueError as exc:
+            return _error(400, str(exc))
+        return JSONResponse({"saved": True}) if found else _error(404, "No such check.")
+
     routes = [
         *(Route(path, _page(name)) for path, name in PAGES.items()),
         Route("/health", health),
@@ -185,6 +290,16 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
         Route("/api/ingest", rescan, methods=["POST"]),
         Route("/api/ingest/log", ingest_log),
         Route("/api/files", files),
+        Route("/api/checks", check_state, methods=["GET"]),
+        Route("/api/checks", change_checks, methods=["PUT"]),
+        Route("/api/checks/run", run_checks, methods=["POST"]),
+        Route("/api/checks/try", try_change, methods=["POST"]),
+        Route("/api/checks/try/stop", stop_trial, methods=["POST"]),
+        Route("/api/checks/runs", check_runs),
+        Route("/api/checks/compare", compare_runs),
+        Route("/api/checks/questions/{id}", check_question),
+        Route("/api/checks/runs/{id}", check_run, methods=["GET"]),
+        Route("/api/checks/runs/{id}", describe_run, methods=["PUT"]),
         Route("/api/agent", about),
         Route("/api/documents", documents),
         Route("/api/questions", list_questions, methods=["GET"]),
@@ -196,7 +311,7 @@ def create_app(config: AgentConfig, questions: Questions, ingestion: Ingestion) 
 
     lifespan = None
     if "mcp" in config.protocols:
-        server = build_mcp(config, questions)
+        server = build_mcp(config, questions, checks)
         # Stateless: clients carry on after the agent restarts. Guard checks Host and Origin;
         # the SDK's own check would only ever allow localhost.
         mcp_app = server.streamable_http_app(
@@ -294,16 +409,21 @@ def _announce(config: AgentConfig, url: str, port: int) -> None:
 def serve(config: AgentConfig, llm: LLM | None = None) -> int:
     """Run until stopped. Raises LLMError, ConfigError, Busy or PortBusy if it cannot start."""
     llm = llm or build_llm(config.settings)
+    checks_file = ChecksFile(config.checks_path)
     with locks.workspace(config.workspace):
+        history = History(config.history_path)
         sock = open_socket(config.host, config.port)
         port = sock.getsockname()[1]
         url = base_url(config, port)
         questions = Questions(
-            config.settings, llm, config.concurrent_questions, config.queue_size
+            config.settings, llm, history, config.concurrent_questions, config.queue_size
         )
         ingestion = Ingestion(config, llm)
+        checks = Checks(
+            config, llm, checks_file, history, busy=lambda: questions.busy() or ingestion.busy()
+        )
         uvicorn_config = uvicorn.Config(
-            create_app(config, questions, ingestion),
+            create_app(config, questions, ingestion, checks),
             log_level="warning",
             access_log=False,
             server_header=False,
@@ -329,10 +449,12 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
         try:
             _announce(config, url, port)
             ingestion.start()
+            checks.start()
             server.run(sockets=[sock])
         except KeyboardInterrupt:
             pass
         finally:
+            checks.stop()
             ingestion.stop()
             info.unlink(missing_ok=True)
             sock.close()

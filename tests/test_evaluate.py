@@ -90,6 +90,20 @@ def test_scores_each_outcome_separately(setup):
     assert llm.replies == []
 
 
+def test_answers_without_known_pages(setup):
+    conn, settings, out = setup
+    llm = ScriptedLLM(
+        read(1), say("Up [doc 1, p. 1]"), verdict(True), read(1), say("Up [doc 1, p. 1]"), verdict(False)
+    )
+    questions = [question(q, "Up.", []) | {"answerable": True} for q in ("q1", "q2")]
+
+    results = evaluate.run(conn, llm, settings, questions, out)
+    summary = evaluate.summarise_results(results)
+
+    assert [r["cause"] for r in results] == [None, "answer wrong"]
+    assert (summary["answerable"], summary["answer_correct"], summary["page_found"]) == (2, 0.5, None)
+
+
 def test_resume_keeps_scores_and_retries_errors(setup):
     conn, settings, out = setup
     questions = [question("q1", "x", [1]), question("q2", "x", [1])]
