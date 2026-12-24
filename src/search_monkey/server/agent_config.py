@@ -7,6 +7,7 @@ nothing depends on the current directory.
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from ..config import KEY_VARIABLES, PROVIDERS, Settings, read_env_file
 
@@ -17,10 +18,12 @@ PROTOCOLS = ("mcp", "rest")
 AGENT_FILE = "agent.yaml"
 KEYS = {
     "": ("name", "description", "meta_prompt", "datasources", "agent_workspace", "llm", "server",
-         "questions", "ingest"),
+         "questions", "ingest", "roles"),
+    "roles": ("datasources", "manage"),
     "llm": ("provider", "model", "api_key", "api_key_env", "base_url", "context_tokens",
             "requests_per_minute", "think"),
-    "server": ("host", "port", "protocols", "auth_token", "auth_token_env", "tls", "page_edits"),
+    "server": ("host", "port", "protocols", "auth_token", "auth_token_env", "tls", "page_edits",
+               "public_url"),
     "server.tls": ("cert", "key"),
     "questions": ("concurrent", "queue_size"),
     "ingest": ("watch_minutes", "ocr", "summaries", "vision_model", "pause_questions"),
@@ -34,6 +37,12 @@ KEYS = {
 
 class ConfigError(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class Role:
+    datasources: frozenset[str] | None  # None: all of them
+    manage: bool = False  # may see and change everything on the web page
 
 
 @dataclass(frozen=True)
@@ -54,6 +63,8 @@ class AgentConfig:
     watch_minutes: float = 5
     summaries: bool = True
     page_edits: bool = True  # whether the web page may change the checks file
+    public_url: str = ""  # how browsers reach the agent through a proxy
+    roles: dict[str, Role] = field(default_factory=dict)  # empty: everyone may use everything
 
     @property
     def checks_path(self) -> Path:
@@ -64,6 +75,11 @@ class AgentConfig:
     def history_path(self) -> Path:
         """Not in the workspace, which can be deleted and built again."""
         return self._beside("history.db")
+
+    @property
+    def access_path(self) -> Path:
+        """Who has which role. Needed only with roles."""
+        return self._beside("access.yaml")
 
     def _beside(self, name: str) -> Path:
         return self.path.with_name(name if self.path.name == AGENT_FILE else f"{self.path.stem}.{name}")
@@ -131,6 +147,53 @@ def _sources(raw, base: Path) -> tuple[tuple[str, Path], ...]:
             raise ConfigError(f"Two datasources are called {name!r}; give one a 'name'")
         sources[name] = folder
     return tuple(sources.items())
+
+
+def _roles(raw, sources: tuple[tuple[str, Path], ...]) -> dict[str, Role]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict) or not raw:
+        raise ConfigError("roles must have at least one role; to let everyone use everything, remove it")
+    known = [name for name, _ in sources]
+    roles = {}
+    for name, given in raw.items():
+        if not isinstance(name, str) or not name.strip():
+            raise ConfigError(f"The role name {name!r} must be text; put it in quotes")
+        given = _section(given, "roles")
+        names, manage = given.get("datasources"), _flag(given, "manage", False)
+        if names == "all":
+            roles[name] = Role(None, manage)
+            continue
+        if not isinstance(names, list) or not names:
+            raise ConfigError(f"roles.{name}.datasources must be all, or a list of datasource names")
+        if unknown := [str(item) for item in names if item not in known]:
+            raise ConfigError(
+                f"roles.{name}: there is no datasource {', '.join(unknown)}; there is {', '.join(known)}"
+            )
+        if manage:
+            raise ConfigError(
+                f"roles.{name}: manage needs datasources: all, since checks, files and other "
+                "people's questions can show what is in any of them"
+            )
+        roles[name] = Role(frozenset(names))
+    for name, folder in sources:
+        for other, inside in sources:
+            if name != other and inside.is_relative_to(folder):
+                raise ConfigError(
+                    f"The datasource {other} is inside {name}, so whoever may use {name} could read "
+                    "it. With roles, no datasource may be inside another"
+                )
+    return roles
+
+
+def _public_url(server: dict) -> str:
+    url = _text(server, "public_url").rstrip("/").lower()
+    if not url:
+        return ""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname or url != f"{parts.scheme}://{parts.netloc}":
+        raise ConfigError("server.public_url must be like https://agent.example.com, with nothing after it")
+    return url
 
 
 def load_agent(path: Path | str) -> AgentConfig:
@@ -204,10 +267,16 @@ def load_agent(path: Path | str) -> AgentConfig:
         token = _text(server, "auth_token")
     if not token.isascii():
         raise ConfigError("The access token must be plain ASCII")
-    if host not in LOOPBACK and not token:
+    roles = _roles(data.get("roles"), sources)
+    if roles and token:
+        raise ConfigError(
+            "Remove server.auth_token or auth_token_env: a token that everyone shares does not say "
+            "who is asking. With roles, access.yaml says how people sign in"
+        )
+    if host not in LOOPBACK and not token and not roles:
         raise ConfigError(
             f"server.host {host} can be reached from other machines, so set "
-            "server.auth_token_env (or auth_token)"
+            "server.auth_token_env (or auth_token), or roles"
         )
     tls = _section(server.get("tls"), "server.tls")
     cert = key = None
@@ -267,6 +336,9 @@ def load_agent(path: Path | str) -> AgentConfig:
         queue_size=_number(questions, "queue_size", 50),
         watch_minutes=_number(ingest, "watch_minutes", 5, kind=float),
         summaries=_flag(ingest, "summaries", True),
-        # Everyone on a network shares one token, so there it has to be asked for.
-        page_edits=_flag(server, "page_edits", host in LOOPBACK),
+        # Everyone on a network shares one token, so there it has to be asked for. With roles,
+        # only those who manage the agent get that far.
+        page_edits=_flag(server, "page_edits", host in LOOPBACK or bool(roles)),
+        public_url=_public_url(server),
+        roles=roles,
     )

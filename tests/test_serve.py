@@ -72,12 +72,13 @@ def model():
     server.shutdown()
 
 
-def make_agent(folder, model, extra="", ingest_section="{summaries: false}"):
+def make_agent(folder, model, extra="", ingest_section="{summaries: false}", sources="[docs]"):
     (folder / "docs").mkdir(parents=True)
     (folder / "docs" / "leave.pdf").write_bytes(make_pdf([[LEAVE]]))
     path = folder / "monkey.yaml"
     path.write_text(
-        "description: Knows the leave policy.\nmeta_prompt: Be brief.\ndatasources: [docs]\n"
+        "description: Knows the leave policy.\nmeta_prompt: Be brief.\n"
+        f"datasources: {sources}\n"
         "agent_workspace: out\nllm: {provider: openai, model: fake, base_url: "
         f"'http://127.0.0.1:{model.server_port}/v1'}}\ningest: {ingest_section}\n{extra}"
     )
@@ -469,3 +470,114 @@ def test_the_page_defines_nothing_twice():
     page = (Path(server_app.__file__).parent / "static" / "app.js").read_text()
     names = re.findall(r"^(?:async )?(?:function|const|let) (\w+)", page, re.M)
     assert sorted(names) == sorted(set(names))
+
+
+SAM, ANA, PROXY = "s" * 32, "a" * 32, "p" * 32
+ROLES = """
+roles:
+  staff: {datasources: [docs]}
+  lawyers: {datasources: [legal]}
+  keepers: {datasources: all, manage: true}
+server: {public_url: "https://agent.example"}
+"""
+ACCESS = """
+providers:
+  local: {type: tokens, users: {sam: {token_env: SAM_KEY}, ana: {token_env: ANA_KEY}}}
+  proxy: {type: header, secret_env: PROXY_KEY, user: X-User, groups: X-Groups}
+bindings:
+  - {role: lawyers, provider: local, users: [sam]}
+  - {role: keepers, provider: local, users: [ana]}
+  - {role: staff, provider: proxy, groups: [Everyone]}
+"""
+
+
+def make_shared_agent(folder, model):
+    """Document 1 is docs/leave.pdf, which sam may not use."""
+    (folder / "legal").mkdir(parents=True)
+    (folder / "legal" / "lease.pdf").write_bytes(make_pdf([["The lease ends in May."]]))
+    path = make_agent(folder, model, ROLES, sources="[docs, legal]")
+    (folder / "monkey.access.yaml").write_text(ACCESS)
+    (folder / ".env").write_text(f"SAM_KEY={SAM}\nANA_KEY={ANA}\nPROXY_KEY={PROXY}\n")
+    conn = store.connect(load_agent(path).settings.index_path)
+    assert [d["path"] for d in store.list_documents(conn)] == ["docs/leave.pdf", "legal/lease.pdf"]
+    conn.close()
+    return path
+
+
+def bearer(token, **more):
+    return {"Authorization": f"Bearer {token}"} | more
+
+
+def test_each_person_gets_only_their_datasources(tmp_path, model, serve):
+    _, url = serve(make_shared_agent(tmp_path, model))
+    kim = bearer(PROXY, **{"X-User": "kim", "X-Groups": "Everyone"})
+    ask = {"question": "How much leave?"}
+    assert call(url + "/api/ask", ask)[0] == call(url + "/api/ask", ask, bearer("x" * 32))[0] == 401
+    assert call(url + "/api/ask", ask, {"X-User": "kim", "X-Groups": "Everyone"})[0] == 401
+    status, reply = call(url + "/api/agent", headers=bearer(PROXY, **{"X-User": "lee"}))
+    assert status == 403 and "no role" in reply["error"]
+
+    # The model asks for document 1 and claims to have read it, for both of them.
+    status, mine = call(url + "/api/ask", ask, bearer(SAM))
+    assert status == 200 and "unverified" in mine["answer"] and mine["citations"][0]["path"] is None
+    sent = json.dumps(model.seen)
+    assert "No document with id 1" in sent and "lease" in sent
+    assert "Staff get 23" not in sent and "leave.pdf" not in sent and "docs/" not in sent
+    assert call(url + "/api/ask", ask, kim)[1]["answer"] == "They get 23 days [leave, p. 1]."
+    assert "Staff get 23" in json.dumps(model.seen)
+
+    about = call(url + "/api/agent", headers=bearer(SAM))[1]
+    assert about["datasources"] == [{"name": "legal"}] and about["user"] == "sam" and not about["manage"]
+    paths = [d["path"] for d in call(url + "/api/documents", headers=bearer(SAM))[1]["documents"]]
+    assert paths == ["legal/lease.pdf"]
+    assert call(f"{url}/api/questions/{mine['id']}", headers=kim)[0] == 404
+    assert call(f"{url}/api/questions/{mine['id']}", headers=bearer(SAM))[0] == 200
+    assert [q["asked_by"] for q in call(url + "/api/questions", headers=kim)[1]["questions"]] == ["proxy:kim"]
+    assert call(url + "/api/questions", headers=bearer(ANA))[1]["total"] == 2
+
+    _, answer, _, documents, _ = asyncio.run(use_mcp(url + "/mcp", SAM))
+    assert "unverified" in answer.content[0].text and "leave.pdf" not in answer.content[0].text
+    assert "lease" in documents.content[0].text and "leave" not in documents.content[0].text
+    assert "leave" in asyncio.run(use_mcp(url + "/mcp", ANA))[3].content[0].text
+
+    # Through a proxy, browsers use its address and not the agent's own.
+    for headers in ({"Host": "agent.example"}, {"Origin": "https://agent.example"}):
+        assert call(url + "/api/agent", headers=kim | headers)[0] == 200
+    for headers in ({"Host": "evil.example"}, {"Origin": "https://evil.example"}):
+        assert call(url + "/api/agent", headers=kim | headers)[0] == 403
+
+    (tmp_path / "monkey.access.yaml").write_text(ACCESS.replace("users: [sam]", "users: [ana]"))
+    assert call(url + "/api/ask", ask, bearer(SAM))[0] == 403  # without a restart
+    log = (tmp_path / "out/logs/access.jsonl").read_text()
+    assert '"why": "no role", "user": "local:sam"' in log and "How much" not in log
+    assert not any(secret in log for secret in (SAM, ANA, PROXY, "x" * 32))
+
+
+def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, serve):
+    path = make_shared_agent(tmp_path, model)
+    app = server_app.create_app(load_agent(path), None, None, None)._app
+    routes = {(r.path, method) for r in app.routes for method in r.methods or () if r.path.startswith("/api")}
+    open_to_all = {("/api/agent", "GET"), ("/api/documents", "GET"), ("/api/questions", "GET"),
+                   ("/api/questions", "POST"), ("/api/questions/{id}", "GET"), ("/api/ask", "POST")}
+    closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
+    assert len(closed) == 14 and open_to_all <= routes
+
+    _, url = serve(path)
+    for place, method in closed:
+        for token, denied in ((SAM, True), (ANA, False)):
+            request = urllib.request.Request(
+                url + place.replace("{id}", "x"), None if method == "GET" else b"{}", bearer(token), method=method)
+            try:
+                status = urllib.request.urlopen(request, timeout=20).status
+            except urllib.error.HTTPError as exc:
+                status = exc.code
+            assert (status == 403) is denied, (place, method, token[0], status)
+
+
+def test_roles_without_an_access_file_stop_the_start(tmp_path, model):
+    path = make_shared_agent(tmp_path, model)
+    (tmp_path / "monkey.access.yaml").unlink()
+    done = subprocess.run(
+        [sys.executable, "-m", "search_monkey.cli", "serve", str(path)], capture_output=True, text=True, timeout=20
+    )
+    assert done.returncode == 2 and "monkey.access.yaml: There is no such file" in done.stderr

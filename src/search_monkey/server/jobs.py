@@ -16,6 +16,7 @@ from pathlib import Path
 from .. import agent, store
 from ..config import Settings
 from ..llm import LLM, LLMError
+from .access import UNRESTRICTED, Access, Principal
 from .history import History
 
 MAX_QUESTION_CHARS = 4000
@@ -30,6 +31,13 @@ class NotReady(RuntimeError):
     pass
 
 
+class NoAccess(RuntimeError):
+    pass
+
+
+NOTHING_TO_USE = "Not found. There are no documents that you have access to."
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -42,6 +50,7 @@ class Job:
     finished_at: str | None = None
     error: str | None = None
     paths: dict[int, str] = field(default_factory=dict)  # file of each document
+    principal: Principal = UNRESTRICTED  # who asked, and what they may use
     finished: threading.Event = field(default_factory=threading.Event)
 
     @property
@@ -68,7 +77,7 @@ class Job:
             "tokens": answer.prompt_tokens + answer.completion_tokens,
             "seconds": answer.seconds,
             "error": self.error,
-        }
+        } | ({"asked_by": self.principal.id} if self.principal.id else {})
 
 
 def _logged(path: Path, start: int) -> tuple[list[dict], int]:
@@ -103,14 +112,23 @@ def _logged(path: Path, start: int) -> tuple[list[dict], int]:
     return records, end
 
 
+def _visible(job: Job, principal: Principal) -> bool:
+    return principal.may_see(job.principal.id, job.principal.datasources)
+
+
+def _reader(principal: Principal) -> tuple[str, frozenset[str]] | None:
+    return None if principal.manage else (principal.id, principal.datasources)
+
+
 class Questions:
     def __init__(
-        self, settings: Settings, llm: LLM, history: History, concurrent: int = 1, queue_size: int = 50
+        self, settings: Settings, llm: LLM, history: History, concurrent: int = 1, queue_size: int = 50,
+        access: Access | None = None,
     ):
         records, end = _logged(settings.log_path, history.fact("log_read") or 0)
         history.add_questions(records)
         history.set_fact("log_read", end)
-        self._history = history
+        self._history, self._access = history, access
         self._settings, self._llm = replace(settings, log_path=None), llm
         self._waiting: queue.Queue[Job] = queue.Queue()
         self._room = concurrent + queue_size  # being answered, plus waiting
@@ -119,7 +137,7 @@ class Questions:
         for number in range(concurrent):
             threading.Thread(target=self._work, name=f"questions-{number}", daemon=True).start()
 
-    def submit(self, question: str, source: str) -> Job:
+    def submit(self, question: str, source: str, principal: Principal = UNRESTRICTED) -> Job:
         """Raises ValueError, NotReady or QueueFull."""
         question = question.strip()
         if not question:
@@ -133,7 +151,7 @@ class Questions:
         finally:
             conn.close()
 
-        job = Job(agent.Answer(question, id=uuid.uuid4().hex[:12], source=source))
+        job = Job(agent.Answer(question, id=uuid.uuid4().hex[:12], source=source), principal=principal)
         with self._lock:
             finished = [j.id for j in self._jobs.values() if j.finished.is_set()]
             if len(self._jobs) - len(finished) >= self._room:
@@ -142,19 +160,28 @@ class Questions:
             self._waiting.put(job)
             for old in finished[: max(0, len(finished) - KEEP)]:
                 del self._jobs[old]
+        if self._access:
+            self._access.audit.write("ask", principal, question=job.id, by=source)
         return job
 
-    def get(self, job_id: str) -> dict | None:
+    def get(self, job_id: str, principal: Principal = UNRESTRICTED) -> dict | None:
+        """None if there is none, or none for this person."""
         with self._lock:
             job = self._jobs.get(job_id)
-        return job.as_dict() if job else self._history.question(job_id)
+        if job:
+            return job.as_dict() if _visible(job, principal) else None
+        return self._history.question(job_id, _reader(principal))
 
-    def find(self, text: str = "", limit: int = 200, offset: int = 0) -> tuple[list[dict], int]:
+    def find(
+        self, text: str = "", limit: int = 200, offset: int = 0, principal: Principal = UNRESTRICTED
+    ) -> tuple[list[dict], int]:
         """Newest first, and how many there are in all."""
         with self._lock:
-            jobs = [job.as_dict() for job in reversed(self._jobs.values())]
+            jobs = [job.as_dict() for job in reversed(self._jobs.values()) if _visible(job, principal)]
         now = [job for job in jobs if text.casefold() in job["question"].casefold()]
-        found, total = self._history.find_questions(text, limit, max(0, offset - len(now)))
+        found, total = self._history.find_questions(
+            text, limit, max(0, offset - len(now)), _reader(principal)
+        )
         ids = {job["id"] for job in now}  # one may have been saved a moment ago
         listed = now[offset:] + [record for record in found if record["id"] not in ids]
         return listed[:limit], len(now) + total
@@ -177,14 +204,14 @@ class Questions:
             try:
                 self._answer(job)
                 status = "done"
-            except LLMError as exc:
+            except (LLMError, NoAccess) as exc:
                 job.error = str(exc)
             except Exception as exc:  # one bad question must not stop the worker
                 job.error = f"{type(exc).__name__}: {exc}"
             job.finished_at = _now()
             job.status = status
             try:
-                self._history.add_questions([job.as_dict()])
+                self._history.add_questions([job.as_dict()], job.principal.id, job.principal.datasources)
                 with self._lock:
                     self._jobs.pop(job.id, None)
             except sqlite3.Error as exc:  # it stays in memory
@@ -192,9 +219,17 @@ class Questions:
             job.finished.set()
 
     def _answer(self, job: Job) -> None:
-        conn = store.snapshot(self._settings.index_path)
+        if self._access:  # it may have been taken away while the question waited
+            principal = self._access.principal(job.principal.identity)
+            if principal is None:
+                raise NoAccess("You no longer have access to this agent.")
+            job.principal = principal
+        conn = store.snapshot(self._settings.index_path, job.principal.datasources)
         try:
             job.paths = {row["doc_id"]: row["path"] for row in store.list_documents(conn)}
+            if not job.paths and job.principal.datasources is not None:
+                job.answer.text, job.answer.not_found = NOTHING_TO_USE, True
+                return
             agent.ask(conn, self._llm, job.answer.question, self._settings, job.answer)
         finally:
             conn.close()

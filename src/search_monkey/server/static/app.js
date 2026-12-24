@@ -11,9 +11,11 @@ async function api(path, options = {}) {
   const token = sessionStorage.getItem("token");
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
   const response = await fetch(path, { ...options, headers });
-  if (response.status === 401) throw new NeedsToken();
+  if (response.status === 401) throw new NeedsToken("That token was not accepted.");
   if (!response.ok) {
     const reply = await response.json().catch(() => ({}));
+    // Known, but with no role here: another token may have one.
+    if (response.status === 403 && path === "/api/agent") throw new NeedsToken(reply.error);
     throw new Error(reply.error || `${path}: ${response.status}`);
   }
   return response.json();
@@ -152,6 +154,7 @@ function drawQuestion(question, old, open = false) {
   const meta = element("p", "meta");
   meta.append(element("span", ...outcome(question)));
   meta.append(element("span", "", SOURCES[question.source] || "Unknown"));
+  if (question.asked_by && about.manage) meta.append(element("span", "", question.asked_by));
   meta.append(element("span", "", time(question.asked_at)));
   if (question.finished_at) meta.append(element("span", "", duration(question.seconds)));
   if (question.tokens) meta.append(element("span", "", `${question.tokens.toLocaleString()} tokens`));
@@ -282,13 +285,15 @@ function drawFile(file, old) {
 // Each view has an address, such as #files?q=...&status=..., so links and Back work.
 const PAGE = 50;
 const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "test"];
+const FOR_ALL = ["test", "questions"]; // the rest is for those who manage the agent
 const WITHIN = { compare: "runs", question: "checks" }; // views without a link of their own in the header
 
 function view() {
   const [name, query] = location.hash.slice(1).split("?");
   const given = new URLSearchParams(query);
+  const known = VIEWS.includes(name) || name in WITHIN ? name : "overview";
   return {
-    name: VIEWS.includes(name) || name in WITHIN ? name : "overview",
+    name: about && !about.manage && !FOR_ALL.includes(known) ? "test" : known,
     before: given.get("before") || "",
     after: given.get("after") || "",
     run: given.get("run") || "",
@@ -467,6 +472,17 @@ function drawAbout() {
   if (about.protocols.includes("rest")) facts.push(["REST", `${location.origin}/api/ask`]);
   if (about.protocols.includes("mcp")) facts.push(["MCP", `${location.origin}/mcp`]);
   facts.push(["Model", `${about.model} (${about.provider})`]);
+  if (about.user) facts.push(["Signed in as", `${about.user} (${about.roles.join(", ")})`]);
+  for (const link of document.querySelectorAll("[data-view]")) {
+    link.hidden = !about.manage && !FOR_ALL.includes(link.dataset.view);
+  }
+  const asked = about.manage ? "Users' questions" : "My questions";
+  setLabel(document.querySelector("nav [data-view=questions]"), asked);
+  document.querySelector("#questions h1").textContent = asked;
+  const names = about.datasources.map((source) => source.name).join(", ");
+  setText("who", about.user ? `Signed in as ${about.user}. Answers come from: ${names}.` : "");
+  problem("access-problem", about.access_error);
+  problem("health-note", !about.manage && about.health?.message);
   const folders = about.datasources.map((source) => source.path);
   facts.push([folders.length === 1 ? "Folder" : "Folders", folders.join("\n") || "None set"]);
   $("facts").replaceChildren(...facts.map(([name, value]) => {
@@ -488,16 +504,22 @@ function drawAbout() {
 }
 
 async function refresh() {
-  const [latest, state, found] = await Promise.all([api("/api/agent"), api("/api/ingest"), api("/api/checks")]);
+  const latest = await api("/api/agent");
   if (JSON.stringify(latest) !== JSON.stringify(about)) {
     about = latest;
     drawAbout();
   }
   if (shownAs === null) shownAs = location.hash; // opened here: leave the focus alone
   showView();
-  drawIngestion(state);
-  checks = found;
-  drawChecking(found);
+  if (about.manage) {
+    const [state, found] = await Promise.all([api("/api/ingest"), api("/api/checks")]);
+    drawIngestion(state);
+    checks = found;
+    drawChecking(found);
+  } else {
+    checks = null;
+    setText("state", "online");
+  }
   $("agent").hidden = false; // shown before drawing, so that charts know their width
   const now = view();
   await {
@@ -517,7 +539,7 @@ async function refreshQuestions(now) {
   const query = new URLSearchParams({ q: now.q, limit: PAGE, offset: now.page * PAGE });
   const { questions, total } = await api(`/api/questions?${query}`);
   if (location.hash !== shownAs) return;
-  const editable = checks.editable;
+  const editable = Boolean(checks?.editable);
   drawList($("all-questions"), questions.map((q) => ({ ...q, editable })), (q) => q.id, drawKept);
   setText("questions-shown", total ? plural(total, "question") : now.q ? "No questions match this search." : "No questions yet.");
   drawPager("questions-pager", total, now, (page) => address("questions", { q: now.q, page }));
@@ -1460,7 +1482,7 @@ async function poll() {
     }
   } catch (error) {
     if (error instanceof NeedsToken) {
-      if (sessionStorage.getItem("token")) $("sign-in-problem").textContent = "That token was not accepted.";
+      if (sessionStorage.getItem("token")) $("sign-in-problem").textContent = error.message;
       sessionStorage.removeItem("token");
       $("agent").hidden = true;
       $("sign-in").hidden = false;

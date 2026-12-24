@@ -7,6 +7,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
 from .. import store, tools
+from .access import Access, Principal
 from .agent_config import AgentConfig
 from .checks import Checks
 from .jobs import Job, NotReady, Questions, QueueFull
@@ -41,7 +42,17 @@ def _result(job: Job, health: dict | None) -> CallToolResult:
     )
 
 
-def build_mcp(config: AgentConfig, questions: Questions, checks: Checks) -> MCPServer:
+def _principal(ctx: Context) -> Principal:
+    """Who is asking, as Guard found out. Without that, nothing is answered."""
+    principal = ctx.request_context.request.scope.get("principal")
+    if not isinstance(principal, Principal):
+        raise ToolError("It is not known who is asking.")
+    return principal
+
+
+def build_mcp(
+    config: AgentConfig, questions: Questions, checks: Checks, access: Access | None = None
+) -> MCPServer:
     about = config.description or "Answers questions about a set of documents."
     server = MCPServer(config.name, instructions=about, log_level="WARNING")
     read_only = ToolAnnotations(read_only_hint=True)
@@ -55,7 +66,7 @@ def build_mcp(config: AgentConfig, questions: Questions, checks: Checks) -> MCPS
     )
     async def ask(question: str, ctx: Context) -> CallToolResult:
         try:
-            job = await asyncio.to_thread(questions.submit, question, "mcp")
+            job = await asyncio.to_thread(questions.submit, question, "mcp", _principal(ctx))
         except (ValueError, NotReady, QueueFull) as exc:
             raise ToolError(str(exc)) from None
         said, silent, step = None, 0.0, 0
@@ -76,9 +87,13 @@ def build_mcp(config: AgentConfig, questions: Questions, checks: Checks) -> MCPS
         description=f"List the documents {config.name} can answer questions about.",
         annotations=read_only,
     )
-    async def list_documents() -> str:
+    async def list_documents(ctx: Context) -> str:
+        principal = _principal(ctx)
+
         def read() -> str:
-            conn = store.connect(config.settings.index_path)
+            if access:
+                access.audit.write("list documents", principal)
+            conn = store.snapshot(config.settings.index_path, principal.datasources)
             try:
                 return tools.run_tool(conn, "list_docs", {}).text
             finally:

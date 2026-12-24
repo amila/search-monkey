@@ -1,0 +1,27 @@
+# Who has which role. This goes beside agent.yaml, which defines the roles, for example:
+#
+#   roles:
+#     people-team: {datasources: [hr, handbook]}
+#     deal-makers: {datasources: [contracts, handbook]}
+#     keepers:     {datasources: all, manage: true}
+#
+# Changes here apply without a restart. See docs/AGENTS.md, "Who may use what".
+
+# Ways to sign in. Use one or several, and give them any names you like.
+providers:
+  local:                        # a token for each person, kept in the .env
+    type: tokens
+    users:
+      sam: {token_env: SAM_TOKEN}
+      ana: {token_env: ANA_TOKEN}
+  okta:                         # a sign-in proxy, or your own app, says who it is
+    type: header
+    secret_env: PROXY_SECRET    # it sends this as "Authorization: Bearer ..."
+    user: X-User
+    groups: X-Groups            # separated by commas
+
+# Which users and groups of a provider get which role. Nobody else gets in.
+bindings:
+  - {role: people-team, provider: okta, groups: [Okta-HR-Staff]}
+  - {role: deal-makers, provider: local, users: [sam]}
+  - {role: keepers, provider: local, users: [ana]}

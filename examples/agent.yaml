@@ -12,6 +12,12 @@ datasources:                  # one or more; a plain path, or {name, path}
 # the summaries and the logs. It is created if missing. Give each agent its own.
 agent_workspace: ../data/agents/finance
 
+# Who may use which datasources; access.yaml then says who has each role. Without it, everyone
+# who can reach the agent can use everything.
+# roles:
+#   analysts: {datasources: [pdfs]}
+#   keepers: {datasources: all, manage: true}
+
 llm:
   provider: ollama            # ollama | gemini | openai | anthropic
   model: qwen3.5:9b
