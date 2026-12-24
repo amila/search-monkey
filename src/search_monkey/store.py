@@ -8,10 +8,10 @@ import json
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import tantivy
 from tantivy import Filter, Occur, Query
@@ -99,7 +99,7 @@ class Store:
     write and let go by close().
     """
 
-    def __init__(self, path: str, snapshot: bool = False):
+    def __init__(self, path: str, snapshot: bool = False, sources: Collection[str] | None = None):
         try:
             if path != MEMORY_INDEX:
                 Path(path).mkdir(parents=True, exist_ok=True)
@@ -113,6 +113,12 @@ class Store:
         self._index.register_tokenizer(EXACT_ANALYZER, EXACT)
         self._writer: tantivy.IndexWriter | None = None
         self._fixed = self._index.searcher() if snapshot else None
+        # With sources, the documents of only those datasources, as they are to be shown. This
+        # is what keeps the rest from whoever asks, so every read below has to go by it.
+        self.shown: dict[int, dict] | None = None
+        if sources is not None:
+            assert snapshot, "only a snapshot can be limited"
+            self.shown = _shown(self._fixed, sources)
 
     @property
     def searcher(self) -> tantivy.Searcher:
@@ -153,12 +159,13 @@ def connect(index_path: str) -> Store:
     return Store(index_path)
 
 
-def snapshot(index_path: str) -> Store:
+def snapshot(index_path: str, sources: Collection[str] | None = None) -> Store:
     """A read-only handle that keeps seeing the index as it is now.
 
     Ingestion can replace documents, and so their ids, while a question is being answered.
+    With sources, everything outside those datasources might as well not exist.
     """
-    return Store(index_path, snapshot=True)
+    return Store(index_path, snapshot=True, sources=sources)
 
 
 def _term(field: str, value: str | int) -> Query:
@@ -183,6 +190,58 @@ def _records(searcher: tantivy.Searcher, kind: str, path: str | None = None) -> 
     return sorted(records, key=lambda record: record["path"])
 
 
+def _source(path: str) -> str:
+    """The datasource of a document, which its path starts with."""
+    return path.split("/", 1)[0] if "/" in path else ""
+
+
+def _shown(searcher: tantivy.Searcher, sources: Collection[str]) -> dict[int, dict]:
+    """The documents with a copy in one of the datasources, by id.
+
+    Files with the same content are indexed once, under the path of one of them. If that one is
+    out of bounds, the document goes by a copy that is not.
+    """
+    copies: dict[str, str] = {}
+    for record in _records(searcher, "file"):  # by path, so the first is always the same one
+        if record["status"] == "duplicate" and _source(record["path"]) in sources:
+            copies.setdefault(record["duplicate_of"], record["path"])
+    shown = {}
+    for doc in _records(searcher, "document"):
+        if _source(doc["path"]) not in sources:
+            if doc["path"] not in copies:
+                continue
+            path = copies[doc["path"]]
+            if doc["title"] == PurePosixPath(doc["path"]).stem:  # only the other file's name
+                doc["title"] = PurePosixPath(path).stem
+            doc["path"] = path
+        shown[doc["doc_id"]] = doc
+    return shown
+
+
+def _documents(store: Store, searcher: tantivy.Searcher, path: str | None = None) -> list[dict]:
+    if store.shown is None:
+        return _records(searcher, "document", path)
+    documents = [dict(doc) for doc in store.shown.values() if path in (None, doc["path"])]
+    return sorted(documents, key=lambda doc: doc["path"])
+
+
+def _files(store: Store, searcher: tantivy.Searcher, path: str | None = None) -> list[dict]:
+    if store.shown is not None:  # these name the copies elsewhere
+        raise RuntimeError("Files cannot be listed for only some datasources.")
+    return _records(searcher, "file", path)
+
+
+def _pages(store: Store, doc_id: int | None = None) -> list[Query]:
+    """What every search for pages must include: only pages, and only those that may be seen."""
+    queries = [_term("kind", "page")]
+    if doc_id is not None:
+        queries.append(_term("doc_id", doc_id))
+    if store.shown is not None:
+        ids = list(store.shown)
+        queries.append(Query.term_set_query(SCHEMA, "doc_id", ids) if ids else Query.empty_query())
+    return queries
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -201,7 +260,7 @@ def _delete(writer: tantivy.IndexWriter, path: str, *kinds: str) -> None:
 
 
 def list_documents(store: Store) -> list[dict]:
-    return sorted(_records(store.searcher, "document"), key=lambda record: record["doc_id"])
+    return sorted(_documents(store, store.searcher), key=lambda record: record["doc_id"])
 
 
 def get_document(store: Store, doc_id: int) -> dict | None:
@@ -213,13 +272,11 @@ def _ranked(
 ) -> Iterator[tuple[float, dict, tantivy.Document]]:
     """Score, result and stored page of the best matches."""
     # Which pages may match must not change how they are ranked, so these score nothing.
-    filters = [_term("kind", "page")]
-    if doc_id is not None:
-        filters.append(_term("doc_id", doc_id))
+    filters = _pages(store, doc_id)
     matching = _all(query, *(Query.const_score_query(f, 0.0) for f in filters))
 
     searcher = store.searcher
-    titles = {doc["doc_id"]: doc["title"] for doc in _records(searcher, "document")}
+    titles = {doc["doc_id"]: doc["title"] for doc in _documents(store, searcher)}
     for score, address in searcher.search(matching, limit=limit, count=False).hits:
         page = searcher.doc(address)
         number = page.get_first("doc_id")
@@ -329,11 +386,8 @@ def _mark(snippet: tantivy.Snippet) -> str:
 def iter_pages(store: Store, doc_id: int | None) -> Iterator[dict]:
     """Pages with their text, in document and page order."""
     searcher = store.searcher
-    titles = {doc["doc_id"]: doc["title"] for doc in _records(searcher, "document")}
-    query = _term("kind", "page")
-    if doc_id is not None:
-        query = _all(query, _term("doc_id", doc_id))
-    found = searcher.search(query, limit=max(1, searcher.num_docs), count=False)
+    titles = {doc["doc_id"]: doc["title"] for doc in _documents(store, searcher)}
+    found = searcher.search(_all(*_pages(store, doc_id)), limit=max(1, searcher.num_docs), count=False)
     addresses = [address for _, address in found.hits]
     places = zip(
         searcher.fast_field_values("doc_id", addresses),
@@ -353,13 +407,13 @@ def page_range(store: Store, doc_id: int, start: int, end: int) -> list[dict]:
     within = Query.range_query(SCHEMA, "page", tantivy.FieldType.Integer, start, end)
     pages = [
         {"page": page.get_first("page"), "content": page.get_first("content")}
-        for page in _fetch(store.searcher, _all(_term("doc_id", doc_id), within))
+        for page in _fetch(store.searcher, _all(*_pages(store, doc_id), within))
     ]
     return sorted(pages, key=lambda page: page["page"])
 
 
 def set_catalogue(store: Store, doc: Document) -> None:
-    old = _records(store.searcher, "document", doc.path)
+    old = _documents(store, store.searcher, doc.path)
     if not old:
         return
     entry = {name: getattr(doc, name) for name in ("title", "doc_type", "doc_date", "summary")}
@@ -372,11 +426,11 @@ def set_catalogue(store: Store, doc: Document) -> None:
 
 
 def document_hashes(store: Store) -> dict[str, str]:
-    return {doc["path"]: doc["sha256"] for doc in _records(store.searcher, "document")}
+    return {doc["path"]: doc["sha256"] for doc in _documents(store, store.searcher)}
 
 
 def file_records(store: Store) -> dict[str, dict]:
-    return {record["path"]: record for record in _records(store.searcher, "file")}
+    return {record["path"]: record for record in _files(store, store.searcher)}
 
 
 # Applied after sorting by path, so files that tie stay in path order.
@@ -403,10 +457,10 @@ def find_files(
     Every word of text must appear in the path, title, type, date or summary.
     """
     searcher = store.searcher
-    documents = {doc["path"]: doc for doc in _records(searcher, "document")}
+    documents = {doc["path"]: doc for doc in _documents(store, searcher)}
     words = text.casefold().split()
     files = []
-    for record in _records(searcher, "file"):
+    for record in _files(store, searcher):
         doc = documents.get(record["path"], {})
         file = record | {name: doc.get(name) for name in CATALOGUED}
         file["updated_at"] = doc.get("ingested_at") or record["updated_at"]
@@ -443,7 +497,7 @@ def record_file(
         "duplicate_of": duplicate_of,
         "error": error,
     }
-    found = _records(store.searcher, "file", path)
+    found = _files(store, store.searcher, path)
     old = found[0] if found else {}
     if old and old | values == old:
         return

@@ -98,7 +98,7 @@ def test_a_question_that_cannot_be_saved_stays_in_memory(tmp_path, monkeypatch):
     history = History(tmp_path / "h.db")
     questions = Questions(settings, None, history)  # no model, so it fails
 
-    def full(records):
+    def full(*args):
         raise sqlite3.OperationalError("disk is full")
 
     monkeypatch.setattr(history, "add_questions", full)
@@ -110,7 +110,10 @@ def test_a_question_that_cannot_be_saved_stays_in_memory(tmp_path, monkeypatch):
 def test_a_history_from_before_trials_is_brought_up_to_date(tmp_path):
     history = History(tmp_path / "h.db")
     history.add_run({"id": "r1", "started_at": "1", "outcome": "finished", "provider": "p", "model": "m", "total": 0}, [])
-    history._db.executescript("ALTER TABLE runs DROP COLUMN trial; PRAGMA user_version = 1;")
+    history._db.executescript(
+        "ALTER TABLE runs DROP COLUMN trial; ALTER TABLE questions DROP COLUMN owner; "
+        "ALTER TABLE questions DROP COLUMN datasources; PRAGMA user_version = 1;"
+    )
     history.close()
     for _ in range(2):
         history = History(tmp_path / "h.db")

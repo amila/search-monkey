@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .agent_config import ConfigError
 
-VERSION = 2
+VERSION = 3
 TABLES = """
 CREATE TABLE facts (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE texts (id TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID;
@@ -66,14 +66,36 @@ CREATE TABLE questions (
     id TEXT NOT NULL UNIQUE,
     asked_at TEXT NOT NULL,
     question TEXT NOT NULL,
-    record TEXT NOT NULL
+    record TEXT NOT NULL,
+    owner TEXT,
+    datasources TEXT
 );
 CREATE INDEX questions_by_time ON questions (asked_at);
 """
-UPDATES = {2: "ALTER TABLE runs ADD COLUMN trial INTEGER NOT NULL DEFAULT 0;"}  # by version
+UPDATES = {  # by version
+    2: "ALTER TABLE runs ADD COLUMN trial INTEGER NOT NULL DEFAULT 0;",
+    # Who asked, and a JSON list of the datasources they could use then. Null: not known.
+    3: "ALTER TABLE questions ADD COLUMN owner TEXT; ALTER TABLE questions ADD COLUMN datasources TEXT;",
+}
+# A question is for its owner, while they may still use all that it was answered from.
+MINE = (
+    "owner = ? AND datasources IS NOT NULL AND NOT EXISTS (SELECT 1 FROM json_each(datasources) "
+    "WHERE value NOT IN (SELECT value FROM json_each(?)))"
+)
 RESULT_COLUMNS = ("correct", "answer", "error", "cause", "judge_reason", "seconds", "tokens")
 RUN_CHANGES = ("name", "note", "finished_at", "outcome", "error", "setup", "correct",
                "avg_seconds", "avg_tokens")
+
+
+Reader = tuple[str, Iterable[str]]  # who is looking, and the datasources they may use; None: all
+
+
+def _for(reader: Reader | None) -> tuple[str, tuple]:
+    """What to add to a WHERE, and its values."""
+    if reader is None:
+        return "", ()
+    owner, datasources = reader
+    return f" AND {MINE}", (owner, json.dumps(sorted(datasources)))
 
 
 def _digest(text: str) -> str:
@@ -227,30 +249,39 @@ class History:
 
     # --- users' questions
 
-    def add_questions(self, records: Iterable[dict]) -> None:
+    def add_questions(
+        self, records: Iterable[dict], owner: str | None = None, datasources: Iterable[str] | None = None
+    ) -> None:
         """Those already there are left as they are."""
+        used = None if datasources is None else json.dumps(sorted(datasources))
         with self._lock, self._db:
             self._db.executemany(
-                "INSERT OR IGNORE INTO questions (id, asked_at, question, record) VALUES (?, ?, ?, ?)",
-                [(r["id"], r["asked_at"], r["question"], json.dumps(r, ensure_ascii=False))
+                "INSERT OR IGNORE INTO questions (id, asked_at, question, record, owner, datasources) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [(r["id"], r["asked_at"], r["question"], json.dumps(r, ensure_ascii=False), owner, used)
                  for r in records],
             )
 
-    def question(self, question_id: str) -> dict | None:
-        rows = self._rows("SELECT record FROM questions WHERE id = ?", question_id)
+    def question(self, question_id: str, reader: Reader | None = None) -> dict | None:
+        only, values = _for(reader)
+        rows = self._rows(f"SELECT record FROM questions WHERE id = ?{only}", question_id, *values)
         return json.loads(rows[0]["record"]) if rows else None
 
-    def find_questions(self, text: str = "", limit: int = 50, offset: int = 0) -> tuple[list[dict], int]:
+    def find_questions(
+        self, text: str = "", limit: int = 50, offset: int = 0, reader: Reader | None = None
+    ) -> tuple[list[dict], int]:
         """Newest first, and how many there are in all."""
+        only, values = _for(reader)
         # Plain text to look for, so its % and _ mean themselves.
         pattern = "%" + _escaped(text) + "%"
         with self._lock:
             total = self._rows(
-                "SELECT count(*) AS n FROM questions WHERE question LIKE ? ESCAPE '\\'", pattern
+                f"SELECT count(*) AS n FROM questions WHERE question LIKE ? ESCAPE '\\'{only}",
+                pattern, *values,
             )[0]["n"]
             rows = self._rows(
-                "SELECT record FROM questions WHERE question LIKE ? ESCAPE '\\' "
-                "ORDER BY asked_at DESC, number DESC LIMIT ? OFFSET ?", pattern, limit, offset,
+                f"SELECT record FROM questions WHERE question LIKE ? ESCAPE '\\'{only} "
+                "ORDER BY asked_at DESC, number DESC LIMIT ? OFFSET ?", pattern, *values, limit, offset,
             )
         return [json.loads(row["record"]) for row in rows], total
 

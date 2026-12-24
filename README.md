@@ -252,7 +252,8 @@ at the same time: 4 by default, or 1 when the model runs on this machine. `queue
 many more may wait (50 by default); beyond that, new ones are refused with status 429.
 
 By default only this machine can connect. Any other `server.host` needs an access token
-(`auth_token_env`), sent as `Authorization: Bearer <token>`. Add `server.tls` for HTTPS;
+(`auth_token_env`), sent as `Authorization: Bearer <token>`, or
+[roles](docs/AGENTS.md#who-may-use-what), which limit each person to certain datasources. Add `server.tls` for HTTPS;
 without it the token crosses the network unencrypted.
 
 ### Duplicate files
@@ -462,12 +463,13 @@ src/search_monkey/
     agent_config.py  the YAML file      jobs.py        question queue
     new_agent.py     search-monkey new
     app.py           REST, ports, serve  mcp_server.py  MCP tools
+    access.py        sign-in, bindings, roles
     security.py      token, Host, Origin locks.py       one writer per agent
     ingestion.py     watcher, log        ingest_worker.py  reads files in its own process
     checks.py        check questions, schedule, health
     history.py       checks and users' questions, in SQLite
     static/          the web page
-examples/       a sample agent.yaml and checks.yaml
+examples/       a sample agent.yaml, access.yaml and checks.yaml
 docs/           guides, results, and the README's pictures
 eval/           test questions and review aids
 tests/

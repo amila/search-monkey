@@ -49,6 +49,7 @@
     <div id="content">
     <p id="offline" class="alert" role="alert" hidden>The agent is not responding. Start it again with search-monkey serve; this page will reconnect.</p>
     <p id="problem" class="alert" role="alert" hidden></p>
+    <p id="access-problem" class="alert" role="alert" hidden></p>
     <p id="check-problem" class="alert" role="alert" hidden></p>
 
     <main id="overview" hidden>
@@ -300,6 +301,8 @@
 
     <main id="test" hidden>
       <h1 tabindex="-1">Ask a question</h1>
+      <p id="who" class="note"></p>
+      <p id="health-note" class="note" hidden></p>
       <form id="prompt-form" class="form panel">
         <label for="prompt">Question</label>
         <textarea id="prompt" rows="3" maxlength="4000" required aria-describedby="prompt-help"></textarea>

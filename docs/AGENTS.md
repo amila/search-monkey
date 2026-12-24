@@ -150,12 +150,24 @@ environment, which takes priority. Changing the model keeps the existing summari
 
 | Setting | Default | What it connects to |
 |---|---|---|
-| `host` | `127.0.0.1` | The address to listen on. The default accepts this machine only. `0.0.0.0` accepts the network, and needs a token. |
+| `host` | `127.0.0.1` | The address to listen on. The default accepts this machine only. `0.0.0.0` accepts the network, and needs a token or [`roles`](#who-may-use-what). |
 | `port` | a random free port from 8001 | Set it when clients need a fixed address. A fixed port that is in use is an error. A random one moves up until it finds a free port, and `server.json` holds the result. |
 | `protocols` | `[mcp, rest]` | Which of `/mcp` and `/api/ask` exist. The web page, with its test screen, is there either way. |
 | `auth_token_env`, `auth_token` | none | The access token, by variable name or directly. Once set, every REST and MCP request must send `Authorization: Bearer <token>`. The web page itself opens without it, then asks for it before showing anything. `/health` never needs it. |
-| `page_edits` | `true`, or `false` when `host` is not this machine | Whether the web page may change the [check questions](#checks-and-health). Everyone shares one token, so on a network anyone who can use the agent could change them. The file can always be edited. |
+| `page_edits` | `true`, or `false` when `host` is not this machine and there are no `roles` | Whether the web page may change the [check questions](#checks-and-health). Everyone shares one token, so on a network anyone who can use the agent could change them. The file can always be edited. |
+| `public_url` | none | The address browsers use when a proxy stands in front of the agent, such as `https://agent.example.com`. Without it, the agent refuses requests that name another host than its own. |
 | `tls.cert`, `tls.key` | none | Certificate and key files. Together they switch every address to HTTPS. Without them, a token sent over a network is not encrypted. |
+
+### `roles`: who may use which datasources
+
+Without `roles`, whoever can reach the agent can use everything. With them, each person gets
+answers only from the datasources of their roles. See [Who may use what](#who-may-use-what).
+
+| Setting | Default | What it connects to |
+|---|---|---|
+| `roles.<name>` | none | A role, with any name you like. `access.yaml` says who has it. |
+| `datasources` | required | A list of datasource names, or `all`. |
+| `manage` | `false` | Opens the rest of the web page: files, checks, trials, and everyone's questions. Needs `datasources: all`, because these can show what is in any of them. |
 
 ### `questions`: how much at once
 
@@ -174,6 +186,100 @@ environment, which takes priority. Changing the model keeps the existing summari
 
 Two settings of earlier versions are gone. `pause_questions` is accepted and ignored. `ocr: true`
 is an error; set `vision_model` to read scanned pages.
+
+## Who may use what
+
+Three separate layers decide what a question can be answered from:
+
+| Layer | Question it answers | Where |
+|---|---|---|
+| **Providers** | Who is this? | `access.yaml` |
+| **Bindings** | Which roles do they get? | `access.yaml` |
+| **Roles** | Which datasources may a role use? | `agent.yaml` |
+
+The agent knows only its own role names. You can change how people sign in, or use several ways at
+once, without touching the roles.
+
+**1. Define roles** in `agent.yaml`, in your own words, and restart:
+
+```yaml
+datasources:
+  - {name: hr, path: ./hr}
+  - {name: contracts, path: ./contracts}
+  - {name: handbook, path: ./handbook}
+
+roles:
+  people-team: {datasources: [hr, handbook]}
+  deal-makers: {datasources: [contracts, handbook]}
+  keepers:     {datasources: all, manage: true}
+```
+
+**2. Say who has them** in `access.yaml` beside it (`hr.yaml` uses `hr.access.yaml`). Start from
+[examples/access.yaml](../examples/access.yaml). Changes to it, and to tokens in the `.env`, apply at once.
+
+*A token for each person.* Good for a few people. Make each with `openssl rand -hex 32` and put it in
+the `.env`:
+
+```yaml
+providers:
+  local:
+    type: tokens
+    users:
+      sam: {token_env: SAM_TOKEN}
+bindings:
+  - {role: deal-makers, provider: local, users: [sam]}
+```
+
+*A company sign-in.* Put a proxy that signs people in, such as oauth2-proxy, in front of the agent. It
+works with Okta, Entra, Google and others. The groups are those of your directory:
+
+```yaml
+providers:
+  okta: {type: header, secret_env: PROXY_SECRET, user: X-User, groups: X-Groups}
+bindings:
+  - {role: people-team, provider: okta, groups: [Okta-HR-Staff]}
+```
+
+The proxy must send the secret, and must **replace** these headers, never pass on the user's own. In
+nginx, with `$user` and `$groups` set from its sign-in check:
+
+```nginx
+proxy_set_header Authorization "Bearer the-value-of-PROXY_SECRET";
+proxy_set_header X-User $user;
+proxy_set_header X-Groups $groups;
+```
+
+Also set `server.public_url` in `agent.yaml` to the address people open.
+
+*Your own app.* It uses the same `header` provider: with each request it sends the secret, and the user
+and groups it is asking for.
+
+**How it works**
+
+- **Nothing is allowed unless a role allows it.** Someone without a role is refused. Several roles add up.
+- **The model never sees the rest.** Documents out of bounds are left out of the catalogue, searches and
+  reading, so no wording of a question, or instruction hidden in a document, can bring them back.
+- **Names belong to their provider.** `sam` in one is not `sam` in another. User and group names must match exactly.
+- **People see their own questions,** only as long as they may use every datasource they could use when
+  they asked. Those who `manage` the agent see all questions and who asked.
+- **A file in two datasources** can be used by whoever may use either, under the name it has there.
+- **A mistake in `access.yaml`,** or its removal, stops the start. While the agent runs, the last good
+  version stays in force and managers see the problem on the web page. **To remove someone's access, check
+  that no such problem is shown.**
+- **`logs/access.jsonl`** in the workspace records each question's id, who asked, their roles and
+  datasources, as well as refusals and changes. It has neither tokens nor the questions themselves.
+
+**What it does not cover**
+
+- A datasource is the smallest unit. To protect some files differently, give them a datasource of their own.
+- The `ask`, `search` and `docs` commands are not limited: whoever can run them can read the index itself.
+- Whoever has the secret of a `header` provider can claim to be any of its users.
+- `name`, `description` and `meta_prompt` are the same for every role, so keep secrets out of them.
+- With `summaries`, the title of a file that is in two datasources is written once, from its text and the
+  name of one copy.
+- Group names can be reused. If your directory has permanent group ids, as Entra has, bind those.
+- Group changes reach the agent when your proxy next asks the directory.
+- Taking `roles` out of `agent.yaml` opens everything again, everyone's earlier questions included.
 
 ## Checks and health
 
@@ -267,7 +373,7 @@ agent and to copy the lines for `agent.yaml`. The page never edits that file.
   changing, all the same way, to rule that out (a sign test at 5%).
 - With 5 questions, one answer moves the score by 20 points. Aim for 20 or more.
 - With a hosted model, each question costs several calls from the same quota as users' questions.
-- Anyone with the agent's token can read the expected answers on its page.
+- Anyone with the agent's token can read the expected answers on its page. With `roles`, only managers can.
 
 ## Common tasks
 
@@ -324,4 +430,6 @@ server:
 | "Pictures not read in ..." | Check that Ollama is running and has the model (`ollama list`), then press Re-scan. Pages already read are kept. |
 | "Changes from here are turned off" | The agent is open to a network. Edit `checks.yaml`, or set `server.page_edits: true`. |
 | "The checks file has changed since this was opened" | Someone edited it meanwhile. Cancel, open the question again and repeat the change. |
-| Status 403 | The request came from another web site, or used a host name other than localhost while `host` is the default. |
+| Status 403 | The request came from another web site, or used a host name other than localhost while `host` is the default. Behind a proxy, set `server.public_url`. |
+| "You are signed in, but have no role in this agent" | No binding in `access.yaml` fits this user or their groups. `logs/access.jsonl` has the user's name as the agent sees it. |
+| "The last good version stays in force" | `access.yaml` has a mistake or is gone, so recent changes to it do not apply yet. |

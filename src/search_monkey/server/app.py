@@ -2,6 +2,8 @@
 
 import asyncio
 import contextlib
+import functools
+import inspect
 import json
 import os
 import random
@@ -13,6 +15,7 @@ from pathlib import Path
 import uvicorn
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
@@ -20,6 +23,7 @@ from starlette.routing import Route
 from .. import store
 from ..llm import LLM, build_llm
 from . import locks
+from .access import Access, Audit, Principal
 from .agent_config import LOOPBACK, AgentConfig, ConfigError
 from .checks import CheckConflict, Checks, ChecksFile
 from .history import History
@@ -84,7 +88,8 @@ def _page(name: str):
 
 
 def create_app(
-    config: AgentConfig, questions: Questions, ingestion: Ingestion, checks: Checks
+    config: AgentConfig, questions: Questions, ingestion: Ingestion, checks: Checks,
+    access: Access | None = None,
 ) -> Guard:
     settings = config.settings
 
@@ -96,10 +101,37 @@ def create_app(
     def answered(job: Job) -> dict:
         return job.as_dict() | (health_note() if job.status == "done" else {})
 
+    def who(request: Request) -> Principal:
+        return request.scope["principal"]  # from Guard; without it, this fails
+
+    def managers_only(endpoint):
+        @functools.wraps(endpoint)
+        async def guarded(request: Request) -> JSONResponse:
+            principal = who(request)
+            if not principal.manage:
+                return _error(403, "Only those who manage this agent can do this.")
+            if access and request.method not in ("GET", "HEAD"):
+                access.audit.write(f"{request.method} {request.url.path}", principal)
+            if inspect.iscoroutinefunction(endpoint):
+                return await endpoint(request)
+            return await run_in_threadpool(endpoint, request)
+
+        return guarded
+
+    def route(path: str, endpoint, methods: list[str] | None = None, everyone: bool = False) -> Route:
+        """For managers, unless it says that it shows each person only what is theirs."""
+        return Route(path, endpoint if everyone else managers_only(endpoint), methods=methods)
+
     async def health(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok"})
 
     def about(request: Request) -> JSONResponse:
+        principal = who(request)
+        sources = [
+            {"name": name} | ({"path": str(path)} if principal.manage else {})
+            for name, path in settings.sources
+            if principal.datasources is None or name in principal.datasources
+        ]
         return JSONResponse(
             {
                 "name": config.name,
@@ -109,15 +141,20 @@ def create_app(
                 "model": settings.model,
                 "concurrent_questions": config.concurrent_questions,
                 "queue_size": config.queue_size,
-                "datasources": [
-                    {"name": name, "path": str(path)} for name, path in settings.sources
-                ],
+                "datasources": sources,
+                "user": principal.identity.display_name if principal.identity else None,
+                "roles": list(principal.roles),
+                "manage": principal.manage,
             }
+            | ({"access_error": access.error} if access and principal.manage else {})
             | health_note()
         )
 
     def documents(request: Request) -> JSONResponse:
-        conn = store.connect(settings.index_path)
+        principal = who(request)
+        if access:
+            access.audit.write("list documents", principal)
+        conn = store.snapshot(settings.index_path, principal.datasources)
         try:
             return JSONResponse({"documents": [dict(row) for row in store.list_documents(conn)]})
         finally:
@@ -130,7 +167,7 @@ def create_app(
             question = data.get("question")
             if not isinstance(question, str):
                 raise ValueError("question must be text.")
-            return await asyncio.to_thread(questions.submit, question, source)
+            return await asyncio.to_thread(questions.submit, question, source, who(request))
         except ValueError as exc:
             return _error(400, str(exc))
         except NotReady as exc:
@@ -161,12 +198,12 @@ def create_app(
     def list_questions(request: Request) -> JSONResponse:
         found, total = questions.find(
             request.query_params.get("q", "")[:200],
-            number(request, "limit", 50, 200), number(request, "offset", 0, 10**9),
+            number(request, "limit", 50, 200), number(request, "offset", 0, 10**9), who(request),
         )
         return JSONResponse({"questions": found, "total": total} | questions.load())
 
     def one_question(request: Request) -> JSONResponse:
-        question = questions.get(request.path_params["id"])
+        question = questions.get(request.path_params["id"], who(request))
         if question is None:
             return _error(404, "No such question.")
         return JSONResponse(question | (health_note() if question["status"] == "done" else {}))
@@ -285,33 +322,33 @@ def create_app(
 
     routes = [
         *(Route(path, _page(name)) for path, name in PAGES.items()),
-        Route("/health", health),
-        Route("/api/ingest", ingest_state, methods=["GET"]),
-        Route("/api/ingest", rescan, methods=["POST"]),
-        Route("/api/ingest/log", ingest_log),
-        Route("/api/files", files),
-        Route("/api/checks", check_state, methods=["GET"]),
-        Route("/api/checks", change_checks, methods=["PUT"]),
-        Route("/api/checks/run", run_checks, methods=["POST"]),
-        Route("/api/checks/try", try_change, methods=["POST"]),
-        Route("/api/checks/try/stop", stop_trial, methods=["POST"]),
-        Route("/api/checks/runs", check_runs),
-        Route("/api/checks/compare", compare_runs),
-        Route("/api/checks/questions/{id}", check_question),
-        Route("/api/checks/runs/{id}", check_run, methods=["GET"]),
-        Route("/api/checks/runs/{id}", describe_run, methods=["PUT"]),
-        Route("/api/agent", about),
-        Route("/api/documents", documents),
-        Route("/api/questions", list_questions, methods=["GET"]),
-        Route("/api/questions", test_prompt, methods=["POST"]),
-        Route("/api/questions/{id}", one_question),
+        route("/health", health, everyone=True),
+        route("/api/ingest", ingest_state, methods=["GET"]),
+        route("/api/ingest", rescan, methods=["POST"]),
+        route("/api/ingest/log", ingest_log),
+        route("/api/files", files),
+        route("/api/checks", check_state, methods=["GET"]),
+        route("/api/checks", change_checks, methods=["PUT"]),
+        route("/api/checks/run", run_checks, methods=["POST"]),
+        route("/api/checks/try", try_change, methods=["POST"]),
+        route("/api/checks/try/stop", stop_trial, methods=["POST"]),
+        route("/api/checks/runs", check_runs),
+        route("/api/checks/compare", compare_runs),
+        route("/api/checks/questions/{id}", check_question),
+        route("/api/checks/runs/{id}", check_run, methods=["GET"]),
+        route("/api/checks/runs/{id}", describe_run, methods=["PUT"]),
+        route("/api/agent", about, everyone=True),
+        route("/api/documents", documents, everyone=True),
+        route("/api/questions", list_questions, methods=["GET"], everyone=True),
+        route("/api/questions", test_prompt, methods=["POST"], everyone=True),
+        route("/api/questions/{id}", one_question, everyone=True),
     ]
     if "rest" in config.protocols:
-        routes.append(Route("/api/ask", ask, methods=["POST"]))
+        routes.append(route("/api/ask", ask, methods=["POST"], everyone=True))
 
     lifespan = None
     if "mcp" in config.protocols:
-        server = build_mcp(config, questions, checks)
+        server = build_mcp(config, questions, checks, access)
         # Stateless: clients carry on after the agent restarts. Guard checks Host and Origin;
         # the SDK's own check would only ever allow localhost.
         mcp_app = server.streamable_http_app(
@@ -326,7 +363,10 @@ def create_app(
                 yield
 
     app = Starlette(routes=routes, lifespan=lifespan)
-    return Guard(app, config.auth_token, local_only=config.host in LOOPBACK, public=tuple(PAGES))
+    return Guard(
+        app, config.auth_token, local_only=config.host in LOOPBACK, public=tuple(PAGES),
+        access=access, public_url=config.public_url,
+    )
 
 
 def _bind(host: str, port: int, reuse: bool) -> socket.socket:
@@ -384,7 +424,7 @@ def base_url(config: AgentConfig, port: int) -> str:
     return f"{scheme}://{f'[{host}]' if ':' in host else host}:{port}"
 
 
-def _announce(config: AgentConfig, url: str, port: int) -> None:
+def _announce(config: AgentConfig, url: str, port: int, access: Access | None) -> None:
     def say(text: str) -> None:
         print(text, file=sys.stderr, flush=True)
 
@@ -398,6 +438,8 @@ def _announce(config: AgentConfig, url: str, port: int) -> None:
         say(f"  also on this machine's other addresses, port {port}")
     if config.host not in LOOPBACK and not config.tls_cert:
         say("  warning: without server.tls, the token and answers cross the network unencrypted")
+    for warning in access.warnings() if access else ():
+        say(f"  warning: {warning}")
     conn = store.connect(config.settings.index_path)
     try:
         count = len(store.document_hashes(conn))
@@ -411,19 +453,21 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
     llm = llm or build_llm(config.settings)
     checks_file = ChecksFile(config.checks_path)
     with locks.workspace(config.workspace):
+        access = Access(config, Audit(config.workspace / "logs" / "access.jsonl")) if config.roles else None
         history = History(config.history_path)
         sock = open_socket(config.host, config.port)
         port = sock.getsockname()[1]
         url = base_url(config, port)
         questions = Questions(
-            config.settings, llm, history, config.concurrent_questions, config.queue_size
+            config.settings, llm, history, config.concurrent_questions, config.queue_size,
+            access,
         )
         ingestion = Ingestion(config, llm)
         checks = Checks(
             config, llm, checks_file, history, busy=lambda: questions.busy() or ingestion.busy()
         )
         uvicorn_config = uvicorn.Config(
-            create_app(config, questions, ingestion, checks),
+            create_app(config, questions, ingestion, checks, access),
             log_level="warning",
             access_log=False,
             server_header=False,
@@ -447,7 +491,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
         # uvicorn stops cleanly, then raises the signal again; make that an ordinary exit.
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         try:
-            _announce(config, url, port)
+            _announce(config, url, port, access)
             ingestion.start()
             checks.start()
             server.run(sockets=[sock])
