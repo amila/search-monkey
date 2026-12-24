@@ -23,7 +23,7 @@ KEYS = {
     "server": ("host", "port", "protocols", "auth_token", "auth_token_env", "tls"),
     "server.tls": ("cert", "key"),
     "questions": ("concurrent", "queue_size"),
-    "ingest": ("watch_minutes", "ocr", "summaries", "pause_questions"),
+    "ingest": ("watch_minutes", "ocr", "summaries", "vision_model", "pause_questions"),
     "datasources": ("name", "path"),
 }
 
@@ -203,7 +203,10 @@ def load_agent(path: Path | str) -> AgentConfig:
 
     ingest = _section(data.get("ingest"), "ingest")
     if _flag(ingest, "ocr", False):
-        raise ConfigError("ingest.ocr is not available: scanned pages cannot be read; remove it")
+        raise ConfigError(
+            "ingest.ocr is not available; to read scanned pages, replace it with "
+            "vision_model: qwen3.5:9b"
+        )
     _flag(ingest, "pause_questions", False)  # from earlier versions; no longer needed
     on_this_machine = any(name in base_url for name in ("127.0.0.1", "localhost", "[::1]"))
     local_model = provider == "ollama" and (not base_url or on_this_machine)
@@ -228,6 +231,7 @@ def load_agent(path: Path | str) -> AgentConfig:
         max_read_chars=max_read_chars,
         think=_flag(llm, "think", False),
         instructions=_text(data, "meta_prompt"),
+        vision_model=_text(ingest, "vision_model"),
     )
     return AgentConfig(
         path=path,

@@ -53,7 +53,7 @@ Only `datasources` and `agent_workspace` are required. The file is read once, at
 flowchart LR
   DS[datasources] --> I[ingestion]
   IN["ingest: watch, summaries"] --> I
-  I --> F[("agent_workspace:<br/>index, catalogue.json, logs")]
+  I --> F[("agent_workspace:<br/>index, catalogue.json, figures.json, logs")]
   L["llm: provider, model, key"] -->|summaries| I
   F --> Q[question loop]
   L --> Q
@@ -107,6 +107,7 @@ here, not from the original files, which are only read when they are new or chan
 finance-data/
   index/        the Tantivy index that questions are answered from
   catalogue.json  titles and summaries written by the model
+  figures.json  what a vision model read from pictures
   logs/         questions.jsonl, ingest.jsonl, worker.log
   server.json   the agent's address, while it is running
   lock          stops a second process from using the folder
@@ -159,9 +160,10 @@ environment, which takes priority. Changing the model keeps the existing summari
 |---|---|---|
 | `watch_minutes` | 5 | How often the `datasources` are checked for new, changed and deleted files. 0 leaves only startup and the Re-scan button. |
 | `summaries` | `true` | One `llm` call per new document, for its title, type, date and summary. These go in the catalogue that helps the model pick a document. |
+| `vision_model` | none | An Ollama model, such as `qwen3.5:9b-32k`, that reads scanned pages, charts and diagrams once the text is indexed. It runs in Ollama on this machine, or at `llm.base_url` when the provider is Ollama. A model busy with a picture makes questions to the same Ollama wait. See [File formats](../README.md#file-formats). |
 
 Two settings of earlier versions are gone. `pause_questions` is accepted and ignored. `ocr: true`
-is an error, because scanned pages can no longer be read.
+is an error; set `vision_model` to read scanned pages.
 
 ## Common tasks
 
@@ -172,7 +174,8 @@ is an error, because scanned pages can no longer be read.
 ```
 
 **Rebuild the index.** Stop the agent, delete `index/` from the `agent_workspace`, and start it.
-It reads the documents again, and takes the summaries from `catalogue.json`.
+It reads the documents again, and takes the summaries from `catalogue.json` and the readings of
+pictures from `figures.json`. To have the pictures read again, delete `figures.json` too.
 
 **Keep the summaries of an earlier version.** Before the first start, copy them from the old
 `markdown/` folder. For a workspace in `my-agent/workspace`:
@@ -213,5 +216,6 @@ server:
 | "Cannot open the index in ..." | Another version made it. Delete that `index/` folder and start again; the summaries are kept. |
 | "Not read, because only PDF files are" | Other formats are not supported yet. Save the file as a PDF. |
 | A file is marked "Failed" | Fix or replace it and it is tried again, or press Re-scan. Details are in `logs/worker.log`. |
-| "Almost no text ... probably scans" | Those pages are pictures. Run them through a text recognition (OCR) program first, then replace the file. |
+| "Almost no text ... probably scans" | Those pages are pictures, or blank. Set `ingest.vision_model` and restart, or run them through a text recognition (OCR) program and replace the file. |
+| "Pictures not read in ..." | Check that Ollama is running and has the model (`ollama list`), then press Re-scan. Pages already read are kept. |
 | Status 403 | The request came from another web site, or used a host name other than localhost while `host` is the default. |

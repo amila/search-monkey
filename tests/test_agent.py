@@ -3,7 +3,7 @@ from dataclasses import replace
 
 import pytest
 
-from search_monkey import agent, store
+from search_monkey import agent, figures, store
 from search_monkey.ingest import ingest, summarise
 from search_monkey.llm import LLMError, Reply, ToolCall
 
@@ -54,6 +54,23 @@ def test_answer_with_valid_citation(setup):
     assert "Policy" in llm.requests[0]["messages"][0]["content"]  # catalogue
     record = json.loads(settings.log_path.read_text())
     assert record["tool_calls"][0]["name"] == "read_pages" and record["model"] == "scripted"
+
+
+def test_answer_names_cited_pages_read_from_pictures(setup):
+    conn, settings = setup
+    store.set_page(conn, 1, 1, figures.with_reading("Rate is $45.", "Share: 26%"))
+
+    def answer(page):
+        llm = ScriptedLLM(call("read_pages", doc_id=1, start=1, end=2), say(f"26% [doc 1, p. {page}]."))
+        return agent.ask(conn, llm, "What is the share?", settings).text
+
+    assert "Note: Policy, p. 1 includes text read from a picture" in answer(1)
+    assert answer(2) == "26% [Policy, p. 2]."
+
+    # Named even when the model cites the page from a search result, without reading it.
+    llm = ScriptedLLM(say("26% [doc 1, p. 1]."), say("26% [doc 1, p. 1]."))
+    unread = agent.ask(conn, llm, "What is the share?", settings).text
+    assert "(unverified)" in unread and "Note: Policy, p. 1 includes" in unread
 
 
 def test_unread_citation_is_corrected_once(setup):

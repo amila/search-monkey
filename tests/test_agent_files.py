@@ -99,7 +99,7 @@ def test_key_comes_from_the_env_file_beside_the_agent(tmp_path, monkeypatch):
         ("server: {protocols: [soap]}\n", "[a]", "protocols"),
         ("llm: {provider: openai}\n", "[a]", "llm.model"),
         ("llm: {provider: cohere}\n", "[a]", "llm.provider"),
-        ("ingest: {ocr: true}\n", "[a]", "scanned pages cannot be read"),
+        ("ingest: {ocr: true}\n", "[a]", "vision_model: qwen3.5:9b"),
         ("", "[]", "datasources"),
         ("", "[a, {name: a, path: b}]", "Two datasources"),
         ("", "[.]", "index its own output"),

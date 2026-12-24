@@ -230,6 +230,51 @@ is the most useful next step.
 - The last filings run was slower, 168 seconds a question in the control set, because the computer was
   short of memory.
 
+## Reading pictures with a vision model
+
+`qwen3.5:9b` read the 154 picture pages of the 85 filings in 48 minutes on an M1 Pro, without a
+failure. The same questions were then asked with that text in the index and without it, using the
+same code and the same model to answer. Grades are checked by hand.
+
+| Pictures off to on | 10 picture questions | 30-question sample |
+|---|---|---|
+| Right to right | 1 | 24 |
+| Right to wrong | 0 | 1 |
+| Wrong to right | 5 | 0 |
+| Wrong to wrong | 4 | 5 |
+| **Right, off to on** | **1 to 6** | **25 to 24** |
+
+The picture questions are in `eval/picture-questions.jsonl`.
+
+- **Wrong to right:** v04, v06, v07, v08, v09.
+- **Wrong to wrong:** v01, v02 and v03 are about AES pages whose large heading was left out of the
+  reading and is not in the PDF text, so search could not find them. In v05 a printed 28% was read
+  as 26%.
+- **Right both times:** v10 turned out to be answerable from a table, so it does not test pictures.
+- **Right to wrong:** 10420, AES return on assets. The page used without pictures was at the same
+  place in the search results with them, but the model opened others. It also varied in earlier runs.
+- **Sample, wrong both times:** 00080, 00606, 04784, x05, x06.
+- **Grades changed by hand:** x02 and n04 to right in both runs, 10420 to right with pictures off.
+  The model's own grades of the sample were 22 right in both runs.
+
+**Quality of the readings.** Nine charts and diagrams were compared with their pictures: every
+figure copied was right, but one page lacked two boxes. Of the 36 readings with estimated values, 20
+have the same figures printed nearby. Two readings were invented, a series climbing in equal steps;
+such readings are now rejected, but were in the index for this test. Without the invented one among
+those 20, 279 of 310 estimates were within 5% and 296 within 10%. The largest errors came from
+mixing up lines that run close together.
+
+**Titles, added after this test.** On pages with little text of their own (8 of the 154), the model is
+now also asked for the large title, as a separate question. The four AES overview pages gained the
+right title and the other four were left as they were. One more rule in the main instruction did
+this too, but changed a correct 58% to 56% and made the model invent a list of countries, so it was
+dropped. v01 to v03 were then asked again, with the other readings unchanged, on a version
+that also had exact search: 1 of 3 right without the titles (v01), 3 of 3 with them. The other questions were
+not asked again.
+
+**Limits.** The test is small, and its picture questions were written from pages already used to
+choose the model. They show that the feature works, not how often it will on other documents.
+
 ## How to read these numbers
 
 - The hand check was done by Claude against the reference answers, not by a person or

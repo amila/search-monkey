@@ -167,7 +167,7 @@ claude mcp add --transport http my-agent http://127.0.0.1:8437/mcp
 |---|---|
 | `search-monkey new my-agent` | Creates an agent and its folder, with a sample `agent.yaml`. `--folder DIR`, `--documents DIR`, `--provider`. |
 | `search-monkey serve my-agent` | Runs an agent, with its web page, REST and MCP. |
-| `search-monkey ingest` | Reads and indexes new or changed PDFs, and writes catalogue summaries. `--force` reads everything again, `--no-summaries` skips the model. |
+| `search-monkey ingest` | Reads and indexes new or changed PDFs, and writes catalogue summaries. `--force` reads everything again, `--no-summaries` skips the summaries, `--no-figures` the pictures. |
 | `search-monkey docs` | Lists indexed documents and their ids. |
 | `search-monkey search "query"` | Ranked pages for a keyword search. `--doc ID`, `--limit N`. |
 | `search-monkey ask "question"` | Answers with page citations. |
@@ -202,7 +202,8 @@ needs a fixed address. To run more agents, serve more folders. One agent cannot 
 
 **Ingestion** runs when the agent starts, when you press Re-scan, and when a check every
 `watch_minutes` finds a new, changed or deleted file. Re-scan also retries files that failed.
-Reading happens in a separate process, and questions are answered meanwhile.
+Reading happens in a separate process, and questions are answered meanwhile. With a `vision_model`
+set, pictures are read last, when the text can already be searched.
 
 **The web page** at the printed address shows the questions being handled, ingestion progress and
 the last ten files ingested.
@@ -250,8 +251,19 @@ indexed again. If the original goes away, a copy takes its place and keeps its s
 ## File formats
 
 Only PDF is read for now, and "p. N" in a citation is page N of the file. Other files are left
-alone and listed by `ingest` and on the web page. The text comes from the PDF itself, so scanned
-pages and charts saved as pictures cannot be read; `ingest` lists pages with almost no text.
+alone and listed by `ingest` and on the web page. The text comes from the PDF itself.
+
+**Scanned pages, charts and diagrams** saved as pictures are skipped unless you name a vision model:
+`SEARCH_MONKEY_VISION_MODEL=qwen3.5:9b-32k` in `.env`, or `ingest.vision_model` in an agent file.
+
+- The model always runs in Ollama, so no page image is sent to a hosted service. Use the same name
+  as your answering model if that is a local one, so that only one is loaded.
+- It reads each page with a picture over at least 5% of it, about 25 seconds a page on an M1 Pro.
+  This is done once; the readings are kept in `figures.json`, and an interrupted run carries on.
+- What it reads is added to the page's text, so it is searched and cited like the rest. An answer
+  that cites such a page says so, because the model can misread. Values estimated from a chart
+  without printed numbers are marked `~`.
+- Charts drawn as shapes, not saved as pictures, are not read. Their labels are often in the text.
 
 The reader is chosen by file extension in `extract.py`, and the index only ever sees plain text, so
 another format needs only another reader.
@@ -346,6 +358,7 @@ Put your PDFs in `pdfs/`, then:
 | `SEARCH_MONKEY_LLM_URL` | the provider's own; `http://127.0.0.1:11434` for Ollama |
 | `SEARCH_MONKEY_NUM_CTX` | `32768` (Ollama), `128000` (OpenAI), `200000` (Gemini, Claude) |
 | `SEARCH_MONKEY_KEYWORDS` | off; `1` also searches for terms the model suggests once per question |
+| `SEARCH_MONKEY_VISION_MODEL` | off; an Ollama model that reads scanned pages, charts and diagrams |
 | `SEARCH_MONKEY_THINK` | off; `1` enables thinking on Ollama |
 | `SEARCH_MONKEY_PDF_DIR`, `SEARCH_MONKEY_INDEX` | `pdfs/`, `data/index/` |
 | `SEARCH_MONKEY_HOME` | the current directory |

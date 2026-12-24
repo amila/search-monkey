@@ -55,13 +55,19 @@ comparison. Tables are now plain text with the columns lined up by spaces. The
 - **Reading.** PDFium takes the text of each page from the PDF, one table row to a line,
   with columns spaced out by the position of each character. Other
   formats are listed but not read. Pages with almost no text are reported as probable scans.
+- **Pictures** (optional). A vision model in Ollama reads each page with a picture over at least 5%
+  of it. A scan is copied out whole. Otherwise the part of the page with the pictures is cut out,
+  between lines of text, and its charts become tables. If the page has little text of its own, the model is
+  also asked for the large title, which may exist only in the picture. The reading goes below the page's own text,
+  under a line that says where it came from. A page that is a scan with good text of its own is
+  skipped. The program, not the model, adds the note to answers that cite such a page.
 - **One entry per page.** A page is what gets ranked, read and cited. Page numbers are
   positions in the PDF, not the numbers printed on the page.
 - **Change detection.** A file with an unchanged SHA-256 is skipped. A changed file is
   replaced in one commit, and a deleted file is removed. A file that cannot be
   read is reported and does not stop the run.
-- **Rebuildable.** The PDFs are the only source of the text. The summaries, which cost model
-  calls, are kept apart in `catalogue.json`.
+- **Rebuildable.** The PDFs are the only source of the text. The summaries and the readings
+  of pictures, which cost model calls, are kept apart in `catalogue.json` and `figures.json`.
 - **Catalogue.** The model writes a title, type, date and short summary from each
   document's opening pages.
 
@@ -74,6 +80,7 @@ A question is answered from the text in the index, never by opening the original
 | Original files | `pdfs/` / the `datasources` | Finding new, changed and deleted files, and reading them. |
 | Index | `data/index/` / `index/` in the `agent_workspace` | What `search`, `grep` and `read_pages` read. It holds the full text of every page. |
 | Catalogue | `data/catalogue.json` / `catalogue.json` in the `agent_workspace` | The model's title, type, date and summary for each file, by its hash. |
+| Pictures | `data/figures.json` / `figures.json` in the `agent_workspace` | What the vision model read on each page, by file hash, model and prompt version. |
 
 ```mermaid
 flowchart TD
@@ -147,7 +154,7 @@ settings; this is how it works.
   between the folders and the files recorded in the index. The check compares sizes and times, and only
   files that differ are hashed. A failed file is left until it changes or a re-scan is asked for.
 - **Reading runs in its own process**, so a crash in it does not stop the agent. Questions are
-  answered meanwhile.
+  answered meanwhile. Pictures are read last, and broken off when new files are waiting.
 - **Each question reads a snapshot of the index**, so ingestion can replace documents
   meanwhile without changing what an answer cites.
 - **The meta prompt** is added after the built-in instructions, which still apply. The
@@ -249,7 +256,8 @@ first attempts.
 
 - Tables are plain text with columns lined up by spaces, without borders. A figure can still be
   taken for another column's, mostly where the same years appear twice in one table.
-- Scanned pages, and charts saved as pictures, cannot be read.
+- Scanned pages, and charts saved as pictures, are read only with a vision model, which can misread
+  them. Its estimates from charts without printed values are rough.
 - Some PDFs split words in their own text layer ("Balance Shee t"), which keyword search misses.
 - Each model call resends the instructions, the catalogue and the pages read so far, so
   input tokens dominate.

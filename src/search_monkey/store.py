@@ -360,6 +360,31 @@ def forget_file(store: Store, path: str) -> None:
     store.write(lambda writer: _delete(writer, path, "file"))
 
 
+def _add_page(writer: tantivy.IndexWriter, path: str, doc_id: int, number: int, content: str) -> None:
+    page = tantivy.Document()
+    page.add_text("kind", "page")
+    page.add_text("path", path)
+    page.add_integer("doc_id", doc_id)
+    page.add_integer("page", number)
+    page.add_text("content", content)
+    writer.add_document(page)
+
+
+def set_page(store: Store, doc_id: int, number: int, content: str) -> None:
+    """Replace the text of one page. The document keeps its id."""
+    document = get_document(store, doc_id)
+    if document is None:
+        return
+
+    def change(writer: tantivy.IndexWriter) -> None:
+        writer.delete_documents_by_query(
+            _all(_term("kind", "page"), _term("doc_id", doc_id), _term("page", number))
+        )
+        _add_page(writer, document["path"], doc_id, number, content)
+
+    store.write(change)
+
+
 def replace_document(store: Store, doc: Document, pages: Sequence[str]) -> None:
     """Insert a document and one entry per page, replacing any earlier version atomically."""
     doc_id = max((old["doc_id"] for old in list_documents(store)), default=0) + 1
@@ -368,13 +393,7 @@ def replace_document(store: Store, doc: Document, pages: Sequence[str]) -> None:
     def change(writer: tantivy.IndexWriter) -> None:
         _delete(writer, doc.path, "page", "document")
         for number, content in enumerate(pages, start=1):
-            page = tantivy.Document()
-            page.add_text("kind", "page")
-            page.add_text("path", doc.path)
-            page.add_integer("doc_id", doc_id)
-            page.add_integer("page", number)
-            page.add_text("content", content)
-            writer.add_document(page)
+            _add_page(writer, doc.path, doc_id, number, content)
         _add_record(writer, "document", record)
 
     store.write(change)

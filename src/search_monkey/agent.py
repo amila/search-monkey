@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import keywords, store, tools
+from . import figures, keywords, store, tools
 from .config import Settings
 from .llm import LLM, LLMError, Reply
 
@@ -32,6 +32,9 @@ Rules for the answer:
 - Search before answering "Not found", and never say you searched or read something
   unless you made that tool call.
 - If documents conflict, say so and give the date of each.
+- On a page, everything below the line "[Read from a picture by a model" came from a chart or a
+  scan. Call a number marked ~ approximate. Prefer the page's own text, above that line, when it
+  has the same number.
 - Check units (thousands or millions) and the year of each column before using a number.
 - Cite every fact as [doc 3, p. 12], using the document id and the page number shown by
   read_pages, not any number printed on the page.
@@ -131,6 +134,22 @@ def check_citations(
         return " ".join(parts)
 
     return BRACKET.sub(rewrite, text), citations
+
+
+def _picture_notice(conn: store.Store, citations: list[Citation]) -> str:
+    """Name the cited pages that hold text read from a picture. Models forget to say so."""
+    pages = dict.fromkeys((c.doc_id, c.label, c.page) for c in citations if c.doc_id)
+    found = [
+        f"{label}, p. {page}"
+        for doc_id, label, page in pages
+        if any(figures.NOTE in r["content"] for r in store.page_range(conn, doc_id, page, page))
+    ]
+    if not found:
+        return ""
+    return (
+        f"\n\nNote: {'; '.join(found)} includes text read from a picture by a model, "
+        "which can make mistakes. Check important figures against the page."
+    )
 
 
 def _is_not_found(text: str) -> bool:
@@ -311,6 +330,7 @@ def ask(
             if problem := _problem(raw, answer.citations, answer.tool_calls):
                 answer.flags.append(f"Citation check failed: {problem}.")
         answer.not_found = _is_not_found(raw)
+        answer.text += _picture_notice(conn, answer.citations)
     except LLMError as exc:
         error = str(exc)
         raise

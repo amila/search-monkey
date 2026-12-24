@@ -34,3 +34,4 @@ questions:
 ingest:
   watch_minutes: 5            # 0 turns watching off
   summaries: true
+  vision_model: qwen3.5:9b    # an Ollama model that reads scans and charts; without it they are skipped

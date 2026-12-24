@@ -56,6 +56,7 @@ questions:
 ingest:
   watch_minutes: 5          # how often to look for new or changed files; 0 turns it off
   summaries: true           # one model call per document, to help pick the right one
+  # vision_model: qwen3.5:9b   # an Ollama model that reads scans and charts; slow, once per page
 """
 
 

@@ -1,7 +1,8 @@
 """Change detection, reading and indexing.
 
-The index is always rebuilt from the original files. Only the catalogue entries are kept
-apart from it, in catalogue.json, because each one costs a call to the model.
+The index is always rebuilt from the original files. Only what costs calls to a model is kept
+apart from it: the catalogue entries in catalogue.json and the readings of pictures in
+figures.json.
 """
 
 import hashlib
@@ -13,10 +14,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import store
+from . import figures, store
 from .config import Settings
 from .extract import READERS
 from .llm import LLM, LLMError
+
+FIGURES = "figures.json"  # beside the catalogue
 
 Extractor = Callable[[Path], list[str]]
 
@@ -65,7 +68,7 @@ ENTRY = ("title", "doc_type", "doc_date", "summary")
 
 
 def read_catalogue(path: Path) -> dict[str, dict]:
-    """The model's catalogue entries by file hash, so that a copy or a moved file keeps its own."""
+    """The model's work by file hash, so that a copy or a moved file keeps its own."""
     try:
         entries = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -82,6 +85,15 @@ def write_catalogue(path: Path, entries: dict[str, dict]) -> None:
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(entries, indent=1, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
+
+
+def _figures_path(settings: Settings) -> Path:
+    return settings.catalogue_path.with_name(FIGURES)
+
+
+def read_figures(settings: Settings) -> dict[str, dict]:
+    """By file hash: which model read the pictures, the pages found and what it read on them."""
+    return read_catalogue(_figures_path(settings))
 
 
 def _low_text_pages(pages: list[str], min_chars: int) -> list[int]:
@@ -170,6 +182,7 @@ def ingest(
     indexed = store.document_hashes(conn)
     records = store.file_records(conn)
     catalogue = read_catalogue(settings.catalogue_path)
+    readings = read_figures(settings)
     before = {doc["path"]: doc for doc in store.list_documents(conn)}
     report = Report(missing=missing, unsupported=find_unsupported(settings))
     prefixes = tuple(f"{name}/" for name in missing)
@@ -218,6 +231,9 @@ def ingest(
                 pages = extract(file.source)
                 if not pages:
                     raise ValueError("no pages found")
+                if settings.vision_model:
+                    reader = figures.reader_id(settings)
+                    pages = figures.merge(pages, readings.get(file.sha256), reader)
                 store.replace_document(conn, doc, pages)
                 status = "updated" if rel_path in indexed else "added"
         except store.IndexBusy:
@@ -272,11 +288,10 @@ def ingest(
     # Forget the entries of content that was indexed and is now gone.
     current = {file.sha256 for file in seen.values()} | {indexed.get(path) for path in kept}
     unreadable = {indexed.get(path) for path in set(files) - set(seen)}
-    if gone := (set(indexed.values()) - current - unreadable) & set(catalogue):
-        write_catalogue(
-            settings.catalogue_path,
-            {sha256: entry for sha256, entry in catalogue.items() if sha256 not in gone},
-        )
+    gone = set(indexed.values()) - current - unreadable
+    for path, entries in ((settings.catalogue_path, catalogue), (_figures_path(settings), readings)):
+        if gone & set(entries):
+            write_catalogue(path, {key: entry for key, entry in entries.items() if key not in gone})
     return report
 
 
@@ -378,6 +393,85 @@ def summarise(
         )
         store.set_catalogue(conn, doc)
     return failed
+
+
+GIVE_UP_AFTER = 2  # failures in a row: the model server is down, or lacks the model
+
+
+def read_pictures(
+    conn: store.Store,
+    settings: Settings,
+    llm: LLM,
+    progress: Callable[[str], None] = lambda message: None,
+    events: Callable[[dict], None] = lambda event: None,
+) -> dict[str, str]:
+    """Add what the pictures show to the pages of every document. Returns failures by page.
+
+    Each reading is saved and searchable at once, so a run that is stopped carries on later.
+    """
+    reader = figures.reader_id(settings)
+    entries = read_figures(settings)
+    files, _ = find_sources(settings)
+    failed: dict[str, str] = {}
+    todo: list[tuple[dict, Path, figures.Figure]] = []
+    progress("looking for pictures")
+    for doc in store.list_documents(conn):
+        path, sha256 = files.get(doc["path"]), doc["sha256"]
+        if figures.is_complete(entries.get(sha256), reader):
+            _add_readings(conn, doc, entries[sha256], reader)
+            continue
+        try:
+            if path is None or file_sha256(path) != sha256:
+                continue  # gone or changed since; the next ingestion sorts it out
+            found = figures.find_figures(path, settings.min_page_chars)
+        except Exception as exc:  # one bad file must not stop the run
+            failed[doc["path"]] = f"{type(exc).__name__}: {exc}"
+            continue
+        old = entries.get(sha256)
+        kept = old["pages"] if old and old["reader"] == reader else {}
+        pages = {str(f.page): kept[str(f.page)] for f in found if str(f.page) in kept}
+        entries[sha256] = {"reader": reader, "found": [f.page for f in found], "pages": pages}
+        _add_readings(conn, doc, entries[sha256], reader)
+        todo += [(doc, path, figure) for figure in found if str(figure.page) not in pages]
+    write_catalogue(_figures_path(settings), entries)
+
+    in_a_row = 0
+    for position, (doc, path, figure) in enumerate(todo, start=1):
+        place = f"{doc['path']} p. {figure.page}"
+        progress(f"reading pictures {position} of {len(todo)}: {place}")
+        events({"event": "picture", "path": place, "position": position, "total": len(todo)})
+        try:
+            reading = figures.read(llm, path, figure)
+        except LLMError as exc:
+            failed[place] = str(exc)
+            in_a_row += 1
+            if in_a_row == GIVE_UP_AFTER:
+                break
+            continue
+        except Exception as exc:  # a page that cannot be drawn
+            failed[place] = f"{type(exc).__name__}: {exc}"
+            continue
+        in_a_row = 0
+        entries[doc["sha256"]]["pages"][str(figure.page)] = reading
+        write_catalogue(_figures_path(settings), entries)
+        _add_readings(conn, doc, entries[doc["sha256"]], reader, figure.page)
+    return failed
+
+
+def _add_readings(
+    conn: store.Store, doc: dict, entry: dict, reader: str, page: int | None = None
+) -> None:
+    """Bring a document's pages, or one of them, in line with the saved readings."""
+    numbers = [page] if page else entry["found"]
+    if not numbers:
+        return
+    for row in store.page_range(conn, doc["doc_id"], min(numbers), max(numbers)):
+        reading = entry["pages"].get(str(row["page"]))
+        if reading is None:
+            continue
+        content = figures.with_reading(row["content"], reading)
+        if content != row["content"]:
+            store.set_page(conn, doc["doc_id"], row["page"], content)
 
 
 def format_unsupported(paths: list[str], shown: int = 5) -> str:

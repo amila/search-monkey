@@ -320,13 +320,14 @@ function statusText(state) {
     case "checking": return "Checking the folders for changes";
     case "converting": return `Reading ${state.current}${progress}`;
     case "summarising": return `Describing ${state.current}${progress}`;
+    case "picturing": return `Reading pictures in ${state.current}${progress}`;
   }
   if (state.error) return "Ingestion needs attention";
   return state.next_check_at ? `Up to date, next check at ${time(state.next_check_at)}` : "Up to date, folder watching is off";
 }
 
 function drawIngestion(state) {
-  const working = state.status === "converting" || state.status === "summarising";
+  const working = ["converting", "summarising", "picturing"].includes(state.status);
   const done = working && state.total ? (state.position - 1) / state.total : 1;
   $("lens").style.setProperty("--done", done);
   $("lens").classList.toggle("busy", working);

@@ -3,6 +3,7 @@
 # pyproject.toml lists what the package needs; keep the two in step.
 
 pypdfium2==5.16.0
+pillow==13.0.0
 tantivy==0.27.0
 pytest==9.2.0
 mlflow==3.19.0

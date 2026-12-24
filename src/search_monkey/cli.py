@@ -12,8 +12,8 @@ from pathlib import Path
 from . import agent, evaluate, store, tools, tracking
 from .config import KEY_VARIABLES, PROVIDERS, Settings, load_settings
 from .extract import extract
-from .ingest import format_report, ingest, summarise
-from .llm import LLMError, build_llm
+from .ingest import format_report, ingest, read_pictures, summarise
+from .llm import LLMError, build_llm, build_vision_llm
 from .server import locks
 from .server.agent_config import AgentConfig, ConfigError, load_agent
 from .server.new_agent import DOCUMENTS, MODELS, create_agent
@@ -68,6 +68,10 @@ def main(argv: list[str] | None = None) -> int:
     ingest_parser.add_argument(
         "--no-summaries", action="store_true", help="skip the catalogue entries"
     )
+    ingest_parser.add_argument(
+        "--no-figures", action="store_true",
+        help="skip reading pictures, which needs a vision model in the settings"
+    )
     ask_parser = commands.add_parser("ask", help="answer a question with page citations")
     ask_parser.add_argument("question")
     eval_parser = commands.add_parser("eval", help="run and score the test questions")
@@ -112,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "ingest":
             summaries = not args.no_summaries and (config is None or config.summaries)
             with locks.workspace(config.workspace) if config else nullcontext():
-                return _ingest(conn, settings, args.force, summaries)
+                return _ingest(conn, settings, args.force, summaries, not args.no_figures)
         if args.command == "ask":
             return _ask(conn, settings, args.question)
         if args.command == "eval":
@@ -233,12 +237,18 @@ def _eval(conn: store.Store, settings: Settings, args: argparse.Namespace) -> in
     return 0
 
 
-def _ingest(conn: store.Store, settings: Settings, force: bool, summaries: bool) -> int:
+def _ingest(
+    conn: store.Store, settings: Settings, force: bool, summaries: bool, pictures: bool
+) -> int:
     report = ingest(conn, settings, extract, force=force, progress=_progress)
     print(format_report(report))
     if summaries:
         for path, reason in summarise(conn, settings, build_llm(settings), _progress).items():
             print(f"no summary for {path}: {reason}", file=sys.stderr)
+    if pictures and settings.vision_model:
+        llm = build_vision_llm(settings)
+        for place, reason in read_pictures(conn, settings, llm, _progress).items():
+            print(f"pictures not read in {place}: {reason}", file=sys.stderr)
     return 1 if report.failed else 0
 
 

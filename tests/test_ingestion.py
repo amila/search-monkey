@@ -72,9 +72,10 @@ def test_agent_ingests_watches_and_remembers(tmp_path, model, serve):  # noqa: F
     (docs / "hours.pdf").unlink()
     until(lambda: ("removed", "docs/hours.pdf") in events())
 
-    state = call(url + "/api/ingest")[1]
-    assert "docs/notes.docx" in state["unsupported"]
-    assert state["files"] == {"ingested": 1, "duplicate": 1, "failed": 1}
+    # The file's record goes just after its log entry.
+    files = {"ingested": 1, "duplicate": 1, "failed": 1}
+    until(lambda: call(url + "/api/ingest")[1]["files"] == files)
+    assert "docs/notes.docx" in call(url + "/api/ingest")[1]["unsupported"]
     assert [d["path"] for d in call(url + "/api/documents")[1]["documents"]] == ["docs/leave.pdf"]
     assert call(url + "/api/ask", {"question": "How much leave?"})[0] == 200
     before = len(call(url + "/api/ingest/log")[1]["entries"])

@@ -47,6 +47,7 @@ class Settings:
     api_key: str = field(default="", repr=False)  # OpenAI-style and Claude providers
     requests_per_minute: int = 0  # 0: no pacing; Gemini uses gemini_rpm
     instructions: str = ""  # the agent's meta prompt
+    vision_model: str = ""  # an Ollama model that reads pictures; empty: they are not read
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -88,4 +89,5 @@ def load_settings() -> Settings:
         max_read_chars=max_read_chars,
         think=get("SEARCH_MONKEY_THINK", "") == "1",
         keywords=get("SEARCH_MONKEY_KEYWORDS", "") == "1",
+        vision_model=get("SEARCH_MONKEY_VISION_MODEL", ""),
     )

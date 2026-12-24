@@ -4,7 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 
-from . import agent, keywords, tools
+from . import agent, figures, keywords, tools
 from .config import Settings
 
 EXPERIMENT = "search-monkey"
@@ -27,6 +27,7 @@ def parameters(
         "max_tool_calls": settings.max_tool_calls,
         "max_read_chars": settings.max_read_chars,
         "keywords": settings.keywords,
+        "pictures": figures.reader_id(settings) if settings.vision_model else "",
         "keyword_prompt_sha": _digest(keywords.PROMPT),
         "prompt_sha": _digest(agent.SYSTEM_PROMPT, str(tools.TOOL_SPECS)),
         "code_sha": _digest(*(path.read_text() for path in source)),
