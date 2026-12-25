@@ -289,6 +289,7 @@ providers:
     groups: groups
 bindings:
   - {role: people-team, provider: company, groups: [HR-Staff]}
+  - {role: keepers, provider: company, groups: [Agent-Admins]}
 ```
 
 | Provider `type` | Who says who the user is |
