@@ -9,6 +9,7 @@ from starlette.responses import JSONResponse
 
 from .access import UNRESTRICTED, Access, Principal
 from .agent_config import LOOPBACK
+from .oidc import SignInFailed
 
 
 NO_TOKEN = "Send the access token as 'Authorization: Bearer <token>'."
@@ -69,7 +70,11 @@ class Guard:
             return UNRESTRICTED, None
         conn = HTTPConnection(scope)
         about = {"path": scope["path"], "address": conn.client.host if conn.client else None}
-        identity = await self._access.identify(conn)
+        try:
+            identity = await self._access.identify(conn)
+        except SignInFailed as exc:
+            self._access.audit.refused(str(exc), **about)
+            return None, (exc.status, str(exc))
         if identity is None:
             if "authorization" in conn.headers:  # the web page first asks without any
                 self._access.audit.refused("not known", **about)

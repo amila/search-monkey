@@ -20,6 +20,7 @@ import pytest
 from conftest import make_pdf
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from test_oidc import issuer, signed  # noqa: F401
 
 from search_monkey import agent as agent_module
 from search_monkey import store
@@ -581,3 +582,23 @@ def test_roles_without_an_access_file_stop_the_start(tmp_path, model):
         [sys.executable, "-m", "search_monkey.cli", "serve", str(path)], capture_output=True, text=True, timeout=20
     )
     assert done.returncode == 2 and "monkey.access.yaml: There is no such file" in done.stderr
+
+
+def test_signed_tokens_over_rest_and_mcp(tmp_path, model, serve, issuer):
+    path = make_shared_agent(tmp_path, model)
+    (tmp_path / "monkey.access.yaml").write_text(ACCESS.replace("bindings:", f"""\
+  sso: {{type: oidc, issuer: '{issuer.url}', audience: monkey, groups: groups}}
+bindings:
+  - {{role: staff, provider: sso, groups: [HR]}}"""))
+    _, url = serve(path)
+    ask, token = {"question": "How much leave?"}, signed(issuer, groups=["HR"])
+    assert call(url + "/api/ask", ask, bearer(token))[1]["answer"] == "They get 23 days [leave, p. 1]."
+    assert "23 days [leave" in asyncio.run(use_mcp(url + "/mcp", token))[1].content[0].text
+    paths = [d["path"] for d in call(url + "/api/documents", headers=bearer(token))[1]["documents"]]
+    assert paths == ["docs/leave.pdf"]
+    old, unknown = signed(issuer, groups=["HR"], exp=1), signed(issuer, groups=["keepers"])
+    status, reply = call(url + "/api/ask", ask, bearer(old))
+    assert status == 401 and "expired" in reply["error"]
+    assert call(url + "/api/ask", ask, bearer(unknown))[0] == 403
+    log = (tmp_path / "out/logs/access.jsonl").read_text()
+    assert "expired" in log and "sso:u1" in log and not any(t in log for t in (token, old, unknown))

@@ -230,8 +230,38 @@ bindings:
   - {role: deal-makers, provider: local, users: [sam]}
 ```
 
-*A company sign-in.* Put a proxy that signs people in, such as oauth2-proxy, in front of the agent. It
-works with Okta, Entra, Google and others. The groups are those of your directory:
+*Signed tokens (JWT) from OAuth or OpenID Connect.* For clients that sign people in with Okta, Entra,
+Auth0, Keycloak or similar, and send the token they get as `Authorization: Bearer <token>`:
+
+```yaml
+providers:
+  company:
+    type: oidc
+    issuer: https://example.okta.com/oauth2/default
+    audience: search-monkey
+    groups: groups
+bindings:
+  - {role: people-team, provider: company, groups: [HR-Staff]}
+```
+
+| Setting | Default | What it is |
+|---|---|---|
+| `issuer` | required | Exactly the `iss` of the tokens, including any `/` at the end. The signing keys are found from it. |
+| `audience` | required | The `aud` of tokens meant for this agent, or a list of them. Tokens for other apps are refused. |
+| `user` | `sub` | The claim that names the user. `sub` never changes; an email address can pass to someone else. |
+| `groups` | none | The claim that holds groups or roles, such as `groups`, `roles` (Entra app roles) or `realm_access.roles` (Keycloak). Without it, bind users. |
+| `jwks_url` | found from the issuer | Where the signing keys are, if the issuer does not publish `/.well-known/openid-configuration`. |
+
+The agent checks the signature, issuer, audience and expiry of every token. The issuer has to be set up to
+put the groups in it, which many do not do by default. Entra leaves the groups out for people in very many; app roles
+avoid that. A token keeps its groups until it expires, so keep its life short. To shut someone out
+sooner, block them at the issuer and wait for the token to expire, or remove the binding, which applies at once.
+
+The web page takes such a token in its sign-in field, but does not sign people in with the issuer itself, and
+neither does `/mcp`. For that, use a proxy:
+
+*A company sign-in through a proxy.* Put a proxy that signs people in, such as oauth2-proxy, in front of the agent. It
+can work with Okta, Entra, Google and others. The groups are those of your directory:
 
 ```yaml
 providers:
@@ -278,7 +308,7 @@ and groups it is asking for.
 - With `summaries`, the title of a file that is in two datasources is written once, from its text and the
   name of one copy.
 - Group names can be reused. If your directory has permanent group ids, as Entra has, bind those.
-- Group changes reach the agent when your proxy next asks the directory.
+- Group changes reach the agent with the next signed token, or when your proxy next asks the directory.
 - Taking `roles` out of `agent.yaml` opens everything again, everyone's earlier questions included.
 
 ## Checks and health
@@ -432,4 +462,7 @@ server:
 | "The checks file has changed since this was opened" | Someone edited it meanwhile. Cancel, open the question again and repeat the change. |
 | Status 403 | The request came from another web site, or used a host name other than localhost while `host` is the default. Behind a proxy, set `server.public_url`. |
 | "You are signed in, but have no role in this agent" | No binding in `access.yaml` fits this user or their groups. `logs/access.jsonl` has the user's name as the agent sees it. |
+| "The token is not for this agent" | The token's `aud` is not the `audience` in `access.yaml`. |
+| "Send the access token", though a signed one was sent | Its `iss` is not exactly the `issuer` in `access.yaml`. |
+| "The keys of ... cannot be fetched" (status 503) | The agent cannot reach the issuer, or `issuer` is wrong. Open `<issuer>/.well-known/openid-configuration` from the agent's machine. |
 | "The last good version stays in force" | `access.yaml` has a mistake or is gone, so recent changes to it do not apply yet. |

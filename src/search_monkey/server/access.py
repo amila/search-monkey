@@ -8,6 +8,7 @@ Three layers that know nothing of each other's insides:
 What comes out is a Principal. Nothing after this file sees providers or their groups.
 """
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -24,6 +25,7 @@ from starlette.requests import HTTPConnection
 
 from ..config import read_env_file
 from .agent_config import AgentConfig, ConfigError
+from .oidc import SignInFailed, Verifier, is_safe
 
 MIN_SECRET_CHARS = 32
 REFUSALS_A_MINUTE = 60  # logged, so that a flood of them cannot fill the disk
@@ -205,8 +207,61 @@ class SignedInElsewhere(Provider):
             return text
 
 
+class SignedToken(Provider):
+    """A token that an OpenID Connect issuer signed, which says who the user is and their groups."""
+
+    def __init__(self, name: str, settings: dict, env: dict[str, str]):
+        super().__init__(name, settings, env)
+        where = f"providers.{name}"
+        settings = _keys(settings, where, ("type", "issuer", "audience", "user", "groups", "jwks_url"))
+        # Not tidied: the issuer has to be exactly what its tokens say.
+        issuer = _word(settings.get("issuer"), f"{where}.issuer")
+        jwks_url = _word(settings["jwks_url"], f"{where}.jwks_url") if settings.get("jwks_url") else ""
+        for url in filter(None, (issuer, jwks_url)):
+            if not is_safe(url):
+                raise ConfigError(f"{where}: {url} must be an https address")
+        audience = settings.get("audience")
+        if not isinstance(audience, list):
+            # Without one, a token that the user gave any other app would do here too.
+            audience = [_word(audience, f"{where}.audience")]
+        self._user = _word(settings.get("user", "sub"), f"{where}.user")
+        self.has_groups = settings.get("groups") is not None
+        self._groups = _word(settings["groups"], f"{where}.groups") if self.has_groups else ""
+        self._verifier = Verifier(issuer, list(_words(audience, f"{where}.audience")), jwks_url)
+
+    async def authenticate(self, conn: HTTPConnection):
+        given = _bearer(conn)
+        if given.count(b".") != 2:
+            return None
+        claims = await asyncio.to_thread(self._verifier.claims, given.decode("latin-1"))
+        if claims is None:
+            return None
+        user = _claim(claims, self._user)
+        if not isinstance(user, str) or not user.strip():
+            raise SignInFailed(f"The token does not say who you are: it has no {self._user}.")
+        if self._user == "email" and claims.get("email_verified", True) not in (True, "true"):
+            raise SignInFailed("The email address in the token is not verified.")
+        groups = _claim(claims, self._groups) if self.has_groups else None
+        if isinstance(groups, str):
+            groups = [groups]
+        names = frozenset(g for g in groups if isinstance(g, str)) if isinstance(groups, list) else frozenset()
+        return AuthCredentials(), Identity(self.name, user, names)
+
+
+def _claim(claims: dict, name: str):
+    """A claim by its name, or by a path such as realm_access.roles."""
+    if name in claims:  # first, as some names are web addresses, with dots
+        return claims[name]
+    value = claims
+    for part in name.split("."):
+        value = value.get(part) if isinstance(value, dict) else None
+    return value
+
+
 # A new way to sign in is a class like those above, and a line here.
-PROVIDERS: dict[str, type[Provider]] = {"tokens": Tokens, "header": SignedInElsewhere}
+PROVIDERS: dict[str, type[Provider]] = {
+    "tokens": Tokens, "header": SignedInElsewhere, "oidc": SignedToken,
+}
 
 
 # --- the access file
@@ -402,9 +457,16 @@ class Access:
         return self._everything if datasources is None else datasources
 
     async def identify(self, conn: HTTPConnection) -> Identity | None:
+        """None if nobody knows them. Raises SignInFailed if a provider can say what is wrong."""
+        problem = None
         for provider in self.rules().providers:
-            if found := await provider.authenticate(conn):
-                return found[1]
+            try:
+                if found := await provider.authenticate(conn):
+                    return found[1]
+            except SignInFailed as exc:
+                problem = exc
+        if problem:
+            raise problem
         return None
 
     def principal(self, identity: Identity) -> Principal | None:

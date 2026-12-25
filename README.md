@@ -464,6 +464,7 @@ src/search_monkey/
     new_agent.py     search-monkey new
     app.py           REST, ports, serve  mcp_server.py  MCP tools
     access.py        sign-in, bindings, roles
+    oidc.py          checks signed tokens (JWT)
     security.py      token, Host, Origin locks.py       one writer per agent
     ingestion.py     watcher, log        ingest_worker.py  reads files in its own process
     checks.py        check questions, schedule, health
