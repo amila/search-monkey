@@ -6,7 +6,8 @@
 
 Point an agent at your folders of PDFs and ask it questions in plain English. It answers
 with page citations, and says so when the documents hold no answer. Use it from its web page,
-over REST, or from AI tools over MCP, with a model on your own machine or a hosted one.
+over REST, or from AI tools over MCP, with a model on your own machine or a hosted one. Share one
+agent with a team, and each person gets answers only from the documents their role allows.
 
 A language model searches a keyword index ([Tantivy](https://github.com/quickwit-oss/tantivy)), reads the promising pages, searches
 again if needed, then answers. There are no embeddings and no vector database.
@@ -18,6 +19,7 @@ again if needed, then answers. There are no embeddings and no vector database.
 
 - [Quick start](#quick-start): from nothing to a running agent, step by step
 - [Agent settings](docs/AGENTS.md): what every line of `agent.yaml` does, and common problems
+- [Who may use what](#who-may-use-what): limit people to certain documents, with tokens or your company sign-in
 - [Methodology](docs/METHODOLOGY.md): how it works
 - [How well it works](#how-well-it-works): results on 164 questions about company filings
 
@@ -135,12 +137,12 @@ my-agent is running (Ctrl-C to stop)
   MCP   http://127.0.0.1:8437/mcp
 ```
 
-Open the **Web** address. The magnifying glass fills up as your files are read. When the page
+Open the **Web** address. The **Files** panel shows the progress as your files are read. When it
 says **Up to date**, the agent is ready.
 
 ### 7. Ask it something
 
-On the web page, press **Test a prompt**, type a question and press Enter. You see each search it
+On the web page, press **Ask a question**, type a question and press Enter. You see each search it
 makes, then the answer with the pages it came from.
 
 From a terminal or your own program, use the **REST** address:
@@ -160,6 +162,7 @@ claude mcp add --transport http my-agent http://127.0.0.1:8437/mcp
 
 - **New or changed files** are picked up every five minutes, or at once with **Re-scan folders**.
 - **After editing `agent.yaml`,** stop the agent with Ctrl-C and start it again. Files are not read again.
+- **Sharing it?** Give each person [their own access](#who-may-use-what).
 - **Another agent** is another `search-monkey new`. Agents can run side by side.
 - **Something wrong?** See [the list of common problems](docs/AGENTS.md#if-something-is-wrong).
 
@@ -220,6 +223,9 @@ set, pictures are read last, when the text can already be searched.
   ingestion log.
 - **Ask a question**, at the top of every view, puts a question to the agent and shows each search and page read.
 
+With roles, people who do not `manage` the agent get only Ask a question, their own questions and
+the names of their datasources.
+
 Checks and questions are kept in `history.db`, beside `agent.yaml`. The ingestion log is in `logs/`
 in the `agent_workspace`.
 
@@ -243,6 +249,11 @@ in the `agent_workspace`.
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
 | `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |
 
+With [roles](#who-may-use-what), every address but `/health` needs `Authorization: Bearer <token>`. Status 401 means that
+the token was not accepted, and 403 that its owner has no role, or may not use that address. `/api/ask`,
+`/api/documents`, `/api/agent`, `/api/questions` and `/mcp` are for every role, each within its own
+datasources and questions. The rest needs `manage`.
+
 ```bash
 curl -s http://127.0.0.1:8420/api/ask -H 'Content-Type: application/json' -d '{"question": "What was the FY2018 capital expenditure?"}'
 ```
@@ -253,8 +264,43 @@ many more may wait (50 by default); beyond that, new ones are refused with statu
 
 By default only this machine can connect. Any other `server.host` needs an access token
 (`auth_token_env`), sent as `Authorization: Bearer <token>`, or
-[roles](docs/AGENTS.md#who-may-use-what), which limit each person to certain datasources. Add `server.tls` for HTTPS;
+[roles](#who-may-use-what), which limit each person to certain datasources. Add `server.tls` for HTTPS;
 without it the token crosses the network unencrypted.
+
+### Who may use what
+
+By default, whoever can reach the agent can ask about every document. To limit that, define **roles** in
+`agent.yaml`, with any names you like, and say who has them in an `access.yaml` beside it:
+
+```yaml
+# agent.yaml
+roles:
+  people-team: {datasources: [hr, handbook]}
+  keepers:     {datasources: all, manage: true}   # manage: files, checks and everyone's questions
+```
+
+```yaml
+# access.yaml
+providers:
+  company:
+    type: oidc
+    issuer: https://example.okta.com/oauth2/default
+    audience: search-monkey
+    groups: groups
+bindings:
+  - {role: people-team, provider: company, groups: [HR-Staff]}
+```
+
+| Provider `type` | Who says who the user is |
+|---|---|
+| `tokens` | You: a token for each person, kept in the `.env`. |
+| `oidc` | Okta, Entra, Auth0, Keycloak or similar, in a signed token (JWT) that the client sends. |
+| `header` | A sign-in proxy, or your own app, in front of the agent. |
+
+Use one or several. Documents that a role does not allow are left out before the model searches, so no
+wording of a question can bring them back. The same rules apply to the web page, REST and MCP.
+[The guide](docs/AGENTS.md#who-may-use-what) explains each kind, and has
+[steps to try a real sign-in server](docs/AGENTS.md#try-signed-tokens-on-your-own-machine) on your own machine.
 
 ### Duplicate files
 
