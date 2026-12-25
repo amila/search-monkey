@@ -13,9 +13,9 @@ A language model searches a keyword index ([Tantivy](https://github.com/quickwit
 again if needed, then answers. There are no embeddings and no vector database.
 
 <p align="center">
-  <img src="docs/media/demo.gif" width="860" alt="Recording: one command creates an agent for a folder of filings, its settings are edited, another command starts it, it converts the filings, answers a question with a page citation, says when the documents hold no answer, and searches its files">
+  <img src="docs/media/demo.gif" width="860" alt="Recording: one command creates an agent for a folder of filings, its settings say which role may use which documents, another command starts it, it reads the filings, answers a question with a page citation, does not find the answer for someone whose role has other documents, and searches its files">
 </p>
-<p align="center"><sub>A real run on seven public company filings with Gemini. Waiting time is cut, and five of the filings were converted beforehand. Recorded with an earlier version, which was slower to read files. <a href="docs/media/demo.mp4">Watch it as a video</a>.</sub></p>
+<p align="center"><sub>A real run on seven public company filings with Qwen3.5 9B on four CPU cores. Waiting time is cut. <a href="docs/media/demo.mp4">Watch it as a video</a>.</sub></p>
 
 - [Quick start](#quick-start): from nothing to a running agent, step by step
 - [Agent settings](docs/AGENTS.md): what every line of `agent.yaml` does, and common problems
@@ -231,10 +231,10 @@ in the `agent_workspace`.
 
 | | |
 |---|---|
-| ![An answer with the page cited and each search the agent made](docs/media/answer.png) | ![The agent's front page, with questions from the test screen and MCP](docs/media/overview.png) |
-| Every answer shows its cited pages and steps | Questions from the page, REST and MCP in one place |
-| ![A PDF being read, with the magnifying glass ring as progress](docs/media/ingesting.png) | ![The file search, with one filing opened to show its summary](docs/media/file-details.png) |
-| The magnifying glass fills as files are read | Search every file, with its summary and status |
+| ![An answer with the page cited and each search the agent made](docs/media/answer.png) | ![The agent's front page, with its addresses, folders and health](docs/media/overview.png) |
+| Every answer shows its cited pages and steps | The overview, with the agent's health |
+| ![The file list while PDFs are being read](docs/media/ingesting.png) | ![The file search, with one filing opened to show its summary](docs/media/file-details.png) |
+| Progress as files are read | Search every file, with its summary and status |
 
 | Address | What it does |
 |---|---|
