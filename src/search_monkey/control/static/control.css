@@ -40,7 +40,9 @@ legend { padding: 0; color: var(--soft); }
 .file { display: grid; grid-template-columns: minmax(0, 1fr) 150px 80px 120px auto; gap: 2px 16px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .note + .file { border: 0; }
 .file .why { grid-column: 1 / -1; }
-#logs { max-height: 65vh; font-size: 12.5px; }
+#logs, #token, #connect dd { font-family: var(--mono); font-size: 12.5px; }
+#connect .copy { font-family: var(--sans); }
+#logs { max-height: 65vh; }
 #entries td:first-child, #versions td:first-child { white-space: nowrap; }
 .panel:has(> table) { overflow-x: auto; }
 #plane th, #plane td { overflow-wrap: break-word; }
