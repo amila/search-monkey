@@ -1,6 +1,7 @@
 """Token limits, alerts, going back, new versions of search-monkey, and moving in from elsewhere."""
 
 import json
+import os
 import sqlite3
 from contextlib import closing
 
@@ -220,7 +221,7 @@ def test_one_agent_at_a_time(plane, upgrading):
     assert plane.driver.ran == [(first, "two")]
     before = plane.settings.data_dir / "agents" / first / "state-before"
     assert (before / "history.db").read_text() == "old"
-    assert not (before / "trap").exists(follow_symlinks=False)
+    assert not os.path.lexists(before / "trap")
     settle(plane, upgrading, 5)
     assert plane.driver.ran == [(first, "two")]  # not proven yet
     settle(plane, upgrading)
