@@ -1,0 +1,418 @@
+"""Token limits, alerts, going back, new versions of search-monkey, and moving in from elsewhere."""
+
+import json
+import os
+import sqlite3
+from contextlib import closing
+
+import pytest
+from control_fakes import Plane
+from starlette.testclient import TestClient
+
+from search_monkey.control import import_agent
+from search_monkey.control.db import SCHEMA, Database
+from search_monkey.control.gateway import create_gateway, tokens_of
+from search_monkey.control.restored import ready
+from search_monkey.control.supervisor import PROVEN, STARTING, WAITS
+from search_monkey.server.agent_config import load_agent
+
+PDF = b"%PDF-1.7 not much of one"
+
+
+@pytest.fixture
+def plane(tmp_path):
+    return Plane(tmp_path)
+
+
+def tick(plane):
+    plane.supervisor.tick(wait=True)
+    plane.supervisor.tick(wait=True)
+
+
+def heartbeat(plane, agent, **report):
+    from search_monkey.control.gateway import tidy
+
+    plane.supervisor.heard(plane.db.agent(agent), tidy(report))
+
+
+def ask_model(plane, secret):
+    gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
+    return gateway.post(
+        "/llm/main/api/chat", json={"model": "m", "messages": []}, headers={"Authorization": f"Bearer {secret}"})
+
+
+# --- tokens
+
+@pytest.mark.parametrize("kind, reply, found", [
+    ("ollama", {"prompt_eval_count": 7, "eval_count": 3}, (7, 3)),
+    ("gemini", {"usageMetadata": {"promptTokenCount": 7, "candidatesTokenCount": 2, "thoughtsTokenCount": 1}}, (7, 3)),
+    ("openai", {"usage": {"prompt_tokens": 7, "completion_tokens": 3}}, (7, 3)),
+    ("anthropic", {"usage": {"input_tokens": 1, "cache_read_input_tokens": 6, "output_tokens": 3}}, (7, 3)),
+])
+def test_tokens_as_the_provider_counts_them(kind, reply, found):
+    assert tokens_of(kind, b"", json.dumps(reply).encode()) == found
+
+
+@pytest.mark.parametrize("reply", [b"data: {}\n\n", b"[]", b"{}", b'{"usage": null}', b'{"usage": {"prompt_tokens": -5}}'])
+def test_a_reply_without_a_count_still_counts(reply):
+    assert tokens_of("openai", b"x" * 400, reply) == (100, len(reply) // 4)
+
+
+def test_the_daily_limit(tmp_path):
+    import httpx
+
+    asked = []
+
+    def model(request):
+        asked.append(request)
+        return httpx.Response(200, json={"prompt_eval_count": 60, "eval_count": 5})
+
+    plane = Plane(tmp_path, upstream=model)
+    agent = plane.create(daily_tokens=100)
+    secret = plane.run(agent)
+    assert [ask_model(plane, secret).status_code for _ in range(3)] == [200, 200, 403]
+    assert len(asked) == 2
+    operator = plane.client("operator")
+    shown = operator.get(f"/api/agents/{agent}").json()
+    assert shown["tokens_today"] == 130
+    days = operator.get(f"/api/agents/{agent}/usage").json()["days"]
+    assert [(d["input"], d["output"], d["calls"]) for d in days] == [(120, 10, 2)]
+    # A higher limit applies without a restart.
+    changed = shown["definition"] | {"daily_tokens": 1000, "version": 1}
+    assert operator.put(f"/api/agents/{agent}", json=changed).json()["restart_needed"] is False
+    assert ask_model(plane, secret).status_code == 200
+
+
+@pytest.mark.parametrize("limit", [0, -1, 1.5, "100", True])
+def test_limits_that_are_none(plane, limit):
+    assert plane.client("operator").post(
+        "/api/agents", json={"name": "HR", "model": "m", "daily_tokens": limit}).status_code == 400
+
+
+# --- alerts
+
+def test_what_is_told(plane):
+    admin = plane.client("admin")
+    assert admin.put("/api/webhooks/team", json={"url": "https://chat.example/secret-part"}).status_code == 200
+    agent = plane.create()
+    plane.run(agent)
+    heartbeat(plane, agent, health={"status": "healthy", "score": 95})
+    tick(plane)
+    assert plane.told() == []  # all is well
+    heartbeat(plane, agent, health={"status": "poor", "score": 40})
+    tick(plane)
+    assert plane.told() == ["health_dropped"]
+    url, message = plane.posted[0]
+    assert url == "https://chat.example/secret-part"
+    assert message["text"] == f"HR is in poor health (40% of its check questions are right). http://localhost:8400/#agent/{agent}"
+    plane.driver.end(agent, 1)
+    tick(plane)
+    tick(plane)
+    assert plane.told() == ["failing"]
+    assert "last words" not in json.dumps(plane.posted)  # they could be from a document
+    plane.clock.now += WAITS[0]
+    tick(plane)
+    heartbeat(plane, agent, health={"status": "healthy"})
+    tick(plane)
+    tick(plane)
+    assert plane.told() == ["recovered", "health_recovered"]
+
+
+def test_giving_up_and_stopping(plane):
+    plane.client("admin").put("/api/webhooks/team", json={"url": "https://chat.example/x"})
+    agent = plane.create()
+    plane.run(agent)
+    for _ in range(len(WAITS) + 2):
+        if plane.driver.containers[agent]["running"]:
+            plane.driver.end(agent, 1)
+        tick(plane)
+        plane.clock.now += max(WAITS)
+        tick(plane)
+    assert plane.told() == ["failing", "crashed"]  # once each, not at every try
+    plane.supervisor.stop(agent)
+    tick(plane)
+    assert plane.told() == []
+
+
+def test_a_webhook_that_does_not_answer(plane):
+    admin = plane.client("admin")
+    admin.put("/api/webhooks/team", json={"url": "https://chat.example/secret-part"})
+    plane.hook_status = 500
+    plane.alerts.tell("a-1", "HR", "failing", "stopped working")
+    plane.told()
+    assert len(plane.posted) == 3
+    shown = admin.get("/api/webhooks").text
+    assert "status 500" in shown and "secret-part" not in shown
+    assert "secret-part" not in admin.get("/api/audit").text
+    assert admin.post("/api/webhooks/team/test").status_code == 502
+    plane.hook_status = 200
+    assert admin.post("/api/webhooks/team/test").status_code == 200
+    assert admin.get("/api/webhooks").json()["webhooks"][0]["problem"] == ""
+
+
+@pytest.mark.parametrize("url", ["", "file:///etc/passwd", "chat.example", "http://", "https://a b", 5])
+def test_addresses_that_are_none(plane, url):
+    assert plane.client("admin").put("/api/webhooks/team", json={"url": url}).status_code == 400
+
+
+def test_an_agent_cannot_flood_people(plane):
+    plane.client("admin").put("/api/webhooks/team", json={"url": "https://chat.example/x"})
+    agent = plane.create()
+    plane.run(agent)
+    for _ in range(40):
+        for status in ("poor", "healthy"):
+            heartbeat(plane, agent, health={"status": status})
+            plane.supervisor.tick(wait=True)
+    assert len(plane.told()) == 12
+
+
+# --- going back to earlier settings
+
+def test_bringing_back_a_version_keeps_the_access_of_now(plane):
+    agent = plane.create(meta_prompt="one", datasources=["a", "b"], access={"/HR": ["a"], "/Gone": ["a"]})
+    operator = plane.client("operator")
+    now = operator.get(f"/api/agents/{agent}").json()["definition"]
+    operator.put(f"/api/agents/{agent}", json=now | {
+        "meta_prompt": "two", "datasources": ["a", "b", "c"], "access": {"/HR": ["b", "c"], "/New": ["c"]}, "version": 1})
+    path = f"/api/agents/{agent}/versions/1/restore"
+    assert operator.post(path, json={"version": 1}).status_code == 409  # changed meanwhile
+    back = operator.post(path, json={"version": 2}).json()
+    assert back["version"] == 3
+    assert back["definition"]["meta_prompt"] == "one"
+    assert back["definition"]["datasources"] == ["a", "b"]
+    assert back["definition"]["access"] == {"/HR": ["b"]}  # /Gone does not come back, and c is not there
+    for wrong in ("9", "0", "x", "1e1", "-1"):
+        assert operator.post(f"/api/agents/{agent}/versions/{wrong}/restore", json={"version": 3}).status_code == 404
+
+
+# --- new versions of search-monkey
+
+@pytest.fixture
+def upgrading(plane):
+    """Two agents that run, and a newer image."""
+    agents = [plane.create(name=name) for name in ("A", "B")]
+    for agent in agents:
+        plane.run(agent)
+        heartbeat(plane, agent)
+        state = plane.settings.data_dir / "agents" / agent / "state"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "history.db").write_text("old")
+        (state / "trap").symlink_to("/etc/passwd")
+    plane.driver.image, plane.driver.built = "two", {"one": "2026-01-01", "two": "2026-02-01"}
+    plane.clock.now += 60
+    for agent in agents:
+        heartbeat(plane, agent)
+    tick(plane)
+    plane.driver.ran.clear()
+    assert plane.client("admin").post("/api/upgrade").json()["upgrading"] == agents
+    return agents
+
+
+def settle(plane, agents, seconds=PROVEN + 1):
+    plane.clock.now += seconds
+    for agent in agents:
+        heartbeat(plane, agent)
+    tick(plane)
+
+
+def test_one_agent_at_a_time(plane, upgrading):
+    first, second = upgrading
+    tick(plane)
+    assert plane.driver.ran == [(first, "two")]
+    before = plane.settings.data_dir / "agents" / first / "state-before"
+    assert (before / "history.db").read_text() == "old"
+    assert not os.path.lexists(before / "trap")
+    settle(plane, upgrading, 5)
+    assert plane.driver.ran == [(first, "two")]  # not proven yet
+    settle(plane, upgrading)
+    tick(plane)
+    assert plane.driver.ran == [(first, "two"), (second, "two")]
+    assert not before.exists()
+    settle(plane, upgrading)
+    tick(plane)
+    assert [plane.db.agent(a)["image_before"] for a in upgrading] == ["", ""]
+    assert not any(plane.supervisor.status(plane.db.agent(a))["newer"] for a in upgrading)
+    plane.clock.now += 60
+    tick(plane)
+    assert list(plane.driver.built) == ["two"]  # nobody can go back to the first any more
+
+
+@pytest.mark.parametrize("how", ["ends", "silent"])
+def test_going_back_when_it_does_not_work(plane, upgrading, how):
+    plane.client("admin").put("/api/webhooks/team", json={"url": "https://chat.example/x"})
+    first, second = upgrading
+    tick(plane)
+    state = plane.settings.data_dir / "agents" / first / "state"
+    (state / "history.db").write_text("changed by the new version")
+    if how == "ends":
+        plane.driver.end(first, 1)
+    else:
+        plane.clock.now += STARTING + 1
+        heartbeat(plane, second)
+    tick(plane)
+    tick(plane)
+    assert plane.driver.ran == [(first, "two"), (first, "one")]
+    assert (state / "history.db").read_text() == "old"
+    assert "earlier one runs again" in plane.db.agent(first)["error"]
+    assert "upgrade_undone" in plane.told()
+    settle(plane, upgrading)
+    assert len(plane.driver.ran) == 2  # the second is left as it is
+    assert "one" in plane.driver.built
+
+
+def test_a_restart_does_not_upgrade(plane, upgrading):
+    plane.db.write("UPDATE agents SET upgrade = 0")
+    plane.supervisor.restart(upgrading[0])
+    tick(plane)
+    assert plane.driver.ran == [(upgrading[0], "one")]
+
+
+def test_an_image_that_was_removed(plane, upgrading):
+    plane.db.write("UPDATE agents SET upgrade = 0")
+    del plane.driver.built["one"]
+    plane.supervisor.restart(upgrading[0])
+    tick(plane)
+    assert plane.driver.ran == [(upgrading[0], "two")]
+
+
+# --- moving in
+
+@pytest.fixture
+def folder(tmp_path):
+    """An agent as it runs on its own."""
+    home = tmp_path / "elsewhere"
+    for path in ("Reports 2025/deep", "Hr", "workspace"):
+        (home / path).mkdir(parents=True)
+    (home / "Reports 2025/deep/a#1.pdf").write_bytes(PDF)
+    (home / "Reports 2025/not one.pdf").write_bytes(b"words")
+    (home / "Hr/b.pdf").write_bytes(PDF)
+    (home / "workspace/catalogue.json").write_text('{"hash": {"title": "A"}}')
+    (home / "agent.yaml").write_text("""
+name: Finance
+meta_prompt: Be brief.
+datasources: [Reports 2025, Hr]
+agent_workspace: workspace
+llm: {provider: openai, model: big, api_key: sk-very-secret}
+questions: {queue_size: 7}
+""")
+    (home / "checks.yaml").write_text("""
+questions:
+  - question: How many?
+    expected: "3"
+    sources: [{path: Reports 2025/deep/a#1.pdf, pages: [1]}]
+""")
+    with closing(sqlite3.connect(home / "history.db")) as db:
+        db.executescript("PRAGMA journal_mode = WAL; CREATE TABLE runs (id); INSERT INTO runs VALUES (5);")
+    return home
+
+
+class Here(import_agent.Plane):
+    """Calls the control plane without a network."""
+
+    def __init__(self, client):
+        self.client, self.sent = client, []
+
+    def call(self, method, path, data=None, file=None):
+        content = file.read_bytes() if file else json.dumps(data).encode() if data is not None else b""
+        self.sent.append(content)
+        reply = self.client.request(method, path, content=content)
+        if not reply.is_success:
+            raise import_agent.ImportProblem(reply.json()["error"])
+        return reply.json()
+
+
+def test_an_agent_moves_in(plane, folder):
+    plane.client("admin").put("/api/providers/hosted", json={"kind": "openai", "key": "k"})
+    here = Here(plane.client("operator"))
+    made, problems = import_agent.bring(load_agent(folder), here, start=True, say=lambda text: None)
+    assert problems == ["Reports 2025/not one.pdf: This is not a PDF, whatever its name says."]
+    assert plane.db.agent(made)["wanted"] == "stopped"  # because something is missing
+    assert not any(b"sk-very-secret" in sent for sent in here.sent)
+    definition = plane.client("operator").get(f"/api/agents/{made}").json()["definition"]
+    assert definition["datasources"] == ["reports-2025", "hr"]
+    assert (definition["provider"], definition["model"], definition["queue_size"]) == ("hosted", "big", 7)
+    assert definition["access"] == {}
+    home = plane.settings.data_dir / "agents" / made
+    assert (home / "documents/reports-2025/deep/a#1.pdf").read_bytes() == PDF
+    assert "reports-2025/deep/a#1.pdf" in (home / "state/checks.yaml").read_text()
+    assert json.loads((home / "state/workspace/catalogue.json").read_text()) == {"hash": {"title": "A"}}
+    with closing(sqlite3.connect(home / "state/history.db")) as db:
+        assert db.execute("SELECT id FROM runs").fetchall() == [(5,)]
+    listed = plane.client("operator").get(f"/api/agents/{made}/documents").json()["datasources"]
+    assert [d["name"] for d in listed[0]["documents"]] == ["deep/a#1.pdf"]
+
+
+def test_moving_in_needs_a_provider(plane, folder):
+    with pytest.raises(import_agent.ImportProblem, match="no providers of the kind openai"):
+        import_agent.bring(load_agent(folder), Here(plane.client("operator")), say=lambda text: None)
+    assert plane.db.agents() == []
+
+
+def test_the_token_goes_only_over_safe_ways():
+    for url in ("http://monkeys.example.com", "https://a.example/path", "ftp://a.example", "a.example"):
+        with pytest.raises(import_agent.ImportProblem):
+            import_agent.Plane(url, "token")
+
+
+def test_state_only_before_the_first_start(plane):
+    agent = plane.create()
+    operator = plane.client("operator")
+    path = f"/api/agents/{agent}/state"
+    assert operator.put(f"{path}/history.db", content=b"x").status_code == 201
+    assert operator.put(f"{path}/agent.yaml", content=b"x").status_code == 404
+    plane.run(agent)
+    assert operator.put(f"{path}/history.db", content=b"y").status_code == 400
+    plane.supervisor.stop(agent)
+    tick(plane)
+    assert operator.put(f"{path}/history.db", content=b"y").status_code == 400
+    assert (plane.settings.data_dir / "agents" / agent / "state/history.db").read_bytes() == b"x"
+
+
+def test_documents_in_folders(plane):
+    agent = plane.create()
+    operator = plane.client("operator")
+    path = f"/api/agents/{agent}/documents/documents"
+    assert operator.put(f"{path}/2025/jan/a.pdf", content=PDF).status_code == 201
+    assert operator.put(f"{path}/2025.pdf", content=PDF).status_code == 201
+    assert operator.put(f"{path}/2025.pdf/a.pdf", content=PDF).status_code == 400
+    assert operator.delete(f"{path}/2025/jan").status_code in (400, 404)
+    assert operator.delete(f"{path}/2025/jan/a.pdf").status_code == 200
+    root = plane.settings.data_dir / "agents" / agent / "documents/documents"
+    assert [p.name for p in root.iterdir()] == ["2025.pdf"]
+
+
+# --- the database
+
+def test_a_database_from_the_first_version(tmp_path):
+    """As it was before images, tokens and webhooks."""
+    path = tmp_path / "control.db"
+    with closing(sqlite3.connect(path)) as old:
+        old.executescript(SCHEMA)
+        old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores;")
+        for name in ("image", "image_before", "upgrade", "told"):
+            old.execute(f"ALTER TABLE agents DROP COLUMN {name}")
+        old.execute("INSERT INTO agents (id, version, wanted, created_at, created_by) VALUES ('a-1', 1, 'running', 0, 'x')")
+        old.execute("INSERT INTO versions VALUES ('a-1', 1, '{\"name\": \"A\"}', 0, 'x')")
+        old.execute("PRAGMA user_version = 1")
+        old.commit()
+    for _ in range(2):  # and once more, with nothing left to change
+        db = Database(path)
+        assert db.agent("a-1")["image"] == ""
+        assert db.definition("a-1", 1) == {"name": "A", "folders": {}, "daily_tokens": None}
+        db.count_tokens("a-1", "2026-01-01", 1, 2)
+    assert db.tokens_on("a-1", "2026-01-01") == 6
+
+
+def test_after_a_backup_is_put_back(plane):
+    agent = plane.create()
+    plane.run(agent)
+    client = plane.session("operator")
+    plane.token("viewer")
+    plane.driver.containers.clear()  # a new machine
+    plane.driver.image, plane.driver.built = "other", {"other": "2026-03-01"}
+    assert ready(plane.db)["agents"] == 1
+    assert client.get("/api/me").status_code == 401
+    plane.driver.ran.clear()
+    tick(plane)
+    assert plane.driver.ran == [(agent, "other")]
+    assert plane.db.agent(agent)["failures"] == 0

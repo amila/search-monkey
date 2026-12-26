@@ -89,6 +89,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     serve_parser = commands.add_parser("serve", help="run an agent as a REST and MCP service")
     serve_parser.add_argument("agent", type=Path, metavar="folder", help="the agent's folder, with its agent.yaml")
+    import_parser = commands.add_parser(
+        "import", help="move an agent to a control plane, with its documents and history",
+        description="Moves an agent to a control plane. The agent's folder is only read, and keys stay in it. "
+        "Set MONKEY_TOKEN to an API token of the control plane with the role operator.",
+    )
+    import_parser.add_argument("agent", type=Path, metavar="folder", help="the agent's folder, with its agent.yaml")
+    import_parser.add_argument("--to", required=True, metavar="URL", help="like https://monkeys.example.com")
+    import_parser.add_argument("--provider", default="", help="the control plane's provider, if several fit")
+    import_parser.add_argument(
+        "--server-folder", action="append", default=[], metavar="DATASOURCE=NAME",
+        help="use this server folder for a datasource, instead of uploading its documents",
+    )
+    import_parser.add_argument("--start", action="store_true", help="start it when all is there")
     docs_parser = commands.add_parser("docs", help="list indexed documents and their ids")
     for command in (ingest_parser, ask_parser, search_parser, docs_parser):
         command.add_argument(
@@ -99,6 +112,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "new":
         return _new(args)
+    if args.command == "import":
+        from .control import import_agent
+
+        return import_agent.run(args.agent, args.to, args.provider, args.server_folder, args.start)
 
     agent_file = getattr(args, "agent", None)
     try:

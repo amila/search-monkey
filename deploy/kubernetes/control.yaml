@@ -1,0 +1,116 @@
+# The control plane. Agents are not listed here: the launcher makes a pod for each.
+# It needs the secret "control" and the config map "control"; see README.md.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: launcher, namespace: search-monkey}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: launcher, namespace: search-monkey}
+rules:
+  - {apiGroups: [""], resources: [pods], verbs: [get, list, create, delete]}
+  - {apiGroups: [""], resources: [pods/log], verbs: [get]}
+  - {apiGroups: [""], resources: [services], verbs: [get, create, delete]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: launcher, namespace: search-monkey}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: launcher}
+subjects: [{kind: ServiceAccount, name: launcher, namespace: search-monkey}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: control, namespace: search-monkey}
+spec:
+  selector: {app: control}
+  ports: [{name: public, port: 8000}, {name: agents, port: 8100}]
+---
+# Agents reach the control plane's side for agents, and nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agents, namespace: search-monkey}
+spec:
+  podSelector: {matchExpressions: [{key: app, operator: NotIn, values: [control]}]}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: control}}}]
+      ports: [{port: 8080}]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: control}}}]
+      ports: [{port: 8100}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: control, namespace: search-monkey}
+spec:
+  podSelector: {matchLabels: {app: control}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchExpressions: [{key: search-monkey.agent, operator: Exists}]}}]
+      ports: [{port: 8100}]
+    # For an ingress, when there is one. People come in through a tunnel until then.
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{port: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: control, namespace: search-monkey}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}  # the database is for one alone
+  selector: {matchLabels: {app: control}}
+  template:
+    metadata: {labels: {app: control}}
+    spec:
+      serviceAccountName: launcher
+      automountServiceAccountToken: false  # the launcher alone gets it, below
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: control
+          image: localhost:5000/search-monkey:local
+          imagePullPolicy: Always
+          command: [python, -m, search_monkey.control.app]
+          envFrom: [{configMapRef: {name: control}}]
+          env:
+            - {name: MASTER_KEY_FILE, value: /run/secrets/monkey/master_key}
+            - {name: OIDC_CLIENT_SECRET_FILE, value: /run/secrets/monkey/oidc_client_secret}
+          ports: [{containerPort: 8000}, {containerPort: 8100}]
+          startupProbe: {tcpSocket: {port: 8000}, periodSeconds: 2, failureThreshold: 60}
+          livenessProbe: {tcpSocket: {port: 8000}, periodSeconds: 20}
+          resources: {requests: {memory: 128Mi, cpu: 50m}, limits: {memory: 1Gi}}
+          securityContext: &locked {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: control, mountPath: /control}
+            - {name: launcher, mountPath: /run/launcher}
+            - {name: secrets, mountPath: /run/secrets/monkey, readOnly: true}
+            - {name: control-tmp, mountPath: /tmp}
+        - name: launcher
+          image: localhost:5000/search-monkey:local
+          imagePullPolicy: Always
+          command: [python, -m, search_monkey.control.kube_launcher]
+          env:
+            - {name: AGENT_IMAGE, value: "localhost:5000/search-monkey:local"}
+            - {name: REGISTRY_URL, value: "http://registry.registry.svc.cluster.local:5000"}
+            - {name: DATA_CLAIM, value: data}
+          resources: {requests: {memory: 64Mi, cpu: 10m}, limits: {memory: 256Mi}}
+          securityContext: *locked
+          volumeMounts:
+            - {name: launcher, mountPath: /run/launcher}
+            - {name: launcher-tmp, mountPath: /tmp}
+            - {name: account, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: data}}
+        - {name: control, persistentVolumeClaim: {claimName: control}}
+        - {name: launcher, emptyDir: {}}
+        - {name: control-tmp, emptyDir: {}}
+        - {name: launcher-tmp, emptyDir: {}}
+        - {name: secrets, secret: {secretName: control}}
+        - name: account
+          projected:
+            sources:
+              - serviceAccountToken: {path: token, expirationSeconds: 3600}
+              - configMap: {name: kube-root-ca.crt, items: [{key: ca.crt, path: ca.crt}]}
+              - downwardAPI: {items: [{path: namespace, fieldRef: {fieldPath: metadata.namespace}}]}

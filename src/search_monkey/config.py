@@ -48,6 +48,12 @@ class Settings:
     requests_per_minute: int = 0  # 0: no pacing; Gemini uses gemini_rpm
     instructions: str = ""  # the agent's meta prompt
     vision_model: str = ""  # an Ollama model that reads pictures; empty: they are not read
+    # Set for an agent that a control plane runs. All model calls go there, with this secret in
+    # place of a provider's key, which the agent never gets.
+    gateway: str = ""
+    gateway_secret: str = field(default="", repr=False)
+    documents_url: str = ""  # where the control plane gives out the documents of remote sources
+    remote: frozenset[str] = frozenset()  # the sources whose files are not in a folder here
 
 
 def read_env_file(path: Path) -> dict[str, str]:

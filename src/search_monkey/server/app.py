@@ -26,6 +26,7 @@ from . import locks
 from .access import Access, Audit, Principal
 from .agent_config import LOOPBACK, AgentConfig, ConfigError
 from .checks import CheckConflict, Checks, ChecksFile
+from .heartbeat import Heartbeat
 from .history import History
 from .ingestion import Ingestion
 from .jobs import Job, NotReady, Questions, QueueFull
@@ -488,16 +489,21 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
             json.dumps({"name": config.name, "url": url, "port": port, "pid": os.getpid()}, indent=2),
             encoding="utf-8",
         )
+        heartbeat = Heartbeat(config, questions, ingestion, checks) if config.control_url else None
         # uvicorn stops cleanly, then raises the signal again; make that an ordinary exit.
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         try:
             _announce(config, url, port, access)
             ingestion.start()
             checks.start()
+            if heartbeat:
+                heartbeat.start()
             server.run(sockets=[sock])
         except KeyboardInterrupt:
             pass
         finally:
+            if heartbeat:
+                heartbeat.stop()
             checks.stop()
             ingestion.stop()
             info.unlink(missing_ok=True)

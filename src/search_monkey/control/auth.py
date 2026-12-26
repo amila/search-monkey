@@ -1,0 +1,279 @@
+"""Who may use the control plane: people signed in with OpenID Connect, and API tokens.
+
+A browser only ever holds a random session cookie. What the provider gave stays here, encrypted.
+"""
+
+import base64
+import hashlib
+import hmac
+import json
+import secrets
+import time
+from dataclasses import dataclass
+from urllib.parse import urlencode
+
+import httpx
+from cryptography.fernet import InvalidToken
+
+from ..server import oidc
+from ..server.access import _claim as claim
+from .db import Database
+from .settings import ROLES, ControlSettings
+from .supervisor import hash_of
+
+SESSION = 8 * 3600
+CHECK_EVERY = 300  # how soon a blocked account loses its session
+SIGN_IN_TIME = 600
+TOKEN_PREFIX = "smk_"
+TOKEN_DAYS, MAX_TOKEN_DAYS = 90, 365
+MAX_TOKENS = 100  # for each person
+
+
+class SignInError(Exception):
+    """Told to the person who tried."""
+
+
+@dataclass(frozen=True)
+class Person:
+    user: str
+    role: str
+    groups: frozenset[str] = frozenset()
+    agents: frozenset[str] | None = None  # None: all that the role allows
+    token: str = ""  # the token's name, if it is not a person at a browser
+
+    def at_least(self, role: str) -> bool:
+        return ROLES.index(self.role) >= ROLES.index(role)
+
+    def may_see(self, agent_id: str, definition: dict) -> bool:
+        if self.agents is not None and agent_id not in self.agents:
+            return False
+        return self.at_least("operator") or not self.groups.isdisjoint(definition["access"])
+
+    @property
+    def name(self) -> str:
+        return f"{self.user} (token {self.token})" if self.token else self.user
+
+
+class Auth:
+    def __init__(self, settings: ControlSettings, db: Database, clock=time.time,
+                 http: httpx.Client | None = None):
+        self._settings, self._db, self._clock = settings, db, clock
+        self._http = http or httpx.Client(timeout=10, follow_redirects=False)
+        self._verifier = (
+            oidc.Verifier(settings.issuer, [settings.client_id]) if settings.issuer else None
+        )
+        self._about: dict | None = None
+        self.cookie = "__Host-monkey" if settings.secure else "monkey"
+        self.sign_in_cookie = f"{self.cookie}-sign-in"
+
+    # --- the provider
+
+    def _provider(self) -> dict:
+        """Its addresses, which it publishes."""
+        if not self._verifier:
+            raise SignInError("Sign-in is not set up yet. See deploy/README.md.")
+        if self._about is None:
+            try:
+                about = oidc.fetch(self._settings.issuer.rstrip("/") + "/.well-known/openid-configuration")
+            except (OSError, ValueError) as exc:
+                raise SignInError("The sign-in service cannot be reached. Try again later.") from exc
+            if about.get("issuer") != self._settings.issuer or not all(
+                oidc.is_safe(str(about.get(name))) for name in ("authorization_endpoint", "token_endpoint")
+            ):
+                raise SignInError("OIDC_ISSUER is not exactly the address that the sign-in service gives.")
+            self._about = about
+        return self._about
+
+    def _token_request(self, **form) -> httpx.Response:
+        return self._http.post(
+            self._provider()["token_endpoint"], data=form,
+            auth=(self._settings.client_id, self._settings.client_secret),
+        )
+
+    @property
+    def _callback(self) -> str:
+        return f"{self._settings.public_url}/auth/callback"
+
+    def begin(self) -> tuple[str, str]:
+        """Where to send the browser, and what its short-lived cookie holds."""
+        about = self._provider()
+        state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
+        challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=")
+        query = urlencode({
+            "response_type": "code", "client_id": self._settings.client_id,
+            "redirect_uri": self._callback, "scope": "openid profile",
+            "state": state, "nonce": nonce,
+            "code_challenge": challenge.decode(), "code_challenge_method": "S256",
+        })
+        held = self._settings.box.encrypt(json.dumps([state, nonce, verifier]).encode()).decode()
+        joint = "&" if "?" in about["authorization_endpoint"] else "?"
+        return f"{about['authorization_endpoint']}{joint}{query}", held
+
+    def finish(self, held: str, state: str, code: str) -> str:
+        """The new session's cookie, for someone who comes back from the provider."""
+        try:
+            expected, nonce, verifier = json.loads(
+                self._settings.box.decrypt(held.encode(), ttl=SIGN_IN_TIME)
+            )
+        except (InvalidToken, ValueError):
+            raise SignInError("The sign-in took too long, or began in another browser. Try again.") from None
+        if not hmac.compare_digest(expected.encode(), state.encode()):
+            raise SignInError("The sign-in does not match the one that began here. Try again.")
+        try:
+            response = self._token_request(
+                grant_type="authorization_code", code=code, redirect_uri=self._callback,
+                code_verifier=verifier,
+            )
+            given = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise SignInError("The sign-in service cannot be reached. Try again later.") from exc
+        if response.status_code != 200 or not isinstance(given, dict):
+            problem = given.get("error", "") if isinstance(given, dict) else ""
+            if problem in ("invalid_client", "unauthorized_client"):
+                raise SignInError("The sign-in service does not accept this control plane's client secret.")
+            raise SignInError("The sign-in service did not accept the sign-in. Try again.")
+        person = self._person(given, nonce)
+        cookie, now = secrets.token_urlsafe(32), self._clock()
+        self._db.write("DELETE FROM sessions WHERE expires_at < ?", now)
+        self._db.write(
+            "INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?)", hash_of(cookie), person.user, person.role,
+            json.dumps(sorted(person.groups)), self._sealed(given.get("refresh_token")), now, now + SESSION,
+        )
+        self._db.log(person.name, "sign in")
+        return cookie
+
+    def _sealed(self, text) -> bytes | None:
+        return self._settings.box.encrypt(text.encode()) if isinstance(text, str) and text else None
+
+    def _person(self, given: dict, nonce: str | None = None) -> Person:
+        token = given.get("id_token")
+        try:
+            claims = self._verifier.claims(token) if isinstance(token, str) else None
+        except oidc.SignInFailed as exc:
+            raise SignInError(str(exc)) from None
+        if claims is None:
+            raise SignInError("The sign-in service did not say who you are.")
+        if nonce is not None and claims.get("nonce") != nonce:
+            raise SignInError("The sign-in does not match the one that began here. Try again.")
+        user = claim(claims, self._settings.user_claim)
+        if not isinstance(user, str) or not user.strip() or not user.isprintable() or len(user) > 200:
+            raise SignInError(f"The sign-in service gave no usable name ({self._settings.user_claim}).")
+
+        def words(name: str) -> list[str]:
+            value = claim(claims, name)
+            return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+        named = self._settings.role_names
+        mine = [named[name] for name in words(self._settings.roles_claim) if name in named]
+        if not mine:
+            self._db.log(user.strip(), "sign in refused", detail="no role")
+            raise SignInError(
+                f"You are signed in as {user.strip()}, but have no role here. "
+                "Ask an administrator for one."
+            )
+        groups = frozenset(g.strip() for g in words(self._settings.groups_claim) if g.strip())
+        return Person(user.strip(), max(mine, key=ROLES.index), groups)
+
+    # --- sessions
+
+    def session(self, cookie: str) -> Person | None:
+        key, now = hash_of(cookie), self._clock()
+        row = self._db.row("SELECT * FROM sessions WHERE hash = ? AND expires_at > ?", key, now)
+        if row is None:
+            return None
+        if now - row["checked_at"] >= CHECK_EVERY and not self._still_good(row, now):
+            self._db.write("DELETE FROM sessions WHERE hash = ?", key)
+            return None
+        row = self._db.row("SELECT * FROM sessions WHERE hash = ?", key)
+        return Person(row["user"], row["role"], frozenset(json.loads(row["groups"]))) if row else None
+
+    def _still_good(self, row: dict, now: float) -> bool:
+        """Asks the provider again, and takes over the person's present role and groups."""
+        # Claimed first, so that of several requests at once only one asks: a refresh token
+        # may work only once.
+        if not self._db.write(
+            "UPDATE sessions SET checked_at = ? WHERE hash = ? AND checked_at = ?",
+            now, row["hash"], row["checked_at"],
+        ):
+            return True
+        if not row["refresh"]:
+            return False
+        try:
+            token = self._settings.box.decrypt(row["refresh"]).decode()
+            response = self._token_request(grant_type="refresh_token", refresh_token=token)
+            if response.status_code >= 500 or response.status_code == 429:
+                return True  # its trouble, not the person's; the session still ends in time
+            given = response.json()
+            if response.status_code != 200 or not isinstance(given, dict):
+                return False
+            person = self._person(given)
+        except httpx.HTTPError:
+            return True
+        except (InvalidToken, ValueError, SignInError):
+            return False
+        if person.user != row["user"]:
+            return False
+        self._db.write(
+            "UPDATE sessions SET role = ?, groups = ?, refresh = coalesce(?, refresh) WHERE hash = ?",
+            person.role, json.dumps(sorted(person.groups)), self._sealed(given.get("refresh_token")), row["hash"],
+        )
+        return True
+
+    def end(self, cookie: str) -> str:
+        """Where the browser should go, to sign out at the provider too."""
+        self._db.write("DELETE FROM sessions WHERE hash = ?", hash_of(cookie))
+        try:
+            leave = self._provider().get("end_session_endpoint")
+        except SignInError:
+            leave = None
+        if not leave or not oidc.is_safe(str(leave)):
+            return "/"
+        query = {"client_id": self._settings.client_id, "post_logout_redirect_uri": f"{self._settings.public_url}/"}
+        return f"{leave}?{urlencode(query)}"
+
+    # --- API tokens
+
+    def new_token(self, owner: Person, name: str, role: str, agents: list[str] | None,
+                  days: int = TOKEN_DAYS) -> tuple[str, dict]:
+        """The token, shown only this once. It can do no more than its owner."""
+        if owner.token:
+            raise ValueError("A token cannot make tokens; sign in with a browser")
+        if not isinstance(name, str) or not name.strip().isprintable() or not 0 < len(name.strip()) <= 100:
+            raise ValueError("The token needs a name of up to 100 characters")
+        if role not in ROLES or not owner.at_least(role):
+            raise ValueError(f"role must be one that you have: {', '.join(r for r in ROLES if owner.at_least(r))}")
+        if type(days) is not int or not 1 <= days <= MAX_TOKEN_DAYS:
+            raise ValueError(f"days must be a whole number from 1 to {MAX_TOKEN_DAYS}")
+        if agents is not None and (not isinstance(agents, list) or not agents
+                                   or not all(isinstance(a, str) and self._db.agent(a) for a in agents)):
+            raise ValueError("agents must list agents that exist, or be left out for all")
+        now = self._clock()
+        count = self._db.row("SELECT count(*) AS n FROM tokens WHERE owner = ? AND expires_at > ?", owner.user, now)
+        if count["n"] >= MAX_TOKENS:
+            raise ValueError(f"You have {MAX_TOKENS} tokens already; revoke some first")
+        token, token_id = TOKEN_PREFIX + secrets.token_urlsafe(32), secrets.token_hex(6)
+        self._db.write(
+            "INSERT INTO tokens VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)", token_id, name.strip(), hash_of(token),
+            owner.user, role, json.dumps(sorted(owner.groups)),
+            None if agents is None else json.dumps(sorted(set(agents))), now, now + days * 86400,
+        )
+        return token, self.tokens(token_id=token_id)[0]
+
+    def tokens(self, owner: str | None = None, token_id: str | None = None) -> list[dict]:
+        rows = self._db.rows(
+            "SELECT id, name, owner, role, agents, created_at, expires_at, used_at FROM tokens "
+            "WHERE owner = coalesce(?, owner) AND id = coalesce(?, id) ORDER BY created_at", owner, token_id,
+        )
+        return [row | {"agents": json.loads(row["agents"]) if row["agents"] else None} for row in rows]
+
+    def token(self, given: str) -> Person | None:
+        if not given.startswith(TOKEN_PREFIX):
+            return None
+        now = self._clock()
+        row = self._db.row("SELECT * FROM tokens WHERE hash = ? AND expires_at > ?", hash_of(given), now)
+        if row is None:
+            return None
+        if not row["used_at"] or now - row["used_at"] > 60:
+            self._db.write("UPDATE tokens SET used_at = ? WHERE id = ?", now, row["id"])
+        agents = frozenset(json.loads(row["agents"])) if row["agents"] else None
+        return Person(row["owner"], row["role"], frozenset(json.loads(row["groups"])), agents, row["name"])

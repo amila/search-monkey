@@ -20,3 +20,7 @@ build/
 dist/
 
 .DS_Store
+
+# The control plane's own settings and keys
+/deploy/secrets/
+/deploy/backups/

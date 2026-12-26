@@ -20,6 +20,7 @@ again if needed, then answers. There are no embeddings and no vector database.
 - [Quick start](#quick-start): from nothing to a running agent, step by step
 - [Agent settings](docs/AGENTS.md): what every line of `agent.yaml` does, and common problems
 - [Who may use what](#who-may-use-what): limit people to certain documents, with tokens or your company sign-in
+- [Many agents in one place](#many-agents-in-one-place): a control plane that runs agents in containers, with Docker or Kubernetes
 - [Methodology](docs/METHODOLOGY.md): how it works
 - [How well it works](#how-well-it-works): results on 164 questions about company filings
 
@@ -163,7 +164,8 @@ claude mcp add --transport http my-agent http://127.0.0.1:8437/mcp
 - **New or changed files** are picked up every five minutes, or at once with **Re-scan folders**.
 - **After editing `agent.yaml`,** stop the agent with Ctrl-C and start it again. Files are not read again.
 - **Sharing it?** Give each person [their own access](#who-may-use-what).
-- **Another agent** is another `search-monkey new`. Agents can run side by side.
+- **Another agent** is another `search-monkey new`. Agents can run side by side. To run many for a team,
+  use the [control plane](#many-agents-in-one-place).
 - **Something wrong?** See [the list of common problems](docs/AGENTS.md#if-something-is-wrong).
 
 ## Commands
@@ -177,6 +179,7 @@ claude mcp add --transport http my-agent http://127.0.0.1:8437/mcp
 | `search-monkey search "query"` | Ranked pages for a keyword search. `--exact` finds the text as written, such as a figure or a section number. `--doc ID`, `--limit N`. |
 | `search-monkey ask "question"` | Answers with page citations. |
 | `search-monkey eval` | Runs and scores the [test questions](#the-financebench-test-set). `--sample N`, `--ids a,b`, `--name`, `--resume DIR`, `--no-mlflow`. |
+| `search-monkey import my-agent --to URL` | Moves an agent to a [control plane](#many-agents-in-one-place), with its documents and history. `--start`, `--provider NAME`, `--server-folder DATASOURCE=NAME`. |
 
 `ingest`, `docs`, `search` and `ask` work on an agent when you add `--agent my-agent`. Otherwise
 they use the [settings in `.env`](#command-line-without-an-agent). A running agent ingests by
@@ -302,6 +305,28 @@ Use one or several. Documents that a role does not allow are left out before the
 wording of a question can bring them back. The same rules apply to the web page, REST and MCP.
 [The guide](docs/AGENTS.md#who-may-use-what) explains each kind, and has
 [steps to try a real sign-in server](docs/AGENTS.md#try-signed-tokens-on-your-own-machine) on your own machine.
+
+### Many agents in one place
+
+`serve` runs one agent, on your own machine or a server. The **control plane** runs many, and is the only way
+to reach them:
+
+- **A web page and an API** to create, start, stop, upgrade and delete agents, upload their documents and see how they are.
+- **One sign-in** through Keycloak, which decides who may ask which agent about which documents. Scripts and
+  AI tools use API tokens.
+- **Each agent is shut in**, in a container of its own, without internet access or your model provider's key.
+- **Documents from elsewhere**: S3 buckets, SMB and NFS shares, and folders of the server, besides uploads.
+- **Daily token limits, alerts to a webhook**, and earlier settings to go back to.
+
+With Docker, this makes its settings and starts it at http://localhost:8400:
+
+```bash
+deploy/setup.sh && docker compose -f deploy/compose.yaml up -d --build
+```
+
+[The control plane's guide](deploy/README.md) goes on from there, with sign-in, a first agent, backups and the API.
+It also runs [on Kubernetes](deploy/kubernetes/README.md), so far without shares, server folders or a backup script.
+An agent that you have already can [move in](deploy/README.md#agents-that-you-have-already).
 
 ### Duplicate files
 
@@ -505,6 +530,7 @@ src/search_monkey/
   agent.py      question loop, citation check, log
   evaluate.py   scoring
   tracking.py   MLflow
+  remote.py     documents that a control plane fetches
   cli.py
   server/       the agent service
     agent_config.py  the YAML file      jobs.py        question queue
@@ -516,7 +542,20 @@ src/search_monkey/
     ingestion.py     watcher, log        ingest_worker.py  reads files in its own process
     checks.py        check questions, schedule, health
     history.py       checks and users' questions, in SQLite
+    heartbeat.py     tells the control plane how the agent is
     static/          the web page
+  control/      the control plane
+    app.py           API and web page     auth.py        sign-in, API tokens
+    agents.py        agents' settings     db.py          SQLite database
+    supervisor.py    keeps agents running alerts.py      webhooks
+    launcher.py      Docker containers    kube_launcher.py  Kubernetes pods
+    gateway.py       agents' way to models and documents
+    proxy.py         people's way to agents
+    stores.py        S3 buckets, shares   import_agent.py   search-monkey import
+    settings.py      its environment      restored.py    after a backup is put back
+    make_token.py    a first API token    static/        the web page
+deploy/         runs the control plane with Docker
+  kubernetes/   the same on Kubernetes
 examples/       a sample agent.yaml, access.yaml and checks.yaml
 docs/           guides, results, and the README's pictures
 eval/           test questions and review aids

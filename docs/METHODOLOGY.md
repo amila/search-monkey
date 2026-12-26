@@ -95,7 +95,7 @@ What follows from this:
 
 - Losing the index costs about a minute for 12,000 pages, and no model calls.
 - A deleted file goes from the index, and its summary and picture readings are dropped too. If a whole document
-  folder is missing, such as an unplugged drive, its documents are kept.
+  folder cannot be read, such as an unplugged drive or a share that does not answer, its documents are kept.
 - A renamed, moved or copied file is read again, but keeps its summary and picture
   readings.
 
@@ -165,6 +165,31 @@ settings; this is how it works.
   is full.
 
 The optional keyword expansion (`SEARCH_MONKEY_KEYWORDS`) is not available to agents.
+
+## Under a control plane
+
+The [control plane](../deploy/README.md) runs the same agent service, in a container or a Kubernetes pod for each
+agent. Searching and answering are the same. What differs is what an agent can reach:
+
+```mermaid
+flowchart LR
+  P[people, scripts, AI tools] -->|sign-in or API token| C[control plane]
+  C -->|question, user and groups| A[agent]
+  A -->|heartbeat, model calls, files| C
+  C -->|adds the key| M[model provider]
+  C --> S[(S3 buckets)]
+  C -->|start, stop| L[launcher]
+  L -->|containers or pods| A
+```
+
+- **People reach agents through it.** It checks who is asking, then tells the agent the user and groups in headers that
+  the agent accepts only with a secret of its own. The agent's roles decide which documents the question may use, as above.
+- **Agents reach nothing else.** Model calls go to the control plane, which adds the provider's key, counts the
+  tokens and stops at the daily limit. Files in S3 buckets come through it too, and are deleted once indexed.
+- **It watches them.** Each agent reports its health, load and ingestion every 10 seconds. One that crashes is
+  started again, up to five times, with longer waits between.
+- **The launcher is separate**, because the right to start containers is worth the most. It alone
+  has the Docker socket, or the Kubernetes account that may make pods, and it is not reachable over the network.
 
 ## Evaluation
 

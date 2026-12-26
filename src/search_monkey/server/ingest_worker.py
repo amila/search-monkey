@@ -14,6 +14,7 @@ from .. import store
 from ..extract import extract
 from ..ingest import ingest, read_pictures
 from ..llm import build_vision_llm
+from ..remote import forget_fetched
 
 
 def main() -> None:
@@ -31,6 +32,7 @@ def main() -> None:
 
     threading.Thread(target=listen, daemon=True).start()
 
+    forget_fetched(settings)  # of a run that was cut short
     try:
         conn = store.connect(settings.index_path)
         try:
@@ -45,6 +47,7 @@ def main() -> None:
         emit({"event": "finished"} | done)
     except (FileNotFoundError, store.IndexBusy, store.IndexUnusable) as exc:
         emit({"event": "stopped", "error": str(exc)})
+    forget_fetched(settings)
     events_out.flush()
     os._exit(0)  # the listening thread is still waiting for input
 

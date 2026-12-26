@@ -1,0 +1,58 @@
+# Where the cluster keeps the versions of search-monkey. Only this machine and the control plane can reach it.
+apiVersion: v1
+kind: Namespace
+metadata: {name: registry}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: registry, namespace: registry}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 10Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: registry, namespace: registry}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: registry}}
+  template:
+    metadata: {labels: {app: registry}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: registry
+          image: registry:3
+          env:
+            - {name: REGISTRY_STORAGE_DELETE_ENABLED, value: "true"}
+            - {name: OTEL_TRACES_EXPORTER, value: none}
+          # The machine fetches images from localhost:5000, which needs no certificate.
+          ports: [{containerPort: 5000, hostPort: 5000, hostIP: 127.0.0.1}]
+          readinessProbe: {httpGet: {path: /v2/, port: 5000}}
+          resources: {requests: {memory: 32Mi, cpu: 10m}, limits: {memory: 256Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: data, mountPath: /var/lib/registry}]
+      volumes: [{name: data, persistentVolumeClaim: {claimName: registry}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: registry, namespace: registry}
+spec:
+  selector: {app: registry}
+  ports: [{port: 5000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: registry, namespace: registry}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: search-monkey}}
+          podSelector: {matchLabels: {app: control}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: search-monkey-build}}
+      ports: [{port: 5000}]

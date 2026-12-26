@@ -34,6 +34,7 @@
   <div id="agent" hidden>
     <header>
       <a class="brand" href="#"><img class="mark" src="/static/monkey.png" alt=""><span id="name"></span></a>
+      <a id="all-agents" href="/" hidden>All agents</a>
       <p id="state" aria-live="polite"></p>
       <a id="ask" class="button primary" href="#test" data-view="test"><svg class="icon" aria-hidden="true"><use href="#i-ask"/></svg><span>Ask a question</span></a>
       <nav id="nav" aria-label="Views">
@@ -140,7 +141,7 @@
         </details>
         <section id="keep" class="panel" aria-labelledby="keep-title" hidden>
           <div class="head"><h2 id="keep-title">To keep this change</h2><div class="actions"><button id="copy-lines" type="button">Copy</button></div></div>
-          <p>Put these lines in the agent's file, in place of the ones there, and restart the agent. Under llm, leave the other lines as they are.</p>
+          <p id="keep-how">Put these lines in the agent's file, in place of the ones there, and restart the agent. Under llm, leave the other lines as they are.</p>
           <pre id="agent-lines" class="kept"></pre>
         </section>
         <div class="columns">
