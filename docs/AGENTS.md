@@ -5,6 +5,9 @@ with an `agent.yaml` in it, and `search-monkey serve` runs it as a REST and MCP 
 This guide covers setting one up and what each setting changes. For how ingestion and
 answering work inside, see [METHODOLOGY.md](METHODOLOGY.md).
 
+It is about agents that you run yourself. In a [control plane](../deploy/README.md), you change the settings on
+its web page instead, and it writes `agent.yaml` and `access.yaml` for you.
+
 ## Quick start
 
 The [README](../README.md#quick-start) goes through this step by step. In short:
@@ -93,7 +96,7 @@ datasources:
 | `name` | the folder's name | The first part of each document's path in answers, logs and the catalogue: `contracts/2024/lease.pdf`. Names must differ within an agent. Renaming one renames its documents, which keep their summaries. |
 
 Removing a folder from the list removes its documents from the index. A listed folder that
-cannot be found, such as an unplugged drive, keeps its documents, and the web page says so.
+cannot be read, such as an unplugged drive or a share that does not answer, keeps its documents, and the web page says so.
 
 ### `agent_workspace`: where the agent keeps everything
 
@@ -513,7 +516,11 @@ server:
   tls: {cert: cert.pem, key: key.pem}
 ```
 
-**Run several agents.** Give each its own folder, `agent_workspace` and, if set, `port`.
+**Run several agents.** Give each its own folder, `agent_workspace` and, if set, `port`. To run many in one
+place, isolated from each other and with one sign-in, use the [control plane](../deploy/README.md).
+
+**Move it to a control plane.** `search-monkey import` brings its settings, documents, check questions and history.
+See [Agents that you have already](../deploy/README.md#agents-that-you-have-already).
 
 **Try it without the service.** `ask`, `search` and `docs` also take `--agent my-agent`.
 

@@ -13,6 +13,9 @@ Written for one small server with k3s. Everything here is run from your own comp
 
 ## Start it
 
+You need `kubectl`, and a cluster that enforces network policies, as k3s does. The files expect a single server, since it fetches the
+image from its own `localhost:5000`. `KUBECONFIG` names the file that `kubectl` uses to reach your cluster:
+
 ```bash
 export KUBECONFIG=~/.kube/basement.yaml
 ```
@@ -23,7 +26,13 @@ kubectl apply -f deploy/kubernetes/registry.yaml -f deploy/kubernetes/storage.ya
 deploy/kubernetes/build.sh
 ```
 
-Then the settings and secrets, once. The files are those that `deploy/setup.sh` makes:
+Then the settings and secrets, once. `deploy/setup.sh` makes the files. For sign-in, first follow
+[Sign-in with Cloud-IAM](../README.md#sign-in-with-cloud-iam) up to step 7, but put the issuer in the second command below, not in `deploy/.env`.
+To try it without sign-in, leave out `OIDC_ISSUER`.
+
+```bash
+deploy/setup.sh
+```
 
 ```bash
 kubectl -n search-monkey create secret generic control --from-file=master_key=deploy/secrets/master_key --from-file=oidc_client_secret=deploy/secrets/oidc_client_secret
@@ -35,6 +44,8 @@ kubectl -n search-monkey create configmap control --from-literal=PUBLIC_URL=http
 kubectl apply -f deploy/kubernetes/control.yaml
 ```
 
+**Keep a copy of `deploy/secrets/master_key` somewhere safe.** Without it, stored provider keys are lost.
+
 ## Open it
 
 ```bash
@@ -42,6 +53,18 @@ kubectl -n search-monkey port-forward svc/control 8400:8000
 ```
 
 It is at http://localhost:8400 for as long as that runs. The port must be that of `PUBLIC_URL`.
+
+To use it before sign-in is set up, make a token for one day:
+
+```bash
+kubectl -n search-monkey exec deploy/control -c control -- python -m search_monkey.control.make_token first --role admin
+```
+
+### Give it a model
+
+The provider `ollama` that is there at first points to the machine that runs Docker, and leads nowhere here. An administrator changes its address under
+**Model providers**, to an Ollama that the server can reach, such as `http://192.168.1.60:11434`, or adds a hosted
+model. For an Ollama in the same cluster, it is like `http://ollama.ollama.svc.cluster.local:11434`.
 
 ### At the server's own address
 

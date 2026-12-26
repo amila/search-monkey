@@ -3,6 +3,9 @@
 The control plane creates agents, runs each in a locked-down container of its own, and is the only way
 to reach them. It has a web page, and everything on it can also be done through the API.
 
+This guide uses Docker on one machine. [On Kubernetes](kubernetes/README.md), starting it and upgrading it are different, and
+shares, server folders and the backup scripts do not work yet. The rest applies there too.
+
 ## Start it
 
 You need Docker 28 or later with Compose. On a Mac, `colima start --cpu 4 --memory 4` gives you one.
@@ -59,6 +62,18 @@ For Claude Code, make a token under **API tokens**, and run the command that is 
 The viewer role is enough for asking.
 
 Settings that you change apply when the agent is restarted; the page says so. Access applies at once.
+
+## Models
+
+**Model providers** lists where models are. There is one to begin with, `ollama`, at the `OLLAMA_URL` in `deploy/.env`: the Ollama
+of the machine that runs the containers. Administrators add others there: Gemini, OpenAI, Anthropic,
+another Ollama, or any server that speaks OpenAI's language, each with its address and key.
+
+- Keys are stored encrypted and never shown again. Agents do not get them: the control plane adds the key to their calls.
+- `OLLAMA_URL` counts only at the very first start. After that, change the address on the page.
+- **Used by** counts the agents that use a provider. Click the number to see which, with their models, whether
+  these write answers or read pictures, and the agents' states.
+- A provider that agents answer with cannot be deleted.
 
 ## Documents that are kept elsewhere
 
@@ -201,7 +216,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `PUT /api/agents/{id}/documents/{datasource}/{name}` | Upload a PDF; the file is the body. `?replace=true` puts it in place of an earlier one |
 | `DELETE /api/agents/{id}/documents/{datasource}/{name}` | Delete an uploaded document |
 | `DELETE /api/agents/{id}` | Delete it with its documents and history, once stopped. Cannot be undone |
-| `GET /api/providers`, `PUT` and `DELETE /api/providers/{name}` | Where models are, and their keys |
+| `GET /api/providers`, `PUT` and `DELETE /api/providers/{name}` | Where models are, which agents use them (`used_by`), and their keys, which are never shown |
 | `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
 | `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown |
 | `GET /api/webhooks`, `PUT` and `DELETE /api/webhooks/{name}`, `POST .../test` | Where alerts go; `PUT` needs a `url` |
@@ -252,6 +267,6 @@ provider, and containers share the machine's kernel. Whoever can use Docker on t
 | "No place for attached folders is set" | Set `SERVER_FOLDERS` in `deploy/.env`, and run `up -d` again |
 | "The share cannot be mounted" | The reason follows it. Test the store under **Document stores** |
 | "The storage refused: ..." | Compare key, region and bucket. Garage calls a wrong secret "access denied" |
-| "Cannot reach ollama" | Ollama must run on this machine. On Linux it must also listen on Docker's bridge: set `OLLAMA_HOST` |
+| "Cannot reach ollama" | Ollama must run at the address under **Model providers**, at first this machine. On Linux it must also listen on Docker's bridge: set `OLLAMA_HOST` |
 | "OIDC_ISSUER is not exactly the address" | Copy `issuer` again, with or without its last `/` |
 | "have no role here" | Give the user one of the three realm roles |
