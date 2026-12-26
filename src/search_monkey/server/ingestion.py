@@ -10,7 +10,7 @@ from collections import Counter, deque
 from datetime import datetime, timedelta, timezone
 
 from .. import store
-from ..ingest import find_unsupported, format_unsupported, has_changes, summarise
+from ..ingest import find_sources, find_unsupported, format_unsupported, has_changes, summarise
 from ..llm import LLM
 from .agent_config import AgentConfig
 
@@ -158,7 +158,9 @@ class Ingestion:
         conn = store.connect(settings.index_path)
         try:
             try:
-                changed = rescan or has_changes(conn, settings)
+                found = find_sources(settings)
+                self._set(missing=found[1])
+                changed = rescan or has_changes(conn, settings, found)
             except FileNotFoundError as exc:
                 return self._fail(str(exc))
             unsupported = find_unsupported(settings)

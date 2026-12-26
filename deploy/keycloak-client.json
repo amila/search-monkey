@@ -1,0 +1,38 @@
+{
+  "clientId": "search-monkey",
+  "name": "Search monkeys",
+  "protocol": "openid-connect",
+  "publicClient": false,
+  "clientAuthenticatorType": "client-secret",
+  "standardFlowEnabled": true,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": false,
+  "fullScopeAllowed": true,
+  "redirectUris": ["http://localhost:8400/auth/callback"],
+  "webOrigins": [],
+  "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "post.logout.redirect.uris": "http://localhost:8400/"
+  },
+  "protocolMappers": [
+    {
+      "name": "roles",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-usermodel-realm-role-mapper",
+      "config": {
+        "claim.name": "roles", "multivalued": "true", "jsonType.label": "String",
+        "id.token.claim": "true", "access.token.claim": "false", "userinfo.token.claim": "false"
+      }
+    },
+    {
+      "name": "groups",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-group-membership-mapper",
+      "config": {
+        "claim.name": "groups", "full.path": "true",
+        "id.token.claim": "true", "access.token.claim": "false", "userinfo.token.claim": "false"
+      }
+    }
+  ]
+}

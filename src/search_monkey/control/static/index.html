@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Search monkeys</title>
+  <link rel="icon" href="/static/monkey.png">
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/control.css">
+</head>
+<body>
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-agents" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol>
+    <symbol id="i-models" viewBox="0 0 24 24"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v10H3z"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M12 15.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM10.7 12.3L20 3M16.5 6.5l3 3"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 4L20 15M20 20v-5h-5"/></symbol>
+    <symbol id="i-kill" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-ask" viewBox="0 0 24 24"><path d="M4 5h16v11h-8l-4 4v-4H4zM12 7.5v6M9 10.5h6"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></symbol>
+    <symbol id="i-delete" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M6 17V10a6 6 0 0 1 12 0v7l2 2H4zM10 21h4"/></symbol>
+    <symbol id="i-newer" viewBox="0 0 24 24"><path d="M12 20V8M6 13l6-6 6 6M5 4h14"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h11M16 8l4 4-4 4"/></symbol>
+  </svg>
+
+  <div id="signed-out" class="sign-in panel" hidden>
+    <img class="mark" src="/static/monkey.png" alt="">
+    <h1>Search monkeys</h1>
+    <a class="button primary" href="/auth/sign-in">Sign in</a>
+  </div>
+
+  <div id="plane" hidden>
+    <header>
+      <a class="brand" href="#"><img class="mark" src="/static/monkey.png" alt=""><span>Search monkeys</span></a>
+      <a id="new-link" class="button primary" href="#new" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New agent</span></a>
+      <nav id="nav" aria-label="Views">
+        <a href="#" data-view="agents"><svg class="icon" aria-hidden="true"><use href="#i-agents"/></svg><span>Agents</span></a>
+        <a href="#models" data-view="models" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span>Model providers</span></a>
+        <a href="#folders" data-view="folders" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Document stores</span></a>
+        <a href="#tokens" data-view="tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>API tokens</span></a>
+        <a href="#alerts" data-view="alerts" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>Alerts</span></a>
+        <a href="#audit" data-view="audit" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg><span>Audit log</span></a>
+      </nav>
+      <div id="who"><p id="user"></p><p id="role" class="note"></p>
+        <button id="sign-out" type="button"><svg class="icon" aria-hidden="true"><use href="#i-out"/></svg><span>Sign out</span></button></div>
+    </header>
+
+    <div id="content">
+      <p id="problem" class="alert" role="alert" hidden></p>
+
+      <main id="agents" hidden>
+        <div class="head"><h1 tabindex="-1">Agents</h1><p id="summary" class="note"></p><div id="all-actions" class="actions"></div></div>
+        <div id="cards"></div>
+        <p id="no-agents" class="empty" hidden></p>
+      </main>
+
+      <main id="agent-view" hidden>
+        <p><a href="#">All agents</a></p>
+        <div class="head"><h1 id="agent-name" tabindex="-1"></h1><p id="agent-state"></p><div id="agent-actions" class="actions"></div></div>
+        <p id="agent-description" class="note"></p>
+        <div id="agent-notes"></div>
+        <nav id="agent-tabs" class="tabs" aria-label="Parts of this agent"></nav>
+
+        <div id="tab-overview">
+          <section class="panel" aria-labelledby="status-title" data-role="operator">
+            <div class="head"><h2 id="status-title">Status</h2></div>
+            <dl id="agent-facts" class="strip"></dl>
+          </section>
+          <section class="panel" aria-labelledby="usage-title" data-role="operator">
+            <div class="head"><h2 id="usage-title">Tokens used</h2><p id="usage-limit" class="note"></p></div>
+            <table id="usage"></table>
+            <p id="no-usage" class="empty" hidden>None yet. Its model has not been asked anything.</p>
+          </section>
+          <section class="panel" aria-labelledby="connect-title">
+            <div class="head"><h2 id="connect-title">Ask it from other programs</h2><div class="actions"><a class="button" href="#tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>Make an API token</span></a></div></div>
+            <dl id="connect" class="facts"></dl>
+            <p class="note">Each request needs an API token, in place of YOUR_TOKEN.</p>
+          </section>
+        </div>
+
+        <div id="tab-documents"><div id="sources"></div></div>
+
+        <form id="tab-access" class="panel">
+          <div class="head"><h2>Who may ask</h2><div class="actions"><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group</span></button><button class="primary">Save access</button></div></div>
+          <p class="note">Members of a group see this agent, and get answers only from the datasources ticked for it. Operators and administrators can use every agent. A change applies at once.</p>
+          <p id="access-problem" class="bad" role="alert"></p>
+          <p id="access-saved" class="good" role="status"></p>
+          <ol id="groups"></ol>
+          <p id="no-groups" class="empty">No group may use this agent yet, so only operators and administrators see it.</p>
+        </form>
+
+        <div id="tab-settings">
+          <section class="panel" aria-labelledby="settings-title">
+            <div class="head"><h2 id="settings-title">Settings</h2><p id="settings-version" class="note"></p><div class="actions"><a id="edit-link" class="button primary"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span></a></div></div>
+            <dl id="settings" class="facts"></dl>
+          </section>
+          <section class="panel" aria-labelledby="versions-title">
+            <div class="head"><h2 id="versions-title">Changes</h2></div>
+            <p class="note">Bringing back a version makes a new one with its settings. Who may ask stays as it is now.</p>
+            <p id="versions-problem" class="bad" role="alert"></p>
+            <table id="versions"></table>
+          </section>
+        </div>
+
+        <section id="tab-logs" class="panel" aria-labelledby="logs-title">
+          <div class="head"><h2 id="logs-title">Output of its container</h2><div class="actions"><button id="refresh-logs" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh</span></button></div></div>
+          <p id="logs-problem" class="bad" role="alert"></p>
+          <pre id="logs" class="kept" tabindex="0" aria-label="The last 300 lines"></pre>
+        </section>
+      </main>
+
+      <main id="form-view" hidden>
+        <form id="agent-form">
+          <div class="head"><h1 id="form-title" tabindex="-1"></h1><div class="actions"><button id="save" class="primary"></button><button id="save-restart" type="button">Save and restart</button><a id="cancel" class="button">Cancel</a></div></div>
+          <p id="form-problem" class="alert bad" role="alert" hidden></p>
+          <label id="start-now" class="tick"><input id="f-start" type="checkbox" checked> Start it right away</label>
+          <div class="columns">
+            <section class="panel form"><div class="head"><h2>About</h2></div>
+              <label>Name<input id="f-name" maxlength="100" required autocomplete="off"></label>
+              <label>What its documents cover<textarea id="f-description" rows="2" maxlength="20000"></textarea></label>
+              <p class="note">Other AI tools read this to decide when to ask this agent.</p>
+              <label>How it should answer<textarea id="f-meta_prompt" rows="5" maxlength="20000" placeholder="Answer briefly and in plain language."></textarea></label>
+            </section>
+            <section class="panel form"><div class="head"><h2>Model</h2></div>
+              <label>Provider<select id="f-provider"></select></label>
+              <label>Model<input id="f-model" autocomplete="off" spellcheck="false"></label>
+              <label>Context, in tokens<input id="f-context_tokens" type="number" min="1" placeholder="Usual for the provider"></label>
+              <label>Most requests in a minute<input id="f-requests_per_minute" type="number" min="1" placeholder="No limit"></label>
+              <label class="tick"><input id="f-think" type="checkbox"> Let the model think before it answers. Slower</label>
+              <label>Model that reads scans and charts<input id="f-vision_model" autocomplete="off" spellcheck="false" placeholder="None"></label>
+            </section>
+            <section class="panel"><div class="head"><h2>Datasources</h2><div class="actions"><button id="add-source" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add</span></button></div></div>
+              <p class="note">Access is given for each datasource. To keep some documents to some people, put them in one of their own.</p>
+              <ol id="f-sources"></ol>
+              <p id="f-no-stores" class="note" hidden></p>
+              <p class="note">Removing a datasource leaves its uploaded files on the server. Delete them first if they should go.</p>
+            </section>
+            <section class="panel form"><div class="head"><h2>Work and limits</h2></div>
+              <fieldset><legend>Other programs may ask by</legend>
+                <label class="tick"><input id="f-rest" type="checkbox"> REST</label>
+                <label class="tick"><input id="f-mcp" type="checkbox"> MCP, for AI tools such as Claude Code</label></fieldset>
+              <label class="tick"><input id="f-summaries" type="checkbox"> Have the model describe each document</label>
+              <div class="pairs">
+                <label>Questions at a time<input id="f-concurrent_questions" type="number" min="1" placeholder="Usual"></label>
+                <label>Questions that may wait<input id="f-queue_size" type="number" min="0" required></label>
+                <label>Look for new files, in minutes<input id="f-watch_minutes" type="number" min="0" step="any" required></label>
+                <label>Memory, in MB<input id="f-memory_mb" type="number" min="512" max="16384" required></label>
+                <label>Tokens in a day<input id="f-daily_tokens" type="number" min="1" placeholder="No limit"></label>
+                <label>CPUs<input id="f-cpus" type="number" min="0.25" max="16" step="0.25" required></label>
+              </div>
+              <p class="note">Once the tokens of a day are used up, the agent cannot ask its model until 00:00 UTC. A new limit applies at once.</p>
+            </section>
+          </div>
+        </form>
+      </main>
+
+      <main id="models" hidden>
+        <h1 tabindex="-1">Model providers</h1>
+        <form id="provider-form" class="panel" data-role="admin">
+          <div class="head"><h2>Add or change a provider</h2><div class="actions"><button class="primary">Save provider</button></div></div>
+          <p class="note">Keys are stored encrypted and never shown again. Agents never get them: they ask their model through this control plane, which adds the key.</p>
+          <p id="provider-problem" class="bad" role="alert"></p>
+          <div class="pairs">
+            <label>Name<input id="provider-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="gemini"></label>
+            <label>Kind<select id="provider-kind"><option>ollama</option><option>gemini</option><option>openai</option><option>anthropic</option></select></label>
+            <label>Address<input id="provider-url" type="url" autocomplete="off" placeholder="The provider's usual one"></label>
+            <label>Key<input id="provider-key" type="password" autocomplete="off" placeholder="Leave empty to keep the present one"></label>
+          </div>
+        </form>
+        <section class="panel" aria-label="All providers"><table id="providers"></table></section>
+      </main>
+
+      <main id="folders" hidden>
+        <h1 tabindex="-1">Document stores</h1>
+        <p class="note">Places that agents can read documents from, besides uploads. Administrators add them here, and operators then choose one as a datasource of an agent. Agents read them and cannot change them.</p>
+        <section class="panel" aria-label="All document stores"><table id="store-list"></table>
+          <p id="no-stores" class="empty" hidden>None yet. Documents can always be uploaded to an agent instead.</p>
+          <p id="store-problem" class="bad" role="alert"></p>
+          <p id="store-done" class="good" role="status"></p></section>
+        <form id="store-form" class="panel" data-role="admin">
+          <div class="head"><h2>Add or change a store</h2><div class="actions"><button class="primary">Save and test</button></div></div>
+          <p id="store-form-problem" class="bad" role="alert"></p>
+          <div class="pairs">
+            <label>Kind<select id="store-kind">
+              <option value="folder">Folder on this server</option><option value="s3">S3 bucket</option>
+              <option value="smb">SMB share (Samba, Windows)</option><option value="nfs">NFS share</option></select></label>
+            <label>Name<input id="store-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="contracts"></label>
+          </div>
+          <div id="store-fields" class="pairs"></div>
+          <datalist id="folder-choices"></datalist>
+          <p id="store-note" class="note"></p>
+        </form>
+      </main>
+
+      <main id="tokens" hidden>
+        <h1 tabindex="-1">API tokens</h1>
+        <section id="token-made" class="panel" hidden aria-labelledby="made-title">
+          <div class="head"><h2 id="made-title">Your new token</h2><div class="actions"><button id="copy-token" type="button" class="primary">Copy</button><button id="hide-token" type="button">Done</button></div></div>
+          <p>Copy it now. It is not shown again.</p>
+          <pre id="token" class="kept"></pre>
+        </section>
+        <form id="token-form" class="panel">
+          <div class="head"><h2>New token</h2><div class="actions"><button class="primary">Create token</button></div></div>
+          <p class="note">For scripts and AI tools. It acts for you, with the role chosen here and the groups you are in today, until it expires or is revoked.</p>
+          <p id="token-problem" class="bad" role="alert"></p>
+          <div class="pairs">
+            <label>Name<input id="token-name" required maxlength="100" autocomplete="off" placeholder="Claude Code on my laptop"></label>
+            <label>Role<select id="token-role"></select></label>
+            <label>Days until it expires<input id="token-days" type="number" min="1" max="365" value="90" required></label>
+          </div>
+          <fieldset><legend>Agents</legend><label class="tick"><input id="token-all" type="checkbox" checked> All that I may use, also later ones</label><div id="token-agents" hidden></div></fieldset>
+        </form>
+        <section class="panel" aria-label="Tokens"><table id="token-list"></table><p id="no-tokens" class="empty" hidden>No tokens yet.</p></section>
+      </main>
+
+      <main id="alerts" hidden>
+        <h1 tabindex="-1">Alerts</h1>
+        <form id="webhook-form" class="panel">
+          <div class="head"><h2>Add or change a webhook</h2><div class="actions"><button class="primary">Save webhook</button></div></div>
+          <p class="note">It is told when an agent fails, does not respond or drops in health, and when it is well again. Slack, Mattermost and Discord addresses work as they are. The message has the agent's name and what happened, and nothing from documents or questions.</p>
+          <p id="webhook-problem" class="bad" role="alert"></p>
+          <p id="webhook-done" class="good" role="status"></p>
+          <div class="pairs">
+            <label>Name<input id="webhook-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="team-chat"></label>
+            <label>Address<input id="webhook-url" type="url" required maxlength="2000" autocomplete="off" spellcheck="false" placeholder="https://"></label>
+          </div>
+        </form>
+        <section class="panel" aria-label="Webhooks"><table id="webhooks"></table>
+          <p id="no-webhooks" class="empty" hidden>No webhooks yet, so nobody is told.</p></section>
+      </main>
+
+      <main id="audit" hidden>
+        <h1 tabindex="-1">Audit log</h1>
+        <section class="panel" aria-label="Entries"><table id="entries"></table></section>
+        <div class="pager"><button id="older" type="button">Older</button></div>
+      </main>
+    </div>
+  </div>
+
+  <dialog id="confirm" aria-labelledby="confirm-title"><h2 id="confirm-title"></h2><p id="confirm-text"></p>
+    <div class="actions"><button id="confirm-yes" type="button" class="primary"></button><button id="confirm-no" type="button">Cancel</button></div></dialog>
+  <datalist id="known-groups"></datalist>
+  <script src="/static/control.js"></script>
+</body>
+</html>

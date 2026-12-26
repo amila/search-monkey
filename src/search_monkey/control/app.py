@@ -1,0 +1,789 @@
+"""The control plane's API and pages, and the two servers that make it up.
+
+One faces people and scripts. The other faces agents, on their private networks, and is in
+gateway.py. Every route here names the role it needs; there is no route without one but the few
+for signing in.
+"""
+
+import asyncio
+import contextlib
+import json
+import signal
+import sqlite3
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+import uvicorn
+from starlette.applications import Starlette
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect, Request
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from starlette.routing import Route
+
+from ..config import PROVIDERS
+from ..extract import READERS
+from ..server.app import PAGE_HEADERS
+from . import agents, proxy
+from .alerts import Alerts
+from .auth import Auth, Person, SignInError
+from .db import Database
+from .gateway import KINDS, TooLarge, create_gateway, read_body, today
+from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
+from .settings import ROLES, ControlSettings, SetupError, is_agent_id, load_settings
+from .stores import StoreError, Stores, share_of
+from .supervisor import Supervisor
+
+PORT = 8000
+MAX_BODY = 256 * 1024
+MAX_DOCUMENT = 200 * 1024 * 1024
+MAX_STATE = 1024 * 1024 * 1024
+STATIC = Path(__file__).parent / "static"
+AGENT_STATIC = Path(__file__).parents[1] / "server" / "static"
+# The page of every agent is our own copy. What an agent sends is only ever shown as data.
+PAGES = {
+    "/": STATIC / "index.html",
+    "/static/control.js": STATIC / "control.js",
+    "/static/control.css": STATIC / "control.css",
+    "/agents/{id}/": AGENT_STATIC / "index.html",
+    "/static/app.js": AGENT_STATIC / "app.js",
+    "/static/style.css": AGENT_STATIC / "style.css",
+    "/static/monkey.png": AGENT_STATIC / "monkey.png",
+}
+API_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+
+
+class Problem(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass(frozen=True)
+class Call:
+    """One API request, by someone who may make it."""
+
+    person: Person
+    params: dict
+    query: dict
+    data: dict
+    request: Request
+
+
+def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Auth,
+               supervisor: Supervisor, http: httpx.AsyncClient, agent_address=proxy.agent_address,
+               alerts: Alerts | None = None) -> Starlette:
+    host = urlsplit(settings.public_url).netloc
+    files = agents.Folders(settings.data_dir)
+    alerts = alerts or Alerts(settings, db)
+    stores = Stores(settings.box, db, http)
+
+    # --- who is asking
+
+    def _identify(request: Request) -> Person | None:
+        """By the token if there is one, and otherwise by the cookie."""
+        if "authorization" in request.headers:
+            kind, _, given = request.headers["authorization"].partition(" ")
+            return auth.token(given.strip()) if kind.lower() == "bearer" else None
+        cookie = request.cookies.get(auth.cookie)
+        return auth.session(cookie) if cookie else None
+
+    def _same_site(request: Request) -> bool:
+        """Whether a change comes from our own pages, if a browser's cookie is all that vouches for it."""
+        return "authorization" in request.headers or request.headers.get("origin", "").lower() == settings.public_url
+
+    async def _person(request: Request, role: str) -> Person:
+        if request.headers.get("host", "").lower() != host:
+            raise Problem(403, f"The control plane only answers at {settings.public_url}.")
+        person = await run_in_threadpool(_identify, request)
+        if person is None:
+            raise Problem(401, "Sign in, or send an API token as 'Authorization: Bearer <token>'.")
+        if request.method not in ("GET", "HEAD") and not _same_site(request):
+            raise Problem(403, "Requests from other web sites are not allowed.")
+        if not person.at_least(role):
+            await run_in_threadpool(
+                db.log, person.name, "refused", request.path_params.get("id"),
+                f"{request.method} {request.url.path} needs the role {role}",
+            )
+            raise Problem(403, f"This needs the role {role}. Yours is {person.role}.")
+        return person
+
+    def route(path: str, method: str, role: str, work) -> Route:
+        """work gets the request and who makes it, once they are known to have the role."""
+        assert role in ROLES
+
+        async def endpoint(request: Request) -> Response:
+            try:
+                return await work(request, await _person(request, role))
+            except Problem as exc:
+                extra = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else {}
+                return JSONResponse({"error": str(exc)}, exc.status, API_HEADERS | extra)
+            except TooLarge as exc:
+                return JSONResponse({"error": str(exc)}, 413, API_HEADERS)
+            except json.JSONDecodeError:
+                return JSONResponse({"error": "Send a JSON object."}, 400, API_HEADERS)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, 400, API_HEADERS)
+            except LaunchError as exc:
+                return JSONResponse({"error": str(exc)}, 503, API_HEADERS)
+
+        return Route(path, endpoint, methods=[method])
+
+    def api(path: str, method: str, role: str, handler, status: int = 200) -> Route:
+        async def work(request: Request, person: Person) -> Response:
+            data = {}
+            if method in ("POST", "PUT") and (body := await read_body(request, MAX_BODY)):
+                data = json.loads(body)
+                if not isinstance(data, dict):
+                    raise ValueError("Send a JSON object.")
+            call = Call(person, request.path_params, dict(request.query_params), data, request)
+            return JSONResponse(await run_in_threadpool(handler, call), status, API_HEADERS)
+
+        return route(path, method, role, work)
+
+    # --- agents
+
+    def _find(call_or_person, agent_id: str) -> tuple[dict, dict]:
+        """The agent and its newest definition. One that may not be seen is as good as not there."""
+        person = call_or_person.person if isinstance(call_or_person, Call) else call_or_person
+        agent = db.agent(agent_id) if is_agent_id(agent_id) else None
+        if agent:
+            definition = db.definition(agent_id, agent["version"])
+            if person.may_see(agent_id, definition):
+                return agent, definition
+        raise Problem(404, "There is no such agent, or you may not use it.")
+
+    def _restart_needed(agent: dict, definition: dict) -> bool:
+        if agent["wanted"] != "running" or agent["launched_version"] in (None, agent["version"]):
+            return False
+        runs = db.definition(agent["id"], agent["launched_version"])
+        return any(runs[name] != value for name, value in definition.items() if name not in agents.LIVE)
+
+    def _shown(person: Person, agent: dict, definition: dict) -> dict:
+        status = supervisor.status(agent)
+        about = {
+            "id": agent["id"], "name": definition["name"], "description": definition["description"],
+            "state": status["state"],
+        }
+        if not person.at_least("operator"):
+            return about
+        return about | status | {
+            "version": agent["version"],
+            "running_version": agent["launched_version"] if agent["wanted"] == "running" else None,
+            "restart_needed": _restart_needed(agent, definition),
+            "tokens_today": db.tokens_on(agent["id"], today()),
+            "definition": definition,
+            "created_at": agent["created_at"], "created_by": agent["created_by"],
+        }
+
+    def list_agents(call: Call) -> dict:
+        shown = []
+        for agent in db.agents():
+            definition = db.definition(agent["id"], agent["version"])
+            if call.person.may_see(agent["id"], definition):
+                shown.append(_shown(call.person, agent, definition))
+        return {"agents": shown} | (
+            {"problem": supervisor.problem, "newest_built": supervisor.newest_built()}
+            if call.person.at_least("operator") else {}
+        )
+
+    def one_agent(call: Call) -> dict:
+        return _shown(call.person, *_find(call, call.params["id"]))
+
+    def _providers() -> dict[str, dict]:
+        return {row["name"]: row for row in db.rows("SELECT * FROM providers")}
+
+    def _folders() -> dict[str, str]:
+        return {row["name"]: row["path"] for row in db.rows("SELECT * FROM folders ORDER BY name")}
+
+    def create(call: Call) -> dict:
+        if call.person.agents is not None:
+            raise Problem(403, "This token is only for some agents, so it cannot create others.")
+        definition = agents.check(call.data, _providers(), [*_folders(), *stores.names()])
+        agent_id = agents.new_id(definition["name"])
+        db.add_agent(agent_id, definition, call.person.name)
+        db.log(call.person.name, "create agent", agent_id, definition["name"])
+        return _shown(call.person, db.agent(agent_id), definition)
+
+    def _save(call: Call, agent: dict, expected, definition: dict, action: str) -> dict:
+        definition = agents.check(definition, _providers(), [*_folders(), *stores.names()])
+        if type(expected) is not int:
+            raise ValueError("Send the version that you are changing.")
+        if db.change_agent(agent["id"], expected, definition, call.person.name) is None:
+            raise Problem(409, "Someone changed this agent since you opened it. Open it again.")
+        db.log(call.person.name, action, agent["id"], f"version {expected + 1}")
+        return definition
+
+    def edit(call: Call) -> dict:
+        agent, definition = _find(call, call.params["id"])
+        data = dict(call.data)
+        expected, before = data.pop("version", None), definition
+        definition = _save(call, agent, expected, definition | data, "edit agent")
+        if definition["access"] != before["access"]:
+            _apply_access(agent, definition)
+        return _shown(call.person, db.agent(agent["id"]), definition)
+
+    def change_access(call: Call) -> dict:
+        agent, definition = _find(call, call.params["id"])
+        if set(call.data) != {"version", "access"}:
+            raise ValueError("Send version and access.")
+        definition = _save(call, agent, call.data["version"], definition | {"access": call.data["access"]},
+                           "change access")
+        _apply_access(agent, definition)
+        return _shown(call.person, db.agent(agent["id"]), definition)
+
+    def _apply_access(agent: dict, definition: dict) -> None:
+        """At once, but only for the datasources that the running agent knows."""
+        if agent["launched_version"] is None:
+            return
+        known = db.definition(agent["id"], agent["launched_version"])["datasources"]
+        rules = {
+            group: kept for group, allowed in definition["access"].items()
+            if (kept := [source for source in allowed if source in known])
+        }
+        supervisor.change_access(agent["id"], {"datasources": known, "access": rules})
+
+    def versions(call: Call) -> dict:
+        agent, _ = _find(call, call.params["id"])
+        return {"versions": db.versions(agent["id"])}
+
+    def bring_back(call: Call) -> dict:
+        """The settings of an earlier version, as a new one. Who has access stays as it is now: a group
+        that was taken off must not come back by the way."""
+        agent, now = _find(call, call.params["id"])
+        wanted = call.params["version"]
+        if set(call.data) != {"version"}:
+            raise ValueError("Send the version that you are changing.")
+        found = db.row("SELECT version FROM versions WHERE agent = ? AND version = ?", agent["id"],
+                       int(wanted) if wanted.isascii() and wanted.isdigit() and len(wanted) < 10 else 0)
+        if found is None:
+            raise Problem(404, "There is no such version.")
+        before = db.definition(agent["id"], found["version"])
+        access = {
+            group: kept for group, allowed in now["access"].items()
+            if (kept := [source for source in allowed if source in before["datasources"]])
+        }
+        definition = _save(call, agent, call.data["version"], before | {"access": access},
+                           f"bring back version {found['version']}")
+        if access != now["access"]:
+            _apply_access(agent, definition)
+        return _shown(call.person, db.agent(agent["id"]), definition)
+
+    def usage(call: Call) -> dict:
+        agent, definition = _find(call, call.params["id"])
+        return {"daily_tokens": definition["daily_tokens"], "today": today(), "days": db.rows(
+            "SELECT day, input, output, calls FROM usage WHERE agent = ? ORDER BY day DESC LIMIT 31", agent["id"])}
+
+    def upgrade_all(call: Call) -> dict:
+        chosen = [a["id"] for a in db.agents() if supervisor.status(a)["newer"]]
+        for agent_id in chosen:
+            supervisor.upgrade(agent_id)
+        db.log(call.person.name, "upgrade all agents", detail=", ".join(chosen))
+        return {"upgrading": chosen}
+
+    def order(name: str):
+        def handler(call: Call) -> dict:
+            agent, definition = _find(call, call.params["id"])
+            db.log(call.person.name, f"{name} agent", agent["id"])
+            getattr(supervisor, name)(agent["id"])
+            return _shown(call.person, db.agent(agent["id"]), definition)
+
+        return handler
+
+    def logs(call: Call) -> dict:
+        agent, _ = _find(call, call.params["id"])
+        lines = call.query.get("lines", "200")
+        if not (lines.isascii() and lines.isdigit() and len(lines) < 6):
+            raise ValueError("lines must be a number.")
+        return {"logs": supervisor.logs(agent["id"], int(lines))}
+
+    def delete(call: Call) -> dict:
+        agent, _ = _find(call, call.params["id"])
+        if supervisor.status(agent)["state"] != "stopped":
+            raise Problem(409, "Stop the agent first.")
+        supervisor.delete(agent["id"])
+        db.log(call.person.name, "delete agent", agent["id"])
+        return {"deleted": agent["id"]}
+
+    # --- documents
+
+    def _uploads(definition: dict, source: str) -> str:
+        """The datasource, if documents are uploaded to it."""
+        if source not in definition["datasources"]:
+            raise Problem(404, "The agent has no such datasource.")
+        if source in definition["folders"]:
+            raise Problem(409, "This datasource is not one for uploads. Change its files where they are kept.")
+        return source
+
+    def list_documents(call: Call) -> dict:
+        agent, definition = _find(call, call.params["id"])
+        attached = definition["folders"]
+        return {"datasources": [
+            {"name": source, "folder": attached.get(source),
+             "documents": [] if source in attached else files.documents(agent["id"], source)}
+            for source in definition["datasources"]
+        ]}
+
+    async def _look_again(agent_id: str, person: Person) -> None:
+        agent = await run_in_threadpool(db.agent, agent_id)
+        if agent and agent["wanted"] == "running" and agent["secret"]:
+            secret = settings.box.decrypt(agent["secret"]).decode()
+            await proxy.rescan(http, agent_id, secret, person, agent_address)
+
+    async def upload(request: Request, person: Person) -> Response:
+        """The file itself is the body, so that it goes to the disk piece by piece."""
+        agent, definition = await run_in_threadpool(_find, person, request.path_params["id"])
+        agent_id, source = agent["id"], _uploads(definition, request.path_params["source"])
+        name = agents.document_name(request.path_params["name"])
+        replace = request.query_params.get("replace") == "true"
+
+        def keep(place: Path, start: bytes) -> None:
+            if b"%PDF-" not in start:
+                raise ValueError("This is not a PDF, whatever its name says.")
+            try:
+                files.keep(place, agent_id, source, name, replace)
+            except FileExistsError:
+                raise Problem(409, f"There is a document called {name} already.") from None
+
+        size = await _receive(request, agent_id, MAX_DOCUMENT, keep)
+        await run_in_threadpool(db.log, person.name, "upload document", agent_id, f"{source}/{name}, {size} bytes")
+        return JSONResponse({"name": name, "size": size}, 201, API_HEADERS,
+                            background=BackgroundTask(_look_again, agent_id, person))
+
+    async def give_state(request: Request, person: Person) -> Response:
+        """For the import of an agent that ran elsewhere; see import_agent.py."""
+        agent, _ = await run_in_threadpool(_find, person, request.path_params["id"])
+        name = request.path_params["name"]
+        if name not in agents.STATE_FILES:
+            raise Problem(404, "Agents have no such file.")
+        size = await _receive(request, agent["id"], MAX_STATE,
+                              lambda place, start: supervisor.give_state(agent["id"], name, place))
+        await run_in_threadpool(db.log, person.name, "import file", agent["id"], f"{name}, {size} bytes")
+        return JSONResponse({"name": name, "size": size}, 201, API_HEADERS)
+
+    async def _receive(request: Request, agent_id: str, most: int, keep) -> int:
+        """Puts the body in a file, and lets keep take that away. The size."""
+        place = await run_in_threadpool(files.incoming, agent_id)
+        size, look_at, start = 0, 0, b""
+        try:
+            with place.open("xb") as file:
+                async for chunk in request.stream():
+                    if size >= look_at:
+                        look_at = size + 16 * 1024**2
+                        if not await run_in_threadpool(files.has_room):
+                            raise Problem(507, "The server's disk is nearly full.")
+                    size += len(chunk)
+                    if size > most:
+                        raise TooLarge(f"The file is larger than {most // 1024**2} MB.")
+                    if len(start) < 1024:
+                        start += chunk[:1024]
+                    await run_in_threadpool(file.write, chunk)
+            await run_in_threadpool(keep, place, start)
+        except ClientDisconnect:
+            raise Problem(400, "The upload was cut short.") from None
+        finally:
+            place.unlink(missing_ok=True)
+        if await run_in_threadpool(db.agent, agent_id) is None:  # deleted meanwhile
+            await run_in_threadpool(files.delete, agent_id)
+            raise Problem(404, "The agent was deleted.")
+        return size
+
+    async def remove_document(request: Request, person: Person) -> Response:
+        agent, definition = await run_in_threadpool(_find, person, request.path_params["id"])
+        source, name = _uploads(definition, request.path_params["source"]), request.path_params["name"]
+        if not await run_in_threadpool(files.remove_document, agent["id"], source, name):
+            raise Problem(404, "There is no such document.")
+        await run_in_threadpool(db.log, person.name, "delete document", agent["id"], f"{source}/{name}")
+        return JSONResponse({"deleted": name}, headers=API_HEADERS,
+                            background=BackgroundTask(_look_again, agent["id"], person))
+
+    # --- folders of the server, which administrators make available
+
+    def _using(what) -> list[str]:
+        return [a["id"] for a in db.agents() if what(db.definition(a["id"], a["version"]))]
+
+    def list_folders(call: Call) -> dict:
+        return {"folders": [{"name": name, "path": path} for name, path in _folders().items()]}
+
+    def browse_folders(call: Call) -> dict:
+        return {"folders": driver.folders(call.query.get("path", ""))}
+
+    def set_folder(call: Call) -> dict:
+        name, path = call.params["name"], call.data.get("path")
+        if not is_agent_id(name):
+            raise ValueError("Use small letters, digits and dashes in the folder's name.")
+        if set(call.data) != {"path"} or not isinstance(path, str) or not 0 < len(path.strip()) <= 1000:
+            raise ValueError("Send path, as text.")
+        if name in stores.names():
+            raise Problem(409, "There is a bucket or share of this name.")
+        path = path.strip()
+        try:
+            driver.folders(path)  # the launcher's to decide, and it looks again at every start
+        except LaunchError as exc:
+            raise ValueError(str(exc)) from None
+        db.write("INSERT INTO folders VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET path = excluded.path", name, path)
+        db.log(call.person.name, "set server folder", detail=f"{name}: {path}")
+        return {"name": name, "path": path}
+
+    def delete_folder(call: Call) -> dict:
+        name = call.params["name"]
+        if users := _using(lambda definition: name in definition["folders"].values()):
+            raise Problem(409, f"These agents use it: {', '.join(users)}")
+        if not db.write("DELETE FROM folders WHERE name = ?", name):
+            raise Problem(404, "There is no such server folder.")
+        db.log(call.person.name, "delete server folder", detail=name)
+        return {"deleted": name}
+
+    # --- buckets and shares elsewhere
+
+    def list_stores(call: Call) -> dict:
+        shown = ("name", "kind", "where") if not call.person.at_least("admin") else None
+        return {"stores": [{name: one[name] for name in shown or one} for one in stores.all()]}
+
+    def set_store(call: Call) -> dict:
+        name = call.params["name"]
+        if not is_agent_id(name):
+            raise ValueError("Use small letters, digits and dashes in the name.")
+        if name in _folders():
+            raise Problem(409, "There is a server folder of this name.")
+        saved = stores.set(name, call.data)
+        db.log(call.person.name, "set document store", detail=f"{name}: {saved['kind']}, {saved['where']}")
+        return saved
+
+    def _store(name: str) -> dict:
+        if (found := stores.get(name)) is None:
+            raise Problem(404, "There is no such bucket or share.")
+        return found
+
+    def delete_store(call: Call) -> dict:
+        name = call.params["name"]
+        _store(name)
+        if users := _using(lambda definition: name in definition["folders"].values()):
+            raise Problem(409, f"These agents use it: {', '.join(users)}")
+        db.write("DELETE FROM stores WHERE name = ?", name)
+        db.log(call.person.name, "delete document store", detail=name)
+        return {"deleted": name}
+
+    async def try_store(request: Request, person: Person) -> Response:
+        """Reads the list of its files, as an agent would."""
+        found = await run_in_threadpool(_store, request.path_params["name"])
+        try:
+            if found["kind"] == "s3":
+                listed = await stores.bucket(found["name"]).list()
+                count = sum(Path(file["name"]).suffix.lower() in READERS for file in listed)
+                return JSONResponse({"said": f"It can be read. PDFs in it: {count}"}, headers=API_HEADERS)
+            count = await run_in_threadpool(driver.try_share, share_of(found))
+            return JSONResponse({"said": f"It can be read. Files and folders at its top: {count}"},
+                                headers=API_HEADERS)
+        except (StoreError, LaunchError) as exc:
+            raise Problem(502, str(exc)) from None
+
+    # --- providers
+
+    def list_providers(call: Call) -> dict:
+        return {"providers": [
+            {"name": p["name"], "kind": p["kind"], "base_url": p["base_url"], "has_key": bool(p["key"]),
+             "usual_model": PROVIDERS[p["kind"]][0]}
+            for p in _providers().values()
+        ]}
+
+    def set_provider(call: Call) -> dict:
+        name, data = call.params["name"], call.data
+        if not is_agent_id(name):
+            raise ValueError("Use small letters, digits and dashes in the provider's name.")
+        if set(data) - {"kind", "base_url", "key"} or not all(isinstance(v, str) for v in data.values()):
+            raise ValueError("Send kind and, if needed, base_url and key, as text.")
+        before = _providers().get(name)
+        kind = data.get("kind") or (before["kind"] if before else "")
+        base_url = data.get("base_url", before["base_url"] if before else "").strip().rstrip("/")
+        if kind not in KINDS:
+            raise ValueError(f"kind must be one of: {', '.join(KINDS)}")
+        if before and before["kind"] != kind:
+            raise ValueError("The kind of a provider cannot change; add another provider.")
+        parts = urlsplit(base_url)
+        if base_url and (parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment):
+            raise ValueError("base_url must be an http or https address")
+        if kind == "ollama" and not base_url:
+            raise ValueError("An ollama provider needs a base_url")
+        key = data.get("key", "").strip()
+        if not key.isascii() or not key.isprintable():
+            raise ValueError("The key has characters that a key cannot have")
+        if "key" in data:
+            sealed = settings.box.encrypt(key.encode()) if key else None
+        else:
+            sealed = before["key"] if before else None
+        if before and before["key"] and "key" not in data and base_url != before["base_url"]:
+            raise ValueError("Send the key again with a new base_url, so that it only goes where you mean it to.")
+        db.write(
+            "INSERT INTO providers VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
+            "kind = excluded.kind, base_url = excluded.base_url, key = excluded.key", name, kind, base_url, sealed,
+        )
+        db.log(call.person.name, "set provider", detail=f"{name}{', with a key' if key else ''}")
+        return next(p for p in list_providers(call)["providers"] if p["name"] == name)
+
+    def delete_provider(call: Call) -> dict:
+        name = call.params["name"]
+        if users := _using(lambda definition: definition["provider"] == name):
+            raise Problem(409, f"These agents use it: {', '.join(users)}")
+        if not db.write("DELETE FROM providers WHERE name = ?", name):
+            raise Problem(404, "There is no such provider.")
+        db.log(call.person.name, "delete provider", detail=name)
+        return {"deleted": name}
+
+    # --- webhooks for alerts
+
+    def list_webhooks(call: Call) -> dict:
+        return {"webhooks": alerts.webhooks()}
+
+    def set_webhook(call: Call) -> dict:
+        name, url = call.params["name"], call.data.get("url")
+        if not is_agent_id(name):
+            raise ValueError("Use small letters, digits and dashes in the webhook's name.")
+        if set(call.data) != {"url"} or not isinstance(url, str) or not 0 < len(url.strip()) <= 2000:
+            raise ValueError("Send url, as text.")
+        url = url.strip()
+        parts = urlsplit(url)
+        plain = url.isascii() and url.isprintable() and " " not in url
+        if parts.scheme not in ("http", "https") or not parts.hostname or not plain:
+            raise ValueError("url must be an http or https address")
+        db.write(
+            "INSERT INTO webhooks (name, url, host) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
+            "url = excluded.url, host = excluded.host, problem = '', sent_at = NULL",
+            name, settings.box.encrypt(url.encode()), parts.hostname,
+        )
+        db.log(call.person.name, "set webhook", detail=f"{name}, at {parts.hostname}")
+        return next(hook for hook in alerts.webhooks() if hook["name"] == name)
+
+    def _webhook(call: Call) -> str:
+        if not db.row("SELECT 1 AS found FROM webhooks WHERE name = ?", call.params["name"]):
+            raise Problem(404, "There is no such webhook.")
+        return call.params["name"]
+
+    def delete_webhook(call: Call) -> dict:
+        name = _webhook(call)
+        db.write("DELETE FROM webhooks WHERE name = ?", name)
+        db.log(call.person.name, "delete webhook", detail=name)
+        return {"deleted": name}
+
+    def try_webhook(call: Call) -> dict:
+        name, text = _webhook(call), "This is a test of the alerts of your search monkeys."
+        problem = alerts.send(name, {"event": "test", "message": text, "text": text, "content": text})
+        if problem:
+            raise Problem(502, f"{problem}.")
+        return {"sent": name}
+
+    # --- people, tokens and the log
+
+    def me(call: Call) -> dict:
+        p = call.person
+        return {"user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None}
+
+    def list_tokens(call: Call) -> dict:
+        return {"tokens": auth.tokens(None if call.person.at_least("admin") else call.person.user)}
+
+    def new_token(call: Call) -> dict:
+        data = call.data
+        if set(data) - {"name", "role", "agents", "days"}:
+            raise ValueError("Send name, role and, if needed, agents and days.")
+        for agent_id in data.get("agents") or ():
+            _find(call, agent_id)
+        token, about = auth.new_token(
+            call.person, data.get("name"), data.get("role"), data.get("agents"),
+            **({"days": data["days"]} if "days" in data else {}),
+        )
+        db.log(call.person.name, "create token", detail=f"{about['name']}, {about['role']}")
+        return about | {"token": token}
+
+    def revoke_token(call: Call) -> dict:
+        found = auth.tokens(token_id=call.params["token"])
+        if not found or not (call.person.at_least("admin") or found[0]["owner"] == call.person.user):
+            raise Problem(404, "There is no such token.")
+        db.write("DELETE FROM tokens WHERE id = ?", found[0]["id"])
+        db.log(call.person.name, "revoke token", detail=f"{found[0]['name']} of {found[0]['owner']}")
+        return {"revoked": found[0]["id"]}
+
+    def audit(call: Call) -> dict:
+        before = call.query.get("before", "")
+        last = int(before) if before.isascii() and before.isdigit() and len(before) < 18 else 2**62
+        return {"entries": db.rows("SELECT * FROM audit WHERE id < ? ORDER BY id DESC LIMIT 200", last)}
+
+    # --- asking agents
+
+    async def to_agent(request: Request) -> Response:
+        try:
+            person = await _person(request, "viewer")
+            agent, _ = await run_in_threadpool(_find, person, request.path_params["id"])
+            if agent["wanted"] != "running" or not agent["secret"]:
+                raise Problem(503, "The agent is not running.")
+        except Problem as exc:
+            extra = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else {}
+            return JSONResponse({"error": str(exc)}, exc.status, API_HEADERS | extra)
+        path = request.path_params["path"]
+        if request.method not in ("GET", "HEAD") and path != "mcp":
+            await run_in_threadpool(db.log, person.name, f"{request.method} {path}"[:200], agent["id"])
+        return await proxy.forward(
+            request, http, agent["id"], settings.box.decrypt(agent["secret"]).decode(), person, path, agent_address
+        )
+
+    # --- signing in
+
+    def _page(message: str, status: int) -> Response:
+        """Without markup, since the message may hold a name from elsewhere."""
+        return Response(f"{message}\n\nGo back to {settings.public_url}/ to try again.\n", status,
+                        PAGE_HEADERS | {"Cache-Control": "no-store"}, media_type="text/plain")
+
+    async def sign_in(request: Request) -> Response:
+        if request.headers.get("host", "").lower() != host:
+            return RedirectResponse(f"{settings.public_url}/auth/sign-in", 302)
+        try:
+            address, held = await run_in_threadpool(auth.begin)
+        except SignInError as exc:
+            return _page(str(exc), 503)
+        response = RedirectResponse(address, 302, API_HEADERS)
+        response.set_cookie(auth.sign_in_cookie, held, max_age=600, path="/", secure=settings.secure,
+                            httponly=True, samesite="lax")
+        return response
+
+    async def callback(request: Request) -> Response:
+        query = request.query_params
+        try:
+            if request.headers.get("host", "").lower() != host:
+                raise SignInError("The sign-in came back to another address.")
+            if "code" not in query:
+                raise SignInError("The sign-in was not completed.")
+            cookie = await run_in_threadpool(
+                auth.finish, request.cookies.get(auth.sign_in_cookie, ""), query.get("state", ""), query["code"]
+            )
+        except SignInError as exc:
+            response = _page(str(exc), 403)
+        else:
+            response = RedirectResponse("/", 303, API_HEADERS)
+            response.set_cookie(auth.cookie, cookie, max_age=8 * 3600, path="/", secure=settings.secure,
+                                httponly=True, samesite="lax")
+        response.delete_cookie(auth.sign_in_cookie, path="/", secure=settings.secure, httponly=True, samesite="lax")
+        return response
+
+    async def sign_out(request: Request) -> Response:
+        try:
+            person = await _person(request, "viewer")
+        except Problem as exc:
+            return JSONResponse({"error": str(exc)}, exc.status, API_HEADERS)
+        if person.token:
+            return JSONResponse({"error": "A token does not sign out; revoke it."}, 400, API_HEADERS)
+        go = await run_in_threadpool(auth.end, request.cookies.get(auth.cookie, ""))
+        await run_in_threadpool(db.log, person.name, "sign out")
+        response = JSONResponse({"go": go}, headers=API_HEADERS)
+        response.delete_cookie(auth.cookie, path="/", secure=settings.secure, httponly=True, samesite="lax")
+        return response
+
+    async def health(request: Request) -> JSONResponse:
+        return JSONResponse({"status": "ok"})
+
+    def page(path: Path):
+        async def send(request: Request) -> FileResponse:
+            return FileResponse(path, headers=PAGE_HEADERS)
+
+        return send
+
+    agent = "/api/agents/{id}"
+    return Starlette(routes=[
+        *(Route(path, page(file)) for path, file in PAGES.items()),
+        Route("/health", health),
+        Route("/auth/sign-in", sign_in),
+        Route("/auth/callback", callback),
+        Route("/auth/sign-out", sign_out, methods=["POST"]),
+        api("/api/me", "GET", "viewer", me),
+        api("/api/agents", "GET", "viewer", list_agents),
+        api("/api/agents", "POST", "operator", create, 201),
+        api(agent, "GET", "viewer", one_agent),
+        api(agent, "PUT", "operator", edit),
+        api(agent, "DELETE", "admin", delete),
+        api(f"{agent}/access", "PUT", "operator", change_access),
+        api(f"{agent}/versions", "GET", "operator", versions),
+        api(f"{agent}/logs", "GET", "operator", logs),
+        *(api(f"{agent}/{name}", "POST", "operator", order(name), 202)
+          for name in ("start", "stop", "restart", "kill", "upgrade")),
+        api(f"{agent}/versions/{{version}}/restore", "POST", "operator", bring_back),
+        api(f"{agent}/usage", "GET", "operator", usage),
+        route(f"{agent}/state/{{name}}", "PUT", "operator", give_state),
+        api("/api/upgrade", "POST", "admin", upgrade_all, 202),
+        api("/api/webhooks", "GET", "admin", list_webhooks),
+        api("/api/webhooks/{name}", "PUT", "admin", set_webhook),
+        api("/api/webhooks/{name}", "DELETE", "admin", delete_webhook),
+        api("/api/webhooks/{name}/test", "POST", "admin", try_webhook),
+        api(f"{agent}/documents", "GET", "operator", list_documents),
+        route(f"{agent}/documents/{{source}}/{{name:path}}", "PUT", "operator", upload),
+        route(f"{agent}/documents/{{source}}/{{name:path}}", "DELETE", "operator", remove_document),
+        api("/api/folders", "GET", "operator", list_folders),
+        api("/api/folders/browse", "GET", "admin", browse_folders),
+        api("/api/folders/{name}", "PUT", "admin", set_folder),
+        api("/api/folders/{name}", "DELETE", "admin", delete_folder),
+        api("/api/stores", "GET", "operator", list_stores),
+        api("/api/stores/{name}", "PUT", "admin", set_store),
+        api("/api/stores/{name}", "DELETE", "admin", delete_store),
+        route("/api/stores/{name}/test", "POST", "admin", try_store),
+        api("/api/providers", "GET", "operator", list_providers),
+        api("/api/providers/{name}", "PUT", "admin", set_provider),
+        api("/api/providers/{name}", "DELETE", "admin", delete_provider),
+        api("/api/tokens", "GET", "viewer", list_tokens),
+        api("/api/tokens", "POST", "viewer", new_token, 201),
+        api("/api/tokens/{token}", "DELETE", "viewer", revoke_token),
+        api("/api/audit", "GET", "admin", audit),
+        Route("/agents/{id}/{path:path}", to_agent, methods=["GET", "POST", "PUT", "DELETE"]),
+    ])
+
+
+def add_ollama(settings: ControlSettings, db: Database) -> None:
+    """There from the first start, as it needs no key."""
+    if not db.row("SELECT 1 AS found FROM providers"):
+        db.write("INSERT INTO providers (name, kind, base_url) VALUES ('ollama', 'ollama', ?)", settings.ollama_url)
+
+
+async def serve(settings: ControlSettings) -> None:
+    db = Database(settings.db_path)
+    add_ollama(settings, db)
+    agents.Folders(settings.data_dir).clear_incoming()
+    driver = LauncherClient(settings.launcher_socket)
+    alerts = Alerts(settings, db)
+    supervisor = Supervisor(settings, db, driver, alerts=alerts)
+    auth = Auth(settings, db)
+    limits = httpx.Limits(max_connections=500, max_keepalive_connections=50)
+    async with httpx.AsyncClient(limits=limits, trust_env=False) as http:
+        options = {"log_level": "warning", "access_log": False, "server_header": False, "proxy_headers": False,
+                   "host": "0.0.0.0", "timeout_graceful_shutdown": 5}
+        public = uvicorn.Server(uvicorn.Config(
+            create_app(settings, db, driver, auth, supervisor, http, alerts=alerts), port=PORT, **options))
+        internal = uvicorn.Server(uvicorn.Config(
+            create_gateway(settings, db, supervisor, http), port=INTERNAL_PORT, **options))
+        for server in (public, internal):  # one handler for the two of them, instead of each its own
+            server.capture_signals = contextlib.nullcontext
+
+        def leave() -> None:
+            public.should_exit = internal.should_exit = True
+
+        for name in (signal.SIGTERM, signal.SIGINT):
+            asyncio.get_running_loop().add_signal_handler(name, leave)
+        alerts.begin()
+        supervisor.begin()
+        print(f"The control plane is running at {settings.public_url}", file=sys.stderr, flush=True)
+        try:
+            await asyncio.gather(public.serve(), internal.serve())
+        finally:
+            supervisor.end()
+            db.close()
+
+
+def main() -> int:
+    try:
+        asyncio.run(serve(load_settings()))
+    except (SetupError, sqlite3.Error, RuntimeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

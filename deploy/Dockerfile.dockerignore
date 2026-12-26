@@ -1,0 +1,9 @@
+# Only what the image needs, so that no key, document or index can end up in it.
+*
+!requirements.txt
+!pyproject.toml
+!README.md
+!LICENSE
+!src
+**/__pycache__
+**/*.egg-info

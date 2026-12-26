@@ -73,8 +73,11 @@ class OllamaLLM:
 
     URL = "http://127.0.0.1:11434"
 
-    def __init__(self, model: str, url: str, num_ctx: int, think: bool = False):
+    def __init__(self, model: str, url: str, num_ctx: int, think: bool = False, secret: str = ""):
         self.model = model
+        self._headers = {"Content-Type": "application/json"}
+        if secret:  # for a control plane's gateway; Ollama itself needs none
+            self._headers["Authorization"] = f"Bearer {secret}"
         self._url = (url or self.URL).rstrip("/") + "/api/chat"
         self._num_ctx = num_ctx
         self._think = think
@@ -99,7 +102,7 @@ class OllamaLLM:
         if schema:
             body["format"] = schema
         request = urllib.request.Request(
-            self._url, json.dumps(body).encode(), {"Content-Type": "application/json"}
+            self._url, json.dumps(body).encode(), self._headers
         )
         try:
             with urllib.request.urlopen(request, timeout=900) as response:
@@ -223,7 +226,11 @@ class GeminiLLM(_HostedLLM):
     """Google's Gemini API. Document text is sent to Google."""
 
     NAME = "Gemini"
-    URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+    URL = "https://generativelanguage.googleapis.com"
+
+    def __init__(self, model: str, api_key: str, url: str = "", **options):
+        super().__init__(model, api_key, **options)
+        self._url = f"{(url or self.URL).rstrip('/')}/v1beta/models/{model}:generateContent"
 
     def chat(
         self, messages: list[dict], tools: list[dict] | None = None, schema: dict | None = None
@@ -238,8 +245,7 @@ class GeminiLLM(_HostedLLM):
             body["generationConfig"]["responseMimeType"] = "application/json"
             body["generationConfig"]["responseJsonSchema"] = schema
         # The key goes in a header, never in the URL, so it does not end up in logs.
-        url = self.URL.format(model=self.model)
-        data = self._post(url, {"x-goog-api-key": self._key}, body)
+        data = self._post(self._url, {"x-goog-api-key": self._key}, body)
         try:
             candidate = data["candidates"][0]
             content = candidate.get("content") or {}
@@ -399,10 +405,13 @@ class AnthropicLLM(_HostedLLM):
     # on a fallback model if asked to.
     FALLBACK_MODELS = ("claude-fable-5", "claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5-6")
 
-    def __init__(self, model: str, api_key: str, url: str = "", **options):
+    def __init__(
+        self, model: str, api_key: str, url: str = "", direct: bool | None = None, **options
+    ):
+        """direct: whether the URL leads to Anthropic itself, by default only without one."""
         super().__init__(model, api_key, **options)
         self._url = (url or self.URL).rstrip("/") + "/v1/messages"
-        self._direct = not url
+        self._direct = not url if direct is None else direct
 
     def chat(
         self, messages: list[dict], tools: list[dict] | None = None, schema: dict | None = None
@@ -464,15 +473,36 @@ def build_vision_llm(settings: Settings) -> LLM:
     same_server = settings.provider == "ollama"
     # The same model with another context size would be loaded again for every switch.
     same_model = same_server and settings.vision_model == settings.model
+    url = settings.llm_url if same_server else ""
+    if settings.gateway:
+        url = f"{settings.gateway}/vision"
     return OllamaLLM(
-        settings.vision_model,
-        settings.llm_url if same_server else "",
-        settings.num_ctx if same_model else VISION_NUM_CTX,
+        settings.vision_model, url, settings.num_ctx if same_model else VISION_NUM_CTX,
+        secret=settings.gateway_secret,
     )
+
+
+def _through_gateway(settings: Settings) -> LLM:
+    """The provider's own API, at the control plane, which adds the key and passes it on."""
+    url, secret = f"{settings.gateway}/main", settings.gateway_secret
+    if not settings.model:
+        raise LLMError(f"Name a model for the {settings.provider} provider")
+    if settings.provider == "ollama":
+        return OllamaLLM(settings.model, url, settings.num_ctx, settings.think, secret)
+    if settings.provider == "gemini":
+        return GeminiLLM(settings.model, secret, url, rpm=settings.gemini_rpm)
+    rpm = settings.requests_per_minute
+    if settings.provider == "openai":
+        return OpenAILLM(settings.model, secret, url, rpm=rpm)
+    if settings.provider == "anthropic":
+        return AnthropicLLM(settings.model, secret, url, direct=not settings.llm_url, rpm=rpm)
+    raise LLMError(f"Unknown provider: {settings.provider}")
 
 
 def build_llm(settings: Settings) -> LLM:
     provider = settings.provider
+    if settings.gateway:
+        return _through_gateway(settings)
     if provider == "ollama":
         return OllamaLLM(settings.model, settings.llm_url, settings.num_ctx, settings.think)
     if provider == "gemini":

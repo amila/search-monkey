@@ -19,6 +19,7 @@ dependencies = [
 dev = ["pytest>=8"]
 track = ["mlflow>=3"]
 serve = ["mcp>=2.4,<3", "pyjwt[crypto]>=2.15,<3", "pyyaml>=6", "starlette>=0.48", "uvicorn>=0.31"]
+control = ["search-monkey[serve]", "docker>=7.2,<8", "httpx>=0.28,<1"]
 
 [project.scripts]
 search-monkey = "search_monkey.cli:main"
@@ -27,7 +28,7 @@ search-monkey = "search_monkey.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-search_monkey = ["server/static/*"]
+search_monkey = ["server/static/*", "control/static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

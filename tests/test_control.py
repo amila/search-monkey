@@ -1,0 +1,535 @@
+"""The control plane's API: who may do what, and what passes to and from agents."""
+
+import json
+
+import httpx
+import pytest
+from control_fakes import URL, Plane
+from starlette.applications import Starlette
+from starlette.responses import HTMLResponse, JSONResponse, Response
+from starlette.routing import Route
+from starlette.testclient import TestClient
+
+from search_monkey.control import agents
+from search_monkey.control import app as control
+from search_monkey.control.gateway import create_gateway, tidy
+from search_monkey.control.launcher import LaunchError, folder_in
+from search_monkey.control.launcher import create_app as create_launcher
+from search_monkey.control.settings import ROLES, SetupError, load_settings
+from search_monkey.server.access import Access, Audit, Identity
+from search_monkey.server.agent_config import load_agent
+
+
+@pytest.fixture
+def plane(tmp_path):
+    return Plane(tmp_path)
+
+
+# --- roles
+
+NEEDS = {  # every route of the API; a new one has to be added here
+    ("GET", "/api/me"): "viewer",
+    ("GET", "/api/agents"): "viewer",
+    ("POST", "/api/agents"): "operator",
+    ("GET", "/api/agents/{id}"): "viewer",
+    ("PUT", "/api/agents/{id}"): "operator",
+    ("DELETE", "/api/agents/{id}"): "admin",
+    ("PUT", "/api/agents/{id}/access"): "operator",
+    ("GET", "/api/agents/{id}/versions"): "operator",
+    ("GET", "/api/agents/{id}/logs"): "operator",
+    ("POST", "/api/agents/{id}/start"): "operator",
+    ("POST", "/api/agents/{id}/stop"): "operator",
+    ("POST", "/api/agents/{id}/restart"): "operator",
+    ("POST", "/api/agents/{id}/kill"): "operator",
+    ("GET", "/api/agents/{id}/documents"): "operator",
+    ("PUT", "/api/agents/{id}/documents/{source}/{name:path}"): "operator",
+    ("DELETE", "/api/agents/{id}/documents/{source}/{name:path}"): "operator",
+    ("GET", "/api/folders"): "operator",
+    ("GET", "/api/folders/browse"): "admin",
+    ("PUT", "/api/folders/{name}"): "admin",
+    ("DELETE", "/api/folders/{name}"): "admin",
+    ("POST", "/api/agents/{id}/upgrade"): "operator",
+    ("POST", "/api/agents/{id}/versions/{version}/restore"): "operator",
+    ("GET", "/api/agents/{id}/usage"): "operator",
+    ("PUT", "/api/agents/{id}/state/{name}"): "operator",
+    ("POST", "/api/upgrade"): "admin",
+    ("GET", "/api/webhooks"): "admin",
+    ("PUT", "/api/webhooks/{name}"): "admin",
+    ("DELETE", "/api/webhooks/{name}"): "admin",
+    ("POST", "/api/webhooks/{name}/test"): "admin",
+    ("GET", "/api/stores"): "operator",
+    ("PUT", "/api/stores/{name}"): "admin",
+    ("DELETE", "/api/stores/{name}"): "admin",
+    ("POST", "/api/stores/{name}/test"): "admin",
+    ("GET", "/api/providers"): "operator",
+    ("PUT", "/api/providers/{name}"): "admin",
+    ("DELETE", "/api/providers/{name}"): "admin",
+    ("GET", "/api/tokens"): "viewer",
+    ("POST", "/api/tokens"): "viewer",
+    ("DELETE", "/api/tokens/{token}"): "viewer",
+    ("GET", "/api/audit"): "admin",
+}
+OPEN = {"/", "/agents/{id}/", "/static/control.js", "/static/control.css", "/static/app.js",
+        "/static/style.css", "/static/monkey.png",
+        "/health", "/auth/sign-in", "/auth/callback"}
+
+
+def test_every_route_against_every_role(plane):
+    routes = {
+        (method, route.path) for route in plane.app.routes for method in route.methods - {"HEAD"}
+        if route.path not in OPEN
+    }
+    others = {("POST", "/auth/sign-out")} | {
+        (method, "/agents/{id}/{path:path}") for method in ("GET", "POST", "PUT", "DELETE")}
+    assert routes == set(NEEDS) | others
+    clients = {role: plane.client(role, ["hr"]) for role in ROLES}
+    nobody = plane.client()
+    for (method, path), needed in NEEDS.items():
+        address = path.replace("{id}", "x-1").replace("{name}", "x").replace("{name:path}", "x").replace("{version}", "1").replace("{token}", "x").replace("{source}", "x")
+        assert nobody.request(method, address).status_code == 401, (method, path)
+        for role, client in clients.items():
+            status = client.request(method, address).status_code
+            allowed = ROLES.index(role) >= ROLES.index(needed)
+            assert (status != 403) == allowed, (method, path, role, status)
+    for method, path in others:
+        assert nobody.request(method, path.replace("{id}", "x").replace("{path:path}", "mcp")).status_code == 401
+
+
+def test_viewers_see_only_agents_of_their_groups(plane):
+    hr = plane.create(access={"hr": ["documents"]})
+    plane.create(name="Secret")
+    viewer = plane.client("viewer", ["hr"])
+    assert viewer.get("/api/agents").json() == {
+        "agents": [{"id": hr, "name": "HR", "description": "", "state": "stopped"}]}
+    assert viewer.get(f"/api/agents/{hr}").status_code == 200
+    assert plane.client("viewer", ["sales"]).get(f"/api/agents/{hr}").status_code == 404
+    assert plane.client("viewer").get("/api/agents").json()["agents"] == []
+    assert len(plane.client("operator").get("/api/agents").json()["agents"]) == 2
+
+
+def test_a_token_for_some_agents(plane):
+    one, two = plane.create(), plane.create()
+    client = plane.client("operator", agents=[one])
+    assert [a["id"] for a in client.get("/api/agents").json()["agents"]] == [one]
+    assert client.post(f"/api/agents/{one}/start").status_code == 202
+    assert client.post(f"/api/agents/{two}/start").status_code == 404
+    assert client.post("/api/agents", json={"name": "x"}).status_code == 403
+
+
+def test_a_cookie_only_works_from_our_own_pages(plane):
+    client = plane.session("operator")
+    assert client.get("/api/me").json()["user"] == "operator-1"
+    body = {"name": "HR"}
+    assert client.post("/api/agents", json=body).status_code == 403
+    assert client.post("/api/agents", json=body, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/agents", json=body, headers={"Origin": "null"}).status_code == 403
+    assert client.post("/api/agents", json=body, headers={"Origin": URL}).status_code == 201
+    # A name that someone points at this machine is not our address.
+    assert client.get("/api/me", headers={"Host": "evil.example"}).status_code == 403
+    # A bad token does not fall back on the cookie.
+    assert client.get("/api/me", headers={"Authorization": "Bearer x"}).status_code == 401
+
+
+# --- agents
+
+@pytest.mark.parametrize("change, problem", [
+    ({"name": " "}, "name"),
+    ({"datasources": ["../x"]}, "small letters"),
+    ({"datasources": ["a", "a"]}, "same name"),
+    ({"provider": "none"}, "no provider"),
+    ({"memory_mb": 10**6}, "memory_mb"),
+    ({"cpus": True}, "cpus"),
+    ({"access": {"hr": ["other"]}}, "datasources"),
+    ({"access": {"hr": []}}, "datasources"),
+    ({"queue_size": -1}, "queue_size"),
+    ({"protocols": ["ftp"]}, "protocols"),
+    ({"image": "evil"}, "Unknown"),
+    ({"context_tokens": 5}, "context_tokens"),
+    ({"folders": {"documents": "none"}}, "no server folder"),
+    ({"folders": {"other": "none"}}, "not a datasource"),
+])
+def test_definitions_that_are_refused(plane, change, problem):
+    reply = plane.client("operator").post("/api/agents", json={"name": "HR"} | change)
+    assert reply.status_code == 400 and problem in reply.json()["error"]
+
+
+def test_editing_keeps_versions_and_notices_others(plane):
+    agent_id, client = plane.create(), plane.client("operator")
+    path = f"/api/agents/{agent_id}"
+    assert client.put(path, json={"version": 1, "description": "new"}).json()["version"] == 2
+    assert client.put(path, json={"version": 1, "description": "late"}).status_code == 409
+    assert client.put(path, json={"description": "blind"}).status_code == 400
+    assert client.put(path, json={"version": 2, "cpus": 99}).status_code == 400
+    found = client.get(f"{path}/versions").json()["versions"]
+    assert [v["definition"]["description"] for v in found] == ["new", ""]
+
+
+def access_of(plane, agent_id):
+    folder = plane.settings.data_dir / "agents" / agent_id / "config"
+    config = load_agent(folder)
+    rules = Access(config, Audit(folder.parent / "log"))
+    return lambda groups: rules.principal(Identity("control", "u", frozenset(groups.split(","))))
+
+
+def test_the_agent_gets_the_right_roles(plane):
+    agent_id = plane.create(datasources=["hr", "law"], access={"/HR, all": ["hr"], "managers": ["law"]})
+    plane.run(agent_id)
+    principal = access_of(plane, agent_id)
+    assert principal(agents.group_names(True, ())).manage
+    one = principal(agents.group_names(False, ["/HR, all"]))
+    assert not one.manage and one.datasources == {"hr"}
+    # Groups that are named like the role do not get it.
+    assert not principal(agents.group_names(False, ["managers"])).manage
+    assert principal(agents.group_names(False, ["role:managers", "x,role:managers"])) is None
+
+
+def test_access_changes_without_a_restart(plane):
+    agent_id = plane.create()
+    plane.run(agent_id)
+    client = plane.client("operator")
+    assert access_of(plane, agent_id)("group:hr") is None
+    reply = client.put(f"/api/agents/{agent_id}/access", json={"version": 1, "access": {"hr": ["documents"]}})
+    assert reply.status_code == 200
+    assert access_of(plane, agent_id)("group:hr").datasources == {"documents"}
+    # A datasource that the running agent does not know yet waits for its restart.
+    client.put(f"/api/agents/{agent_id}", json={
+        "version": 2, "datasources": ["documents", "law"], "access": {"hr": ["documents", "law"], "law": ["law"]}})
+    assert access_of(plane, agent_id)("group:hr").datasources == {"documents"}
+    assert access_of(plane, agent_id)("group:law") is None
+    assert [d[0] for d in plane.driver.done] == ["start"]
+
+
+def test_delete(plane):
+    agent_id, admin = plane.create(), plane.client("admin")
+    plane.run(agent_id)
+    folder = plane.settings.data_dir / "agents" / agent_id
+    outside = plane.settings.data_dir / "outside"
+    outside.mkdir()
+    (outside / "keep").write_text("x")
+    (folder / "state" / "trap").symlink_to(outside)
+    assert admin.delete(f"/api/agents/{agent_id}").status_code == 409  # it is running
+    plane.supervisor.stop(agent_id)
+    plane.supervisor.tick(wait=True)
+    plane.supervisor.tick(wait=True)
+    assert admin.delete(f"/api/agents/{agent_id}").status_code == 200
+    assert not folder.exists() and (outside / "keep").exists()
+    assert admin.get(f"/api/agents/{agent_id}").status_code == 404
+    assert "delete agent" in [e["action"] for e in admin.get("/api/audit").json()["entries"]]
+
+
+# --- providers
+
+def test_keys_are_kept_secret(plane):
+    admin = plane.client("admin")
+    reply = admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "AIza-secret"})
+    assert reply.json() == {"name": "gemini", "kind": "gemini", "base_url": "", "has_key": True,
+                            "usual_model": "gemini-3.8-flash"}
+    stored = plane.db.row("SELECT * FROM providers WHERE name = 'gemini'")
+    assert b"AIza" not in stored["key"]
+    assert "AIza" not in json.dumps(admin.get("/api/audit").json())
+    # A key does not follow to another address by itself.
+    moved = admin.put("/api/providers/gemini", json={"base_url": "https://evil.example"})
+    assert moved.status_code == 400
+    agent_id = plane.create(provider="gemini")
+    assert admin.delete("/api/providers/gemini").status_code == 409
+    plane.run(agent_id)
+    config = plane.settings.data_dir / "agents" / agent_id / "config"
+    assert all("AIza" not in file.read_text() for file in config.iterdir())
+
+
+# --- to agents and back
+
+def agent_that_shows(seen):
+    async def everything(request):
+        seen.append((request.url.path, dict(request.headers), await request.body()))
+        return {
+            "/api/html": HTMLResponse("<script>alert(1)</script>"),
+            "/api/cookie": JSONResponse({}, headers={"Set-Cookie": "monkey=x", "Access-Control-Allow-Origin": "*"}),
+            "/api/queued": JSONResponse({}, 202, {"Location": "/api/questions/7"}),
+            "/api/away": JSONResponse({}, 202, {"Location": "https://evil.example"}),
+        }.get(request.url.path, JSONResponse({"ok": True}))
+
+    return Starlette(routes=[Route("/{path:path}", everything, methods=["GET", "POST", "PUT", "DELETE"])])
+
+
+def test_what_an_agent_is_told(tmp_path):
+    seen = []
+    plane = Plane(tmp_path, agent_that_shows(seen))
+    agent_id = plane.create(access={"hr": ["documents"]})
+    viewer = plane.client("viewer", ["hr"])
+    assert viewer.get(f"/agents/{agent_id}/api/agent").status_code == 503  # not started
+    secret = plane.run(agent_id)
+    forged = {"X-Monkey-User": "admin", "X-Monkey-Groups": "role:managers", "Cookie": "a=b", "X-Other": "1"}
+    assert viewer.post(f"/agents/{agent_id}/api/ask?wait=no", json={"question": "?"}, headers=forged).json() == {"ok": True}
+    path, headers, body = seen.pop()
+    assert path == "/api/ask" and json.loads(body) == {"question": "?"}
+    assert headers["authorization"] == f"Bearer {secret}"
+    assert (headers["x-monkey-user"], headers["x-monkey-groups"]) == ("viewer-1", "group:hr")
+    assert "cookie" not in headers and "x-other" not in headers
+    plane.client("operator").get(f"/agents/{agent_id}/mcp")
+    assert seen.pop()[1]["x-monkey-groups"] == "role:managers"
+    # An agent that this person may not see, and parts of it that are not for passing on.
+    assert plane.client("viewer", ["x"]).get(f"/agents/{agent_id}/api/agent").status_code == 404
+    for path in ("health", "static/app.js", "mcp/x", "api", "api/../health", "api/%2e%2e/health", "api//x"):
+        assert viewer.get(f"/agents/{agent_id}/{path}").status_code == 404, path
+    assert not seen
+
+
+def test_an_agent_cannot_act_as_our_page(tmp_path):
+    plane = Plane(tmp_path, agent_that_shows([]))
+    agent_id = plane.create()
+    plane.run(agent_id)
+    client, base = plane.client("operator"), f"/agents/{agent_id}/api"
+    assert client.get(f"{base}/html").status_code == 502
+    reply = client.get(f"{base}/cookie")
+    assert "set-cookie" not in reply.headers and "access-control-allow-origin" not in reply.headers
+    assert reply.headers["x-content-type-options"] == "nosniff"
+    assert client.get(f"{base}/queued").headers["location"] == f"/agents/{agent_id}/api/questions/7"
+    assert "location" not in client.get(f"{base}/away").headers
+
+
+# --- the gateway
+
+def test_the_gateway_adds_the_key_and_allows_only_the_model(tmp_path):
+    asked = []
+
+    def upstream(request):
+        asked.append(request)
+        return httpx.Response(400, json={"error": "bad key AIza-secret"})
+
+    plane = Plane(tmp_path, upstream=upstream)
+    plane.client("admin").put("/api/providers/gemini", json={"kind": "gemini", "key": "AIza-secret"})
+    agent_id = plane.create(provider="gemini", vision_model="see")
+    secret = plane.run(agent_id)
+    gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
+    path = "/llm/main/v1beta/models/m-1:generateContent"
+    assert gateway.post(path).status_code == 401
+    assert gateway.post(path, headers={"x-goog-api-key": "AIza-secret"}).status_code == 401
+    mine = {"x-goog-api-key": secret}
+    reply = gateway.post(path, json={"a": 1}, headers=mine | {"X-Other": "1"})
+    assert reply.status_code == 400 and "AIza" not in reply.text
+    assert str(asked[0].url) == "https://generativelanguage.googleapis.com/v1beta/models/m-1:generateContent"
+    assert asked[0].headers["x-goog-api-key"] == "AIza-secret" and "x-other" not in asked[0].headers
+    for bad in ("main/v1beta/models", "main/v1beta/files", "main/v1beta/models/m:generateContent/x", "other/api/chat",
+                "main/v1beta/models/..%2f..%2fx:generateContent"):
+        assert gateway.post(f"/llm/{bad}", headers=mine).status_code == 403, bad
+    # Pictures go to Ollama, without the key of the other provider.
+    gateway.post("/llm/vision/api/chat", json={}, headers={"Authorization": f"Bearer {secret}"})
+    assert str(asked[1].url) == "http://host.docker.internal:11434/api/chat"
+    assert "AIza" not in str(asked[1].headers) and secret not in str(asked[1].headers)
+    # The secret goes with a restart.
+    plane.supervisor.restart(agent_id)
+    plane.supervisor.tick(wait=True)
+    assert gateway.post(path, headers=mine).status_code == 401
+
+
+def test_heartbeats(plane):
+    agent_id = plane.create()
+    mine = {"Authorization": f"Bearer {plane.run(agent_id)}"}
+    gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
+    assert gateway.post("/heartbeat", json={}).status_code == 401
+    assert gateway.post("/heartbeat", content=b"[]", headers=mine).status_code == 400
+    assert gateway.post("/heartbeat", content=b"x" * 70000, headers=mine).status_code == 400
+    assert gateway.post("/heartbeat", json={"version": "1"}, headers=mine).status_code == 200
+    shown = plane.client("operator").get(f"/api/agents/{agent_id}").json()
+    assert shown["state"] == "running" and shown["report"]["version"] == "1"
+
+
+def test_a_report_is_shown_only_in_its_usual_shape():
+    good = {
+        "version": "1", "health": {"status": "poor", "score": 20, "correct": 1, "total": 5, "checked_at": "t"},
+        "questions": {"running": 1, "waiting": 0},
+        "ingest": {"status": "converting", "current": "a.pdf", "position": 1, "total": 2, "error": None,
+                   "missing": ["x"], "unsupported": "", "files": {"ingested": 1, "duplicate": 0, "failed": 0}},
+    }
+    assert tidy(good) == good | {"ingest": good["ingest"] | {"error": ""}}
+    empty = tidy({})
+    for odd in ([], "x", 7, None, {"a": []}, True):
+        assert tidy({name: odd for name in good if name != "version"}) == empty
+        parts = {name: {key: odd for key in part} for name, part in good.items() if name != "version"}
+        assert json.dumps(tidy(parts)).count("[") <= 1
+
+
+def test_the_page_of_an_agent_is_our_own(tmp_path):
+    seen = []
+    plane = Plane(tmp_path, agent_that_shows(seen))
+    agent_id = plane.create()
+    plane.run(agent_id)
+    client = plane.client()
+    page = client.get(f"/agents/{agent_id}/")
+    assert "/static/app.js" in page.text and "default-src 'none'" in page.headers["content-security-policy"]
+    assert client.get(f"/agents/{agent_id}").headers["location"] == f"{URL}/agents/{agent_id}/"
+    assert client.get("/static/app.js").status_code == 200 and not seen
+
+
+# --- documents
+
+PDF = b"%PDF-1.7 not much of one"
+
+
+def test_documents(tmp_path):
+    seen = []
+    plane = Plane(tmp_path, agent_that_shows(seen))
+    agent_id, client = plane.create(), plane.client("operator")
+    path = f"/api/agents/{agent_id}/documents"
+    assert client.put(f"{path}/documents/leave.pdf", content=PDF).status_code == 201
+    assert not seen  # it is not running
+    secret = plane.run(agent_id)
+    assert client.put(f"{path}/documents/leave.pdf", content=PDF).status_code == 409
+    assert client.put(f"{path}/documents/leave.pdf?replace=true", content=PDF + b"!").status_code == 201
+    where, headers, _ = seen.pop()
+    assert where == "/api/ingest" and headers["authorization"] == f"Bearer {secret}"
+    [source] = client.get(path).json()["datasources"]
+    [file] = source["documents"]
+    assert (source["name"], file["name"], file["size"]) == ("documents", "leave.pdf", len(PDF) + 1)
+    folder = tmp_path / "agents" / agent_id
+    assert [f.name for f in (folder / "documents" / "documents").iterdir()] == ["leave.pdf"]
+    assert client.delete(f"{path}/documents/leave.pdf").status_code == 200
+    assert client.delete(f"{path}/documents/leave.pdf").status_code == 404
+    assert list((folder / "incoming").iterdir()) == []
+    actions = [e["action"] for e in plane.db.rows("SELECT action FROM audit")]
+    assert actions.count("upload document") == 2 and "delete document" in actions
+
+
+@pytest.mark.parametrize("name, body, status", [
+    ("a.exe", PDF, 400), (".a.pdf", PDF, 400), ("~$a.pdf", PDF, 400), ("a%0Ab.pdf", PDF, 404),
+    ("a%5Cb.pdf", PDF, 400), ("a%00.pdf", PDF, 400), ("x" * 201 + ".pdf", PDF, 400), ("a.pdf", b"MZ", 400),
+    ("a.pdf", b"", 400), ("..%2Fagent.yaml.pdf", PDF, 400), ("..%2F..%2Fconfig%2Fa.pdf", PDF, 400),
+    ("a%2F..%2F..%2Fb.pdf", PDF, 400), ("%2Fetc%2Fa.pdf", PDF, 400), ("a%2F%2Fb.pdf", PDF, 400),
+    ("a%2F" * 10 + "b.pdf", PDF, 400), (".git%2Fa.pdf", PDF, 400),
+])
+def test_uploads_that_are_refused(plane, name, body, status):
+    agent_id, client = plane.create(), plane.client("operator")
+    base = f"/api/agents/{agent_id}/documents/documents"
+    assert client.put(f"{base}/{name}", content=body).status_code == status
+    assert client.delete(f"{base}/{name}").status_code in (400, 404)
+    assert not [f for f in plane.settings.data_dir.rglob("*") if f.is_file()]
+
+
+def test_where_uploads_may_go(plane, monkeypatch):
+    plane.client("admin").put("/api/folders/hr", json={"path": "hr"})
+    agent_id = plane.create(datasources=["documents", "shared"], folders={"shared": "hr"})
+    client, base = plane.client("operator"), f"/api/agents/{agent_id}/documents"
+    assert client.put(f"{base}/shared/a.pdf", content=PDF).status_code == 409
+    assert client.put(f"{base}/other/a.pdf", content=PDF).status_code == 404
+    monkeypatch.setattr(control, "MAX_DOCUMENT", 10)
+    assert client.put(f"{base}/documents/a.pdf", content=PDF).status_code == 413
+    monkeypatch.undo()
+    monkeypatch.setattr(agents, "KEEP_FREE", 2**62)
+    assert client.put(f"{base}/documents/a.pdf", content=PDF).status_code == 507
+    assert client.get(base).json() == {"datasources": [
+        {"name": "documents", "folder": None, "documents": []}, {"name": "shared", "folder": "hr", "documents": []}]}
+
+
+# --- folders of the server
+
+def test_server_folders(plane):
+    admin = plane.client("admin")
+    assert admin.get("/api/folders/browse").json() == {"folders": ["hr", "law"]}
+    assert admin.put("/api/folders/hr", json={"path": "../etc"}).status_code == 400
+    assert admin.put("/api/folders/hr", json={"path": "hr"}).json() == {"name": "hr", "path": "hr"}
+    agent_id = plane.create(folders={"documents": "hr"})
+    plane.run(agent_id)
+    assert plane.driver.done[-1][0] == "start" and plane.driver.done[-1][-1] == {"documents": "hr"}
+    assert admin.delete("/api/folders/hr").status_code == 409
+    client = plane.client("operator")
+    assert client.put(f"/api/agents/{agent_id}", json={"version": 1, "folders": {}}).status_code == 200
+    assert admin.delete("/api/folders/hr").status_code == 200
+    assert client.get("/api/folders").json() == {"folders": []}
+
+
+def test_folders_cannot_lead_outside(tmp_path):
+    root, outside = tmp_path / "root", tmp_path / "root-2"
+    (root / "hr" / "old").mkdir(parents=True)
+    outside.mkdir()
+    (root / "file").write_text("x")
+    (root / "out").symlink_to(outside)
+    (root / "up").symlink_to("..")
+    (root / "hr" / "within").symlink_to("old")
+    (root / "loop").symlink_to("loop")
+    assert folder_in(root, "hr/within") == (root / "hr" / "old").resolve()
+    assert folder_in(root, "") == root.resolve()
+    for path in ("out", "up", "..", "../root-2", "hr/../../root-2", str(outside), "/etc", "file", "none", "loop",
+                 "hr\0x", "x" * 5000):
+        with pytest.raises(LaunchError):
+            folder_in(root, path)
+
+
+# --- the launcher's own checks
+
+IMAGE = "sha256:" + "a" * 64
+
+
+@pytest.mark.parametrize("path, body", [
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 10**6, "cpus": 1, "folders": {}, "image": IMAGE, "shares": {}}),
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 1024, "cpus": 100, "folders": {}, "image": IMAGE, "shares": {}}),
+    ("/agents/a-1/start", {"launch": "x; rm", "memory_mb": 1024, "cpus": 1, "folders": {}, "image": IMAGE, "shares": {}}),
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 1024, "cpus": 1, "folders": {"../x": "hr"}, "image": IMAGE, "shares": {}}),
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 1024, "cpus": 1, "folders": {"x": ["hr"]}, "image": IMAGE, "shares": {}}),
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 1024, "cpus": 1, "folders": {}, "image": "alpine", "shares": {}}),
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 1024, "cpus": 1, "folders": {}, "image": IMAGE, "shares": {"x": {"kind": "local", "host": "h", "path": "/"}}}),
+    ("/shares/try", {"kind": "local", "host": "h", "path": "/"}),
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 1024, "cpus": 1, "folders": {}, "image": IMAGE, "shares": {"x": {"kind": "nfs", "host": "h,device=/", "path": "/x", "version": "4"}}}),
+    ("/shares/try", {"kind": "nfs", "host": "h,device=/", "path": "/x", "version": "4"}),
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 1024, "cpus": 1, "folders": {}, "image": IMAGE, "shares": {"x": {"kind": "nfs", "host": "h", "path": "/x,bind", "version": "4"}}}),
+    ("/shares/try", {"kind": "nfs", "host": "h", "path": "/x,bind", "version": "4"}),
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 1024, "cpus": 1, "folders": {}, "image": IMAGE, "shares": {"x": {"kind": "nfs", "host": "h", "path": "/x/../..", "version": "4"}}}),
+    ("/shares/try", {"kind": "nfs", "host": "h", "path": "/x/../..", "version": "4"}),
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 1024, "cpus": 1, "folders": {}, "image": IMAGE, "shares": {"x": {"kind": "nfs", "host": "h", "path": "/x", "version": "4", "o": "bind"}}}),
+    ("/shares/try", {"kind": "nfs", "host": "h", "path": "/x", "version": "4", "o": "bind"}),
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 1024, "cpus": 1, "folders": {}, "image": IMAGE, "shares": {"x": {"kind": "smb", "host": "h", "path": "x", "user": "u", "domain": "", "password": "p,uid=0"}}}),
+    ("/shares/try", {"kind": "smb", "host": "h", "path": "x", "user": "u", "domain": "", "password": "p,uid=0"}),
+    ("/agents/a-1/start", {"launch": "0" * 16, "memory_mb": 1024, "cpus": 1, "folders": {}, "image": IMAGE, "shares": {"x": {"kind": "nfs", "host": "h", "path": "/x", "version": "4,sec=none"}}}),
+    ("/shares/try", {"kind": "nfs", "host": "h", "path": "/x", "version": "4,sec=none"}),
+    ("/agents/a-1/start", {}),
+    ("/agents/..%2fetc/stop", None),
+    ("/agents/A_B/kill", None),
+    ("/agents/a-1/exec", None),
+])
+def test_the_launcher_refuses(plane, path, body):
+    reply = TestClient(create_launcher(plane.driver)).post(path, json=body)
+    assert reply.status_code in (400, 404)
+    assert plane.driver.done == []
+
+
+def test_set_up(tmp_path):
+    from cryptography.fernet import Fernet
+
+    key, secret = tmp_path / "key", tmp_path / "secret"
+    key.write_bytes(Fernet.generate_key())
+    secret.write_text("s\n")
+    good = {"PUBLIC_URL": "https://m.example.com/", "MASTER_KEY_FILE": str(key),
+            "OIDC_CLIENT_SECRET_FILE": str(secret), "OIDC_ISSUER": "https://id.example.com/realms/x"}
+    found = load_settings(good)
+    assert found.secure and found.client_secret == "s" and found.public_url == "https://m.example.com"
+    assert "client_secret" not in repr(found)
+    for change in ({"PUBLIC_URL": "http://m.example.com"}, {"PUBLIC_URL": "https://m.example.com/x"},
+                   {"MASTER_KEY_FILE": ""}, {"OIDC_ISSUER": "http://id.example.com"},
+                   {"OIDC_CLIENT_SECRET_FILE": ""}, {"MASTER_KEY_FILE": str(tmp_path / "none")}):
+        with pytest.raises(SetupError):
+            load_settings(good | change)
+
+
+def test_one_agent_cannot_use_up_the_gateway(tmp_path, monkeypatch):
+    import asyncio
+
+    from search_monkey.control import gateway as module
+
+    monkeypatch.setattr(module, "MAX_CALLS", 2)
+
+    async def slow(request):
+        await asyncio.sleep(0.3)
+        return httpx.Response(200, json={})
+
+    plane = Plane(tmp_path, upstream=slow)
+    secret = plane.run(plane.create())
+    app = create_gateway(plane.settings, plane.db, plane.supervisor, plane.http)
+
+    async def many():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://control") as client:
+            def ask():
+                return client.post("/llm/main/api/chat", json={}, headers={"Authorization": f"Bearer {secret}"})
+            first = [r.status_code for r in await asyncio.gather(*(ask() for _ in range(3)))]
+            return sorted(first), (await ask()).status_code
+
+    assert asyncio.run(many()) == ([200, 200, 429], 200)

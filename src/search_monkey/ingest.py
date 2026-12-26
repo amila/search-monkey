@@ -5,19 +5,22 @@ apart from it: the catalogue entries in catalogue.json and the readings of pictu
 figures.json.
 """
 
+import errno
 import hashlib
 import json
 import os
 import re
+import stat as modes
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import figures, store
+from . import figures, remote, store
 from .config import Settings
 from .extract import READERS
 from .llm import LLM, LLMError
+from .remote import RemoteFile, local
 
 FIGURES = "figures.json"  # beside the catalogue
 
@@ -47,17 +50,53 @@ def file_sha256(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def _readable(name: str) -> str:
+    """A name that is not UTF-8, as on some old disks and SMB shares, as if it were Latin-1. It could
+    not be stored or shown otherwise."""
+    try:
+        name.encode()
+        return name
+    except UnicodeEncodeError:
+        return os.fsencode(name).decode("latin-1")
+
+
 def _visible_files(folder: Path) -> dict[str, Path]:
-    """Each file's path relative to the folder, and its full path."""
+    """Each file's path relative to the folder, and its full path.
+
+    Raises OSError if the folder cannot be read, or if a share that it is on does not answer: files
+    that cannot be seen for a while must not count as deleted.
+    """
+    def stop(exc: OSError) -> None:
+        if not isinstance(exc, (PermissionError, FileNotFoundError)) or Path(exc.filename or "") == folder:
+            raise exc
+
+    def is_file(path: Path) -> bool:
+        try:
+            return modes.S_ISREG(path.stat().st_mode)
+        except OSError as exc:  # Path.is_file would take any trouble for no
+            if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.EACCES, errno.ELOOP):
+                return False
+            raise
+
+    found = [Path(place, name) for place, _, names in os.walk(folder, onerror=stop) for name in names]
     return {
-        path.relative_to(folder).as_posix(): path
-        for path in sorted(folder.rglob("*"))
-        if path.is_file() and not path.name.startswith((".", "~$"))  # hidden and Office lock files
+        "/".join(map(_readable, path.relative_to(folder).parts)): path
+        for path in sorted(found)
+        if not path.name.startswith((".", "~$")) and is_file(path)  # hidden and Office lock files
     }
 
 
-def _supported(path: Path) -> bool:
-    return path.suffix.lower() in READERS
+def _gone_away(source: Path | RemoteFile) -> bool:
+    """Whether a file that could be read a moment ago cannot be now, as on a share that broke off."""
+    try:
+        file_sha256(local(source))
+        return False
+    except OSError:
+        return True
+
+
+def _supported(path: Path | str) -> bool:
+    return Path(path).suffix.lower() in READERS
 
 
 def find_documents(folder: Path) -> dict[str, Path]:
@@ -108,41 +147,56 @@ def _sources(settings: Settings) -> list[tuple[str, Path]]:
     return list(settings.sources) or [("", settings.pdf_dir)]
 
 
-def find_sources(settings: Settings) -> tuple[dict[str, Path], list[str]]:
-    """Files of every source folder by document path, and the names of missing folders.
+def _files_of(settings: Settings, name: str, folder: Path) -> dict[str, Path | RemoteFile]:
+    """All visible files of a source. Raises OSError if it is not there."""
+    if name in settings.remote:
+        return remote.files(settings, name)
+    if not folder.is_dir():
+        raise FileNotFoundError(f"Document folder not found: {folder}")
+    return _visible_files(folder)
+
+
+def find_sources(settings: Settings) -> tuple[dict[str, Path | RemoteFile], list[str]]:
+    """Files of every source by document path, and the names of sources that are not there.
 
     A named source prefixes its paths, so two folders can hold files of the same name.
     """
-    files: dict[str, Path] = {}
+    files: dict[str, Path | RemoteFile] = {}
     missing: list[str] = []
+    problems: list[str] = []
     sources = _sources(settings)
     for name, folder in sources:
-        if not folder.is_dir():
+        try:
+            found = _files_of(settings, name, folder)
+        except OSError as exc:
             missing.append(name)
+            problems.append(str(exc) if isinstance(exc, FileNotFoundError) else f"Cannot read {name or folder}: {exc}")
             continue
         prefix = f"{name}/" if name else ""
-        files.update({prefix + rel: path for rel, path in find_documents(folder).items()})
+        files.update({prefix + rel: file for rel, file in found.items() if _supported(rel)})
     # A missing folder is a setup mistake, not a request to empty the index.
     if len(missing) == len(sources):
-        folders = ", ".join(str(folder) for _, folder in sources)
-        raise FileNotFoundError(f"Document folder not found: {folders}")
+        raise FileNotFoundError(". ".join(problems))
     return files, missing
 
 
 def find_unsupported(settings: Settings) -> list[str]:
     """Files in the source folders that no reader exists for."""
-    return [
-        f"{name}/{rel}" if name else rel
-        for name, folder in _sources(settings) if folder.is_dir()
-        for rel, path in _visible_files(folder).items() if not _supported(path)
-    ]
+    unsupported = []
+    for name, folder in _sources(settings):
+        try:
+            found = _files_of(settings, name, folder)
+        except OSError:
+            continue  # find_sources says so
+        unsupported += [f"{name}/{rel}" if name else rel for rel in found if not _supported(rel)]
+    return unsupported
 
 
 @dataclass(frozen=True)
 class _Seen:
     """A file as it is now, on disk."""
 
-    source: Path
+    source: Path | RemoteFile
     sha256: str
     size: int
     mtime_ns: int
@@ -193,10 +247,11 @@ def ingest(
         try:
             stat = source.stat()
             old = records.get(rel_path)
-            if watching and old and (old["size"], old["mtime_ns"]) == (stat.st_size, stat.st_mtime_ns):
+            trusted = watching or isinstance(source, RemoteFile)
+            if trusted and old and (old["size"], old["mtime_ns"]) == (stat.st_size, stat.st_mtime_ns):
                 sha256 = old["sha256"]
             else:
-                sha256 = file_sha256(source)
+                sha256 = file_sha256(local(source))
             seen[rel_path] = _Seen(source, sha256, stat.st_size, stat.st_mtime_ns)
         except OSError as exc:
             report.failed[rel_path] = f"{type(exc).__name__}: {exc}"
@@ -228,7 +283,7 @@ def ingest(
                 progress(f"reading {rel_path}")
                 events({"event": "converting", "path": rel_path, "position": position,
                         "total": len(todo)})
-                pages = extract(file.source)
+                pages = extract(local(file.source))
                 if not pages:
                     raise ValueError("no pages found")
                 if settings.vision_model:
@@ -239,9 +294,11 @@ def ingest(
         except store.IndexBusy:
             raise
         except Exception as exc:  # one bad file must not stop the run
-            error = f"{type(exc).__name__}: {exc}"
+            error = str(exc) if isinstance(exc, remote.Unreachable) else f"{type(exc).__name__}: {exc}"
             report.failed[rel_path] = error
             events({"event": "failed", "path": rel_path, "error": error})
+            if isinstance(exc, remote.Unreachable) or _gone_away(file.source):
+                continue  # it says nothing about the file, so the next look tries again
             # Drop an earlier version only if the file has changed since, so that stale
             # text is never cited but a failed --force run loses nothing.
             still_indexed = indexed.get(rel_path) == file.sha256
@@ -295,9 +352,12 @@ def ingest(
     return report
 
 
-def has_changes(conn: store.Store, settings: Settings) -> bool:
-    """A quick look, without reading any file: is anything new, changed or gone?"""
-    files, missing = find_sources(settings)
+def has_changes(conn: store.Store, settings: Settings, found: tuple[dict, list[str]] | None = None) -> bool:
+    """A quick look, without reading any file: is anything new, changed or gone?
+
+    found: what find_sources gave, if that is known already.
+    """
+    files, missing = found or find_sources(settings)
     records = store.file_records(conn)
     for rel_path, source in files.items():
         old = records.get(rel_path)
@@ -306,7 +366,7 @@ def has_changes(conn: store.Store, settings: Settings) -> bool:
         except OSError:
             continue
         if old is None:
-            if os.access(source, os.R_OK):  # one that cannot be read would never be recorded
+            if isinstance(source, RemoteFile) or os.access(source, os.R_OK):  # one that cannot be read would never be recorded
                 return True
         elif (old["size"], old["mtime_ns"]) != (stat.st_size, stat.st_mtime_ns):
             return True
@@ -413,7 +473,7 @@ def read_pictures(
     entries = read_figures(settings)
     files, _ = find_sources(settings)
     failed: dict[str, str] = {}
-    todo: list[tuple[dict, Path, figures.Figure]] = []
+    todo: list[tuple[dict, Path | RemoteFile, figures.Figure]] = []
     progress("looking for pictures")
     for doc in store.list_documents(conn):
         path, sha256 = files.get(doc["path"]), doc["sha256"]
@@ -421,9 +481,9 @@ def read_pictures(
             _add_readings(conn, doc, entries[sha256], reader)
             continue
         try:
-            if path is None or file_sha256(path) != sha256:
+            if path is None or file_sha256(local(path)) != sha256:
                 continue  # gone or changed since; the next ingestion sorts it out
-            found = figures.find_figures(path, settings.min_page_chars)
+            found = figures.find_figures(local(path), settings.min_page_chars)
         except Exception as exc:  # one bad file must not stop the run
             failed[doc["path"]] = f"{type(exc).__name__}: {exc}"
             continue
@@ -441,7 +501,7 @@ def read_pictures(
         progress(f"reading pictures {position} of {len(todo)}: {place}")
         events({"event": "picture", "path": place, "position": position, "total": len(todo)})
         try:
-            reading = figures.read(llm, path, figure)
+            reading = figures.read(llm, local(path), figure)
         except LLMError as exc:
             failed[place] = str(exc)
             in_a_row += 1

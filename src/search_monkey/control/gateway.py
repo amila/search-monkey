@@ -1,0 +1,273 @@
+"""What agents can reach, and all they can reach: a heartbeat, and their model.
+
+The agent's secret stands in for the provider's key, which is added here and never leaves.
+"""
+
+import json
+import re
+import time
+from collections import Counter
+
+import httpx
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response, StreamingResponse
+from starlette.routing import Route
+
+from .db import Database
+from .settings import ControlSettings
+from .stores import MAX_FILE, StoreError, Stores
+from .supervisor import Supervisor, hash_of
+
+MAX_HEARTBEAT = 64 * 1024
+MAX_BODY = 48 * 1024 * 1024  # pages as pictures are large
+TIMEOUT = 900
+MAX_FETCHES = 4
+MAX_CALLS = 16  # at once for each agent, so that one cannot use up the gateway
+
+# The provider's usual address, what an agent may call there, and how the key is sent.
+KINDS = {
+    "ollama": ("", re.compile(r"api/chat"), None),
+    "gemini": ("https://generativelanguage.googleapis.com",
+               re.compile(r"v1beta/models/[A-Za-z0-9._-]+:generateContent"), "x-goog-api-key"),
+    "openai": ("https://api.openai.com/v1", re.compile(r"chat/completions"), "authorization"),
+    "anthropic": ("https://api.anthropic.com", re.compile(r"v1/messages"), "x-api-key"),
+}
+PASSED_ON = ("anthropic-version", "anthropic-beta")
+
+
+class TooLarge(ValueError):
+    pass
+
+
+async def read_body(request: Request, limit: int) -> bytes:
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise TooLarge(f"The request is larger than {limit // 1024} KB.")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+class _Passing(StreamingResponse):
+    """A file on its way through. done runs in any case, also if the agent has gone away."""
+
+    def __init__(self, pieces, size: str, done):
+        super().__init__(pieces, headers={"content-length": size}, media_type="application/octet-stream")
+        self._done = done
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._done()
+
+
+def _error(status: int, message: str) -> JSONResponse:
+    return JSONResponse({"error": message}, status)
+
+
+def today() -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime())
+
+
+def tokens_of(kind: str, sent: bytes, received: bytes) -> tuple[int, int]:
+    """Read and written, as the provider counts them. A reply without a count is estimated, so that
+    an agent cannot get around its limit by asking for replies in another form."""
+    def count(data, *names) -> int:
+        return sum(data[n] for n in names if type(data.get(n)) is int and data[n] >= 0)
+
+    try:
+        data = json.loads(received)
+        if kind == "ollama":
+            found = count(data, "prompt_eval_count"), count(data, "eval_count")
+        elif kind == "gemini":
+            data = data["usageMetadata"]
+            found = (count(data, "promptTokenCount", "toolUsePromptTokenCount"),
+                     count(data, "candidatesTokenCount", "thoughtsTokenCount"))
+        elif kind == "openai":
+            found = count(data["usage"], "prompt_tokens"), count(data["usage"], "completion_tokens")
+        else:
+            found = (count(data["usage"], "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"),
+                     count(data["usage"], "output_tokens"))
+        if any(found):
+            return found
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return len(sent) // 4, len(received) // 4
+
+
+INGESTING = ("idle", "checking", "converting", "summarising", "picturing")
+HEALTHS = ("unknown", "healthy", "deteriorating", "poor")
+
+
+def tidy(report: dict) -> dict:
+    """What people are shown of a report, each part of the kind it should be, whatever the agent sent."""
+    def part(name: str) -> dict:
+        return report[name] if isinstance(report.get(name), dict) else {}
+
+    def count(value) -> int | None:
+        return value if type(value) is int and 0 <= value < 10**9 else None
+
+    def text(value) -> str:
+        return value[:500] if isinstance(value, str) else ""
+
+    health, ingest, asked = part("health"), part("ingest"), part("questions")
+    files = ingest["files"] if isinstance(ingest.get("files"), dict) else {}
+    missing = ingest["missing"] if isinstance(ingest.get("missing"), list) else []
+    return {
+        "version": text(report.get("version")),
+        "health": {
+            "status": health["status"] if health.get("status") in HEALTHS else "unknown",
+            "checked_at": text(health.get("checked_at")),
+            **{name: count(health.get(name)) for name in ("score", "correct", "total")},
+        },
+        "questions": {name: count(asked.get(name)) for name in ("running", "waiting")},
+        "ingest": {
+            "status": ingest["status"] if ingest.get("status") in INGESTING else "idle",
+            "current": text(ingest.get("current")), "error": text(ingest.get("error")),
+            "unsupported": text(ingest.get("unsupported")), "missing": [text(name) for name in missing[:50]],
+            **{name: count(ingest.get(name)) for name in ("position", "total")},
+            "files": {name: count(files.get(name)) for name in ("ingested", "duplicate", "failed")},
+        },
+    }
+
+
+def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervisor,
+                   http: httpx.AsyncClient) -> Starlette:
+    calls: Counter[str] = Counter()  # under way, by agent
+    fetching: Counter[str] = Counter()
+    stores = Stores(settings.box, db, http)
+
+    def caller(request: Request) -> dict | None:
+        given = (
+            request.headers.get("authorization", "").removeprefix("Bearer ")
+            or request.headers.get("x-goog-api-key") or request.headers.get("x-api-key") or ""
+        )
+        if not given:
+            return None
+        return db.row("SELECT * FROM agents WHERE secret_hash = ?", hash_of(given))
+
+    async def heartbeat(request: Request) -> JSONResponse:
+        agent = await run_in_threadpool(caller, request)
+        if agent is None:
+            return _error(401, "Not known.")
+        try:
+            report = json.loads(await read_body(request, MAX_HEARTBEAT))
+        except ValueError:
+            return _error(400, "Not understood.")
+        if not isinstance(report, dict):
+            return _error(400, "Not understood.")
+        supervisor.heard(agent, tidy(report))
+        return JSONResponse({"status": "ok"})
+
+    def target(agent: dict, which: str) -> dict | None:
+        """The provider for this call, with its key."""
+        definition = db.definition(agent["id"], agent["launched_version"])
+        name = definition["provider"]
+        if which == "vision":
+            if not definition["vision_model"]:
+                return None
+            found = db.row("SELECT * FROM providers WHERE name = ?", name)
+            if found is None or found["kind"] != "ollama":
+                found = db.row("SELECT * FROM providers WHERE name = 'ollama' AND kind = 'ollama'")
+        else:
+            found = db.row("SELECT * FROM providers WHERE name = ?", name)
+        if found is None:
+            return None
+        return found | {"key": settings.box.decrypt(found["key"]).decode() if found["key"] else ""}
+
+    async def model(request: Request) -> Response:
+        agent = await run_in_threadpool(caller, request)
+        if agent is None:
+            return _error(401, "Not known.")
+        which = request.path_params["which"]
+        provider = await run_in_threadpool(target, agent, which) if which in ("main", "vision") else None
+        if provider is None:
+            return _error(403, "This agent has no such model.")
+        usual, allowed, key_header = KINDS[provider["kind"]]
+        path = request.path_params["path"]
+        if not allowed.fullmatch(path):
+            return _error(403, "Agents may only ask the model.")
+        headers = {"content-type": "application/json"} | {
+            name: request.headers[name] for name in PASSED_ON
+            if name in request.headers and provider["kind"] == "anthropic"
+        }
+        key = provider["key"]
+        if key and key_header:
+            headers[key_header] = f"Bearer {key}" if key_header == "authorization" else key
+        limit = (await run_in_threadpool(db.definition, agent["id"], agent["version"]))["daily_tokens"]
+        if limit is not None and await run_in_threadpool(db.tokens_on, agent["id"], today()) >= limit:
+            # Not 429, after which the agent would only try again.
+            return _error(403, f"This agent has used its {limit:,} tokens for today. More are free at 00:00 UTC.")
+        if calls[agent["id"]] >= MAX_CALLS:
+            return _error(429, "This agent has too many calls to its model under way.")
+        calls[agent["id"]] += 1
+        try:
+            body = await read_body(request, MAX_BODY)
+            response = await http.post(
+                f"{(provider['base_url'] or usual).rstrip('/')}/{path}", content=body, headers=headers,
+                timeout=httpx.Timeout(TIMEOUT, connect=10),
+            )
+        except TooLarge as exc:
+            return _error(413, str(exc))
+        except httpx.HTTPError as exc:
+            # 502 makes the agent try again, as it would with the provider itself.
+            return _error(502, f"Cannot reach {provider['name']}: {type(exc).__name__}")
+        finally:
+            calls[agent["id"]] -= 1
+        content = response.content
+        if response.is_success:
+            await run_in_threadpool(db.count_tokens, agent["id"], today(), *tokens_of(provider["kind"], body, content))
+        if key:
+            content = content.replace(key.encode(), b"***")
+        return Response(content, response.status_code, media_type="application/json")
+
+    def bucket(agent: dict, source: str):
+        """The one that this datasource of the agent is, if any."""
+        definition = db.definition(agent["id"], agent["launched_version"])
+        return stores.bucket(definition["folders"][source]) if source in definition["folders"] else None
+
+    async def documents(request: Request) -> Response:
+        """What is in a bucket, or one file of it."""
+        agent = await run_in_threadpool(caller, request)
+        if agent is None:
+            return _error(401, "Not known.")
+        found = await run_in_threadpool(bucket, agent, request.path_params["source"])
+        if found is None:
+            return _error(404, "This agent has no such bucket.")
+        if fetching[agent["id"]] >= MAX_FETCHES:
+            return _error(429, "This agent is fetching too much at once.")
+        fetching[agent["id"]] += 1
+        handed_over = False
+        try:
+            name = request.path_params.get("name")
+            if name is None:
+                return JSONResponse({"files": await found.list()})
+            opened = found.file(name, request.query_params.get("tag", ""))
+            file = await opened.__aenter__()
+            size = file.headers.get("content-length", "")
+            if not size.isdigit() or int(size) > MAX_FILE:
+                await opened.__aexit__(None, None, None)
+                return _error(413, f"The file is larger than {MAX_FILE // 1024**2} MB.")
+
+            async def done() -> None:
+                fetching[agent["id"]] -= 1
+                await opened.__aexit__(None, None, None)
+
+            handed_over = True
+            return _Passing(file.aiter_raw(), size, done)
+        except StoreError as exc:
+            return _error(502, str(exc))
+        finally:
+            if not handed_over:
+                fetching[agent["id"]] -= 1
+
+    return Starlette(routes=[
+        Route("/documents/{source}", documents),
+        Route("/documents/{source}/{name:path}", documents),
+        Route("/heartbeat", heartbeat, methods=["POST"]),
+        Route("/llm/{which:str}/{path:path}", model, methods=["POST"]),
+    ])

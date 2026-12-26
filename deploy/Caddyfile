@@ -1,0 +1,10 @@
+{
+	admin off
+}
+
+{$PUBLIC_URL} {
+	reverse_proxy control:8000 {
+		# Answers are streamed, and slow models take their time.
+		flush_interval -1
+	}
+}

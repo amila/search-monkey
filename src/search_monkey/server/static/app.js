@@ -4,13 +4,15 @@
 const POLL_MS = 2000;
 const $ = (id) => document.getElementById(id);
 let about = null;
+// A control plane serves this page too, at /agents/<id>/. It knows who is signed in, by its cookie.
+const BASE = location.pathname.match(/^\/agents\/[^/]+(?=\/)/)?.[0] || "";
 
 class NeedsToken extends Error {}
 
 async function api(path, options = {}) {
-  const token = sessionStorage.getItem("token");
+  const token = BASE ? null : sessionStorage.getItem("token");
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
-  const response = await fetch(path, { ...options, headers });
+  const response = await fetch(BASE + path, { ...options, headers });
   if (response.status === 401) {
     const { error } = await response.json().catch(() => ({}));
     throw new NeedsToken(error ? `That token was not accepted. ${error}` : "That token was not accepted.");
@@ -18,7 +20,7 @@ async function api(path, options = {}) {
   if (!response.ok) {
     const reply = await response.json().catch(() => ({}));
     // Known, but with no role here: another token may have one.
-    if (response.status === 403 && path === "/api/agent") throw new NeedsToken(reply.error);
+    if (response.status === 403 && path === "/api/agent" && !BASE) throw new NeedsToken(reply.error);
     throw new Error(reply.error || `${path}: ${response.status}`);
   }
   return response.json();
@@ -469,13 +471,14 @@ async function copyText(button, text) {
 }
 
 function drawAbout() {
+  $("nav").hidden = false;
   $("name").textContent = about.name;
   $("description").textContent = about.description;
   const facts = [];
-  if (about.protocols.includes("rest")) facts.push(["REST", `${location.origin}/api/ask`]);
-  if (about.protocols.includes("mcp")) facts.push(["MCP", `${location.origin}/mcp`]);
+  if (about.protocols.includes("rest")) facts.push(["REST", `${location.origin}${BASE}/api/ask`]);
+  if (about.protocols.includes("mcp")) facts.push(["MCP", `${location.origin}${BASE}/mcp`]);
   facts.push(["Model", `${about.model} (${about.provider})`]);
-  if (about.user) facts.push(["Signed in as", `${about.user} (${about.roles.join(", ")})`]);
+  if (about.user) facts.push(["Signed in as", BASE ? about.user : `${about.user} (${about.roles.join(", ")})`]);
   for (const link of document.querySelectorAll("[data-view]")) {
     link.hidden = !about.manage && !FOR_ALL.includes(link.dataset.view);
   }
@@ -487,7 +490,7 @@ function drawAbout() {
   problem("access-problem", about.access_error);
   problem("health-note", !about.manage && about.health?.message);
   const folders = about.datasources.map((source) => source.path);
-  facts.push([folders.length === 1 ? "Folder" : "Folders", folders.join("\n") || "None set"]);
+  facts.push(BASE ? ["Datasources", names] : [folders.length === 1 ? "Folder" : "Folders", folders.join("\n") || "None set"]);
   $("facts").replaceChildren(...facts.map(([name, value]) => {
     const fact = element("div");
     const text = element("dd", "", value);
@@ -512,7 +515,8 @@ async function refresh() {
     about = latest;
     drawAbout();
   }
-  if (shownAs === null) shownAs = location.hash; // opened here: leave the focus alone
+  const opened = shownAs === null;
+  if (opened) shownAs = location.hash; // opened here: leave the focus alone
   showView();
   if (about.manage) {
     const [state, found] = await Promise.all([api("/api/ingest"), api("/api/checks")]);
@@ -525,6 +529,7 @@ async function refresh() {
   }
   $("agent").hidden = false; // shown before drawing, so that charts know their width
   const now = view();
+  if (opened && BASE && now.name === "test") $("prompt").focus(); // from the control plane's Ask button
   await {
     overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
     questions: refreshQuestions, files: refreshFiles, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion,
@@ -1484,6 +1489,7 @@ async function poll() {
       $("offline").hidden = true;
     }
   } catch (error) {
+    if (error instanceof NeedsToken && BASE) return location.assign("/"); // where one signs in
     if (error instanceof NeedsToken) {
       if (sessionStorage.getItem("token")) $("sign-in-problem").textContent = error.message;
       sessionStorage.removeItem("token");
@@ -1493,6 +1499,10 @@ async function poll() {
       return; // carry on once a token is given
     }
     console.error(error);
+    if (BASE) {
+      setText("offline", `${error.message} This page tries again by itself.`);
+      $("agent").hidden = false;
+    }
     $("offline").hidden = false;
   }
   timer = setTimeout(poll, POLL_MS);
@@ -1560,4 +1570,10 @@ $("sort").addEventListener("change", () => {
   poll();
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("sign-in").hidden) poll(); });
+if (BASE) {
+  $("all-agents").hidden = false;
+  $("nav").hidden = $("ask").hidden = true; // until it is known what this person may see
+  $("no-files").textContent = "Nothing ingested yet. Upload documents on this agent's page in the control plane.";
+  $("keep-how").textContent = "Put these in the agent's settings in the control plane, and restart the agent.";
+}
 poll();
