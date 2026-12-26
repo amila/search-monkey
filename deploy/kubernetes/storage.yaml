@@ -1,0 +1,20 @@
+# The namespace refuses pods with special rights, whoever asks for them.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: search-monkey
+  labels: {pod-security.kubernetes.io/enforce: restricted}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: data, namespace: search-monkey}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 20Gi}}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: control, namespace: search-monkey}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 1Gi}}

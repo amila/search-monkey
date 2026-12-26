@@ -223,7 +223,7 @@ def test_keys_are_kept_secret(plane):
     admin = plane.client("admin")
     reply = admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "AIza-secret"})
     assert reply.json() == {"name": "gemini", "kind": "gemini", "base_url": "", "has_key": True,
-                            "usual_model": "gemini-3.8-flash"}
+                            "usual_model": "gemini-3.8-flash", "used_by": []}
     stored = plane.db.row("SELECT * FROM providers WHERE name = 'gemini'")
     assert b"AIza" not in stored["key"]
     assert "AIza" not in json.dumps(admin.get("/api/audit").json())
@@ -235,6 +235,25 @@ def test_keys_are_kept_secret(plane):
     plane.run(agent_id)
     config = plane.settings.data_dir / "agents" / agent_id / "config"
     assert all("AIza" not in file.read_text() for file in config.iterdir())
+
+
+def test_who_uses_which_model(plane):
+    admin = plane.client("admin")
+    admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "k"})
+    usual, own = plane.create(name="Law", model=""), plane.create(name="HR", model="small", vision_model="see")
+    hosted = plane.create(name="Tax", provider="gemini", model="", vision_model="see")
+
+    def used(client):
+        found = client.get("/api/providers").json()["providers"]
+        return {p["name"]: {(u["id"], u["name"], u["model"], u["for"]) for u in p["used_by"]} for p in found}
+
+    assert used(admin) == {
+        "ollama": {(usual, "Law", "qwen3.5:9b-32k", "answers"), (own, "HR", "small", "answers"),
+                   (own, "HR", "see", "pictures"), (hosted, "Tax", "see", "pictures")},
+        "gemini": {(hosted, "Tax", "gemini-3.8-flash", "answers")},
+    }
+    # A token for some agents does not tell of the others.
+    assert {one[0] for one in used(plane.client("operator", agents=[own]))["ollama"]} == {own}
 
 
 # --- to agents and back

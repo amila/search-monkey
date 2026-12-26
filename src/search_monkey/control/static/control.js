@@ -3,8 +3,8 @@
 
 const POLL_MS = 3000;
 const ROLES = ["viewer", "operator", "admin"];
-const VIEWS = ["agents", "agent-view", "form-view", "models", "folders", "tokens", "alerts", "audit"];
-const NEEDS = { "form-view": "operator", models: "operator", folders: "operator", alerts: "admin", audit: "admin" };
+const VIEWS = ["agents", "agent-view", "form-view", "models", "provider-view", "folders", "tokens", "alerts", "audit"];
+const NEEDS = { "form-view": "operator", models: "operator", "provider-view": "operator", folders: "operator", alerts: "admin", audit: "admin" };
 const TABS = { overview: "Overview", documents: "Documents", access: "Access", settings: "Settings", logs: "Logs" };
 const $ = (id) => document.getElementById(id);
 
@@ -656,10 +656,34 @@ $("save-restart").onclick = () => save(true);
 
 const actions = (...nodes) => element("div", "actions", ...nodes);
 
+/** How many agents use a provider, leading to which. One that also reads pictures with it counts once. */
+function users(one) {
+  const count = new Set(one.used_by.map((use) => use.id)).size;
+  return count ? link(plural(count, "agent"), `#models/${one.name}`, "", "") : element("span", "note", "No agents");
+}
+
+async function refreshProvider({ id }) {
+  const here = location.hash;
+  const one = (await api("/api/providers")).providers.find((found) => found.name === id);
+  if (location.hash !== here) return;
+  $("provider-title").textContent = one ? `Agents that use ${id}` : `There is no provider called ${id}`;
+  document.title = `${$("provider-title").textContent}, Search monkeys`;
+  const rows = (one?.used_by ?? []).map((use) => ({ ...use, agent: agents.find((found) => found.id === use.id) }));
+  paint($("provider-agents"), [id, Boolean(one), rows.map((use) => [use, use.agent?.state])], () => {
+    if (!rows.length) return [element("p", "empty", one ? "No agent uses it." : "It may have been deleted.")];
+    const list = element("table", "");
+    table(list, ["Agent", "Model", "Used for", "State"], rows.map((use) => [
+      link(use.name, `#agent/${use.id}`, "", ""), use.model || "None set", use.for === "pictures" ? "Reading pictures" : "Answering",
+      use.agent ? stateText(use.agent) : ""]));
+    return [list];
+  });
+  $("provider-view").hidden = false;
+}
+
 async function openModels() {
   const found = (await api("/api/providers")).providers;
-  table($("providers"), ["Name", "Kind", "Address", "Key", ""], found.map((one) => [
-    one.name, one.kind, one.base_url || "The usual one", one.has_key ? "Kept" : "None",
+  table($("providers"), ["Name", "Kind", "Used by", "Address", "Key", ""], found.map((one) => [
+    one.name, one.kind, users(one), one.base_url || "The usual one", one.has_key ? "Kept" : "None",
     atLeast("admin") ? actions(button("Change", "", () => {
       $("provider-name").value = one.name;
       $("provider-kind").value = one.kind;
@@ -885,6 +909,7 @@ function view() {
   if (name === "agent" && id) return { name: "agent-view", id, tab: atLeast("operator") && tab in TABS ? tab : "overview" };
   if (name === "new") return { name: "form-view" };
   if (name === "edit" && id) return { name: "form-view", id };
+  if (name === "models" && id) return { name: "provider-view", id };
   const found = VIEWS.includes(name) && !name.includes("-") ? name : "agents";
   return { name: found };
 }
@@ -896,9 +921,9 @@ function showView() {
   const arrived = shownAs !== location.hash;
   const first = shownAs === null;
   shownAs = location.hash;
-  for (const name of VIEWS) $(name).hidden = name !== now.name || (arrived && ["form-view", "agent-view"].includes(name));
+  for (const name of VIEWS) $(name).hidden = name !== now.name || (arrived && ["form-view", "agent-view", "provider-view"].includes(name));
   for (const name of Object.keys(TABS)) $(`tab-${name}`).hidden = name !== now.tab;
-  const tab = { "agent-view": "agents", "form-view": "" }[now.name] ?? now.name;
+  const tab = { "agent-view": "agents", "form-view": "", "provider-view": "models" }[now.name] ?? now.name;
   for (const node of document.querySelectorAll("[data-view]")) {
     if (node.dataset.view === tab) node.setAttribute("aria-current", "page");
     else node.removeAttribute("aria-current");
@@ -909,11 +934,11 @@ function showView() {
   forgetToken();
   scrollTo(0, 0);
   const title = $(now.name).querySelector("h1");
-  if (!["agent-view", "form-view"].includes(now.name)) document.title = `${title.textContent}, Search monkeys`;
+  if (!["agent-view", "form-view", "provider-view"].includes(now.name)) document.title = `${title.textContent}, Search monkeys`;
   return [now, true, first ? null : title];
 }
 
-const DRAW = { agents: refreshAgents, "agent-view": refreshAgent };
+const DRAW = { agents: refreshAgents, "agent-view": refreshAgent, "provider-view": refreshProvider };
 const OPEN = { "form-view": openForm, models: openModels, folders: openFolders, tokens: openTokens, alerts: openAlerts, audit: openAudit };
 
 function signedOut() {

@@ -484,10 +484,24 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     # --- providers
 
     def list_providers(call: Call) -> dict:
+        providers = _providers()
+        used: dict[str, list[dict]] = {name: [] for name in providers}
+        for agent in db.agents():
+            definition = db.definition(agent["id"], agent["version"])
+            own = definition["provider"]
+            if own not in providers or not call.person.may_see(agent["id"], definition):
+                continue
+            who = {"id": agent["id"], "name": definition["name"]}
+            kind = providers[own]["kind"]
+            used[own].append(who | {"model": definition["model"] or PROVIDERS[kind][0], "for": "answers"})
+            # Only Ollama reads pictures, so the gateway sends them there from agents of other providers.
+            eyes = own if kind == "ollama" else "ollama"
+            if definition["vision_model"] and providers.get(eyes, {}).get("kind") == "ollama":
+                used[eyes].append(who | {"model": definition["vision_model"], "for": "pictures"})
         return {"providers": [
             {"name": p["name"], "kind": p["kind"], "base_url": p["base_url"], "has_key": bool(p["key"]),
-             "usual_model": PROVIDERS[p["kind"]][0]}
-            for p in _providers().values()
+             "usual_model": PROVIDERS[p["kind"]][0], "used_by": used[p["name"]]}
+            for p in providers.values()
         ]}
 
     def set_provider(call: Call) -> dict:
