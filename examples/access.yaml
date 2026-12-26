@@ -14,7 +14,12 @@ providers:
     users:
       sam: {token_env: SAM_TOKEN}
       ana: {token_env: ANA_TOKEN}
-  okta:                         # a sign-in proxy, or your own app, says who it is
+  company:                      # signed tokens (JWT) from Okta, Entra, Auth0, Keycloak and others
+    type: oidc
+    issuer: https://example.okta.com/oauth2/default   # exactly as in the tokens' "iss"
+    audience: search-monkey     # the tokens' "aud", so that those for other apps do not count
+    groups: groups              # the claim that holds the groups or roles
+  proxy:                        # a sign-in proxy, or your own app, says who it is
     type: header
     secret_env: PROXY_SECRET    # it sends this as "Authorization: Bearer ..."
     user: X-User
@@ -22,6 +27,7 @@ providers:
 
 # Which users and groups of a provider get which role. Nobody else gets in.
 bindings:
-  - {role: people-team, provider: okta, groups: [Okta-HR-Staff]}
+  - {role: people-team, provider: company, groups: [HR-Staff]}
+  - {role: people-team, provider: proxy, groups: [HR-Staff]}
   - {role: deal-makers, provider: local, users: [sam]}
   - {role: keepers, provider: local, users: [ana]}

@@ -154,6 +154,11 @@ settings; this is how it works.
   answered meanwhile. Pictures are read last, and broken off when new files are waiting.
 - **Each question reads a snapshot of the index**, so ingestion can replace documents
   meanwhile without changing what an answer cites.
+- **Access is decided before the model runs.** With `roles`, a provider says who is asking and
+  `access.yaml` which roles they have. The snapshot for their question then leaves out every document
+  outside their datasources: from the catalogue, from searches (inside the index query, so
+  results are not cut short) and from reading by number. The model is not asked to keep anything
+  back, because it never has it. Roles are looked up again when a waiting question's turn comes.
 - **The meta prompt** is added after the built-in instructions, which still apply. The
   citation check is the same for every agent.
 - **Questions queue** once the set number are being answered, and are refused once the queue

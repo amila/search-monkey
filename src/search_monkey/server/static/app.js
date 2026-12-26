@@ -11,7 +11,10 @@ async function api(path, options = {}) {
   const token = sessionStorage.getItem("token");
   const headers = token ? { Authorization: `Bearer ${token}` } : {};
   const response = await fetch(path, { ...options, headers });
-  if (response.status === 401) throw new NeedsToken("That token was not accepted.");
+  if (response.status === 401) {
+    const { error } = await response.json().catch(() => ({}));
+    throw new NeedsToken(error ? `That token was not accepted. ${error}` : "That token was not accepted.");
+  }
   if (!response.ok) {
     const reply = await response.json().catch(() => ({}));
     // Known, but with no role here: another token may have one.
