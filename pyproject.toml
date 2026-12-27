@@ -18,8 +18,10 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 track = ["mlflow>=3"]
+# For search by meaning. LanceDB is not made for Macs with an Intel processor; the rest works there without it.
+meaning = ["lancedb>=0.42,<0.43; sys_platform != 'darwin' or platform_machine == 'arm64'"]
 serve = ["mcp>=2.4,<3", "pyjwt[crypto]>=2.15,<3", "pyyaml>=6", "starlette>=0.48", "uvicorn>=0.31"]
-control = ["search-monkey[serve]", "docker>=7.2,<8", "httpx>=0.28,<1"]
+control = ["search-monkey[serve,meaning]", "docker>=7.2,<8", "httpx>=0.28,<1"]
 
 [project.scripts]
 search-monkey = "search_monkey.cli:main"

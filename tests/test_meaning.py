@@ -1,7 +1,8 @@
 """Search by meaning: cutting, keeping and comparing vectors, and what may never come out of it."""
 
 import json
-import sqlite3
+import sys
+import threading
 from dataclasses import replace
 
 import pytest
@@ -91,9 +92,9 @@ def test_only_what_is_new_is_embedded(conn, ours, embedder):
     assert found(conn, ours, "dental", limit=1)[0] == [(2, 2)]
     store.delete_document(conn, "renamed.pdf")
     meaning.prepare(conn, ours, embedder)
-    with sqlite3.connect(meaning.vectors_path(ours)) as db:
-        assert db.execute("SELECT count(*) FROM pages").fetchone() == (0,)
-        assert db.execute("SELECT count(*) FROM pieces").fetchone() == (0,)
+    assert meaning._Vectors(ours).seen() == {}
+    left = [path for path in meaning.vectors_path(ours).rglob("*") if path.suffix == ".lance" and path.is_file()]
+    assert left == []  # what is deleted is gone from the disk too
 
 
 def test_another_model_makes_its_own_vectors(conn, ours, embedder):
@@ -152,6 +153,62 @@ def test_nothing_of_what_someone_may_not_see(tmp_path, ours, embedder):
     assert "No document with id 1" in refused.text
     assert found(store.snapshot(ours.index_path, set()), ours, "holiday") == ([], [])
     assert found(store.snapshot(ours.index_path, {"hr"}), ours, "holiday", limit=1) == ([(1, 1)], [3])
+
+
+def test_searches_while_files_are_added_and_tidied(conn, ours, embedder):
+    add(conn, "a.pdf", "a", "Vacation.")
+    meaning.prepare(conn, ours, embedder)
+    wrong, done = [], threading.Event()
+
+    def look():
+        while not done.is_set():
+            try:
+                rows = meaning._Vectors(ours)
+                assert "a" in rows.seen() and rows.closest([0.1, 1, 0, 0], [{"sha256": "a"}], 5)[0]["page"] == 1
+            except Exception as exc:
+                wrong.append(exc)
+                return
+
+    threads = [threading.Thread(target=look) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    try:
+        for number in range(8):
+            add(conn, "b.pdf", f"b{number}", "Teeth.")
+            assert meaning.prepare(conn, ours, embedder) == {}
+    finally:
+        done.set()
+        for thread in threads:
+            thread.join()
+    assert wrong == []
+
+
+def test_many_pieces_of_one_page_do_not_hide_the_others(conn, ours, embedder):
+    add(conn, "a.pdf", "a", "vacation " * 5000, "Vacation and vehicle.", "Teeth.")
+    meaning.prepare(conn, ours, embedder)
+    assert found(conn, ours, "holiday", limit=2)[0] == [(1, 1), (1, 2)]
+
+
+def test_vectors_that_cannot_be_read_end_the_question(conn, ours, embedder, monkeypatch):
+    add(conn, "a.pdf", "it's", "Vacation.")
+    meaning.prepare(conn, ours, embedder)
+    assert found(conn, ours, "holiday")[0] == [(1, 1)]
+    with monkeypatch.context() as patch:
+        patch.setattr(meaning, "_lacks_avx2", lambda: True)
+        with pytest.raises(LLMError, match="AVX2"):
+            found(conn, ours, "holiday")
+    with monkeypatch.context() as patch:
+        patch.setitem(sys.modules, "lancedb", None)
+        with pytest.raises(LLMError, match="needs LanceDB"):
+            found(conn, ours, "holiday")
+    embedder.embed = lambda texts, query=False: [[1.0, 2.0] for _ in texts]
+    with pytest.raises(LLMError, match="another length"):
+        found(conn, ours, "holiday")
+    for path in meaning.vectors_path(ours).rglob("*.lance"):
+        if path.is_file():
+            path.write_bytes(b"broken")
+    with pytest.raises(LLMError, match="cannot be used"):
+        found(conn, ours, "holiday")
 
 
 def test_the_model_is_told_how_to_search(conn, ours, settings, embedder):

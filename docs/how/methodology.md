@@ -52,11 +52,14 @@ citation check. Tantivy still holds the text of the pages, the documents and the
   columns. A model turns each into a vector. A piece never crosses a page, so a match leads to the page that is read and cited.
 - **Ranking.** The query becomes a vector too, and is compared with every piece (cosine similarity). A page ranks by its best piece. Some pages always come
   back, so the model is told that a result need not fit.
-- **No vector database.** The vectors are in one SQLite file, `vectors.db`, and are compared one by one in Python. With 36,000 vectors
-  of 768 numbers, about what 12,000 pages give, a search took 0.5 seconds on a server CPU, and half as long again with Python 3.11.
+- **LanceDB, inside the agent.** The vectors are in [LanceDB](https://github.com/lancedb/lancedb), a library that keeps them in the folder `vectors` beside the index.
+  There is no database server, so nothing more to run or to protect. There is no index of the vectors either: each search compares all that it may see, so it misses nothing.
+  With 36,000 vectors of 768 numbers, about what 12,000 pages give, that took about 0.1 seconds.
+- **Within the memory of an agent.** Searches take turns, and LanceDB's threads and caches are kept small. Without that, four searches at a time took up to 1.6 GB, more than
+  the 1 GB that an agent has. With it, the process stayed at about 0.6 GB.
 - **Kept by content.** Vectors belong to a file's hash, the model and the way of cutting. A renamed file or a rebuilt index costs no calls, and a page that gains text
   from a picture is embedded again. Vectors of an earlier model are deleted once the new ones are complete.
-- **Access.** Only the vectors of documents that the person may see are read at all.
+- **Access.** Only the vectors of documents that the person may see are compared.
 - **Failures are not "Not found".** If the embedding model does not answer, or nothing is ready yet, the question ends with an error. If only some documents
   are not ready, the model is told which. What failed is tried again at the next check of the folders.
 
@@ -93,7 +96,7 @@ A question is answered from the text in the index, never by opening the original
 | Original files | `pdfs/` / the `datasources` | Finding new, changed and deleted files, and reading them. |
 | Index | `data/index/` / `index/` in the `agent_workspace` | What `search` and `read_pages` read. It holds the full text of every page. |
 | Catalogue | `data/catalogue.json` / `catalogue.json` in the `agent_workspace` | The model's title, type, date and summary for each file, by its hash. |
-| Vectors, for search by meaning | `data/vectors.db` / `vectors.db` in the `agent_workspace` | Finding the pages closest to a query. |
+| Vectors, for search by meaning | `data/vectors/` / `vectors/` in the `agent_workspace` | Finding the pages closest to a query. |
 | Pictures | `data/figures.json` / `figures.json` in the `agent_workspace` | What the vision model read on each page, by file hash, model and prompt version. |
 
 ```mermaid

@@ -95,7 +95,7 @@ finance-data/
   index/          the Tantivy index that questions are answered from
   catalogue.json  titles and summaries written by the model
   figures.json    what a vision model read from pictures
-  vectors.db      for search by meaning: the vectors of each page
+  vectors/        for search by meaning: the vectors of each page
   logs/           ingest.jsonl, worker.log, and questions.jsonl from the command line
   server.json     the agent's address, while it is running
   lock            stops a second process from using the folder

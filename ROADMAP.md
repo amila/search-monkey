@@ -78,7 +78,7 @@ rank two known setups the same way as the hand-written ones do.
 ## Phase 4: Search by meaning
 
 **Built in part, in December 2026:** the choice between *By words* and *By meaning* for a new monkey, and search by meaning itself, which
-[its page](docs/use/search.md) describes. It needed no new dependency: vectors are in SQLite and compared in Python, which took 0.5 seconds for 36,000. **Still to do:**
+[its page](docs/use/search.md) describes. The vectors are in LanceDB, inside each agent: about 0.1 seconds a search for 36,000, within 1 GB. **Still to do:**
 *Both*, the measurements, and answering from the old vectors while those of another model are made.
 
 When creating a monkey, people choose how it searches:
@@ -107,9 +107,7 @@ aim at those 10. Another 9 were the wrong filing, where near-identical reports m
 - Access applied **before** ranking, as now. Someone's result must never depend on documents they may not see.
 
 **Which vector database.** One that runs inside the agent, not a server. Agents reach only the control plane, and a shared server would put
-every agent's documents in one place. Try `sqlite-vec` first (one file, exact search) and LanceDB second. The FinanceBench set would be about 36,000 vectors
-at three pieces a page, which should not need more. Test speed, and memory within the 1 GB that an agent gets by default. Either is a new dependency, so it
-needs a yes first.
+every agent's documents in one place. The choice was LanceDB. The FinanceBench set would be about 36,000 vectors at three pieces a page.
 
 **Done when** all three kinds have run on FinanceBench and on a new invented set, the results are published whichever way they go, and the access tests pass for
 each kind. Words stays the default unless the numbers say otherwise. The README and docs, which now say "without embeddings", are changed to match.

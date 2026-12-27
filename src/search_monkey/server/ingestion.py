@@ -284,6 +284,7 @@ class Ingestion:
                       position=event["position"], total=event["total"])
 
         settings = self._config.settings
+        self._vectors_due = True  # also if this is cut short
         try:
             failed = meaning.prepare(conn, settings, build_embedder(settings), events=follow)
         except LLMError as exc:

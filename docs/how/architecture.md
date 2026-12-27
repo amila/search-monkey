@@ -56,7 +56,7 @@ agent gets its earlier version and state back.
 | Uploaded documents | `/data/agents/<id>/documents` | No |
 | Questions and checks of an agent | `/data/agents/<id>/state/history.db`, SQLite | No |
 | The search index | `/data/agents/<id>/state/workspace/index` | Yes, from the documents |
-| Vectors, for search by meaning | `vectors.db` beside the index | Yes, with calls to the embedding model |
+| Vectors, for search by meaning | LanceDB, in the folder `vectors` beside the index | Yes, with calls to the embedding model |
 | Summaries and readings of pictures | `catalogue.json`, `figures.json` beside the index | Yes, with calls to a model |
 | `agent.yaml`, `access.yaml` for the agent | `/data/agents/<id>/config` | Yes, at each start |
 
