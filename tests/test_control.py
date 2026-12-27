@@ -65,6 +65,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("GET", "/api/providers"): "operator",
     ("PUT", "/api/providers/{name}"): "admin",
     ("DELETE", "/api/providers/{name}"): "admin",
+    ("POST", "/api/providers/{name}/test"): "admin",
     ("GET", "/api/people"): "admin",
     ("POST", "/api/people"): "admin",
     ("PUT", "/api/people/{person}"): "admin",
@@ -283,6 +284,54 @@ def test_keys_are_kept_secret(plane):
     plane.run(agent_id)
     config = plane.settings.data_dir / "agents" / agent_id / "config"
     assert all("AIza" not in file.read_text() for file in config.iterdir())
+
+
+ANSWERS = {
+    "ollama": ("http://ollama.example/api/chat", None, {"message": {"content": "OK"}}),
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/models/m:generateContent", "x-goog-api-key", {"candidates": []}),
+    "openai": ("https://api.openai.com/v1/chat/completions", "authorization", {"choices": []}),
+    "anthropic": ("https://api.anthropic.com/v1/messages", "x-api-key", {"content": []}),
+}
+
+
+@pytest.mark.parametrize("kind", ANSWERS)
+def test_trying_a_provider(tmp_path, kind):
+    address, header, answer = ANSWERS[kind]
+    asked, reply = [], [httpx.Response(200, json=answer)]
+
+    def upstream(request):
+        asked.append(request)
+        return reply[0]
+
+    plane = Plane(tmp_path, upstream=upstream)
+    admin, path = plane.client("admin"), "/api/providers/mine/test"
+    admin.put("/api/providers/mine", json={"kind": kind, "key": "top-secret"} | (
+        {"base_url": "http://ollama.example"} if kind == "ollama" else {}))
+    assert admin.post(path, json={"model": "m"}).json() == {"said": "m answered."}
+    assert str(asked[0].url) == address
+    assert "top-secret" in asked[0].headers.get(header, "") if header else "top-secret" not in str(asked[0].headers)
+
+    reply[0] = httpx.Response(401, json={"error": {"message": "Bad key top-secret"}})
+    refused = admin.post(path, json={"model": "m"})
+    assert refused.status_code == 502 and refused.json() == {"error": "It refused: Bad key ***"}
+    reply[0] = httpx.Response(200, text="<h1>Welcome</h1>")
+    assert "not as a model does" in admin.post(path, json={"model": "m"}).json()["error"]
+
+
+def test_trying_a_provider_that_is_away_or_wrongly_asked(tmp_path):
+    def upstream(request):
+        raise httpx.ConnectError("no route to 10.0.0.1")
+
+    plane = Plane(tmp_path, upstream=upstream)
+    admin = plane.client("admin")
+    away = admin.post("/api/providers/ollama/test")  # its usual model
+    assert away.status_code == 502 and away.json()["error"] == "It cannot be reached (ConnectError)."
+    admin.put("/api/providers/open", json={"kind": "openai", "key": "k"})
+    assert "Name a model" in admin.post("/api/providers/open/test").json()["error"]
+    admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "k"})
+    for wrong in ({"model": "../x"}, {"model": 5}, {"other": "m"}):
+        assert admin.post("/api/providers/gemini/test", json=wrong).status_code == 400
+    assert admin.post("/api/providers/none/test").status_code == 404
 
 
 def test_who_uses_which_model(plane):

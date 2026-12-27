@@ -35,10 +35,15 @@ KINDS = {
     "anthropic": ("https://api.anthropic.com", re.compile(r"v1/messages"), "x-api-key"),
 }
 PASSED_ON = ("anthropic-version", "anthropic-beta")
+TEST_TIMEOUT = 120  # Ollama may have to load the model first
 
 
 class TooLarge(ValueError):
     pass
+
+
+class NoReply(Exception):
+    """A provider that did not answer a test, with why."""
 
 
 async def read_body(request: Request, limit: int) -> bytes:
@@ -63,6 +68,50 @@ class _Passing(StreamingResponse):
             await super().__call__(scope, receive, send)
         finally:
             await self._done()
+
+
+def _with_key(kind: str, key: str) -> dict[str, str]:
+    header = KINDS[kind][2]
+    if not key or not header:
+        return {}
+    return {header: f"Bearer {key}" if header == "authorization" else key}
+
+
+async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str) -> None:
+    """One short question, as an agent would ask it. Raises NoReply, never with the key in it."""
+    kind, words = provider["kind"], "Reply with the word OK."
+    said = [{"role": "user", "content": words}]
+    path, body, holds = {
+        "ollama": ("api/chat", {"model": model, "messages": said, "stream": False, "think": False}, "message"),
+        "gemini": (f"v1beta/models/{model}:generateContent", {"contents": [{"role": "user", "parts": [{"text": words}]}]},
+                   "candidates"),
+        "openai": ("chat/completions", {"model": model, "messages": said}, "choices"),
+        "anthropic": ("v1/messages", {"model": model, "max_tokens": 16, "messages": said}, "content"),
+    }[kind]
+    usual, allowed, _ = KINDS[kind]
+    if not allowed.fullmatch(path):
+        raise ValueError("That is not the name of a model.")
+    headers = _with_key(kind, key) | ({"anthropic-version": "2023-06-01"} if kind == "anthropic" else {})
+    try:
+        response = await http.post(f"{(provider['base_url'] or usual).rstrip('/')}/{path}", json=body, headers=headers,
+                                   timeout=httpx.Timeout(TEST_TIMEOUT, connect=10))
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        raise NoReply(f"It cannot be reached ({type(exc).__name__}).") from None
+    try:
+        data = response.json()
+    except ValueError:
+        data = None
+    if response.is_success and isinstance(data, dict) and holds in data:
+        return
+    why = data.get("error") if isinstance(data, dict) else None
+    if isinstance(why, dict):
+        why = why.get("message")
+    if isinstance(why, str) and why:
+        why = why.replace(key, "***") if key else why
+        raise NoReply(f"It refused: {why[:300]}")
+    if response.is_success:
+        raise NoReply("Something answers there, but not as a model does. Is the address right?")
+    raise NoReply(f"It answered with status {response.status_code}.")
 
 
 def _error(status: int, message: str) -> JSONResponse:
@@ -187,7 +236,7 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
         provider = await run_in_threadpool(target, agent, which) if which in ("main", "vision") else None
         if provider is None:
             return _error(403, "This monkey has no such model.")
-        usual, allowed, key_header = KINDS[provider["kind"]]
+        usual, allowed, _ = KINDS[provider["kind"]]
         path = request.path_params["path"]
         if not allowed.fullmatch(path):
             return _error(403, "Monkeys may only ask the model.")
@@ -196,8 +245,7 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             if name in request.headers and provider["kind"] == "anthropic"
         }
         key = provider["key"]
-        if key and key_header:
-            headers[key_header] = f"Bearer {key}" if key_header == "authorization" else key
+        headers |= _with_key(provider["kind"], key)
         limit = (await run_in_threadpool(db.definition, agent["id"], agent["version"]))["daily_tokens"]
         if limit is not None and await run_in_threadpool(db.tokens_on, agent["id"], today()) >= limit:
             # Not 429, after which the agent would only try again.

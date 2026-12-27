@@ -42,8 +42,8 @@ Put an answer such as `Yes`, `No` or `4.20` in quotes, or YAML changes it.
 - **Compare runs**, on the Runs view, puts two beside each other: which answers went from right to
   wrong or back, what was different, down to the words of the prompt, and the speed and tokens. Only
   questions in both, with the same expected answer, count.
-- **A question's own page** shows how it went in every check. Open it from an answer or its result.
-- **Check questions** is where you add, edit and delete them, and change `tell_users`.
+- **Check questions** lists them. Click one to edit or delete it. *When and how* has the schedule, and changes `tell_users`.
+- **A question's own page** has two tabs: *How it went* in every check, and *Edit*. An answer or its result leads there too.
 - **Try a change** asks the check questions with another model or prompt; see below.
 - **Users' questions** has every question asked, with a search. "Add to check questions" copies one
   over; you write the expected answer, since the agent's own may be wrong.

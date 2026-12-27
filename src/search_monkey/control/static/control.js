@@ -3,14 +3,36 @@
 
 const POLL_MS = 3000;
 const ROLES = ["viewer", "operator", "admin"];
-const VIEWS = ["agents", "agent-view", "form-view", "people", "access", "models", "provider-view", "folders", "tokens", "alerts", "audit"];
-const NEEDS = { "form-view": "operator", people: "admin", access: "operator", models: "operator", "provider-view": "operator", folders: "operator", alerts: "admin", audit: "admin" };
+const VIEWS = ["agents", "agent-view", "form-view", "people", "person-view", "service-view", "access", "access-view", "models", "provider-view",
+  "folders", "store-view", "tokens", "token-view", "alerts", "webhook-view", "audit"];
+const LATER = VIEWS.filter((name) => name.includes("-")); // shown once what they show is there
+// The view of one thing: the list it is in, which is marked in the menu.
+const WITHIN = { "agent-view": "agents", "form-view": "", "person-view": "people", "service-view": "people", "access-view": "access",
+  "provider-view": "models", "store-view": "folders", "token-view": "tokens", "webhook-view": "alerts" };
+const NEEDS = { people: "admin", "person-view": "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "operator", "provider-view": "operator",
+  folders: "operator", "store-view": "operator", alerts: "admin", "webhook-view": "admin", audit: "admin" };
+// Addresses: #people/ana is one of a list, #add-person a new one. The tabs of a list have addresses of their own.
+const ONE_OF = { people: "person-view", "sign-in-services": "service-view", models: "provider-view", folders: "store-view", alerts: "webhook-view" };
+const ADDING = { "add-person": "person-view", "add-service": "service-view", "add-access": "access-view", "add-provider": "provider-view",
+  "add-store": "store-view", "add-webhook": "webhook-view", "add-token": "token-view" };
+const LISTS_OF = {
+  people: { everyone: "#people", groups: "#groups", services: "#sign-in-services", missing: "#without-account" },
+  access: { access: "#access", people: "#access-people" },
+};
+// The tabs of one thing, such as #people/ana/access.
+const PARTS = {
+  "person-view": { about: "Role and groups", access: "May ask", account: "Account" },
+  "provider-view": { settings: "Settings", monkeys: "Monkeys" },
+  "store-view": { settings: "Settings", monkeys: "Monkeys" },
+};
+let partCounts = {}; // how many there are behind a tab
 const TABS = { overview: "Overview", documents: "Documents", access: "Access", settings: "Settings", logs: "Logs" };
 const $ = (id) => document.getElementById(id);
 
 let me = null;
 let agents = [];
 let shownAs = null; // the address last shown, to notice arriving at another one
+let started = false;
 let halted = false; // whether the launcher was last said to be out of reach
 
 // --- small tools
@@ -114,6 +136,159 @@ function table(node, heads, rows) {
   node.replaceChildren(element("thead", "", line("th", heads)), element("tbody", "", ...rows.map((row) => line("td", row))));
   node.hidden = !rows.length;
 }
+
+/** Tabs keep their nodes, so that the focus stays on them. tabs: [address, text]. */
+function drawTabs(node, current, tabs) {
+  while (node.children.length > tabs.length) node.lastElementChild.remove();
+  while (node.children.length < tabs.length) node.append(element("a"));
+  tabs.forEach(([href, text], i) => {
+    const tab = node.children[i];
+    if (tab.textContent !== text) tab.textContent = text;
+    tab.href = href;
+    if (href === current) tab.setAttribute("aria-current", "page");
+    else tab.removeAttribute("aria-current");
+  });
+}
+
+/** A list of things. With an href, a row opens that thing's page. key says which one was just changed. */
+function drawRows(node, heads, rows) {
+  const opens = rows.some((row) => row.href);
+  node.replaceChildren(
+    element("thead", "", element("tr", "", ...heads.map((head) => element("th", "", head)), ...(opens ? [element("th")] : []))),
+    element("tbody", "", ...rows.map(({ key, href, cells }) => {
+      const row = element("tr", [href && "opens", key !== undefined && key === just && "just"].filter(Boolean).join(" "));
+      row.append(...cells.map((cell, i) => {
+        const content = i === 0 && href ? link(cell, href, "", "name") : cell;
+        const place = content === "" ? element("td") : element("td", "", content);
+        if (heads[i]) place.dataset.head = heads[i];
+        return place;
+      }));
+      if (!href) return row;
+      const more = element("td", "more", "›");
+      more.setAttribute("aria-hidden", "true");
+      row.append(more);
+      row.onclick = (event) => { if (!event.target.closest("a, button") && !String(getSelection())) location.hash = href; };
+      return row;
+    })));
+  node.hidden = !rows.length;
+}
+
+/** The kinds of a thing to choose from, as boxes. kinds: name to [title, note, ...]. */
+function drawKinds(id, kinds, chosen, changed) {
+  $(id).replaceChildren(...Object.entries(kinds).map(([name, [title, note]]) => {
+    const box = element("input");
+    box.type = "radio";
+    box.name = id;
+    box.value = name;
+    box.checked = name === chosen;
+    box.onchange = changed;
+    return element("label", "kind", box, element("strong", "", title), element("span", "note", note));
+  }));
+}
+const chosenKind = (id) => $(id).querySelector("input:checked").value;
+
+/** The numbered steps are for adding. A change has no first step, since the kind stays. */
+function drawSteps(what, adding) {
+  $(`${what}-kinds`).hidden = !adding;
+  for (const step of $(`${what}-form`).querySelectorAll(".step")) step.hidden = !adding;
+}
+
+const inARow = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(""));
+
+// --- what is not saved yet
+
+let watched = null; // the form that is open, and what it held then
+let asking = false; // whether someone is being asked if they want to leave it
+let historyAt = history.state?.at ?? 0; // where in the browser's history this page is
+if (history.state?.at === undefined) history.replaceState({ at: historyAt }, "");
+
+/** Numbers the places in the browser's history, to know which way leads back. */
+function numberPlace() {
+  if (history.state?.at === undefined) history.replaceState({ at: historyAt + 1 }, "");
+}
+
+const held = (form) => JSON.stringify([...form.querySelectorAll("input:not([type=search]), select, textarea")]
+  .map((field) => (["checkbox", "radio"].includes(field.type) ? field.checked : field.value)));
+const unsaved = () => Boolean(watched) && held(watched.form) !== watched.was;
+const leaving = () => unsaved() && placeOf(view()) !== shownPlace;
+
+function watch(form) {
+  watched = { form, was: held(form) };
+  tellUnsaved();
+}
+function tellUnsaved() {
+  const changed = unsaved();
+  for (const node of document.querySelectorAll(".unsaved")) node.hidden = !changed || !watched.form.contains(node);
+}
+for (const kind of ["input", "change", "click"]) document.addEventListener(kind, () => setTimeout(tellUnsaved));
+document.addEventListener("click", (event) => {
+  const plain = !event.button && !event.ctrlKey && !event.metaKey && !event.shiftKey;
+  if (plain && event.target.closest("a.cancel")) watched = null; // Cancel is a clear enough answer
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.target.type === "search") event.preventDefault(); // it finds, and does not save
+});
+
+// --- what was just done, said in the view that comes next
+
+let news = null; // { text, bad, key, act: [label, work], password, token }
+let just = null; // the key of the row that was changed
+
+/** Leaves for another address, or opens this one again, and says there what was done. */
+function go(address, said = null, replace = false) {
+  watched = null;
+  news = said;
+  if (location.hash === address) {
+    shownAs = null;
+    poll();
+  } else if (replace) {
+    history.replaceState(history.state, "", address); // so that Back does not lead to a form that is done with
+    poll();
+  } else location.hash = address;
+}
+
+function showNews({ name }) {
+  const said = news;
+  news = null;
+  just = said?.key ?? null;
+  forgetToken();
+  forgetPassword();
+  const { text, bad, act } = said ?? {};
+  const after = $(name).querySelector(".tabs:not([hidden])") ?? $(name).querySelector(".head");
+  if (said) after.after($("saved"), $("password-made"), $("token-made"));
+  $("saved").hidden = !text;
+  $("saved").className = bad ? "bad" : "";
+  $("saved-text").textContent = text ?? "";
+  $("saved-act").replaceChildren(...(act ? [button(act[0], "", async () => {
+    const here = shownPlace;
+    await attempt($("problem"), async () => {
+      const next = await act[1]();
+      if (here === shownPlace) go(location.hash, next);
+    });
+  })] : []));
+  if (said?.password) showPassword(said.password);
+  if (said?.token) showToken(said.token);
+}
+
+/** Asks for one word or two in a small window, which stays open until work has done it. */
+function small({ title, label, value = "", note, yes, work }) {
+  $("small-title").textContent = title;
+  $("small-label").textContent = label;
+  $("small-field").value = value;
+  $("small-note").textContent = note;
+  $("small-yes").textContent = yes;
+  say($("small-problem"), "");
+  $("small-form").onsubmit = async (event) => {
+    event.preventDefault();
+    if ($("small-yes").disabled) return;
+    $("small-yes").disabled = true;
+    if (await work($("small-field").value.trim())) $("small").close();
+    $("small-yes").disabled = false;
+  };
+  $("small").showModal();
+  $("small-field").select();
+}
+$("small-no").onclick = () => $("small").close();
 
 function confirmed(title, text, yes) {
   $("confirm-title").textContent = title;
@@ -447,6 +622,7 @@ function openAccess(agent) {
     Object.entries(agent.definition[setting]).map(([who, sources]) => drawWho(setting, who, sources))));
   $("no-groups").hidden = $("groups").children.length > 0;
   attempt($("access-problem"), offerNames);
+  watch($("tab-access"));
 }
 
 function drawWho(setting, who, chosen) {
@@ -495,204 +671,329 @@ $("tab-access").onsubmit = async (event) => {
 // --- access to all agents, by group and person
 
 const mayAsk = (agent, setting, who) => (Object.hasOwn(agent.definition[setting], who) ? agent.definition[setting][who] : []);
+const accessAddress = (setting, who) => `#access/${setting === "access" ? "group" : "person"}/${encodeURIComponent(who)}`;
+const accessList = (setting) => (setting === "access" ? "#access" : "#access-people");
+const same = (some, others) => JSON.stringify([...some].sort()) === JSON.stringify([...others].sort());
 
-function drawGrants(setting, who) {
-  $("grants").replaceChildren(...agents.map((agent) => {
-    const row = element("fieldset", "grant", element("legend", "", agent.name), sourceTicks(agent.definition.datasources, mayAsk(agent, setting, who)));
-    row.dataset.agent = agent.id;
-    return row;
+function refreshAccess({ tab: setting }) {
+  const who = (one) => [...new Set(agents.flatMap((agent) => Object.keys(agent.definition[one])))].sort();
+  drawTabs($("access-tabs"), accessList(setting), [["#access", `Groups (${who("access").length})`], ["#access-people", `People (${who("people").length})`]]);
+  const rows = who(setting).map((name) => ({
+    name,
+    may: agents.filter((agent) => mayAsk(agent, setting, name).length)
+      .map((agent) => [agent.name, mayAsk(agent, setting, name), agent.definition.datasources.length]),
   }));
+  $("no-access").hidden = rows.length > 0;
+  $("no-access").textContent = setting === "access" ? "No group was given access yet." : "No single person was given access yet. They may have it through a group.";
+  paint($("access-list"), [setting, rows, just], () => {
+    if (!rows.length) return [];
+    const node = element("table", "list");
+    drawRows(node, [KINDS_OF_WHO[setting], "May ask"], rows.map(({ name, may }) => ({
+      key: name, href: accessAddress(setting, name),
+      cells: [name, may.map(([agent, sources, all]) => `${agent} (${sources.length === all ? "everything" : sources.join(", ")})`).join(", ")],
+    })));
+    return [node];
+  });
 }
 
-function editGrants(setting, who) {
-  $("grant-kind").value = setting;
-  $("grant-name").value = who;
-  suitName($("grant-name"), setting);
-  drawGrants(setting, who);
-  $("grant-title").textContent = who ? `Change access for ${who}` : "Give access";
-  $("grant-cancel").hidden = !who;
+let grant = null; // whose access is being changed, and what it was when the page was opened
+
+function openGrant({ setting, id }) {
+  const adding = id === undefined;
+  grant = { setting: setting ?? "access", who: id ?? "", adding, members: null, before: {} };
+  for (const agent of agents) grant.before[agent.id] = adding ? [] : mayAsk(agent, setting, id);
+  const had = Object.values(grant.before).some((sources) => sources.length);
+  $("grant-title").textContent = adding ? "Give access" : `What ${id} may ask`;
+  $("grant-crumb").textContent = adding ? "› Give access" : `› ${KINDS_OF_WHO[setting]} › ${id}`;
+  $("grant-about").textContent = adding ? "" : KINDS_OF_WHO[setting];
+  $("grant-back").href = $("grant-cancel").href = accessList(grant.setting);
+  $("grant-who").hidden = !adding;
+  $("grant-kind").value = grant.setting;
+  $("grant-name").value = grant.who;
+  $("grant-there").replaceChildren();
+  suitName($("grant-name"), grant.setting);
+  $("grant-away").hidden = !had;
+  $("grant-away-text").textContent = `Take all access from ${grant.who}`;
+  $("grant-find").value = "";
+  say($("grant-problem"), "");
+  $("grants").replaceChildren(...(agents.length ? agents.map((agent) => {
+    const row = element("div", "grant", element("div", "", element("strong", "", agent.name), element("br"), element("span", "note")), sourceTicks(agent.definition.datasources, grant.before[agent.id]));
+    row.dataset.agent = agent.id;
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", agent.name);
+    return row;
+  }) : [element("p", "empty", "There are no monkeys yet.")]));
+  drawChanges();
+  watch($("access-form"));
+  if (adding) attempt($("grant-problem"), offerNames);
+  else if (setting === "access" && me.accounts && atLeast("admin")) countMembers(id);
+  return adding ? $("grant-name") : undefined;
 }
 
-/** For someone who has access already, their ticks are shown, so that saving takes nothing away unseen. */
+/** Who is in the group. Only administrators may know, and the page does without if it cannot be told. */
+async function countMembers(path) {
+  const here = grant;
+  const found = await api("/api/people").catch(() => null);
+  if (!found || grant !== here) return;
+  grant.members = found.people.filter((one) => one.groups.includes(path)).map((one) => one.user);
+  $("grant-about").textContent = `Group, ${grant.members.length === 1 ? "1 person" : `${grant.members.length} people`}`;
+  drawChanges();
+}
+
+const wantedNow = () => Object.fromEntries([...$("grants").querySelectorAll(".grant")].map((row) => [row.dataset.agent, ticked(row)]));
+
+/** Each agent whose access is no longer as it was. */
+function grantChanges() {
+  const wanted = wantedNow();
+  return Object.keys(wanted).filter((id) => !same(wanted[id], grant.before[id]))
+    .map((id) => ({ id, was: grant.before[id], will: wanted[id] }));
+}
+
+function drawChanges() {
+  for (const row of $("grants").querySelectorAll(".grant")) {
+    const [some, all] = [ticked(row).length, row.querySelectorAll("input").length];
+    const word = row.querySelector("strong ~ span");
+    word.className = some === all ? "good" : some ? "warn" : "note";
+    word.textContent = some === all ? "Everything" : some ? `${some} of ${all} datasources` : "Nothing";
+  }
+  const changes = grantChanges();
+  paint($("grant-changes"), [changes, grant.members], () => {
+    if (!changes.length) return [element("p", "note", "Nothing yet.")];
+    const lines = changes.map(({ id, was, will }) => {
+      const [more, less] = [will.filter((one) => !was.includes(one)), was.filter((one) => !will.includes(one))];
+      const line = element("p", "", element("strong", "", `${$("grants").querySelector(`[data-agent="${id}"] strong`).textContent}: `));
+      if (more.length) line.append(element("span", "good", `adds ${more.join(", ")}`));
+      if (more.length && less.length) line.append("; ");
+      if (less.length) line.append(element("span", "bad", `takes away ${less.join(", ")}`));
+      return line;
+    });
+    const { members } = grant;
+    const whom = !members?.length ? "" : members.length > 5 ? ` to its ${members.length} people` : ` to ${inARow(members)}`;
+    return [...lines, element("p", "note", `Applies at once${whom}.`)];
+  });
+}
+$("grants").onchange = drawChanges;
+$("grant-find").oninput = () => {
+  const wanted = $("grant-find").value.trim().toLowerCase();
+  for (const row of $("grants").querySelectorAll(".grant")) row.hidden = !row.querySelector("strong").textContent.toLowerCase().includes(wanted);
+};
+
+/** Adding is not changing: whoever has access already has a page of their own. */
 function grantNamed() {
   const setting = $("grant-kind").value;
   const who = $("grant-name").value.trim();
-  say($("grant-saved"), "");
   suitName($("grant-name"), setting);
-  if (who && agents.some((agent) => mayAsk(agent, setting, who).length)) editGrants(setting, who);
-  else {
-    $("grant-title").textContent = "Give access";
-    $("grant-cancel").hidden = true;
-  }
+  $("grant-back").href = $("grant-cancel").href = accessList(setting);
+  const there = who && agents.some((agent) => mayAsk(agent, setting, who).length);
+  $("grant-there").replaceChildren(...(there ? [`${who} has access already. `, link("Change it", accessAddress(setting, who), "", ""), " instead."] : []));
+  return there;
 }
 $("grant-kind").onchange = grantNamed;
 $("grant-name").onchange = grantNamed;
-$("grant-cancel").onclick = () => { say($("grant-problem"), ""); editGrants("access", ""); };
 
-/** Saves what one group or person may ask, in each agent where that changes. */
-async function saveGrants(setting, who, wanted) {
-  const done = [];
+/** Saves what one group or person may ask, for the agents named. What was saved is told to done. */
+async function saveGrants(setting, who, wanted, done = () => {}) {
+  const names = [];
   try {
-    for (const agent of agents) {
-      const sources = wanted[agent.id] ?? [];
-      if (JSON.stringify([...sources].sort()) === JSON.stringify([...mayAsk(agent, setting, who)].sort())) continue;
+    for (const [id, sources] of Object.entries(wanted)) {
+      const agent = agents.find((one) => one.id === id);
+      if (!agent || same(sources, mayAsk(agent, setting, who))) continue;
       const rules = Object.fromEntries(Object.entries(agent.definition[setting]).filter(([name]) => name !== who));
       if (sources.length) rules[who] = sources;
-      await api(`/api/agents/${agent.id}/access`, "PUT", { version: agent.version, [setting]: rules });
-      done.push(agent.name);
+      await api(`/api/agents/${id}/access`, "PUT", { version: agent.version, [setting]: rules });
+      names.push(agent.name);
+      done(id);
     }
   } catch (error) {
-    if (done.length) error.message += ` This was saved already for ${done.join(", ")}.`;
+    if (names.length) error.message += ` This was saved already for ${names.join(", ")}.`;
     throw error;
   } finally {
     await refresh();
   }
 }
 
+/** Puts back what was there, from the message in the list. */
+const undoGrants = (setting, who, before) => ["Undo", async () => {
+  await saveGrants(setting, who, before);
+  return { text: `Undone. ${who} may ask what they could before.`, key: who };
+}];
+
 $("access-form").onsubmit = (event) => {
   event.preventDefault();
-  say($("grant-saved"), "");
   attempt($("grant-problem"), async () => {
-    const setting = $("grant-kind").value;
-    const who = $("grant-name").value.trim();
-    const wanted = Object.fromEntries([...$("grants").children].map((row) => [row.dataset.agent, ticked(row)]));
-    if (!who) throw new Error("Name a group or a person.");
-    if (!Object.values(wanted).some((sources) => sources.length)) {
-      throw new Error("Tick at least one datasource. To take access away, use Remove in the list.");
+    const { adding, before } = grant;
+    const setting = adding ? $("grant-kind").value : grant.setting;
+    const who = adding ? $("grant-name").value.trim() : grant.who;
+    if (adding && grantNamed()) throw new Error(`${who} has access already. Open their page to change it.`);
+    if (!Object.values(wantedNow()).some((sources) => sources.length)) {
+      throw new Error($("grant-away").hidden ? "Tick at least one datasource." : "Nothing is ticked. To take everything away, use Take access away below.");
     }
-    await saveGrants(setting, who, wanted);
-    editGrants("access", "");
-    say($("grant-saved"), `Saved for ${who}.`);
+    const changes = grantChanges();
+    const old = Object.fromEntries(changes.map(({ id, was }) => [id, was]));
+    await saveGrants(setting, who, Object.fromEntries(changes.map(({ id, will }) => [id, will])), (id) => {
+      before[id] = changes.find((one) => one.id === id).will; // so that trying again goes on from here
+    });
+    go(accessList(setting), { text: changes.length ? `Saved. What ${who} may ask is changed.` : `Nothing was changed for ${who}.`, key: who,
+      act: changes.length ? undoGrants(setting, who, old) : null });
   });
 };
-
-async function refreshAccess(now, arrived) {
-  if (arrived) {
-    say($("grant-problem"), "");
-    say($("grant-saved"), "");
-    editGrants("access", "");
-    await offerNames();
-  }
-  const rows = Object.keys(KINDS_OF_WHO).flatMap((setting) =>
-    [...new Set(agents.flatMap((agent) => Object.keys(agent.definition[setting])))].sort().map((who) => ({
-      setting, who,
-      may: agents.filter((agent) => mayAsk(agent, setting, who).length)
-        .map((agent) => [agent.id, agent.name, mayAsk(agent, setting, who), agent.definition.datasources.length]),
-    })));
-  $("no-access").hidden = rows.length > 0;
-  paint($("access-list"), rows, () => {
-    if (!rows.length) return [];
-    const list = element("table", "");
-    table(list, ["Who", "Kind", "May ask", ""], rows.map(({ setting, who, may }) => [
-      who, KINDS_OF_WHO[setting],
-      element("div", "", ...may.map(([id, name, sources, all]) => element("div", "", link(name, `#agent/${id}/access`, "", ""),
-        element("span", "note", ` ${sources.length === all ? "everything" : sources.join(", ")}`)))),
-      actions(button("Change", "", () => {
-        say($("grant-problem"), "");
-        say($("grant-saved"), "");
-        editGrants(setting, who);
-        $("access-form").scrollIntoView();
-        $("grant-name").focus({ preventScroll: true });
-      }), button("Remove", "", async () => {
-        if (!await confirmed(`Take all access from ${who}?`, `This stops at once for ${may.map(([, name]) => name).join(", ")}, except where another entry here still allows it.`, "Take access away")) return;
-        say($("grant-saved"), "");
-        if (await attempt($("grant-problem"), () => saveGrants(setting, who, {}))) {
-          editGrants("access", "");
-          say($("grant-saved"), `Removed ${who}.`);
-        }
-      })),
-    ]));
-    return [list];
+$("grant-delete").onclick = async () => {
+  const { setting, who } = grant;
+  const had = agents.filter((agent) => mayAsk(agent, setting, who).length);
+  if (!await confirmed(`Take all access from ${who}?`, `This stops at once for ${had.map((agent) => agent.name).join(", ")}, except where another entry still allows it.`, "Take access away")) return;
+  const old = Object.fromEntries(had.map((agent) => [agent.id, mayAsk(agent, setting, who)]));
+  await attempt($("grant-problem"), async () => {
+    await saveGrants(setting, who, Object.fromEntries(had.map((agent) => [agent.id, []])));
+    go(accessList(setting), { text: `${who} has no access of their own any more.`, act: undoGrants(setting, who, old) });
   });
-}
+};
 
 // --- people, groups, and services to sign in with
 
 const ROLE_WORDS = { viewer: "Viewer", operator: "Operator", admin: "Administrator" };
-const SERVICES = {
-  microsoft: ["microsoft", "Microsoft", "In the Microsoft Entra admin center, register an application of the kind Web with the return address below, and make a client secret. For groups, add the groups claim to its ID token."],
-  google: ["google", "Google", "In the Google Cloud console, make an OAuth client of the kind Web application with the return address below. Without a domain, anyone with a Google account can knock, but nobody comes in without a role from you."],
-  openid: ["company", "Company account", "Register a confidential client there, for the authorization code flow, with the return address below. User names from there begin with the name you choose here, so that nobody can take the name of someone else."],
+const A_ROLE = { viewer: "is now a Viewer", operator: "is now an Operator", admin: "is now an Administrator" };
+const ROLE_NOTES = {
+  viewer: "Viewers ask the monkeys that they or their groups were given.",
+  operator: "Operators also create and manage monkeys, and can ask all of them.",
+  admin: "Administrators can do everything, also look after people.",
+  "": "Without a role, someone cannot come in.",
 };
-let folk = { people: [], groups: [], missing: { people: [], groups: [] } };
-let editedPerson = null;
-let editedGroup = null;
-let editedService = null;
-
-async function openPeople() {
-  await loadPeople();
-  for (const id of ["person-problem", "person-done", "group-problem", "service-problem", "service-done"]) say($(id), "");
-  editPerson(null);
-  editGroup(null);
-  await listServices();
-  await editService(null);
-}
+const SERVICES = {
+  microsoft: ["Microsoft Entra ID", "Work accounts at Microsoft.", "microsoft", "Microsoft", "In the Microsoft Entra admin center, register an application of the kind Web with the return address below, and make a client secret. For groups, add the groups claim to its ID token."],
+  google: ["Google", "Google accounts.", "google", "Google", "In the Google Cloud console, make an OAuth client of the kind Web application with the return address below. Without a domain, anyone with a Google account can knock, but nobody comes in without a role from you."],
+  openid: ["Another", "With OpenID Connect.", "company", "Company account", "Register a confidential client there, for the authorization code flow, with the return address below. User names from there begin with the name you choose here, so that nobody can take the name of someone else."],
+};
+let folk = null; // people, groups, those missing, and services
+let person = null; // whose page is open; null for someone new
+let service = null;
 
 async function loadPeople() {
-  folk = await api("/api/people");
-  drawPeople();
-  const { people, groups } = folk.missing;
-  $("missing").hidden = !people.length && !groups.length;
-  table($("missing-list"), ["Name", "Kind", ""], [
-    ...groups.map((path) => [path, "Group", actions(...(path.lastIndexOf("/") === 0 ? [button("Add this group", "", () => addGroup(path.slice(1)))] : []))]),
-    ...people.map((user) => [user, "Person", actions(button("Add an account", "", () => {
-      editPerson(null);
-      $("person-user").value = user;
-      $("person-form").scrollIntoView();
-      $("person-name").focus({ preventScroll: true });
-    }))]),
-  ]);
-  table($("group-list"), ["Group", "People", ""], folk.groups.map((group) => [
-    group.path, number(group.members),
-    actions(button("Rename", "", () => { editGroup(group); $("group-name").focus(); }), button("Delete", "", () => removeGroup(group)))]));
-  // Until there is an administrator with an account, only links from the server let one in.
-  const alone = me.user === "local" && !folk.people.some((one) => one.role === "admin" && !one.blocked);
-  say($("first-person"), alone ? "You came in with a link that works once. Add yourself here as an administrator, then sign out and sign in with your new account." : "");
+  const [found, { services, return_address: returnAddress }] = await Promise.all([api("/api/people"), api("/api/sign-in-services")]);
+  return { ...found, services, returnAddress };
 }
 
-function drawPeople() {
+/** Until there is an administrator with an account, only links from the server let one in. */
+const alone = () => me.user === "local" && !folk.people.some((one) => one.role === "admin" && !one.blocked);
+
+async function openPeople({ tab }) {
+  drawPeople(tab);
+  const here = shownPlace;
+  const found = await loadPeople();
+  if (here !== shownPlace) return false;
+  folk = found;
+  drawPeople(tab);
+}
+
+function drawPeople(tab) {
+  const { people = [], groups = [], services = [], missing = { people: [], groups: [] } } = folk ?? {};
+  const count = (some) => (folk ? ` (${some})` : "");
+  drawTabs($("people-tabs"), LISTS_OF.people[tab], [["#people", `Everyone${count(people.length)}`], ["#groups", `Groups${count(groups.length)}`],
+    ["#sign-in-services", `Sign-in services${count(services.length)}`], ["#without-account", `Without an account${count(missing.people.length + missing.groups.length)}`]]);
+  for (const name of Object.keys(LISTS_OF.people)) $(`people-${name}`).hidden = name !== tab;
+  $("people-find").hidden = tab !== "everyone";
+  paint($("people-actions"), tab, () => ({
+    everyone: [link("Add someone", "#add-person", "plus", "button primary")],
+    groups: [button("Add a group", "plus", newGroup, "primary")],
+    services: [link("Connect a service", "#add-service", "plus", "button primary")],
+  }[tab] ?? []));
+  say($("group-problem"), "");
+  if (!folk) return;
+  say($("first-person"), alone() ? "You came in with a link that works once. Add yourself here as an administrator, then sign out and sign in with your new account." : "");
+  drawEveryone();
+  drawRows($("group-list"), ["Group", "People", ""], groups.map((group) => ({ key: group.path, cells: [
+    group.path, number(group.members),
+    actions(link("Access", accessAddress("access", group.path)), button("Rename", "", () => renameGroup(group)), button("Delete", "", () => removeGroup(group), "danger"))] })));
+  $("no-groups-yet").hidden = groups.length > 0;
+  drawRows($("service-list"), ["Name", "Kind"], services.map((one) => ({
+    key: one.name, href: `#sign-in-services/${one.name}`, cells: [one.label, SERVICES[one.kind][0]] })));
+  $("no-services").hidden = services.length > 0;
+  drawRows($("missing-list"), ["Name", "Kind", ""], [
+    ...missing.groups.map((path) => ({ cells: [path, "Group", actions(...(path.lastIndexOf("/") === 0 ? [button("Add this group", "", () => addGroup(path.slice(1), $("group-problem")))] : []))] })),
+    ...missing.people.map((user) => ({ cells: [user, "Person", actions(link("Add an account", `#add-person/${encodeURIComponent(user)}`))] })),
+  ]);
+  $("no-missing").hidden = missing.people.length + missing.groups.length > 0;
+}
+
+function drawEveryone() {
   const wanted = $("people-find").value.trim().toLowerCase();
   const shown = folk.people.filter((one) => [one.user, one.name, ...one.groups].join(" ").toLowerCase().includes(wanted));
-  table($("people-list"), ["User name", "Name", "Role", "Groups", "Signs in with", ""], shown.map((one) => [
-    one.blocked ? element("span", "bad", `${one.user} (blocked)`) : one.user, one.name || "–", ROLE_WORDS[one.role] ?? element("span", "warn", "None yet"),
-    one.groups.join(", ") || "–", one.from ?? "Password",
-    actions(button("Change", "", () => {
-      for (const id of ["person-problem", "person-done"]) say($(id), "");
-      editPerson(one);
-      $("person-form").scrollIntoView();
-      $("person-role").focus({ preventScroll: true });
-    }))]));
+  drawRows($("people-list"), ["User name", "Name", "Role", "Groups", "Signs in with"], shown.map((one) => ({
+    key: one.user, href: `#people/${encodeURIComponent(one.user)}`,
+    cells: [one.user, one.name || "–", one.blocked ? element("span", "bad", "Blocked") : ROLE_WORDS[one.role] ?? element("span", "warn", "None yet"),
+      one.groups.join(", ") || "–", one.from ?? "Password"] })));
   $("no-people").hidden = shown.length > 0;
   $("no-people").textContent = folk.people.length ? "Nobody like that." : "Nobody has an account yet.";
 }
-$("people-find").oninput = drawPeople;
+$("people-find").oninput = () => { if (folk) drawEveryone(); };
 
-function editPerson(one) {
-  editedPerson = one;
+// One person
+
+async function openPerson({ id, start = "" }) {
+  const here = shownPlace;
+  const found = await loadPeople();
+  if (here !== shownPlace) return false;
+  folk = found;
+  const one = id === undefined ? null : folk.people.find((some) => some.user === id);
+  if (one === undefined) return say($("problem"), `There is no account called ${id}. It may have been removed.`), false;
+  person = one;
   const self = one?.user === me.user;
-  $("person-title").textContent = one ? `Change ${one.user}` : "Add someone";
+  $("person-title").textContent = one ? one.name || one.user : "Add someone";
+  $("person-crumb").textContent = `› ${one ? one.user : "Add"}`;
+  $("person-state").className = one ? `state ${one.blocked ? "bad" : one.role ? "good" : "off"}` : "";
+  $("person-state").textContent = !one ? "" : one.blocked ? "Blocked" : one.role ? "Can sign in" : "Has no role yet";
   $("person-save").textContent = one ? "Save" : "Add";
-  $("person-save").disabled = self;
-  $("person-cancel").hidden = !one;
-  $("person-user").value = one?.user ?? "";
-  $("person-name").value = one?.name ?? "";
+  $("person-save").disabled = $("person-given").disabled = self;
+  $("person-self").hidden = !self;
+  $("person-names").hidden = $("person-names-note").hidden = Boolean(one);
   $("person-user").disabled = $("person-name").disabled = Boolean(one);
-  $("person-role").value = one ? one.role ?? "" : "viewer";
-  $("person-groups").replaceChildren(folk.groups.length ? sourceTicks(folk.groups.map((group) => group.path), one?.groups ?? []) : element("p", "note", "There are none yet. Add them below."));
-  $("person-actions").replaceChildren(...(!one ? [] : self ? [element("p", "note", "This is you. Another administrator can change your role, or block you.")] : [
-    ...(one.from ? [] : [button("New password", "", () => newPassword(one)), button("Reset two-step verification", "", () => forgetTwoStep(one))]),
-    one.blocked ? button("Unblock", "", () => personOrder(one, "unblock", `${one.user} can sign in again. API tokens stay revoked.`)) : button("Block", "", () => block(one)),
-    button("Remove", "delete", () => removePerson(one)),
-  ]));
+  $("person-user").value = one?.user ?? start;
+  $("person-name").value = "";
+  $("person-role").value = one ? one.role ?? "" : alone() ? "admin" : "viewer";
+  $("person-groups").replaceChildren(folk.groups.length ? sourceTicks(folk.groups.map((group) => group.path), one?.groups ?? []) : element("p", "note", "There are none yet."));
+  showRole();
+  say($("person-problem"), "");
+  drawAccount();
+  watch($("person-form"));
+  return one ? undefined : $(start ? "person-name" : "person-user");
 }
-$("person-cancel").onclick = () => { say($("person-problem"), ""); editPerson(null); };
 
-function showPassword(user, password) {
+const showRole = () => { $("person-role-note").textContent = ROLE_NOTES[$("person-role").value]; };
+$("person-role").onchange = showRole;
+
+/** What someone may ask, and by which way. */
+function drawMayAsk() {
+  if (!person) return;
+  const { user, role, groups } = person;
+  const ways = agents.flatMap((agent) => [
+    ...groups.map((group) => [mayAsk(agent, "access", group), `through the group ${group}`]), [mayAsk(agent, "people", user), `given to ${user}`],
+  ].filter(([sources]) => sources.length).map(([sources, way]) => ({ id: agent.id, name: agent.name, way, what: sources.length === agent.definition.datasources.length ? "everything" : sources.join(", ") })));
+  partCounts.access = new Set(ways.map((one) => one.id)).size;
+  $("person-change-access").href = accessAddress("people", user);
+  $("person-all").textContent = role === "admin" || role === "operator" ? `As an ${ROLE_WORDS[role].toLowerCase()}, ${user} can ask every monkey. As a viewer it would be these:` : "";
+  paint($("person-may"), [user, ways], () => (ways.length ? ways.map(({ id, name, what, way }) => element("div", "line",
+    element("span", "", link(name, `#agent/${id}/access`, "", ""), element("br"), element("span", "note", what)), element("span", "note", way)))
+    : [element("p", "empty", "Nothing yet, neither by themselves nor through a group.")]));
+}
+
+function drawAccount() {
+  if (!person) return;
+  const one = person;
+  const line = (title, note, node) => element("div", "line", element("span", "", title, element("br"), element("span", "note", note)), ...(node ? [node] : []));
+  $("person-signing").replaceChildren(...(one.from ? [line(`Signs in with ${one.from}`, "Their password and two-step verification are looked after there.")] : [
+    line("Password", "Gives them a temporary one. The present one stops working.", button("New password", "", newPassword)),
+    line("Two-step verification", "For someone who lost their phone. They can set it up again.", button("Reset", "", forgetTwoStep))]));
+  $("person-away").hidden = one.user === me.user;
+  $("person-taking").replaceChildren(
+    one.blocked ? line("Unblock", "They can sign in again. API tokens stay revoked.", button("Unblock", "", () => personOrder("unblock", `${one.user} can sign in again. API tokens stay revoked.`)))
+      : line("Block", "Keeps the account. They cannot sign in, and their API tokens are revoked.", button("Block", "", block, "danger")),
+    line("Remove", "Deletes the account for good, with its API tokens and personal access.", button("Remove", "", removePerson, "danger")));
+}
+
+function showPassword({ user, password }) {
   $("password-title").textContent = `Temporary password for ${user}`;
   $("password").textContent = password;
+  $("copy-password").hidden = !navigator.clipboard;
   $("password-made").hidden = false;
-  $("password-made").scrollIntoView();
-  $("copy-password").focus({ preventScroll: true });
 }
 function forgetPassword() {
   $("password").textContent = "";
@@ -701,140 +1002,148 @@ function forgetPassword() {
 $("copy-password").onclick = () => copy($("copy-password"), $("password").textContent);
 $("hide-password").onclick = forgetPassword;
 
+/** What changed for someone, in words. */
+function standing(user, before, now) {
+  const said = [];
+  if (now.role !== before.role) said.push(A_ROLE[now.role] ?? "has no role any more");
+  if (!same(now.groups, before.groups)) said.push(now.groups.length ? `is in ${inARow(now.groups)}` : "is in no group");
+  return said.length ? `${user} ${said.join(" and ")}. It counts from now on.` : `Nothing was changed for ${user}.`;
+}
+
 $("person-form").onsubmit = (event) => {
   event.preventDefault();
-  say($("person-done"), "");
-  const one = editedPerson;
+  if ($("person-save").disabled) return;
   attempt($("person-problem"), async () => {
     const given = { role: $("person-role").value || null, groups: ticked($("person-groups")) };
-    if (one) {
-      await api(`/api/people/${one.id}`, "PUT", given);
-      say($("person-done"), `Saved for ${one.user}. It counts from now on.`);
-    } else {
+    const one = person;
+    if (!one) {
       const made = await api("/api/people", "POST", { user: $("person-user").value.trim(), name: $("person-name").value.trim(), ...given });
-      showPassword(made.user, made.password);
+      return go("#people", { text: `${made.user} has an account now.`, key: made.user, password: made });
     }
-    await loadPeople();
-    editPerson(null);
+    const before = { role: one.role, groups: one.groups };
+    await api(`/api/people/${one.id}`, "PUT", given);
+    const changed = given.role !== before.role || !same(given.groups, before.groups);
+    go("#people", { text: `${changed ? "Saved. " : ""}${standing(one.user, before, given)}`, key: one.user, act: changed ? ["Undo", async () => {
+      await api(`/api/people/${one.id}`, "PUT", before);
+      return { text: `Undone. ${standing(one.user, given, before)}`, key: one.user };
+    }] : null });
   });
 };
 
-/** Something done to one person, with what to say once it is. */
-async function personOrder(one, what, done, method = "POST") {
-  say($("person-done"), "");
+/** Something done at once would lose what is not saved yet. */
+function savedFirst(problem) {
+  if (unsaved()) say(problem, "Save or cancel your changes first.");
+  return !unsaved();
+}
+
+/** Something done to the person whose page is open, with what to say once it is. */
+async function personOrder(what, text, method = "POST") {
+  if (!savedFirst($("person-problem"))) return;
+  const one = person;
   await attempt($("person-problem"), async () => {
-    await api(`/api/people/${one.id}${what ? `/${what}` : ""}`, method);
-    await loadPeople();
-    editPerson(null);
-    say($("person-done"), done);
+    const made = await api(`/api/people/${one.id}${what ? `/${what}` : ""}`, method);
+    go(what ? location.hash : "#people", { text, password: made.password && made });
   });
 }
 
-async function newPassword(one) {
-  if (!await confirmed(`Make a new password for ${one.user}?`, "The present one stops working, and they are signed out everywhere.", "Make a new password")) return;
-  await attempt($("person-problem"), async () => showPassword(one.user, (await api(`/api/people/${one.id}/new-password`, "POST")).password));
+async function newPassword() {
+  if (!savedFirst($("person-problem"))) return;
+  if (!await confirmed(`Make a new password for ${person.user}?`, "The present one stops working, and they are signed out everywhere.", "Make a new password")) return;
+  await personOrder("new-password", `${person.user} has a new password.`);
 }
-async function forgetTwoStep(one) {
-  if (!await confirmed(`Reset two-step verification for ${one.user}?`, "Their password alone lets them in until they set it up again. Be sure that it is really them who asks.", "Reset it")) return;
-  await personOrder(one, "forget-two-step", `${one.user} can set up two-step verification again.`);
+async function forgetTwoStep() {
+  if (!savedFirst($("person-problem"))) return;
+  if (!await confirmed(`Reset two-step verification for ${person.user}?`, "Their password alone lets them in until they set it up again. Be sure that it is really them who asks.", "Reset it")) return;
+  await personOrder("forget-two-step", `${person.user} can set up two-step verification again.`);
 }
-async function block(one) {
-  if (!await confirmed(`Block ${one.user}?`, "They are signed out at once and cannot come back until you unblock them. Their API tokens are revoked for good.", "Block")) return;
-  await personOrder(one, "block", `${one.user} is blocked.`);
+async function block() {
+  if (!savedFirst($("person-problem"))) return;
+  if (!await confirmed(`Block ${person.user}?`, "They are signed out at once and cannot come back until you unblock them. Their API tokens are revoked for good.", "Block")) return;
+  await personOrder("block", `${person.user} is blocked.`);
 }
-async function removePerson(one) {
-  const again = one.from ? `\n\nWhoever can sign in with ${one.from} can come back as someone new. To keep them out, block them instead.` : "";
-  if (!await confirmed(`Remove ${one.user}?`, `Their account, API tokens and personal access go. This cannot be undone.${again}`, "Remove")) return;
-  await personOrder(one, "", `${one.user} is removed.`, "DELETE");
+async function removePerson() {
+  if (!savedFirst($("person-problem"))) return;
+  const again = person.from ? `\n\nWhoever can sign in with ${person.from} can come back as someone new. To keep them out, block them instead.` : "";
+  if (!await confirmed(`Remove ${person.user}?`, `Their account, API tokens and personal access go. This cannot be undone.${again}`, "Remove")) return;
+  await personOrder("", `${person.user} is removed.`, "DELETE");
 }
 
-function editGroup(group) {
-  editedGroup = group;
-  $("group-label").firstChild.textContent = group ? `New name for ${group.path}` : "New group";
-  $("group-name").value = group ? group.path.split("/").at(-1) : "";
-  $("group-save").textContent = group ? "Rename" : "Add group";
-  $("group-cancel").hidden = !group;
-}
-$("group-cancel").onclick = () => editGroup(null);
+// Groups
 
-const groupOrder = (work) => attempt($("group-problem"), async () => {
-  await work();
-  editGroup(null);
-  await loadPeople();
-  // Those ticked so far stay ticked.
-  const chosen = ticked($("person-groups"));
-  $("person-groups").replaceChildren(sourceTicks(folk.groups.map((group) => group.path), chosen));
+const addGroup = (name, problem) => attempt(problem, async () => {
+  const { path } = await api("/api/groups", "POST", { name });
+  go("#groups", { text: `The group ${path} is there now.`, key: path });
 });
-const addGroup = (name) => groupOrder(() => api("/api/groups", "POST", { name }));
-$("group-form").onsubmit = (event) => {
-  event.preventDefault();
-  const name = $("group-name").value.trim();
-  if (editedGroup) groupOrder(() => api(`/api/groups/${editedGroup.id}`, "PUT", { name }));
-  else addGroup(name);
-};
+const newGroup = () => small({ title: "Add a group", label: "Name", note: "Then choose who is in it on each person's page, and what it may ask under Access.", yes: "Add group", work: (name) => addGroup(name, $("small-problem")) });
+
+const renameGroup = (group) => small({
+  title: `Rename ${group.path}`, label: "New name", value: group.path.split("/").at(-1), yes: "Rename",
+  note: group.members === 1 ? "The person in it keeps their access." : `Its ${group.members} people keep their access.`,
+  work: (name) => attempt($("small-problem"), async () => {
+    const { path } = await api(`/api/groups/${group.id}`, "PUT", { name });
+    go("#groups", { text: `${group.path} is called ${path} now. Access follows the new name.`, key: path });
+  }),
+});
+
 async function removeGroup(group) {
   if (!await confirmed(`Delete the group ${group.path}?`, `${group.members === 1 ? "One person is" : `${group.members} people are`} in it. They keep their accounts, but lose the access that the group gave them. This cannot be undone.`, "Delete the group")) return;
-  await groupOrder(() => api(`/api/groups/${group.id}`, "DELETE"));
+  await attempt($("group-problem"), async () => {
+    await api(`/api/groups/${group.id}`, "DELETE");
+    go("#groups", { text: `The group ${group.path} is deleted.` });
+  });
 }
 
-let returnTo = "";
-async function listServices() {
-  const found = await api("/api/sign-in-services");
-  returnTo = found.return_address;
-  table($("service-list"), ["Name", "Kind", ""], found.services.map((one) => [
-    one.label, $("service-kind").querySelector(`[value=${one.kind}]`).textContent,
-    actions(button("Change", "", () => attempt($("service-problem"), async () => {
-      await editService(await api(`/api/sign-in-services/${one.name}`));
-      $("service-form").scrollIntoView();
-    })), button("Remove", "", async () => {
-      if (!await confirmed(`Remove ${one.label}?`, "People can no longer sign in with it. Their accounts stay, and need a password from you to be used.", "Remove the service")) return;
-      await attempt($("service-problem"), async () => {
-        await api(`/api/sign-in-services/${one.name}`, "DELETE");
-        await listServices();
-        await loadPeople();
-        await editService(null);
-      });
-    }))]));
-}
+// Services
 
-const showReturn = () => { $("service-return").textContent = returnTo.replace("NAME", $("service-name").value.trim() || "…"); };
+const showReturn = () => { $("service-return").textContent = folk.returnAddress.replace("NAME", $("service-name").value.trim() || "…"); };
 
 function suitService() {
-  const kind = $("service-kind").value;
+  const kind = chosenKind("service-kind");
   for (const node of document.querySelectorAll("#service-form [data-kind]")) {
     const shown = node.dataset.kind.split(" ").includes(kind);
     node.hidden = !shown;
     for (const field of node.querySelectorAll("input, select")) field.disabled = !shown;
   }
   $("service-tenant").required = $("service-issuer").required = true;
-  const [name, label, note] = SERVICES[kind];
-  if (!editedService) {
+  const [title, , name, label, note] = SERVICES[kind];
+  if (!service) {
     $("service-name").value = name;
     $("service-label").value = label;
   }
+  $("service-kind-title").textContent = title;
   $("service-note").textContent = note;
   showReturn();
 }
 
-async function editService(one) {
-  editedService = one;
+async function openService({ id }) {
+  const here = shownPlace;
+  const [found, one] = await Promise.all([loadPeople(), id === undefined ? null : api(`/api/sign-in-services/${encodeURIComponent(id)}`).catch((error) => {
+    if (error.status !== 404) throw error;
+  })]);
+  if (here !== shownPlace) return false;
+  folk = found;
+  if (one === undefined) return say($("problem"), `There is no service called ${id}. It may have been removed.`), false;
+  service = one;
   $("service-form").reset();
   $("service-title").textContent = one ? `Change ${one.label}` : "Connect a service";
-  $("service-cancel").hidden = !one;
-  $("service-kind").value = one?.kind ?? "microsoft";
-  $("service-kind").disabled = $("service-name").disabled = Boolean(one);
+  $("service-crumb").textContent = `› ${one ? one.label : "Connect"}`;
+  drawSteps("service", !one);
+  drawKinds("service-kind", SERVICES, one?.kind ?? "microsoft", suitService);
+  $("service-name-label").hidden = Boolean(one);
+  $("service-away").hidden = !one;
   $("service-secret").required = !one;
   $("service-secret").placeholder = one ? "Empty: it stays" : "";
+  suitService();
   if (one) {
-    for (const [id, value] of [["name", one.name], ["label", one.label], ["tenant", one.tenant], ["issuer", one.issuer], ["domain", one.domain], ["id", one.client_id], ["role", one.role ?? ""]]) $(`service-${id}`).value = value;
+    for (const [name, value] of [["name", one.name], ["label", one.label], ["tenant", one.tenant], ["issuer", one.issuer], ["domain", one.domain], ["id", one.client_id], ["role", one.role ?? ""]]) $(`service-${name}`).value = value;
+    showReturn();
   }
   $("service-groups").replaceChildren(...(one?.groups ?? []).map(drawMapped));
-  suitService();
+  say($("service-problem"), "");
+  watch($("service-form"));
 }
-$("service-kind").onchange = suitService;
 $("service-name").oninput = showReturn;
 $("service-copy").onclick = () => copy($("service-copy"), $("service-return").textContent);
-$("service-cancel").onclick = () => editService(null);
 
 function drawMapped({ theirs = "", ours = "" }) {
   const name = element("input");
@@ -846,23 +1155,30 @@ function drawMapped({ theirs = "", ours = "" }) {
   return row;
 }
 $("service-add-group").onclick = () => {
-  if (!folk.groups.length) return say($("service-problem"), "Add a group here first.");
+  if (!folk.groups.length) return say($("service-problem"), "There is no group here yet. Add one under People first.");
   $("service-groups").append(drawMapped({ ours: folk.groups[0].path }));
   $("service-groups").lastElementChild.querySelector("input").focus();
 };
 $("service-form").onsubmit = (event) => {
   event.preventDefault();
-  say($("service-done"), "");
   attempt($("service-problem"), async () => {
-    const kind = $("service-kind").value;
+    const kind = chosenKind("service-kind");
+    const name = $("service-name").value.trim();
+    if (!service && folk.services.some((one) => one.name === name)) throw new Error(`There is a service called ${name} already. Choose another name in addresses.`);
     const given = { kind, label: $("service-label").value.trim(), client_id: $("service-id").value.trim(), client_secret: $("service-secret").value, role: $("service-role").value || null };
     const own = { microsoft: "tenant", google: "domain", openid: "issuer" }[kind];
     given[own] = $(`service-${own}`).value.trim();
     if (kind !== "google") given.groups = [...$("service-groups").children].map((row) => ({ theirs: row.querySelector("input").value.trim(), ours: row.querySelector("select").value }));
-    const saved = await api(`/api/sign-in-services/${$("service-name").value.trim()}`, "PUT", given);
-    await listServices();
-    await editService(null);
-    say($("service-done"), `Saved. ${saved.label} is on the sign-in page now. Try it in a private window.`);
+    const saved = await api(`/api/sign-in-services/${encodeURIComponent(name)}`, "PUT", given);
+    go("#sign-in-services", { text: `Saved. ${saved.label} is on the sign-in page now. Try it in a private window.`, key: saved.name });
+  });
+};
+$("service-delete").onclick = async () => {
+  const one = service;
+  if (!await confirmed(`Remove ${one.label}?`, "People can no longer sign in with it. Their accounts stay, and need a password from you to be used.", "Remove the service")) return;
+  await attempt($("service-problem"), async () => {
+    await api(`/api/sign-in-services/${encodeURIComponent(one.name)}`, "DELETE");
+    go("#sign-in-services", { text: `${one.label} is removed.` });
   });
 };
 
@@ -953,14 +1269,13 @@ let providers = [];
 let folders = [];
 
 async function openForm({ id }) {
-  const here = location.hash;
+  const here = shownPlace;
   [{ providers }, folders] = await Promise.all([api("/api/providers"), allStores()]);
-  if (location.hash !== here) return;
+  if (here !== shownPlace) return false;
   editing = id ? agents.find((agent) => agent.id === id) : null;
-  if (id && !editing) return say($("problem"), "There is no such monkey.");
+  if (id && !editing) return say($("problem"), "There is no such monkey."), false;
   const d = editing ? editing.definition : NEW;
   $("form-title").textContent = editing ? `Edit ${editing.name}` : "New monkey";
-  document.title = `${$("form-title").textContent}, Search Monkey`;
   $("save").textContent = editing ? "Save" : "Create monkey";
   $("save-restart").hidden = editing?.wanted !== "running";
   $("start-now").hidden = Boolean(editing);
@@ -976,10 +1291,10 @@ async function openForm({ id }) {
   $("f-sources").replaceChildren(...d.datasources.map((name) => drawSourceRow(name, d.folders[name])));
   $("f-no-stores").hidden = folders.length > 0;
   $("f-no-stores").replaceChildren("Documents are uploaded after the monkey is created. To have it read a folder, bucket or share instead, ",
-    ...(atLeast("admin") ? ["add one under ", link("Document stores", "#folders", "", ""), " first."] : ["ask an administrator to add one under Document stores."]));
+    ...(atLeast("admin") ? ["add one under ", link("Document stores", "#add-store", "", ""), " first."] : ["ask an administrator to add one under Document stores."]));
   showUsualModel();
-  $("form-view").hidden = false;
-  if (!editing) $("f-name").focus();
+  watch($("agent-form"));
+  return editing ? undefined : $("f-name");
 }
 
 function showUsualModel() {
@@ -1040,11 +1355,11 @@ async function save(restart) {
     if (editing) {
       await api(`/api/agents/${editing.id}`, "PUT", { ...formData(), version: editing.version });
       if (restart) await api(`/api/agents/${editing.id}/restart`, "POST");
-      location.hash = `#agent/${editing.id}/settings`;
+      go(`#agent/${editing.id}/settings`);
     } else {
       const made = await api("/api/agents", "POST", formData());
       const start = $("f-start").checked;
-      location.hash = `#agent/${made.id}/documents`;
+      go(`#agent/${made.id}/documents`);
       if (start) await api(`/api/agents/${made.id}/start`, "POST").catch((error) => say($("problem"), error.message));
     }
   });
@@ -1058,53 +1373,158 @@ $("save-restart").onclick = () => save(true);
 
 const actions = (...nodes) => element("div", "actions", ...nodes);
 
-/** How many agents use a provider, leading to which. One that also reads pictures with it counts once. */
-function users(one) {
-  const count = new Set(one.used_by.map((use) => use.id)).size;
-  return count ? link(plural(count, "monkey"), `#models/${one.name}`, "", "") : element("span", "note", "No monkeys");
-}
-
-async function refreshProvider({ id }) {
-  const here = location.hash;
-  const one = (await api("/api/providers")).providers.find((found) => found.name === id);
-  if (location.hash !== here) return;
-  $("provider-title").textContent = one ? `Monkeys that use ${id}` : `There is no provider called ${id}`;
-  document.title = `${$("provider-title").textContent}, Search Monkey`;
-  const rows = (one?.used_by ?? []).map((use) => ({ ...use, agent: agents.find((found) => found.id === use.id) }));
-  paint($("provider-agents"), [id, Boolean(one), rows.map((use) => [use, use.agent?.state])], () => {
-    if (!rows.length) return [element("p", "empty", one ? "No monkey uses it." : "It may have been deleted.")];
-    const list = element("table", "");
-    table(list, ["Monkey", "Model", "Used for", "State"], rows.map((use) => [
-      link(use.name, `#agent/${use.id}`, "", ""), use.model || "None set", use.for === "pictures" ? "Reading pictures" : "Answering",
-      use.agent ? stateText(use.agent) : ""]));
+/** Which monkeys use a provider or a store, on its own page. Drawn again as their state changes. */
+function drawUsers(node, heads, rows) {
+  partCounts.monkeys = new Set(rows.map(({ id }) => id)).size;
+  const seen = rows.map((one) => ({ ...one, state: agents.find((agent) => agent.id === one.id)?.state }));
+  paint(node, seen, () => {
+    if (!seen.length) return [element("p", "empty", "No monkey uses it.")];
+    const list = element("table", "list");
+    drawRows(list, ["Monkey", ...heads, "State"], seen.map(({ id, name, cells, state }) => ({
+      href: `#agent/${id}`, cells: [name, ...cells, state ? stateText({ state }) : ""] })));
     return [list];
   });
-  $("provider-view").hidden = false;
 }
+
+const monkeys = (count) => (count ? plural(count, "monkey") : element("span", "note", "No monkeys"));
+
+const PROVIDER_KINDS = {
+  ollama: ["Ollama", "On your own machine. No key."],
+  gemini: ["Google Gemini", "Hosted. Needs a key."],
+  openai: ["OpenAI", "Or anything that speaks its API."],
+  anthropic: ["Anthropic", "Hosted. Needs a key."],
+};
+let provider = null; // whose page is open; null for a new one
+let allProviders = [];
 
 async function openModels() {
   const found = (await api("/api/providers")).providers;
-  table($("providers"), ["Name", "Kind", "Used by", "Address", "Key", ""], found.map((one) => [
-    one.name, one.kind, users(one), one.base_url || "The usual one", one.has_key ? "Kept" : "None",
-    atLeast("admin") ? actions(button("Change", "", () => {
-      $("provider-name").value = one.name;
-      $("provider-kind").value = one.kind;
-      $("provider-url").value = one.base_url;
-      $("provider-key").value = "";
-      $("provider-name").focus();
-    }), button("Delete", "", async () => {
-      if (!await confirmed(`Delete the provider ${one.name}?`, "Its key is deleted too.", "Delete the provider")) return;
-      await attempt($("provider-problem"), async () => { await api(`/api/providers/${one.name}`, "DELETE"); await openModels(); });
-    })) : ""]));
+  drawRows($("providers"), ["Name", "Kind", "Used by", "Address", "Key"], found.map((one) => ({
+    key: one.name, href: `#models/${one.name}`,
+    cells: [one.name, PROVIDER_KINDS[one.kind][0], monkeys(new Set(one.used_by.map((use) => use.id)).size), one.base_url || "The usual one", one.has_key ? "Kept" : "None"] })));
 }
-$("provider-form").onsubmit = (event) => {
+
+function suitProvider() {
+  const kind = chosenKind("provider-kind");
+  const [title] = PROVIDER_KINDS[kind];
+  $("provider-kind-title").textContent = title;
+  $("provider-key-label").hidden = $("provider-key-note").hidden = kind === "ollama";
+  $("provider-key").disabled = kind === "ollama";
+  $("provider-key").required = !provider && ["gemini", "anthropic"].includes(kind);
+  $("provider-key").placeholder = provider?.has_key ? "Empty: it stays" : "";
+  if (!provider) {
+    const taken = allProviders.map((one) => one.name);
+    if (!$("provider-name").value || $("provider-name").value === $("provider-name").dataset.offered) {
+      let name = kind;
+      for (let i = 2; taken.includes(name); i += 1) name = `${kind}-${i}`;
+      $("provider-name").value = $("provider-name").dataset.offered = name;
+    }
+  }
+  showAddress(kind === "ollama" || Boolean($("provider-url").value));
+  $("provider-url").required = kind === "ollama";
+  $("provider-url").placeholder = kind === "ollama" ? "http://192.168.1.60:11434" : "The provider's usual one";
+  const usual = USUAL[kind];
+  $("provider-model").placeholder = usual ? `Usual: ${usual}` : "";
+  $("provider-model-note").textContent = usual ? "" : "This kind has no usual model. Without a name, the provider is saved and not tested.";
+}
+
+const USUAL = {}; // the usual model of each kind, as far as one is known
+function showAddress(shown) {
+  $("provider-url-label").hidden = !shown;
+  $("provider-other").hidden = shown;
+}
+$("provider-other").onclick = () => { showAddress(true); $("provider-url").focus(); };
+
+async function openProvider({ id }) {
+  const here = shownPlace;
+  const { providers: found, usual_models: usual } = await api("/api/providers");
+  if (here !== shownPlace) return false;
+  allProviders = found;
+  Object.assign(USUAL, usual);
+  const one = id === undefined ? null : found.find((some) => some.name === id);
+  if (one === undefined) return say($("problem"), `There is no provider called ${id}. It may have been deleted.`), false;
+  provider = one;
+  $("provider-form").reset();
+  $("provider-title").textContent = one ? one.name : "Add a model provider";
+  $("provider-crumb").textContent = `› ${one ? one.name : "Add"}`;
+  $("provider-about").textContent = one ? PROVIDER_KINDS[one.kind][0] : "";
+  drawSteps("provider", !one);
+  $("provider-name-label").hidden = Boolean(one);
+  $("provider-name").disabled = Boolean(one);
+  $("provider-away").hidden = $("provider-test").hidden = !one;
+  $("provider-url").value = one?.base_url ?? "";
+  $("provider-name").value = "";
+  $("provider-model").value = tested || (one?.used_by.find((use) => use.for === "answers")?.model ?? "");
+  tested = "";
+  drawKinds("provider-kind", PROVIDER_KINDS, one?.kind ?? "gemini", () => {
+    $("provider-url").value = ""; // it was for the other kind
+    suitProvider();
+  });
+  suitProvider();
+  say($("provider-problem"), "");
+  say($("provider-said"), "");
+  drawProviderUsers();
+  watch($("provider-form"));
+}
+
+const drawProviderUsers = () => drawUsers($("provider-view-monkeys"), ["Model", "Used for"], (provider?.used_by ?? []).map((use) => ({
+  id: use.id, name: use.name, cells: [use.model || "None set", use.for === "pictures" ? "Reading pictures" : "Answering"] })));
+
+let tested = ""; // the model that was asked, for the page that a new provider then gets
+
+async function testProvider(name) {
+  $("provider-said").className = "";
+  say($("provider-said"), `Asking ${name}. A model on your own machine may have to be loaded first…`);
+  try {
+    return (await api(`/api/providers/${encodeURIComponent(name)}/test`, "POST", { model: $("provider-model").value.trim() })).said;
+  } finally {
+    say($("provider-said"), "");
+  }
+}
+$("provider-test").onclick = async () => {
+  if (!savedFirst($("provider-problem"))) return;
+  $("provider-test").disabled = $("provider-save").disabled = true;
+  await attempt($("provider-problem"), async () => {
+    const said = await testProvider(provider.name);
+    $("provider-said").className = "good";
+    say($("provider-said"), said);
+  });
+  $("provider-test").disabled = $("provider-save").disabled = false;
+};
+$("provider-form").onsubmit = async (event) => {
   event.preventDefault();
-  attempt($("provider-problem"), async () => {
-    const key = $("provider-key").value.trim();
-    const data = { kind: $("provider-kind").value, base_url: $("provider-url").value.trim(), ...(key && { key }) };
-    await api(`/api/providers/${encodeURIComponent($("provider-name").value.trim())}`, "PUT", data);
-    $("provider-form").reset();
-    await openModels();
+  if ($("provider-save").disabled) return;
+  $("provider-save").disabled = $("provider-test").disabled = true;
+  await attempt($("provider-problem"), async () => {
+    const here = shownPlace;
+    const one = provider;
+    const name = one ? one.name : $("provider-name").value.trim();
+    const kind = one ? one.kind : chosenKind("provider-kind");
+    const [key, url] = [$("provider-key").value.trim(), $("provider-url").value.trim()];
+    if (!one && allProviders.some((other) => other.name === name)) throw new Error(`There is a provider called ${name} already. Choose another name.`);
+    if (one?.has_key && !key && kind !== "ollama" && url.replace(/\/+$/, "") !== one.base_url) throw new Error("With another address, enter the key again too, so that it only goes where you mean it to.");
+    await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, ...(key && { key }) });
+    const model = $("provider-model").value.trim();
+    if (!model && !USUAL[kind]) return go("#models", { text: `${name} is saved. It was not tested, since no model was named.`, key: name });
+    try {
+      const said = await testProvider(name);
+      if (here === shownPlace) go("#models", { text: `${name} is saved. ${said}`, key: name });
+    } catch (error) {
+      if (error.status === 401) throw error;
+      if (here !== shownPlace) return;
+      // It has a page of its own by now, where everything typed is still there.
+      tested = model;
+      go(`#models/${name}`, { text: `${name} is saved, but it does not answer yet. ${error.message}`, bad: true }, true);
+    }
+  });
+  $("provider-save").disabled = $("provider-test").disabled = false;
+};
+$("provider-delete").onclick = async () => {
+  const { name } = provider;
+  if (!await confirmed(`Delete the provider ${name}?`, "Its key is deleted too.", "Delete the provider")) return;
+  await attempt($("provider-problem"), async () => {
+    await api(`/api/providers/${encodeURIComponent(name)}`, "DELETE");
+    go("#models", { text: `${name} is deleted.` });
   });
 };
 
@@ -1127,10 +1547,20 @@ const STORE_NOTES = {
   nfs: "The share must be exported to the machine that runs the monkeys, and its files readable for everyone or for user 10001. A change here reaches a monkey when it is restarted.",
 };
 const KINDS = { folder: "Folder on this server", s3: "S3 bucket", smb: "SMB share", nfs: "NFS share" };
+const STORE_KINDS = {
+  folder: [KINDS.folder, "In the folder set as SERVER_FOLDERS."], s3: [KINDS.s3, "AWS, Garage, R2, B2 and others."],
+  smb: [KINDS.smb, "Samba or Windows."], nfs: [KINDS.nfs, "From a Linux server or a NAS."],
+};
 let place = ""; // what to say of folders on this server
+let store = null; // whose page is open; null for a new one
+let allTheStores = [];
 
-function drawStoreFields(settings = {}, kept = false) {
-  const kind = $("store-kind").value;
+function drawStoreFields() {
+  const kind = store ? store.kind : chosenKind("store-kind");
+  const settings = store?.settings ?? {};
+  $("store-kind-title").textContent = KINDS[kind];
+  $("store-save").textContent = kind === "folder" ? "Save" : "Save and test";
+  $("store-test").hidden = !store || kind === "folder";
   $("store-fields").replaceChildren(...STORE_FIELDS[kind].map(([name, label, example, needed, type]) => {
     const choices = Array.isArray(type);
     const field = element(choices ? "select" : "input", "", ...(choices ? type.map((one) => new Option(one)) : []));
@@ -1142,14 +1572,13 @@ function drawStoreFields(settings = {}, kept = false) {
       field.maxLength = 1000;
       field.autocomplete = type === "password" ? "new-password" : "off";
       field.spellcheck = false;
-      field.placeholder = type === "password" && kept ? "Empty: it stays" : example;
+      field.placeholder = type === "password" && store?.has_secret ? "Empty: it stays" : example;
       if (kind === "folder") field.setAttribute("list", "folder-choices");
     }
     return element("label", "", label, field);
   }));
   $("store-note").textContent = kind === "folder" ? place : STORE_NOTES[kind];
 }
-$("store-kind").onchange = () => drawStoreFields();
 
 /** Server folders, buckets and shares, as one list. */
 async function allStores() {
@@ -1159,89 +1588,128 @@ async function allStores() {
 }
 
 const storeAt = (one) => `/api/${one.kind === "folder" ? "folders" : "stores"}/${encodeURIComponent(one.name)}`;
+const usersOfStore = (name) => agents.map((agent) => ({
+  id: agent.id, name: agent.name, cells: [Object.entries(agent.definition.folders).filter(([, from]) => from === name).map(([source]) => source).join(", ")] }))
+  .filter(({ cells: [sources] }) => sources);
 
-async function testStore(one) {
-  say($("store-done"), "");
-  say($("store-problem"), `Testing ${one.name}…`);
-  await attempt($("store-problem"), async () => {
-    const { said } = await api(`${storeAt(one)}/test`, "POST");
-    say($("store-done"), `${one.name}: ${said}`);
-  });
-  if ($("store-problem").textContent) say($("store-problem"), `${one.name}: ${$("store-problem").textContent}`);
-}
-
-async function listStores() {
+async function openFolders() {
   const found = await allStores();
-  table($("store-list"), ["Name", "Kind", "Where", ""], found.map((one) => [one.name, KINDS[one.kind], one.where,
-    atLeast("admin") ? actions(...(one.kind === "folder" ? [] : [button("Test", "", () => testStore(one))]),
-      button("Change", "", () => {
-        $("store-kind").value = one.kind;
-        $("store-name").value = one.name;
-        drawStoreFields(one.settings, one.has_secret);
-        $("store-fields").querySelector("input").focus();
-      }), button("Delete", "", async () => {
-        if (!await confirmed(`Stop offering ${one.name}?`, "The documents stay where they are.", "Stop offering it")) return;
-        await attempt($("store-problem"), async () => { await api(storeAt(one), "DELETE"); await listStores(); });
-      })) : ""]));
+  drawRows($("store-list"), ["Name", "Kind", "Where", "Used by"], found.map((one) => ({
+    key: one.name, href: `#folders/${one.name}`, cells: [one.name, KINDS[one.kind], one.where, monkeys(usersOfStore(one.name).length)] })));
   $("no-stores").hidden = found.length > 0;
 }
 
-async function openFolders() {
+async function openStore({ id }) {
+  const here = shownPlace;
+  const [found, choices] = await Promise.all([allStores(), atLeast("admin") ? api("/api/folders/browse").catch((error) => error) : { folders: [] }]);
+  if (here !== shownPlace) return false;
+  allTheStores = found;
+  const one = id === undefined ? null : found.find((some) => some.name === id);
+  if (one === undefined) return say($("problem"), `There is no store called ${id}. It may have been taken off the list.`), false;
+  store = one;
+  $("folder-choices").replaceChildren(...(choices.folders ?? []).map((name) => new Option(name)));
+  place = choices instanceof Error ? choices.message : "The path starts from the place set as SERVER_FOLDERS on the server.";
+  $("store-title").textContent = one ? one.name : "Add a document store";
+  $("store-crumb").textContent = `› ${one ? one.name : "Add"}`;
+  $("store-about").textContent = one ? `${KINDS[one.kind]}, ${one.where}` : "";
+  drawSteps("store", !one);
+  $("store-name-row").hidden = Boolean(one);
+  $("store-name").disabled = Boolean(one);
+  $("store-name").value = "";
+  $("store-away").hidden = !one;
+  drawKinds("store-kind", STORE_KINDS, one?.kind ?? "folder", drawStoreFields);
+  if (atLeast("admin")) drawStoreFields();
   say($("store-problem"), "");
-  say($("store-done"), "");
-  await listStores();
-  if (!atLeast("admin")) return;
-  try {
-    const { folders: choices } = await api("/api/folders/browse");
-    $("folder-choices").replaceChildren(...choices.map((name) => new Option(name)));
-    place = "The path starts from the place set as SERVER_FOLDERS on the server.";
-  } catch (error) {
-    place = error.message;
-  }
-  drawStoreFields();
+  say($("store-said"), "");
+  drawStoreUsers();
+  watch($("store-form"));
 }
-$("store-form").onsubmit = (event) => {
+
+const drawStoreUsers = () => drawUsers($("store-view-monkeys"), ["As datasource"], store ? usersOfStore(store.name) : []);
+
+async function testStore(one) {
+  $("store-said").className = "";
+  say($("store-said"), `Testing ${one.name}…`);
+  try {
+    return (await api(`${storeAt(one)}/test`, "POST")).said;
+  } finally {
+    say($("store-said"), "");
+  }
+}
+$("store-test").onclick = async () => {
+  if (!savedFirst($("store-problem"))) return;
+  $("store-test").disabled = $("store-save").disabled = true;
+  await attempt($("store-problem"), async () => {
+    const said = await testStore(store);
+    $("store-said").className = "good";
+    say($("store-said"), said);
+  });
+  $("store-test").disabled = $("store-save").disabled = false;
+};
+$("store-form").onsubmit = async (event) => {
   event.preventDefault();
-  say($("store-done"), "");
-  say($("store-problem"), "");
-  attempt($("store-form-problem"), async () => {
-    const kind = $("store-kind").value;
-    const one = { kind, name: $("store-name").value.trim() };
+  if ($("store-save").disabled) return;
+  $("store-save").disabled = $("store-test").disabled = true;
+  await attempt($("store-problem"), async () => {
+    const here = shownPlace;
+    const kind = store ? store.kind : chosenKind("store-kind");
+    const one = { kind, name: store ? store.name : $("store-name").value.trim() };
+    if (!store && allTheStores.some((other) => other.name === one.name)) throw new Error(`There is a store called ${one.name} already. Choose another name.`);
     const data = kind === "folder" ? {} : { kind };
     for (const [name, , , , type] of STORE_FIELDS[kind]) {
       const value = type === "password" ? $(`store-${name}`).value : $(`store-${name}`).value.trim();
       if (value || type !== "password") data[name] = value;
     }
     await api(storeAt(one), "PUT", data);
-    $("store-form").reset();
-    $("store-kind").value = kind;
-    drawStoreFields();
-    await listStores();
-    if (kind === "folder") say($("store-done"), `${one.name} is saved.`);
-    else await testStore(one);
+    if (kind === "folder") return go("#folders", { text: `${one.name} is saved.`, key: one.name });
+    try {
+      const said = await testStore(one);
+      if (here === shownPlace) go("#folders", { text: `${one.name} is saved. ${said}`, key: one.name });
+    } catch (error) {
+      if (error.status === 401) throw error;
+      if (here === shownPlace) go(`#folders/${one.name}`, { text: `${one.name} is saved, but it cannot be read yet. ${error.message}`, bad: true }, true);
+    }
+  });
+  $("store-save").disabled = $("store-test").disabled = false;
+};
+$("store-delete").onclick = async () => {
+  const one = store;
+  if (!await confirmed(`Stop offering ${one.name}?`, "The documents stay where they are.", "Stop offering it")) return;
+  await attempt($("store-problem"), async () => {
+    await api(storeAt(one), "DELETE");
+    go("#folders", { text: `${one.name} is no longer offered.` });
   });
 };
 
 // --- tokens and the audit log
 
-async function openTokens(now, arrived) {
-  if (arrived) {
-    $("token-role").replaceChildren(...ROLES.slice(0, ROLES.indexOf(me.role) + 1).map((role) => new Option(role)));
-    $("token-agents").replaceChildren(...agents.map((agent) => {
-      const box = element("input");
-      box.type = "checkbox";
-      box.value = agent.id;
-      return element("label", "tick", box, ` ${agent.name} (${agent.id})`);
-    }));
-  }
+async function openTokens() {
   const { tokens } = await api("/api/tokens");
-  table($("token-list"), ["Name", "Role", "Monkeys", "Owner", "Last used", "Expires", ""], tokens.map((one) => [
+  drawRows($("token-list"), ["Name", "Role", "Monkeys", "Owner", "Last used", "Expires", ""], tokens.map((one) => ({ key: one.id, cells: [
     one.name, one.role, one.agents ? one.agents.join(", ") : "All", one.owner, one.used_at ? date(one.used_at) : "Never", date(one.expires_at),
     actions(button("Revoke", "", async () => {
       if (!await confirmed(`Revoke ${one.name}?`, "Programs that use it stop working at once.", "Revoke the token")) return;
-      await attempt($("token-problem"), async () => { await api(`/api/tokens/${one.id}`, "DELETE"); await openTokens(now); });
-    }))]));
+      await attempt($("token-list-problem"), async () => {
+        await api(`/api/tokens/${one.id}`, "DELETE");
+        go("#tokens", { text: `${one.name} is revoked.` });
+      });
+    }, "danger"))] })));
   $("no-tokens").hidden = tokens.length > 0;
+}
+
+function openToken() {
+  $("token-form").reset();
+  $("token-role").replaceChildren(...ROLES.slice(0, ROLES.indexOf(me.role) + 1).map((role) => new Option(role)));
+  $("token-agents").replaceChildren(...agents.map((agent) => {
+    const box = element("input");
+    box.type = "checkbox";
+    box.value = agent.id;
+    return element("label", "tick", box, ` ${agent.name} (${agent.id})`);
+  }));
+  $("token-agents").hidden = true;
+  say($("token-problem"), "");
+  watch($("token-form"));
+  return $("token-name");
 }
 $("token-all").onchange = () => { $("token-agents").hidden = $("token-all").checked; };
 $("token-form").onsubmit = (event) => {
@@ -1249,102 +1717,195 @@ $("token-form").onsubmit = (event) => {
   attempt($("token-problem"), async () => {
     const data = { name: $("token-name").value.trim(), role: $("token-role").value, days: Number($("token-days").value) };
     if (!$("token-all").checked) {
-      data.agents = [...$("token-agents").querySelectorAll("input:checked")].map((box) => box.value);
+      data.agents = ticked($("token-agents"));
       if (!data.agents.length) throw new Error("Tick at least one monkey.");
     }
     const made = await api("/api/tokens", "POST", data);
-    $("token").textContent = made.token;
-    $("token-made").hidden = false;
-    $("copy-token").hidden = !navigator.clipboard;
-    $("token-form").reset();
-    $("token-agents").hidden = true;
-    scrollTo(0, 0);
-    await openTokens();
+    go("#tokens", { key: made.id, token: made.token });
   });
 };
 $("copy-token").onclick = () => copy($("copy-token"), $("token").textContent);
 $("hide-token").onclick = forgetToken;
+function showToken(token) {
+  $("token").textContent = token;
+  $("token-made").hidden = false;
+  $("copy-token").hidden = !navigator.clipboard;
+}
 function forgetToken() {
   $("token").textContent = "";
   $("token-made").hidden = true;
 }
 
+let webhook = null; // whose page is open; null for a new one
+let allWebhooks = [];
+
 async function openAlerts() {
   const { webhooks } = await api("/api/webhooks");
-  table($("webhooks"), ["Name", "Sent to", "Last sent", "Problem", ""], webhooks.map((one) => [
-    one.name, one.host, one.sent_at ? date(one.sent_at) : "Never", one.problem || "None",
-    actions(button("Send a test", "", async () => {
-      say($("webhook-done"), "");
-      if (await attempt($("webhook-problem"), () => api(`/api/webhooks/${one.name}/test`, "POST"))) say($("webhook-done"), `${one.name} took the test.`);
-      await openAlerts();
-    }), button("Delete", "", async () => {
-      if (!await confirmed(`Delete the webhook ${one.name}?`, "Nothing more is sent there.", "Delete the webhook")) return;
-      await attempt($("webhook-problem"), async () => { await api(`/api/webhooks/${one.name}`, "DELETE"); await openAlerts(); });
-    }))]));
+  drawRows($("webhooks"), ["Name", "Sent to", "Last sent", "Problem"], webhooks.map((one) => ({
+    key: one.name, href: `#alerts/${one.name}`, cells: [one.name, one.host, one.sent_at ? date(one.sent_at) : "Never", one.problem ? element("span", "bad", one.problem) : "None"] })));
   $("no-webhooks").hidden = webhooks.length > 0;
 }
+
+const showWebhook = () => facts($("webhook-facts"), [["Sent to", webhook.host], ["Last sent", webhook.sent_at ? date(webhook.sent_at) : "Never"], ["Problem", webhook.problem || "None"]]);
+
+async function openWebhook({ id }) {
+  const here = shownPlace;
+  const { webhooks } = await api("/api/webhooks");
+  if (here !== shownPlace) return false;
+  allWebhooks = webhooks;
+  const one = id === undefined ? null : webhooks.find((some) => some.name === id);
+  if (one === undefined) return say($("problem"), `There is no webhook called ${id}. It may have been deleted.`), false;
+  webhook = one;
+  $("webhook-form").reset();
+  $("webhook-title").textContent = one ? one.name : "Add a webhook";
+  $("webhook-crumb").textContent = `› ${one ? one.name : "Add"}`;
+  $("webhook-where").textContent = one ? "Send to another address" : "Where to send";
+  $("webhook-name-label").hidden = $("webhook-name").disabled = Boolean(one);
+  $("webhook-now").hidden = $("webhook-away").hidden = !one;
+  if (one) showWebhook();
+  say($("webhook-problem"), "");
+  say($("webhook-said"), "");
+  watch($("webhook-form"));
+  return one ? undefined : $("webhook-name");
+}
+
+const testWebhook = async (name) => {
+  await api(`/api/webhooks/${encodeURIComponent(name)}/test`, "POST");
+  return `${name} took the test. Look whether it arrived.`;
+};
+$("webhook-test").onclick = async () => {
+  const here = shownPlace;
+  $("webhook-test").disabled = true;
+  say($("webhook-said"), "");
+  await attempt($("webhook-problem"), async () => {
+    const said = await testWebhook(webhook.name);
+    $("webhook-said").className = "good";
+    say($("webhook-said"), said);
+  });
+  $("webhook-test").disabled = false;
+  const now = (await api("/api/webhooks").catch(() => null))?.webhooks.find((one) => one.name === webhook?.name);
+  if (now && here === shownPlace) {
+    webhook = now;
+    showWebhook();
+  }
+};
 $("webhook-form").onsubmit = (event) => {
   event.preventDefault();
-  say($("webhook-done"), "");
   attempt($("webhook-problem"), async () => {
-    await api(`/api/webhooks/${encodeURIComponent($("webhook-name").value.trim())}`, "PUT", { url: $("webhook-url").value.trim() });
-    $("webhook-form").reset();
-    await openAlerts();
-    say($("webhook-done"), "Saved. Send a test to see that it arrives.");
+    const name = webhook ? webhook.name : $("webhook-name").value.trim();
+    if (!webhook && allWebhooks.some((one) => one.name === name)) throw new Error(`There is a webhook called ${name} already. Choose another name.`);
+    await api(`/api/webhooks/${encodeURIComponent(name)}`, "PUT", { url: $("webhook-url").value.trim() });
+    go("#alerts", { text: `${name} is saved. Send a test to see that it arrives.`, key: name, act: ["Send a test", async () => ({ text: await testWebhook(name), key: name })] });
+  });
+};
+$("webhook-delete").onclick = async () => {
+  const { name } = webhook;
+  if (!await confirmed(`Delete the webhook ${name}?`, "Nothing more is sent there.", "Delete the webhook")) return;
+  await attempt($("webhook-problem"), async () => {
+    await api(`/api/webhooks/${encodeURIComponent(name)}`, "DELETE");
+    go("#alerts", { text: `${name} is deleted.` });
   });
 };
 
 let oldest = 0;
-async function openAudit(now, arrived, before = "") {
+async function openAudit(now, before = "") {
   const { entries } = await api(`/api/audit?before=${before}`);
   oldest = entries.at(-1)?.id;
   $("older").disabled = entries.length < 200;
   table($("entries"), ["When", "Who", "What", "Monkey", "Details"], entries.map((one) => [
     date(one.time), one.actor, one.action.replace(/\ban agent\b/, "a monkey").replace(/\bagent(s?)\b/, "monkey$1"), one.agent || "", one.detail]));
 }
-$("older").onclick = () => attempt($("problem"), async () => { await openAudit(null, false, oldest); scrollTo(0, 0); });
+$("older").onclick = () => attempt($("problem"), async () => { await openAudit(null, oldest); scrollTo(0, 0); });
 
 // --- views, by the address after the #
 
+function part(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text; // typed by hand
+  }
+}
+
 function view() {
-  const [name, id, tab] = location.hash.slice(1).split("/");
-  if (name === "agent" && id) return { name: "agent-view", id, tab: atLeast("operator") && tab in TABS ? tab : "overview" };
-  if (name === "new") return { name: "form-view" };
-  if (name === "edit" && id) return { name: "form-view", id };
-  if (name === "models" && id) return { name: "provider-view", id };
-  const found = VIEWS.includes(name) && !name.includes("-") ? name : "agents";
-  return { name: found };
+  const [name, id, tab] = location.hash.slice(1).split("/").map(part);
+  const found = (() => {
+    if (name === "agent" && id) return { name: "agent-view", id, tab: atLeast("operator") && Object.hasOwn(TABS, tab) ? tab : "overview" };
+    if (name === "new") return { name: "form-view" };
+    if (name === "edit" && id) return { name: "form-view", id };
+    if (name === "access" && ["group", "person"].includes(id) && tab) return { name: "access-view", setting: id === "group" ? "access" : "people", id: tab };
+    if (Object.hasOwn(ADDING, name)) return { name: ADDING[name], start: id, tab: Object.keys(PARTS[ADDING[name]] ?? {})[0] };
+    if (Object.hasOwn(ONE_OF, name) && id) {
+      const parts = Object.keys(PARTS[ONE_OF[name]] ?? {});
+      return { name: ONE_OF[name], id, tab: !parts.length ? undefined : !atLeast("admin") ? "monkeys" : parts.includes(tab) ? tab : parts[0] };
+    }
+    for (const [list, tabs] of Object.entries(LISTS_OF)) {
+      const shown = Object.keys(tabs).find((one) => tabs[one] === `#${name}`);
+      if (shown) return { name: list, tab: shown };
+    }
+    return { name: VIEWS.includes(name) && !name.includes("-") ? name : "agents" };
+  })();
+  const needs = found.name in PARTS && found.id === undefined ? "admin" : NEEDS[found.name]; // operators only look at a provider
+  const hasPeople = me.accounts || (WITHIN[found.name] ?? found.name) !== "people";
+  return hasPeople && (!needs || atLeast(needs)) ? found : { name: "agents" };
+}
+
+/** What makes two addresses the same place. The tabs of one person or provider are parts of one form. */
+const placeOf = ({ tab, ...now }) => JSON.stringify([now.name, now.setting, now.id, now.start, now.name in PARTS ? "" : tab]);
+let shownPlace = null;
+
+/** Shows the part of a person, provider or store that the address names. */
+function showParts(now) {
+  const parts = PARTS[now.name];
+  if (!parts) return;
+  const base = `#${Object.keys(ONE_OF).find((name) => ONE_OF[name] === now.name)}/${encodeURIComponent(now.id)}`;
+  const names = Object.keys(parts);
+  const address = (name) => (name === names[0] ? base : `${base}/${name}`);
+  for (const name of names) $(`${now.name}-${name}`).hidden = name !== now.tab;
+  $(`${now.name}-tabs`).hidden = now.id === undefined || !atLeast("admin");
+  drawTabs($(`${now.name}-tabs`), address(now.tab), names.map((name) => [address(name), name in partCounts ? `${parts[name]} (${partCounts[name]})` : parts[name]]));
+  // Save is for the first part, but stays in sight while something is not saved.
+  $(now.name).querySelector(".save").hidden = now.tab !== names[0] && !unsaved();
 }
 
 function showView() {
+  if (leaving()) return null; // the person is asked first
   const now = view();
-  const allowed = (!NEEDS[now.name] || atLeast(NEEDS[now.name])) && (now.name !== "people" || me.accounts);
-  if (!allowed) now.name = "agents";
   const arrived = shownAs !== location.hash;
-  const first = shownAs === null;
+  const elsewhere = shownPlace !== placeOf(now) || shownAs === null;
+  const first = !started;
+  started = true;
   shownAs = location.hash;
-  for (const name of VIEWS) $(name).hidden = name !== now.name || (arrived && ["form-view", "agent-view", "provider-view"].includes(name));
+  shownPlace = placeOf(now);
+  for (const name of VIEWS) $(name).hidden = name !== now.name || (arrived && elsewhere && LATER.includes(name));
   for (const name of Object.keys(TABS)) $(`tab-${name}`).hidden = name !== now.tab;
-  const tab = { "agent-view": "agents", "form-view": "", "provider-view": "models" }[now.name] ?? now.name;
+  const current = WITHIN[now.name] ?? now.name;
   for (const node of document.querySelectorAll("[data-view]")) {
-    if (node.dataset.view === tab) node.setAttribute("aria-current", "page");
+    if (node.dataset.view === current) node.setAttribute("aria-current", "page");
     else node.removeAttribute("aria-current");
   }
-  if (!arrived) return [now, false];
+  if (!arrived || !elsewhere) return [now, false];
+  watched = null;
+  tellUnsaved();
   say($("problem"), "");
   say($("access-saved"), "");
-  forgetToken();
-  forgetPassword();
+  showNews(now);
   scrollTo(0, 0);
   const title = $(now.name).querySelector("h1");
-  if (!["agent-view", "form-view", "provider-view"].includes(now.name)) document.title = `${title.textContent}, Search Monkey`;
+  if (!LATER.includes(now.name)) document.title = `${title.textContent}, Search Monkey`;
   return [now, true, first ? null : title];
 }
 
-const DRAW = { agents: refreshAgents, access: refreshAccess, "agent-view": refreshAgent, "provider-view": refreshProvider };
-const OPEN = { "form-view": openForm, people: openPeople, models: openModels, folders: openFolders, tokens: openTokens, alerts: openAlerts, audit: openAudit };
+const DRAW = { agents: refreshAgents, access: refreshAccess, "agent-view": refreshAgent };
+const OPEN = {
+  "form-view": openForm, people: openPeople, "person-view": openPerson, "service-view": openService, "access-view": openGrant,
+  models: openModels, "provider-view": openProvider, folders: openFolders, "store-view": openStore,
+  tokens: openTokens, "token-view": openToken, alerts: openAlerts, "webhook-view": openWebhook, audit: openAudit,
+};
+const LIVE = { "person-view": drawMayAsk, "provider-view": drawProviderUsers, "store-view": drawStoreUsers }; // drawn again as agents change
 
 function signedOut() {
+  watched = null;
   $("signed-out").hidden = false;
   $("plane").hidden = true;
   clearTimeout(timer);
@@ -1353,8 +1914,8 @@ function signedOut() {
 
 /** Fetches and draws what is shown. The views in OPEN are read once, on arrival. */
 async function refresh() {
-  me = await api("/api/me");
-  const found = await api("/api/agents");
+  const [who, found] = [await api("/api/me"), await api("/api/agents")];
+  me = who;
   agents = found.agents;
   $("user").textContent = me.user;
   $("role").textContent = `Role: ${me.role}`;
@@ -1362,18 +1923,32 @@ async function refresh() {
   $("people-link").hidden = !me.accounts || !atLeast("admin");
   $("signed-out").hidden = true;
   $("plane").hidden = false;
-  const [now, arrived, title] = showView();
+  const shown = showView();
+  if (!shown) return;
+  const [now, arrived, title] = shown;
   if (found.problem) say($("problem"), `Monkeys cannot be started or stopped at the moment. ${found.problem}`);
   else if (halted) say($("problem"), "");
   halted = Boolean(found.problem);
+  let focus = title;
   if (DRAW[now.name]) await DRAW[now.name](now, arrived);
   else if (arrived) {
-    await OPEN[now.name](now, true).catch((error) => {
+    partCounts = {};
+    const here = shownPlace;
+    try {
+      const opened = await OPEN[now.name](now);
+      if (here !== shownPlace || opened === false) return;
+      if (opened instanceof Element) focus = opened;
+    } catch (error) {
+      if (here !== shownPlace) return;
       shownAs = null; // so that it is opened at the next try
       throw error;
-    });
+    }
+    $(now.name).hidden = false;
+    document.title = `${$(now.name).querySelector("h1").textContent}, Search Monkey`;
   }
-  if (title && !$(now.name).contains(document.activeElement)) title.focus({ preventScroll: true });
+  LIVE[now.name]?.();
+  if (now.name in PARTS && placeOf(view()) === shownPlace) showParts(view());
+  if (focus && (focus !== title || !$(now.name).contains(document.activeElement))) focus.focus({ preventScroll: true });
 }
 
 let timer;
@@ -1381,7 +1956,7 @@ let lost = false;
 async function poll() {
   clearTimeout(timer);
   try {
-    if (!document.hidden) {
+    if (!document.hidden && !asking) {
       await refresh();
       if (lost) say($("problem"), "");
       lost = false;
@@ -1394,7 +1969,24 @@ async function poll() {
   timer = setTimeout(poll, POLL_MS);
 }
 
+// --- leaving with something that is not saved
+
+addEventListener("hashchange", async () => {
+  if (!me) return;
+  numberPlace();
+  if (asking) return;
+  if (leaving()) {
+    asking = true;
+    const leave = await confirmed("Leave without saving?", "What you changed on this page is not saved.", "Leave");
+    asking = false;
+    if (leave) watched = null;
+    else if (leaving()) return history.go(historyAt - history.state.at); // comes back here as another hashchange
+  }
+  historyAt = history.state.at;
+  poll();
+});
+addEventListener("beforeunload", (event) => { if (unsaved()) event.preventDefault(); });
+
 $("sign-out").onclick = () => attempt($("problem"), async () => { location.assign((await api("/auth/sign-out", "POST")).go); });
-addEventListener("hashchange", () => { if (me) poll(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && me) poll(); });
 poll();

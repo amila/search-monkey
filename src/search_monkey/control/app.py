@@ -32,7 +32,7 @@ from . import agents, keycloak, proxy
 from .alerts import Alerts
 from .auth import LOCAL, Auth, Person, SignInError
 from .db import Database
-from .gateway import KINDS, TooLarge, create_gateway, read_body, today
+from .gateway import KINDS, NoReply, TooLarge, ask_once, create_gateway, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
 from .people import AccountsError, People
 from .settings import KEYCLOAK_PATH, ROLES, TOOLS_CLIENT, ControlSettings, SetupError, is_agent_id, load_settings
@@ -528,7 +528,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             {"name": p["name"], "kind": p["kind"], "base_url": p["base_url"], "has_key": bool(p["key"]),
              "usual_model": PROVIDERS[p["kind"]][0], "used_by": used[p["name"]]}
             for p in providers.values()
-        ]}
+        ], "usual_models": {kind: PROVIDERS[kind][0] for kind in KINDS}}
 
     def set_provider(call: Call) -> dict:
         name, data = call.params["name"], call.data
@@ -572,6 +572,25 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise Problem(404, "There is no such provider.")
         db.log(call.person.name, "delete provider", detail=name)
         return {"deleted": name}
+
+    async def try_provider(request: Request, person: Person) -> Response:
+        """Asks it one short question. Without a model, the usual one of its kind."""
+        found = (await run_in_threadpool(_providers)).get(request.path_params["name"])
+        if found is None:
+            raise Problem(404, "There is no such provider.")
+        body = await read_body(request, MAX_BODY)
+        data = json.loads(body) if body else {}
+        if not isinstance(data, dict) or set(data) - {"model"} or not isinstance(data.get("model", ""), str):
+            raise ValueError("Send model, as text, or nothing.")
+        model = data.get("model", "").strip() or PROVIDERS[found["kind"]][0]
+        if not model:
+            raise ValueError("Name a model to ask. This kind of provider has no usual one.")
+        key = settings.box.decrypt(found["key"]).decode() if found["key"] else ""
+        try:
+            await ask_once(http, found, key, model)
+        except NoReply as exc:
+            raise Problem(502, str(exc)) from None
+        return JSONResponse({"said": f"{model} answered."}, headers=API_HEADERS)
 
     # --- webhooks for alerts
 
@@ -944,6 +963,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/providers", "GET", "operator", list_providers),
         api("/api/providers/{name}", "PUT", "admin", set_provider),
         api("/api/providers/{name}", "DELETE", "admin", delete_provider),
+        route("/api/providers/{name}/test", "POST", "admin", try_provider),
         api("/api/people", "GET", "admin", list_people),
         api("/api/people", "POST", "admin", add_person, 201),
         api("/api/people/{person}", "PUT", "admin", change_person),

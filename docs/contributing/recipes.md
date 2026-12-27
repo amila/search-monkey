@@ -23,6 +23,15 @@ For the control plane too:
 2. If it changes something, write to the audit log with `db.log`.
 3. `tests/test_control.py`: add it to `NEEDS`. The test fails until you do.
 
+## Add a screen to the control plane
+
+1. `control/static/index.html`: a `<main>` for the list and one for the page of a single thing, `NAME-view`.
+2. `control/static/control.js`: both in `VIEWS`, the page in `WITHIN`, its addresses in `ONE_OF` and `ADDING`, and what fills them in `OPEN`. Say who may see them in `NEEDS`.
+3. Fill the form, then call `watch(form)`, so that leaving with unsaved changes asks first. After saving, `go(address, { text, key })` leads back to the list and marks the row.
+4. Tabs for the parts of one thing go in `PARTS`.
+
+A list is only a list, and nothing fills in a form elsewhere on the screen. A small window (`small()`) is for a single field.
+
 ## Change a database
 
 1. Raise `SCHEMA_VERSION` in `control/db.py`, and the same in `server/history.py` for that one.

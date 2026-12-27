@@ -5,9 +5,10 @@ of the machine that runs the containers. `./monkey up --ollama-url URL` names an
 another Ollama, or any server that speaks OpenAI's language, each with its address and key.
 
 - Keys are stored encrypted and never shown again. Agents do not get them: the control plane adds the key to their calls.
-- After the first start, change the address on the page.
-- **Used by** counts the agents that use a provider. Click the number to see which, with their models, whether
-  these write answers or read pictures, and the agents' states.
+- **Save and test** asks the provider one short question and says whether it answered. Name the model to ask, or leave the usual one. For the
+  kind `openai` there is no usual one: without a name, the provider is saved and not tested.
+- Click a provider to change it. An empty key keeps the present one, but with another address it has to be entered again.
+- Its tab *Monkeys* shows which agents use it, with their models, whether these write answers or read pictures, and the agents' states.
 - A provider that agents answer with cannot be deleted.
 
 ## On Kubernetes
