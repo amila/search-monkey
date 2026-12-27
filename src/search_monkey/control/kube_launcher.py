@@ -67,7 +67,7 @@ class Registry:
         """A name of its own, so that it stays when the current one is replaced."""
         found = self._manifest(image)
         if found is None:
-            raise LaunchError("That version of search-monkey is not in the registry")
+            raise LaunchError("That version of Search Monkey is not in the registry")
         self._http.put(f"{self._path}/manifests/{self._kept(image)}", content=found.content,
                        headers={"Content-Type": found.headers["content-type"]}).raise_for_status()
 
@@ -158,7 +158,7 @@ class KubernetesDriver:
         until = self._clock() + seconds + 15
         while (pod := self._pod(agent_id)) and pod["metadata"]["uid"] == uid:
             if self._clock() > until:
-                raise LaunchError("The agent does not stop")
+                raise LaunchError("The monkey does not stop")
             self._sleep(0.5)
 
     def start(self, agent_id: str, launch: str, memory_mb: int, cpus: float,

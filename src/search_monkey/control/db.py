@@ -107,7 +107,7 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
     ),
     3: (),
 }
-NEW_SETTINGS = {"folders": {}, "daily_tokens": None}  # that older definitions do not have
+NEW_SETTINGS = {"folders": {}, "daily_tokens": None, "people": {}}  # that older definitions do not have
 # Columns that set() may change, so that no name ever comes from outside.
 AGENT_COLUMNS = frozenset((
     "wanted", "restart", "launch", "launched_version", "ended", "secret", "secret_hash",

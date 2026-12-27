@@ -32,8 +32,12 @@ legend { padding: 0; color: var(--soft); }
 .pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px 14px; align-items: end; margin: 10px 0; }
 #agent-form .columns { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
 .source, .group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--line); }
-.group { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; }
-.group .ticks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; }
+.group { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 2fr) auto; }
+.ticks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; }
+.pairs select, .group select, .source select { min-height: 43px; }
+.grant { padding: 8px 0 0; border-top: 1px solid var(--line); }
+.grant legend { float: left; width: 100%; color: var(--ink); font-weight: 600; }
+.grant .ticks { clear: both; }
 
 #sources .panel { margin-top: 12px; }
 #sources .panel.over { outline: 2px dashed var(--accent); outline-offset: 2px; }

@@ -186,11 +186,11 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
         which = request.path_params["which"]
         provider = await run_in_threadpool(target, agent, which) if which in ("main", "vision") else None
         if provider is None:
-            return _error(403, "This agent has no such model.")
+            return _error(403, "This monkey has no such model.")
         usual, allowed, key_header = KINDS[provider["kind"]]
         path = request.path_params["path"]
         if not allowed.fullmatch(path):
-            return _error(403, "Agents may only ask the model.")
+            return _error(403, "Monkeys may only ask the model.")
         headers = {"content-type": "application/json"} | {
             name: request.headers[name] for name in PASSED_ON
             if name in request.headers and provider["kind"] == "anthropic"
@@ -201,9 +201,9 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
         limit = (await run_in_threadpool(db.definition, agent["id"], agent["version"]))["daily_tokens"]
         if limit is not None and await run_in_threadpool(db.tokens_on, agent["id"], today()) >= limit:
             # Not 429, after which the agent would only try again.
-            return _error(403, f"This agent has used its {limit:,} tokens for today. More are free at 00:00 UTC.")
+            return _error(403, f"This monkey has used its {limit:,} tokens for today. More are free at 00:00 UTC.")
         if calls[agent["id"]] >= MAX_CALLS:
-            return _error(429, "This agent has too many calls to its model under way.")
+            return _error(429, "This monkey has too many calls to its model under way.")
         calls[agent["id"]] += 1
         try:
             body = await read_body(request, MAX_BODY)
@@ -237,9 +237,9 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             return _error(401, "Not known.")
         found = await run_in_threadpool(bucket, agent, request.path_params["source"])
         if found is None:
-            return _error(404, "This agent has no such bucket.")
+            return _error(404, "This monkey has no such bucket.")
         if fetching[agent["id"]] >= MAX_FETCHES:
-            return _error(429, "This agent is fetching too much at once.")
+            return _error(429, "This monkey is fetching too much at once.")
         fetching[agent["id"]] += 1
         handed_over = False
         try:

@@ -352,7 +352,7 @@ class DockerDriver:
             failed = container.wait(timeout=30)["StatusCode"]
             said = container.logs(tail=1).decode(errors="replace").strip()
             if failed or not said.isdigit():
-                raise LaunchError(f"The share is there, but agents cannot read it: {said[-300:]}")
+                raise LaunchError(f"The share is there, but monkeys cannot read it: {said[-300:]}")
             return int(said)
         except (self._errors.APIError, httpx.HTTPError, OSError) as exc:
             again = self._without_utf8(exc)
@@ -367,7 +367,7 @@ class DockerDriver:
     def start(self, agent_id: str, launch: str, memory_mb: int, cpus: float,
               folders: dict[str, str], image: str, shares: dict[str, dict]) -> None:
         if image not in self.images()["built"]:
-            raise LaunchError("That version of search-monkey is not on this machine")
+            raise LaunchError("That version of Search Monkey is not on this machine")
         self._docker.images.get(image).tag(*_kept(image).split(":"))
         # Looked at anew at each start, since a link can be changed to lead elsewhere.
         attached = {

@@ -36,6 +36,8 @@ services:
       OIDC_ISSUER:
       OIDC_CLIENT_ID:
       OIDC_USER_CLAIM:
+      OIDC_TOOLS_CLIENT_ID:
+      OIDC_TOKEN_AUDIENCE:
       OLLAMA_URL:
       MASTER_KEY_FILE: /run/secrets/master_key
       OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret

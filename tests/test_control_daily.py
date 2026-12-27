@@ -398,7 +398,7 @@ def test_a_database_from_the_first_version(tmp_path):
     for _ in range(2):  # and once more, with nothing left to change
         db = Database(path)
         assert db.agent("a-1")["image"] == ""
-        assert db.definition("a-1", 1) == {"name": "A", "folders": {}, "daily_tokens": None}
+        assert db.definition("a-1", 1) == {"name": "A", "folders": {}, "daily_tokens": None, "people": {}}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
 

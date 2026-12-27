@@ -47,11 +47,12 @@ DEFAULTS = {
     "summaries": True,
     "vision_model": "",
     "access": {},  # by group: the datasources that its members may ask about
+    "people": {},  # by user name: the same, for single people and programs
     "memory_mb": 1024,
     "cpus": 2,
     "daily_tokens": None,  # the most that its model may read and write in a day; None: no limit
 }
-LIVE = ("access", "daily_tokens")  # these apply at once, and all others at the next restart
+LIVE = ("access", "people", "daily_tokens")  # these apply at once, and all others at the next restart
 
 
 class BadDefinition(ValueError):
@@ -77,7 +78,7 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
     for name in ("name", "description", "meta_prompt", "provider", "model", "vision_model"):
         need(isinstance(found[name], str) and len(found[name]) <= MAX_TEXT, f"{name} must be text")
     found["name"] = found["name"].strip()
-    need(0 < len(found["name"]) <= 100, "The agent needs a name of up to 100 characters")
+    need(0 < len(found["name"]) <= 100, "The monkey needs a name of up to 100 characters")
     need(found["provider"] in providers, f"There is no provider called {found['provider']}")
 
     sources = found["datasources"]
@@ -90,17 +91,18 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
     need(isinstance(attached, dict) and all(isinstance(name, str) for name in attached.values()),
          "folders must give a server folder for each datasource that is one")
     for source, name in attached.items():
-        need(source in sources, f"folders names {source}, which is not a datasource of this agent")
+        need(source in sources, f"folders names {source}, which is not a datasource of this monkey")
         need(name in folders, f"There is no server folder, bucket or share called {name}")
 
-    rules = found["access"]
-    need(isinstance(rules, dict) and len(rules) <= 200, "access must give the datasources for each group")
-    for group, allowed in rules.items():
-        need(0 < len(group.strip()) <= 200 and group == group.strip(), "A group in access has no name")
-        need(
-            isinstance(allowed, list) and bool(allowed) and all(name in sources for name in allowed),
-            f"access for {group} must list some of the agent's datasources",
-        )
+    for setting, kind in (("access", "group"), ("people", "person")):
+        rules = found[setting]
+        need(isinstance(rules, dict) and len(rules) <= 200, f"{setting} must give the datasources for each {kind}")
+        for who, allowed in rules.items():
+            need(0 < len(who) <= 200 and who == who.strip() and who.isprintable(), f"A {kind} in {setting} has no usable name")
+            need(
+                isinstance(allowed, list) and bool(allowed) and all(name in sources for name in allowed),
+                f"{setting} for {who} must list some of the monkey's datasources",
+            )
     memory, cpus = found["memory_mb"], found["cpus"]
     need(type(memory) is int and MEMORY_MB[0] <= memory <= MEMORY_MB[1],
          f"memory_mb must be a whole number from {MEMORY_MB[0]} to {MEMORY_MB[1]}")
@@ -158,14 +160,31 @@ def _agent_yaml(definition: dict, provider: dict, fetched=()) -> dict:
     }
 
 
-def group_names(manager: bool, groups) -> str:
-    """As sent to the agent. A group called 'managers' cannot pass for the role."""
-    return ",".join(["role:managers"] if manager else [f"group:{quote(g, safe='')}" for g in sorted(groups)])
+def group_names(manager: bool, groups, people=()) -> str:
+    """As sent to the agent. A group called 'managers' cannot pass for the role, nor for a person."""
+    return ",".join(["role:managers"] if manager else [
+        f"{kind}:{quote(name, safe='')}"
+        for kind, names in (("group", groups), ("person", people)) for name in sorted(names)
+    ])
+
+
+def access_for(definition: dict, sources) -> dict:
+    """Who may ask, for only these datasources. Those left without any go."""
+    return {
+        setting: {
+            who: kept for who, allowed in definition[setting].items()
+            if (kept := [source for source in allowed if source in sources])
+        }
+        for setting in ("access", "people")
+    }
 
 
 def _access_yaml(definition: dict) -> dict:
     by_source = {
-        source: [group for group, allowed in definition["access"].items() if source in allowed]
+        source: [
+            *(group_names(False, [group]) for group, allowed in definition["access"].items() if source in allowed),
+            *(group_names(False, (), [user]) for user, allowed in definition["people"].items() if source in allowed),
+        ]
         for source in definition["datasources"]
     }
     return {
@@ -175,9 +194,8 @@ def _access_yaml(definition: dict) -> dict:
             }
         },
         "bindings": [{"role": MANAGERS, "provider": "control", "groups": [group_names(True, ())]}] + [
-            {"role": f"reads-{source}", "provider": "control",
-             "groups": [group_names(False, [group]) for group in groups]}
-            for source, groups in by_source.items() if groups
+            {"role": f"reads-{source}", "provider": "control", "groups": names}
+            for source, names in by_source.items() if names
         ],
     }
 
@@ -216,10 +234,10 @@ def document_name(given: str) -> str:
         if "\\" in part or part != part.strip() or not part.isprintable() or not 0 < len(part.encode()) <= 200:
             raise ValueError("The file and its folders need plain names of up to 200 characters")
         if part.startswith((".", "~$")):
-            raise ValueError("Files with such a name are hidden, and agents leave them out. Rename it")
+            raise ValueError("Files with such a name are hidden, and monkeys leave them out. Rename it")
     name = "/".join(parts)
     if Path(name).suffix.lower() not in READERS:
-        raise ValueError(f"Agents read only these kinds of file: {', '.join(READERS)}")
+        raise ValueError(f"Monkeys read only these kinds of file: {', '.join(READERS)}")
     return name
 
 

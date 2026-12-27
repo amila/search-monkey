@@ -1,4 +1,5 @@
-"""Who may use the control plane: people signed in with OpenID Connect, and API tokens.
+"""Who may use the control plane: people signed in with OpenID Connect, programs with an access token
+from the same provider, and API tokens.
 
 A browser only ever holds a random session cookie. What the provider gave stays here, encrypted.
 """
@@ -33,6 +34,12 @@ class SignInError(Exception):
     """Told to the person who tried."""
 
 
+class NoRole(SignInError):
+    def __init__(self, user: str):
+        super().__init__(f"You are signed in as {user}, but have no role here. Ask an administrator for one.")
+        self.user = user
+
+
 @dataclass(frozen=True)
 class Person:
     user: str
@@ -47,7 +54,10 @@ class Person:
     def may_see(self, agent_id: str, definition: dict) -> bool:
         if self.agents is not None and agent_id not in self.agents:
             return False
-        return self.at_least("operator") or not self.groups.isdisjoint(definition["access"])
+        return (
+            self.at_least("operator") or self.user in definition["people"]
+            or not self.groups.isdisjoint(definition["access"])
+        )
 
     @property
     def name(self) -> str:
@@ -61,6 +71,9 @@ class Auth:
         self._http = http or httpx.Client(timeout=10, follow_redirects=False)
         self._verifier = (
             oidc.Verifier(settings.issuer, [settings.client_id]) if settings.issuer else None
+        )
+        self._programs = (
+            oidc.Verifier(settings.issuer, [settings.token_audience]) if settings.issuer else None
         )
         self._about: dict | None = None
         self.cookie = "__Host-monkey" if settings.secure else "monkey"
@@ -155,6 +168,13 @@ class Auth:
             raise SignInError("The sign-in service did not say who you are.")
         if nonce is not None and claims.get("nonce") != nonce:
             raise SignInError("The sign-in does not match the one that began here. Try again.")
+        try:
+            return self._described(claims)
+        except NoRole as exc:
+            self._db.log(exc.user, "sign in refused", detail="no role")
+            raise
+
+    def _described(self, claims: dict) -> Person:
         user = claim(claims, self._settings.user_claim)
         if not isinstance(user, str) or not user.strip() or not user.isprintable() or len(user) > 200:
             raise SignInError(f"The sign-in service gave no usable name ({self._settings.user_claim}).")
@@ -166,13 +186,23 @@ class Auth:
         named = self._settings.role_names
         mine = [named[name] for name in words(self._settings.roles_claim) if name in named]
         if not mine:
-            self._db.log(user.strip(), "sign in refused", detail="no role")
-            raise SignInError(
-                f"You are signed in as {user.strip()}, but have no role here. "
-                "Ask an administrator for one."
-            )
+            raise NoRole(user.strip())
         groups = frozenset(g.strip() for g in words(self._settings.groups_claim) if g.strip())
         return Person(user.strip(), max(mine, key=ROLES.index), groups)
+
+    def access_token(self, given: str) -> Person | None:
+        """Who a program acts for, by a token that the provider signed for this API. It counts until it
+        expires, in minutes, so nothing about it is kept. Raises SignInError and oidc.SignInFailed."""
+        claims = self._programs.claims(given) if self._programs else None
+        if claims is None:
+            return None
+        person = self._described(claims)
+        program = claims.get("azp") or claims.get("client_id")
+        if not isinstance(program, str) or not program.isprintable() or not 0 < len(program) <= 100:
+            program = "of the sign-in service"
+        # What only an administrator may do needs a browser, or a token that was made for it.
+        role = min(person.role, "operator", key=ROLES.index)
+        return Person(person.user, role, person.groups, token=program)
 
     # --- sessions
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Search monkey</title>
+  <title>Search Monkey</title>
   <link rel="icon" href="/static/monkey.png">
   <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -27,14 +27,14 @@
     <img class="mark" src="/static/monkey.png" alt="">
     <label for="token">Access token</label>
     <input id="token" type="password" autocomplete="off" required>
-    <button class="primary">Open agent</button>
+    <button class="primary">Open</button>
     <p id="sign-in-problem" class="bad" role="alert"></p>
   </form>
 
   <div id="agent" hidden>
     <header>
       <a class="brand" href="#"><img class="mark" src="/static/monkey.png" alt=""><span id="name"></span></a>
-      <a id="all-agents" href="/" hidden>All agents</a>
+      <a id="all-agents" href="/" hidden>All monkeys</a>
       <p id="state" aria-live="polite"></p>
       <a id="ask" class="button primary" href="#test" data-view="test"><svg class="icon" aria-hidden="true"><use href="#i-ask"/></svg><span>Ask a question</span></a>
       <nav id="nav" aria-label="Views">
@@ -48,7 +48,7 @@
     </header>
 
     <div id="content">
-    <p id="offline" class="alert" role="alert" hidden>The agent is not responding. Start it again with search-monkey serve; this page will reconnect.</p>
+    <p id="offline" class="alert" role="alert" hidden>The monkey is not responding. Start it again with search-monkey serve; this page will reconnect.</p>
     <p id="problem" class="alert" role="alert" hidden></p>
     <p id="access-problem" class="alert" role="alert" hidden></p>
     <p id="check-problem" class="alert" role="alert" hidden></p>
@@ -56,7 +56,7 @@
     <main id="overview" hidden>
       <h1 class="unseen" tabindex="-1">Overview</h1>
       <section class="panel" id="about" aria-labelledby="about-title">
-        <div class="head"><h2 id="about-title">Agent</h2><p id="description" class="note"></p></div>
+        <div class="head"><h2 id="about-title">Monkey</h2><p id="description" class="note"></p></div>
         <dl id="facts"></dl>
       </section>
       <section class="panel" id="health" aria-labelledby="health-title">
@@ -88,7 +88,7 @@
         </div>
         <div id="pair-heads" class="row heads" aria-hidden="true"><span>Question</span><span>Expected</span><span>Answered</span><span>Result</span></div>
         <ol id="top-pairs"></ol>
-        <p id="no-top-pairs" class="empty" hidden>Add questions whose answers you know. The agent is asked them on a schedule and scored, and that score is its health.</p>
+        <p id="no-top-pairs" class="empty" hidden>Add questions whose answers you know. The monkey is asked them on a schedule and scored, and that score is its health.</p>
       </section>
       <section class="panel" aria-labelledby="recent-questions-title">
         <div class="head"><h2 id="recent-questions-title">Users' questions</h2><p id="load" class="note"></p>
@@ -141,7 +141,7 @@
         </details>
         <section id="keep" class="panel" aria-labelledby="keep-title" hidden>
           <div class="head"><h2 id="keep-title">To keep this change</h2><div class="actions"><button id="copy-lines" type="button">Copy</button></div></div>
-          <p id="keep-how">Put these lines in the agent's file, in place of the ones there, and restart the agent. Under llm, leave the other lines as they are.</p>
+          <p id="keep-how">Put these lines in the monkey's file, in place of the ones there, and restart the monkey. Under llm, leave the other lines as they are.</p>
           <pre id="agent-lines" class="kept"></pre>
         </section>
         <div class="columns">
@@ -155,7 +155,7 @@
 
     <main id="try" hidden>
       <h1 tabindex="-1">Try a change</h1>
-      <p class="note">Asks your check questions with another model or prompt. The live agent, its health and its schedule stay as they are.</p>
+      <p class="note">Asks your check questions with another model or prompt. The live monkey, its health and its schedule stay as they are.</p>
       <p id="try-closed" class="empty" hidden></p>
       <form id="try-form" class="panel">
         <div class="head"><h2>New trial</h2>
@@ -180,7 +180,7 @@
         <div class="head"><h2 id="trials-title">Trials</h2></div>
         <div class="run heads" aria-hidden="true"><span>Started</span><span>Score</span><span>Model</span><span>Each question</span><span>Tokens each</span></div>
         <ol id="trials" class="run-rows"></ol>
-        <p id="no-trials" class="empty" hidden>No trials yet. Open a finished one to compare it with the live agent.</p>
+        <p id="no-trials" class="empty" hidden>No trials yet. Open a finished one to compare it with the live monkey.</p>
       </section>
       <div class="pager" id="trials-pager" hidden><button type="button">Newer</button><p class="note"></p><button type="button">Older</button></div>
     </main>
@@ -251,7 +251,7 @@
       <section class="panel" aria-label="All check questions">
         <p id="pairs-note" class="note"></p>
         <ol id="pair-list"></ol>
-        <p id="no-pairs" class="empty" hidden>No check questions yet. Add some whose answers you know, and the agent is scored on them.</p>
+        <p id="no-pairs" class="empty" hidden>No check questions yet. Add some whose answers you know, and the monkey is scored on them.</p>
       </section>
     </main>
 
@@ -312,7 +312,7 @@
         <p id="prompt-problem" class="bad" role="alert"></p>
       </form>
       <ol id="tests" class="entries"></ol>
-      <p id="no-tests" class="empty" hidden>Answers appear here, with the pages cited and each step the agent took.</p>
+      <p id="no-tests" class="empty" hidden>Answers appear here, with the pages cited and each step the monkey took.</p>
     </main>
     </div>
   </div>

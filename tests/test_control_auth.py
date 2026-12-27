@@ -86,7 +86,8 @@ def test_signing_in_and_out(plane, issuer):
     assert reply.status_code == 303 and reply.headers["location"] == "/"
     cookie = next(c for c in reply.headers.get_list("set-cookie") if c.startswith("monkey="))
     assert "HttpOnly" in cookie and "SameSite=lax" in cookie
-    assert client.get("/api/me").json() == {"user": "ana", "role": "viewer", "groups": ["/hr"], "token": None}
+    assert client.get("/api/me").json() == {"user": "ana", "role": "viewer", "groups": ["/hr"], "token": None,
+                                         "tools_client_id": ""}
     stored = plane.db.row("SELECT * FROM sessions")
     assert cookie.split(";")[0].split("=")[1] not in str(stored) and b"refresh-token-1" not in stored["refresh"]
     assert client.post("/auth/sign-out").status_code == 403  # not from our page
@@ -194,3 +195,63 @@ def test_tokens_that_cannot_be_made(plane, change):
     values = {"name": "t", "role": "operator", "agents": None, "days": 1} | change
     with pytest.raises(ValueError):
         plane.auth.new_token(Person("ana", "operator"), **values)
+
+
+# --- programs that sign in with the provider
+
+def program(plane, issuer, key=KEY, headers=None, **claims):
+    given = {"iss": issuer.url, "aud": ["search-monkey-api", "account"], "exp": time.time() + 60, "azp": "tools",
+             "preferred_username": "ana", "roles": ["monkey-viewer"], "groups": ["/hr"]} | claims
+    client = plane.client()
+    client.headers["Authorization"] = f"Bearer {jwt.encode(given, key, 'RS256', {'kid': 'k'} | (headers or {}))}"
+    return client
+
+
+def test_programs_sign_in(plane, issuer):
+    client = program(plane, issuer)
+    about = client.get("/api/me").json()
+    assert (about["user"], about["role"], about["groups"], about["token"]) == ("ana", "viewer", ["/hr"], "tools")
+    mine = plane.create(access={"/hr": ["documents"]})
+    plane.create(access={"/law": ["documents"]})
+    assert [a["id"] for a in client.get("/api/agents").json()["agents"]] == [mine]
+    # It cannot turn its few minutes into months, nor do what only an administrator may.
+    assert client.post("/api/tokens", json={"name": "t", "role": "viewer"}).status_code == 400
+    admin = program(plane, issuer, roles=["monkey-admin"])
+    assert admin.get("/api/me").json()["role"] == "operator" and admin.get("/api/audit").status_code == 403
+
+
+@pytest.mark.parametrize("claims, status", [
+    ({"aud": "search-monkey"}, 401),  # what signs in a browser, or is for another service
+    ({"aud": "account"}, 401),
+    ({"exp": 1}, 401),
+    ({"iss": "https://elsewhere.example"}, 401),
+    ({"key": OTHER}, 401),
+    ({"roles": []}, 403),
+    ({"preferred_username": None}, 403),
+])
+def test_program_tokens_that_do_not_count(plane, issuer, claims, status):
+    assert program(plane, issuer, **claims).get("/api/me").status_code == status
+    assert plane.db.rows("SELECT * FROM audit WHERE action = 'sign in refused'") == []  # programs try again and again
+
+
+def test_the_provider_is_away(tmp_path, issuer):
+    plane = Plane(tmp_path, issuer=issuer.url, client_secret="hush")
+    client = program(plane, issuer)
+    issuer.shutdown()
+    issuer.server_close()
+    assert client.get("/api/me").status_code == 503  # not 401, which would have tools sign in again
+
+
+def test_tools_learn_where_to_sign_in(tmp_path, issuer):
+    path = "/.well-known/oauth-protected-resource/agents/hr-1/mcp"
+    without = Plane(tmp_path, issuer=issuer.url, client_secret="hush").client()
+    assert without.get(path).status_code == 404
+    assert without.post("/agents/hr-1/mcp").headers["www-authenticate"] == "Bearer"
+    client = Plane(tmp_path, issuer=issuer.url, client_secret="hush", tools_client_id="tools").client()
+    reply = client.post("/agents/hr-1/mcp")
+    assert reply.status_code == 401
+    assert reply.headers["www-authenticate"] == f'Bearer resource_metadata="{URL}{path}"'
+    about = client.get(path).json()
+    assert about["resource"] == f"{URL}/agents/hr-1/mcp" and about["authorization_servers"] == [issuer.url]
+    assert client.get("/agents/hr-1/api/agent").headers["www-authenticate"] == "Bearer"
+    assert client.get(path.replace("hr-1", "HR%22")).status_code == 404

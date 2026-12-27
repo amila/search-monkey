@@ -123,7 +123,7 @@ class Supervisor:
         with self._claim(agent_id):
             agent = self._db.agent(agent_id)
             if agent is None or agent["launch"]:
-                raise ValueError("This is only possible before the agent's first start")
+                raise ValueError("This is only possible before the monkey's first start")
             self._folders.give_state(agent_id, name, upload)
 
     def logs(self, agent_id: str, lines: int) -> str:
@@ -207,7 +207,7 @@ class Supervisor:
         if self._alerts:
             name = self._db.definition(agent["id"], agent["version"])["name"]
             self._alerts.tell(agent["id"], name, "upgrade_undone",
-                              "did not work with a new version of search-monkey, and runs the earlier one again")
+                              "did not work with a new version of Search Monkey, and runs the earlier one again")
 
     # --- the loop
 
@@ -423,7 +423,7 @@ class _Claim:
     def __enter__(self) -> None:
         with self._of._lock:
             if self._id in self._of._busy:
-                raise LaunchError("The agent is busy starting or stopping. Try again in a moment.")
+                raise LaunchError("The monkey is busy starting or stopping. Try again in a moment.")
             self._of._busy.add(self._id)
 
     def __exit__(self, *problem) -> None:

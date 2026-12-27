@@ -186,7 +186,7 @@ function drawQuestion(question, old, open = false) {
     `${c.path || c.label}, page ${c.page}${c.verified ? "" : " (not read by the agent)"}`);
   list("Pages cited", [...new Set(cited)]);
   if (question.tool_calls.length) {
-    body.append(element("h3", "", "What the agent did"), drawTrace(question.tool_calls, question.finished_at && question.seconds));
+    body.append(element("h3", "", "What the monkey did"), drawTrace(question.tool_calls, question.finished_at && question.seconds));
   }
   if (!body.children.length) body.append(element("p", "", "No steps yet."));
   details.append(summary, body);
@@ -836,7 +836,7 @@ const NAMES = {
 function drawSetup(run) {
   const setup = run.setup_details;
   const nodes = [heading(setup ? `Setup ${setup.id}` : "Setup")];
-  if (!setup) nodes.push(element("p", "empty", "The check ended before the agent was asked anything."));
+  if (!setup) nodes.push(element("p", "empty", "The check ended before the monkey was asked anything."));
   else {
     const { settings, documents } = setup;
     const facts = [["Model", `${settings.model} (${settings.provider})`]];
@@ -862,10 +862,10 @@ function drawSetup(run) {
 
 function drawChanges(run) {
   const { changes } = run;
-  const title = run.trial ? "Against the live agent" : "Since the check before";
+  const title = run.trial ? "Against the live monkey" : "Since the check before";
   const nodes = [changes ? heading(title, buttonTo(compareLink(changes.previous, run.id), "Compare the two")) : heading(title)];
   if (!changes) {
-    nodes.push(element("p", "empty", run.outcome === "finished" ? "There is no earlier check of the live agent to compare with." : "It did not finish."));
+    nodes.push(element("p", "empty", run.outcome === "finished" ? "There is no earlier check of the live monkey to compare with." : "It did not finish."));
     return $("changes").replaceChildren(...nodes);
   }
   const groups = [["right_right", "stayed right"], ["right_wrong", "went from right to wrong", "bad"],
@@ -916,11 +916,11 @@ function answerParts(result) {
   part(result.correct ? "Why it was marked right" : "Why it was marked wrong", [cause, result.judge_reason].filter(Boolean).join(". "));
   if (result.steps?.length) {
     const holding = (result.sources || []).flatMap((s) => s.pages.map((page) => [s.path, page]));
-    parts.push(element("h3", "", "What the agent did"), drawTrace(result.steps, result.seconds, holding));
+    parts.push(element("h3", "", "What the monkey did"), drawTrace(result.steps, result.seconds, holding));
     const note = pageNote(result);
     if (note) parts.push(element("p", "", note));
   } else if (result.steps && result.answer) {
-    parts.push(element("h3", "", "What the agent did"), element("p", "", "It answered without searching or reading anything."));
+    parts.push(element("h3", "", "What the monkey did"), element("p", "", "It answered without searching or reading anything."));
   }
   return parts;
 }
@@ -1086,7 +1086,7 @@ function drawComparison(found) {
         : `Both got the same number right, of the ${plural(questions.length, "question")} they share.`);
   $("compare-verdict").className = `verdict ${more > 0 ? "good" : more < 0 ? "bad" : ""}`;
   setText("compare-chance", !more ? ""
-    : found.could_be_chance ? "This could be chance: the same agent asked twice can differ this much. More check questions, or running both again, would tell."
+    : found.could_be_chance ? "This could be chance: the same monkey asked twice can differ this much. More check questions, or running both again, would tell."
       : "This is more than chance would usually give.");
   const number = (value, unit) => (value === null ? "–" : `${Math.round(value * 10) / 10}${unit}`);
   const share = (n) => (questions.length ? `${Math.floor((100 * n) / questions.length)}%, ${n} of ${questions.length}` : "–");
@@ -1196,7 +1196,7 @@ async function refreshTry(now) {
   const { live, running } = state;
   const count = state.questions.length;
   if (tryingFrom !== JSON.stringify(live)) fillTrial(live);
-  problem("try-closed", !state.editable ? "Changes from this page are turned off, trials too. Set server.page_edits in the agent's file to allow them."
+  problem("try-closed", !state.editable ? "Changes from this page are turned off, trials too. Set server.page_edits in the monkey's file to allow them."
     : count ? "" : "Add check questions first: a trial asks those.");
   const busy = Boolean(running || state.requested);
   $("try-form").hidden = !state.editable || !count;
@@ -1361,7 +1361,7 @@ async function refreshPairs() {
   $("no-pairs").hidden = pairs.length > 0;
   $("add-pair").hidden = !state.editable || Boolean(editing);
   setText("pairs-note", state.editable ? "Changes count from the next check."
-    : "Changes from this page are turned off. Edit the file named above, or set server.page_edits in the agent's file.");
+    : "Changes from this page are turned off. Edit the file named above, or set server.page_edits in the monkey's file.");
   if (addNext && state.editable) {
     const words = addNext;
     addNext = null;
@@ -1385,7 +1385,7 @@ function openPair(question, words = {}) {
   $("pair-missing").checked = pair.not_in_documents;
   $("pair-sources").value = sourceLines(pair.sources);
   // Shown, not filled in: the agent's own answer may be the mistake to catch.
-  setText("pair-given", words.answer ? `The agent answered: ${words.answer}` : "");
+  setText("pair-given", words.answer ? `The monkey answered: ${words.answer}` : "");
   $("pair-problem").textContent = "";
   $("pair-form").hidden = false;
   $("add-pair").hidden = true;
@@ -1573,7 +1573,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && $(
 if (BASE) {
   $("all-agents").hidden = false;
   $("nav").hidden = $("ask").hidden = true; // until it is known what this person may see
-  $("no-files").textContent = "Nothing ingested yet. Upload documents on this agent's page in the control plane.";
-  $("keep-how").textContent = "Put these in the agent's settings in the control plane, and restart the agent.";
+  $("no-files").textContent = "Nothing ingested yet. Upload documents on this monkey's page in the control plane.";
+  $("keep-how").textContent = "Put these in the monkey's settings in the control plane, and restart the monkey.";
 }
 poll();

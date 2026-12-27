@@ -40,11 +40,18 @@ kubectl -n search-monkey create secret generic control --from-file=master_key=de
 ```bash
 kubectl -n search-monkey create configmap control --from-literal=PUBLIC_URL=http://localhost:8400 --from-literal=OIDC_ISSUER=https://... --from-literal=OIDC_CLIENT_ID=search-monkey
 ```
+
 ```bash
 kubectl apply -f deploy/kubernetes/control.yaml
 ```
 
 **Keep a copy of `deploy/secrets/master_key` somewhere safe.** Without it, stored provider keys are lost.
+
+For [sign-in from tools](../README.md#sign-in-from-tools-and-scripts), once its client is in Keycloak:
+
+```bash
+kubectl -n search-monkey patch configmap control -p '{"data":{"OIDC_TOOLS_CLIENT_ID":"search-monkey-tools"}}' && kubectl -n search-monkey rollout restart deploy/control
+```
 
 ## Open it
 

@@ -26,6 +26,7 @@ from starlette.routing import Route
 
 from ..config import PROVIDERS
 from ..extract import READERS
+from ..server import oidc
 from ..server.app import PAGE_HEADERS
 from . import agents, proxy
 from .alerts import Alerts
@@ -87,7 +88,14 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         """By the token if there is one, and otherwise by the cookie."""
         if "authorization" in request.headers:
             kind, _, given = request.headers["authorization"].partition(" ")
-            return auth.token(given.strip()) if kind.lower() == "bearer" else None
+            if kind.lower() != "bearer":
+                return None
+            try:
+                return auth.token(given.strip()) or auth.access_token(given.strip())
+            except oidc.SignInFailed as exc:
+                raise Problem(exc.status, str(exc)) from None
+            except SignInError as exc:
+                raise Problem(403, str(exc)) from None
         cookie = request.cookies.get(auth.cookie)
         return auth.session(cookie) if cookie else None
 
@@ -154,7 +162,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             definition = db.definition(agent_id, agent["version"])
             if person.may_see(agent_id, definition):
                 return agent, definition
-        raise Problem(404, "There is no such agent, or you may not use it.")
+        raise Problem(404, "There is no such monkey, or you may not use it.")
 
     def _restart_needed(agent: dict, definition: dict) -> bool:
         if agent["wanted"] != "running" or agent["launched_version"] in (None, agent["version"]):
@@ -201,7 +209,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def create(call: Call) -> dict:
         if call.person.agents is not None:
-            raise Problem(403, "This token is only for some agents, so it cannot create others.")
+            raise Problem(403, "This token is only for some monkeys, so it cannot create others.")
         definition = agents.check(call.data, _providers(), [*_folders(), *stores.names()])
         agent_id = agents.new_id(definition["name"])
         db.add_agent(agent_id, definition, call.person.name)
@@ -213,7 +221,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         if type(expected) is not int:
             raise ValueError("Send the version that you are changing.")
         if db.change_agent(agent["id"], expected, definition, call.person.name) is None:
-            raise Problem(409, "Someone changed this agent since you opened it. Open it again.")
+            raise Problem(409, "Someone changed this monkey since you opened it. Open it again.")
         db.log(call.person.name, action, agent["id"], f"version {expected + 1}")
         return definition
 
@@ -222,16 +230,17 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         data = dict(call.data)
         expected, before = data.pop("version", None), definition
         definition = _save(call, agent, expected, definition | data, "edit agent")
-        if definition["access"] != before["access"]:
+        if any(definition[name] != before[name] for name in ("access", "people")):
             _apply_access(agent, definition)
         return _shown(call.person, db.agent(agent["id"]), definition)
 
     def change_access(call: Call) -> dict:
         agent, definition = _find(call, call.params["id"])
-        if set(call.data) != {"version", "access"}:
-            raise ValueError("Send version and access.")
-        definition = _save(call, agent, call.data["version"], definition | {"access": call.data["access"]},
-                           "change access")
+        data = dict(call.data)
+        expected = data.pop("version", None)
+        if not data or set(data) - {"access", "people"}:
+            raise ValueError("Send version, and access, people or both.")
+        definition = _save(call, agent, expected, definition | data, "change access")
         _apply_access(agent, definition)
         return _shown(call.person, db.agent(agent["id"]), definition)
 
@@ -240,19 +249,28 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         if agent["launched_version"] is None:
             return
         known = db.definition(agent["id"], agent["launched_version"])["datasources"]
-        rules = {
-            group: kept for group, allowed in definition["access"].items()
-            if (kept := [source for source in allowed if source in known])
-        }
-        supervisor.change_access(agent["id"], {"datasources": known, "access": rules})
+        supervisor.change_access(agent["id"], {"datasources": known} | agents.access_for(definition, known))
+
+    def known_names(call: Call) -> dict:
+        """Groups and people that have been here, or have access, to choose from."""
+        groups, people = set(call.person.groups), {call.person.user}
+        for row in db.rows("SELECT user, groups FROM sessions UNION ALL SELECT owner, groups FROM tokens"):
+            groups.update(json.loads(row["groups"]))
+            people.add(row["user"])
+        people.update(row["actor"] for row in db.rows("SELECT DISTINCT actor FROM audit WHERE action = 'sign in'"))
+        for agent in db.agents():
+            definition = db.definition(agent["id"], agent["version"])
+            groups.update(definition["access"])
+            people.update(definition["people"])
+        return {"groups": sorted(groups), "people": sorted(people)}
 
     def versions(call: Call) -> dict:
         agent, _ = _find(call, call.params["id"])
         return {"versions": db.versions(agent["id"])}
 
     def bring_back(call: Call) -> dict:
-        """The settings of an earlier version, as a new one. Who has access stays as it is now: a group
-        that was taken off must not come back by the way."""
+        """The settings of an earlier version, as a new one. Who has access stays as it is now: someone
+        who was taken off must not come back by the way."""
         agent, now = _find(call, call.params["id"])
         wanted = call.params["version"]
         if set(call.data) != {"version"}:
@@ -262,13 +280,10 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         if found is None:
             raise Problem(404, "There is no such version.")
         before = db.definition(agent["id"], found["version"])
-        access = {
-            group: kept for group, allowed in now["access"].items()
-            if (kept := [source for source in allowed if source in before["datasources"]])
-        }
-        definition = _save(call, agent, call.data["version"], before | {"access": access},
+        access = agents.access_for(now, before["datasources"])
+        definition = _save(call, agent, call.data["version"], before | access,
                            f"bring back version {found['version']}")
-        if access != now["access"]:
+        if any(access[name] != now[name] for name in access):
             _apply_access(agent, definition)
         return _shown(call.person, db.agent(agent["id"]), definition)
 
@@ -303,7 +318,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def delete(call: Call) -> dict:
         agent, _ = _find(call, call.params["id"])
         if supervisor.status(agent)["state"] != "stopped":
-            raise Problem(409, "Stop the agent first.")
+            raise Problem(409, "Stop the monkey first.")
         supervisor.delete(agent["id"])
         db.log(call.person.name, "delete agent", agent["id"])
         return {"deleted": agent["id"]}
@@ -313,7 +328,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def _uploads(definition: dict, source: str) -> str:
         """The datasource, if documents are uploaded to it."""
         if source not in definition["datasources"]:
-            raise Problem(404, "The agent has no such datasource.")
+            raise Problem(404, "The monkey has no such datasource.")
         if source in definition["folders"]:
             raise Problem(409, "This datasource is not one for uploads. Change its files where they are kept.")
         return source
@@ -358,7 +373,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         agent, _ = await run_in_threadpool(_find, person, request.path_params["id"])
         name = request.path_params["name"]
         if name not in agents.STATE_FILES:
-            raise Problem(404, "Agents have no such file.")
+            raise Problem(404, "Monkeys have no such file.")
         size = await _receive(request, agent["id"], MAX_STATE,
                               lambda place, start: supervisor.give_state(agent["id"], name, place))
         await run_in_threadpool(db.log, person.name, "import file", agent["id"], f"{name}, {size} bytes")
@@ -388,7 +403,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             place.unlink(missing_ok=True)
         if await run_in_threadpool(db.agent, agent_id) is None:  # deleted meanwhile
             await run_in_threadpool(files.delete, agent_id)
-            raise Problem(404, "The agent was deleted.")
+            raise Problem(404, "The monkey was deleted.")
         return size
 
     async def remove_document(request: Request, person: Person) -> Response:
@@ -431,7 +446,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def delete_folder(call: Call) -> dict:
         name = call.params["name"]
         if users := _using(lambda definition: name in definition["folders"].values()):
-            raise Problem(409, f"These agents use it: {', '.join(users)}")
+            raise Problem(409, f"These monkeys use it: {', '.join(users)}")
         if not db.write("DELETE FROM folders WHERE name = ?", name):
             raise Problem(404, "There is no such server folder.")
         db.log(call.person.name, "delete server folder", detail=name)
@@ -462,7 +477,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         name = call.params["name"]
         _store(name)
         if users := _using(lambda definition: name in definition["folders"].values()):
-            raise Problem(409, f"These agents use it: {', '.join(users)}")
+            raise Problem(409, f"These monkeys use it: {', '.join(users)}")
         db.write("DELETE FROM stores WHERE name = ?", name)
         db.log(call.person.name, "delete document store", detail=name)
         return {"deleted": name}
@@ -541,7 +556,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def delete_provider(call: Call) -> dict:
         name = call.params["name"]
         if users := _using(lambda definition: definition["provider"] == name):
-            raise Problem(409, f"These agents use it: {', '.join(users)}")
+            raise Problem(409, f"These monkeys use it: {', '.join(users)}")
         if not db.write("DELETE FROM providers WHERE name = ?", name):
             raise Problem(404, "There is no such provider.")
         db.log(call.person.name, "delete provider", detail=name)
@@ -583,7 +598,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         return {"deleted": name}
 
     def try_webhook(call: Call) -> dict:
-        name, text = _webhook(call), "This is a test of the alerts of your search monkeys."
+        name, text = _webhook(call), "This is a test of the alerts from Search Monkey."
         problem = alerts.send(name, {"event": "test", "message": text, "text": text, "content": text})
         if problem:
             raise Problem(502, f"{problem}.")
@@ -593,7 +608,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def me(call: Call) -> dict:
         p = call.person
-        return {"user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None}
+        return {"user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
+                "tools_client_id": settings.tools_client_id if settings.issuer else ""}
 
     def list_tokens(call: Call) -> dict:
         return {"tokens": auth.tokens(None if call.person.at_least("admin") else call.person.user)}
@@ -626,14 +642,36 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     # --- asking agents
 
+    tools_sign_in = bool(settings.issuer and settings.tools_client_id)
+    about_resource = "/.well-known/oauth-protected-resource"
+
+    def _where_to_sign_in(request: Request) -> str:
+        """For AI tools: where it says which service signs people in for this agent (RFC 9728)."""
+        agent_id = request.path_params["id"]
+        if not tools_sign_in or request.path_params["path"] != "mcp" or not is_agent_id(agent_id):
+            return "Bearer"
+        return f'Bearer resource_metadata="{settings.public_url}{about_resource}/agents/{agent_id}/mcp"'
+
+    async def resource(request: Request) -> Response:
+        """The same for any name, so that it does not tell which agents there are."""
+        agent_id = request.path_params["id"]
+        if not tools_sign_in or not is_agent_id(agent_id):
+            return JSONResponse({"error": "Not found."}, 404, API_HEADERS)
+        return JSONResponse({
+            "resource": f"{settings.public_url}/agents/{agent_id}/mcp",
+            "authorization_servers": [settings.issuer],
+            "scopes_supported": ["openid"],
+            "bearer_methods_supported": ["header"],
+        }, headers=API_HEADERS)
+
     async def to_agent(request: Request) -> Response:
         try:
             person = await _person(request, "viewer")
             agent, _ = await run_in_threadpool(_find, person, request.path_params["id"])
             if agent["wanted"] != "running" or not agent["secret"]:
-                raise Problem(503, "The agent is not running.")
+                raise Problem(503, "The monkey is not running.")
         except Problem as exc:
-            extra = {"WWW-Authenticate": "Bearer"} if exc.status == 401 else {}
+            extra = {"WWW-Authenticate": _where_to_sign_in(request)} if exc.status == 401 else {}
             return JSONResponse({"error": str(exc)}, exc.status, API_HEADERS | extra)
         path = request.path_params["path"]
         if request.method not in ("GET", "HEAD") and path != "mcp":
@@ -716,6 +754,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api(agent, "PUT", "operator", edit),
         api(agent, "DELETE", "admin", delete),
         api(f"{agent}/access", "PUT", "operator", change_access),
+        api("/api/known-names", "GET", "operator", known_names),
         api(f"{agent}/versions", "GET", "operator", versions),
         api(f"{agent}/logs", "GET", "operator", logs),
         *(api(f"{agent}/{name}", "POST", "operator", order(name), 202)
@@ -746,6 +785,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/tokens", "POST", "viewer", new_token, 201),
         api("/api/tokens/{token}", "DELETE", "viewer", revoke_token),
         api("/api/audit", "GET", "admin", audit),
+        Route(about_resource + "/agents/{id}/mcp", resource),
         Route("/agents/{id}/{path:path}", to_agent, methods=["GET", "POST", "PUT", "DELETE"]),
     ])
 

@@ -1,6 +1,6 @@
 {
   "clientId": "search-monkey",
-  "name": "Search monkeys",
+  "name": "Search Monkey",
   "protocol": "openid-connect",
   "publicClient": false,
   "clientAuthenticatorType": "client-secret",

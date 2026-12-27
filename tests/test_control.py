@@ -35,6 +35,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("PUT", "/api/agents/{id}"): "operator",
     ("DELETE", "/api/agents/{id}"): "admin",
     ("PUT", "/api/agents/{id}/access"): "operator",
+    ("GET", "/api/known-names"): "operator",
     ("GET", "/api/agents/{id}/versions"): "operator",
     ("GET", "/api/agents/{id}/logs"): "operator",
     ("POST", "/api/agents/{id}/start"): "operator",
@@ -71,7 +72,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
 }
 OPEN = {"/", "/agents/{id}/", "/static/control.js", "/static/control.css", "/static/app.js",
         "/static/style.css", "/static/monkey.png",
-        "/health", "/auth/sign-in", "/auth/callback"}
+        "/health", "/auth/sign-in", "/auth/callback", "/.well-known/oauth-protected-resource/agents/{id}/mcp"}
 
 
 def test_every_route_against_every_role(plane):
@@ -141,6 +142,9 @@ def test_a_cookie_only_works_from_our_own_pages(plane):
     ({"cpus": True}, "cpus"),
     ({"access": {"hr": ["other"]}}, "datasources"),
     ({"access": {"hr": []}}, "datasources"),
+    ({"people": {"ana": ["other"]}}, "datasources"),
+    ({"people": {" ana": ["documents"]}}, "no usable name"),
+    ({"people": []}, "for each person"),
     ({"queue_size": -1}, "queue_size"),
     ({"protocols": ["ftp"]}, "protocols"),
     ({"image": "evil"}, "Unknown"),
@@ -183,6 +187,27 @@ def test_the_agent_gets_the_right_roles(plane):
     assert principal(agents.group_names(False, ["role:managers", "x,role:managers"])) is None
 
 
+def test_a_person_sees_what_they_were_given(plane):
+    given, _ = plane.create(people={"viewer-1": ["documents"]}), plane.create(access={"viewer-1": ["documents"]})
+    assert [a["id"] for a in plane.client("viewer").get("/api/agents").json()["agents"]] == [given]
+    assert plane.client("viewer").put(f"/api/agents/{given}/access", json={"version": 1, "people": {}}).status_code == 403
+
+
+def test_known_names(plane):
+    plane.create(access={"/law": ["documents"]}, people={"bob": ["documents"]})
+    plane.session("viewer", ["/hr"])
+    found = plane.client("operator", ["/staff"]).get("/api/known-names").json()
+    assert found == {"groups": ["/hr", "/law", "/staff"], "people": ["bob", "operator-1", "viewer-1"]}
+
+
+def test_people_stay_away_when_settings_come_back(plane):
+    agent_id = plane.create(people={"ana": ["documents"], "bob": ["documents"]})
+    client = plane.client("operator")
+    client.put(f"/api/agents/{agent_id}/access", json={"version": 1, "people": {"bob": ["documents"]}})
+    now = client.post(f"/api/agents/{agent_id}/versions/1/restore", json={"version": 2}).json()
+    assert now["definition"]["people"] == {"bob": ["documents"]}
+
+
 def test_access_changes_without_a_restart(plane):
     agent_id = plane.create()
     plane.run(agent_id)
@@ -191,9 +216,17 @@ def test_access_changes_without_a_restart(plane):
     reply = client.put(f"/api/agents/{agent_id}/access", json={"version": 1, "access": {"hr": ["documents"]}})
     assert reply.status_code == 200
     assert access_of(plane, agent_id)("group:hr").datasources == {"documents"}
+    # Single people, whom no group of the same name can pass for. What is not sent stays.
+    reply = client.put(f"/api/agents/{agent_id}/access", json={"version": 2, "people": {"ana, b": ["documents"]}})
+    assert reply.json()["definition"]["access"] == {"hr": ["documents"]}
+    names = agents.group_names(False, ["x"], ["ana, b"])
+    assert access_of(plane, agent_id)(names).datasources == {"documents"}
+    assert access_of(plane, agent_id)(agents.group_names(False, ["ana, b", "person:ana, b"], ["bob"])) is None
+    assert client.put(f"/api/agents/{agent_id}/access", json={"version": 3, "people": {}}).status_code == 200
+    assert access_of(plane, agent_id)(names) is None
     # A datasource that the running agent does not know yet waits for its restart.
     client.put(f"/api/agents/{agent_id}", json={
-        "version": 2, "datasources": ["documents", "law"], "access": {"hr": ["documents", "law"], "law": ["law"]}})
+        "version": 4, "datasources": ["documents", "law"], "access": {"hr": ["documents", "law"], "law": ["law"]}})
     assert access_of(plane, agent_id)("group:hr").datasources == {"documents"}
     assert access_of(plane, agent_id)("group:law") is None
     assert [d[0] for d in plane.driver.done] == ["start"]
@@ -283,7 +316,7 @@ def test_what_an_agent_is_told(tmp_path):
     path, headers, body = seen.pop()
     assert path == "/api/ask" and json.loads(body) == {"question": "?"}
     assert headers["authorization"] == f"Bearer {secret}"
-    assert (headers["x-monkey-user"], headers["x-monkey-groups"]) == ("viewer-1", "group:hr")
+    assert (headers["x-monkey-user"], headers["x-monkey-groups"]) == ("viewer-1", "group:hr,person:viewer-1")
     assert "cookie" not in headers and "x-other" not in headers
     plane.client("operator").get(f"/agents/{agent_id}/mcp")
     assert seen.pop()[1]["x-monkey-groups"] == "role:managers"
@@ -524,7 +557,8 @@ def test_set_up(tmp_path):
     assert "client_secret" not in repr(found)
     for change in ({"PUBLIC_URL": "http://m.example.com"}, {"PUBLIC_URL": "https://m.example.com/x"},
                    {"MASTER_KEY_FILE": ""}, {"OIDC_ISSUER": "http://id.example.com"},
-                   {"OIDC_CLIENT_SECRET_FILE": ""}, {"MASTER_KEY_FILE": str(tmp_path / "none")}):
+                   {"OIDC_CLIENT_SECRET_FILE": ""}, {"MASTER_KEY_FILE": str(tmp_path / "none")},
+                   {"OIDC_TOKEN_AUDIENCE": "search-monkey"}):
         with pytest.raises(SetupError):
             load_settings(good | change)
 

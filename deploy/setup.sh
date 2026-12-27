@@ -35,6 +35,8 @@ HTTPS_PORT=$https
 # From your sign-in service; see README.md. The client secret goes in secrets/oidc_client_secret.
 OIDC_ISSUER=
 OIDC_CLIENT_ID=search-monkey
+# search-monkey-tools, once that client is there, so that Claude Code and other tools can sign people in.
+OIDC_TOOLS_CLIENT_ID=
 
 # Where Ollama is, seen from a container. This is the machine that runs the containers.
 OLLAMA_URL=http://host.docker.internal:11434
