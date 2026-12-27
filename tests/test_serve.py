@@ -466,11 +466,17 @@ def test_a_wrong_checks_file_stops_the_start(tmp_path, model):
     assert done.returncode == 2 and "healthy must be a number" in done.stderr
 
 
-def test_the_page_defines_nothing_twice():
-    """In a script, a second function of the same name silently replaces the first."""
-    page = (Path(server_app.__file__).parent / "static" / "app.js").read_text()
-    names = re.findall(r"^(?:async )?(?:function|const|let) (\w+)", page, re.M)
-    assert sorted(names) == sorted(set(names))
+def test_the_pages_define_nothing_twice():
+    """Of two functions with one name the last wins, of two elements with one id the first. Both the agent's page and the control plane's."""
+    package = Path(server_app.__file__).parents[1]
+    for folder, script in (("server", "app.js"), ("control", "control.js")):
+        page = (package / folder / "static" / "index.html").read_text()
+        code = (package / folder / "static" / script).read_text()
+        names = re.findall(r"^(?:async )?(?:function|const|let) (\w+)", code, re.M)
+        assert sorted(names) == sorted(set(names))
+        ids = re.findall(r'\sid="([^"]+)"', page)
+        assert sorted(ids) == sorted(set(ids))
+        assert set(re.findall(r'\$\("([\w-]+)"\)', code)) <= set(ids)
 
 
 SAM, ANA, PROXY = "s" * 32, "a" * 32, "p" * 32

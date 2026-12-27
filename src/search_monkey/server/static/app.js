@@ -291,7 +291,7 @@ function drawFile(file, old) {
 const PAGE = 50;
 const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "test"];
 const FOR_ALL = ["test", "questions"]; // the rest is for those who manage the agent
-const WITHIN = { compare: "runs", question: "checks" }; // views without a link of their own in the header
+const WITHIN = { compare: "runs", question: "checks", pair: "checks" }; // views without a link of their own in the header
 
 function view() {
   const [name, query] = location.hash.slice(1).split("?");
@@ -303,6 +303,9 @@ function view() {
     after: given.get("after") || "",
     run: given.get("run") || "",
     question: given.get("question") || "",
+    of: given.get("of") || "",
+    start: given.get("start") || "",
+    tab: given.get("tab") || "",
     q: given.get("q") || "",
     status: given.get("status") || "",
     sort: given.get("sort") || "newest",
@@ -320,6 +323,7 @@ function address(name, values = {}) {
 
 const filesLink = ({ q, status, sort, page }) => address("files", { q, status, sort, page });
 const questionLink = (question, page) => address("question", { question, page });
+const pairLink = (question) => address("pair", { of: question });
 const compareLink = (before, after) => address("compare", { before, after });
 const runLink = (run, question) => address("runs", { run, question });
 
@@ -349,11 +353,16 @@ function showView() {
   if (now.name === "questions" && $("question-search").value.trim() !== now.q) $("question-search").value = now.q;
   if (!arrived) return;
   scrollTo(0, 0);
+  setText("saved", now.name === "checks" ? news.text : "");
+  $("saved").hidden = !$("saved").textContent;
+  just = news.question;
+  news = {};
+  setText("tell-saved", "");
   if (now.name === "test") $("prompt").focus({ preventScroll: true });
   else $(now.run ? "run-page" : now.name).querySelector("h1").focus({ preventScroll: true });
 }
 
-function setText(id, text) {
+function setText(id, text = "") {
   if ($(id).textContent !== text) $(id).textContent = text;
 }
 
@@ -377,6 +386,20 @@ function drawPager(id, total, now, link) {
   on.disabled = (now.page + 1) * PAGE >= total;
   back.onclick = () => { location.hash = link(now.page - 1); };
   on.onclick = () => { location.hash = link(now.page + 1); };
+}
+
+/** Tabs that lead to addresses. They keep their nodes, so that the focus stays. */
+function drawLinks(id, links) {
+  const node = $(id);
+  while (node.children.length > links.length) node.lastElementChild.remove();
+  while (node.children.length < links.length) node.append(element("a"));
+  links.forEach(([href, text, current], i) => {
+    const link = node.children[i];
+    if (link.textContent !== text) link.textContent = text;
+    link.href = href;
+    if (current) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  });
 }
 
 function drawTabs(now, counts) {
@@ -515,6 +538,7 @@ async function refresh() {
     about = latest;
     drawAbout();
   }
+  if (leaving()) return; // the person is asked first
   const opened = shownAs === null;
   if (opened) shownAs = location.hash; // opened here: leave the focus alone
   showView();
@@ -532,7 +556,7 @@ async function refresh() {
   if (opened && BASE && now.name === "test") $("prompt").focus(); // from the control plane's Ask button
   await {
     overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
-    questions: refreshQuestions, files: refreshFiles, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion,
+    questions: refreshQuestions, files: refreshFiles, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair,
   }[now.name](now);
 }
 
@@ -559,8 +583,8 @@ function drawKept(question, old) {
     const button = element("button", "", "Add to check questions");
     button.type = "button";
     button.addEventListener("click", () => {
-      addNext = { question: question.question, answer: question.answer };
-      location.hash = "#checks";
+      answered = { question: question.question, answer: question.answer };
+      location.hash = address("pair", { start: question.question });
     });
     item.querySelector(".body").prepend(bar(button));
   }
@@ -574,8 +598,10 @@ const HEALTH = {
 };
 const runDetails = new Map(); // a finished check never changes
 let checks = null;
-let addNext = null; // open the form on arriving at the check questions, perhaps with these words
-let editing = null; // { version, questions, index } from when the form was opened
+let answered = null; // the user's question that a check question is made from, with the monkey's answer
+let editing = null; // { at, version, questions, index, was } from when the form was opened
+let news = {}; // { text, question }: what was just done, to say in the list
+let just = null; // the question that was just saved
 
 function progress(state) {
   const { running } = state;
@@ -1263,6 +1289,10 @@ async function refreshQuestion(now) {
   if (location.hash !== shownAs) return;
   for (const part of [...page.children].slice(2)) part.hidden = !found;
   if (!found?.results.length) return setText("question-title", "No finished check has this question");
+  const text = found.results[0].question;
+  const there = checks?.editable && checks.questions.some((pair) => pair.question === text);
+  $("question-tabs").hidden = !there;
+  drawLinks("question-tabs", [[questionLink(now.question), "How it went", true], [pairLink(text), "Edit"]]);
   const { results, total, correct } = found;
   setText("question-title", results[0].question);
   setText("question-verdict", `Right in ${correct} of ${plural(total, "check")}`);
@@ -1324,7 +1354,10 @@ function drawPair(pair) {
     node.append(element("span", "label", `${label} `), ...rich(value));
     text.append(node);
   };
-  text.append(element("p", "asked", pair.question));
+  const asked = element("p", "asked");
+  if (pair.editable) asked.append(linkTo(pairLink(pair.question), pair.question));
+  else asked.textContent = pair.question;
+  text.append(asked);
   line("Expected", pair.not_in_documents ? "Not in the documents" : pair.expected);
   if (pair.result && !pair.result.correct && pair.result.answer) line("Answered", pair.result.answer);
   if (pair.sources.length) text.append(element("p", "note", sourceLines(pair.sources)));
@@ -1334,20 +1367,18 @@ function drawPair(pair) {
   text.append(how);
   item.append(text);
   if (pair.editable) {
-    const actions = element("div", "actions");
-    for (const [name, act] of [["Edit", openPair], ["Delete", deletePair]]) {
-      const button = element("button", "", name);
-      button.type = "button";
-      button.setAttribute("aria-label", `${name}: ${pair.question}`);
-      button.addEventListener("click", () => act(pair.question));
-      actions.append(button);
-    }
-    item.append(actions);
+    const more = element("span", "more", "›");
+    more.setAttribute("aria-hidden", "true");
+    item.append(more);
+    item.className = "opens";
+    item.addEventListener("click", (event) => {
+      if (!event.target.closest("a") && !String(getSelection())) location.hash = pairLink(pair.question);
+    });
   }
   return item;
 }
 
-async function refreshPairs() {
+async function refreshPairs(now = view()) {
   const state = checks;
   const pairs = await pairsWithResults(state);
   if (state !== checks || location.hash !== shownAs) return; // something newer was drawn meanwhile
@@ -1359,46 +1390,66 @@ async function refreshPairs() {
   if (document.activeElement !== $("tell-users")) $("tell-users").value = state.tell_users;
   drawList($("pair-list"), pairs, (q) => q.question, drawPair);
   $("no-pairs").hidden = pairs.length > 0;
-  $("add-pair").hidden = !state.editable || Boolean(editing);
+  for (const node of $("pair-list").children) node.classList.toggle("just", node.dataset.key === just);
+  $("add-pair").hidden = !state.editable;
+  const timing = now.tab === "schedule";
+  $("checks-list").hidden = timing;
+  $("checks-schedule").hidden = !timing;
+  drawLinks("checks-tabs", [["#checks", `Questions (${pairs.length})`, !timing], [address("checks", { tab: "schedule" }), "When and how", timing]]);
   setText("pairs-note", state.editable ? "Changes count from the next check."
     : "Changes from this page are turned off. Edit the file named above, or set server.page_edits in the monkey's file.");
-  if (addNext && state.editable) {
-    const words = addNext;
-    addNext = null;
-    if (!editing) openPair(undefined, words);
-  }
 }
 
 async function saveChecks(version, changes) {
   checks = await api("/api/checks", { method: "PUT", body: JSON.stringify({ version, ...changes }) });
   drawChecking(checks);
-  await refreshPairs();
 }
 
-function openPair(question, words = {}) {
-  const index = question === undefined ? -1 : checks.questions.findIndex((q) => q.question === question);
-  const pair = checks.questions[index] || { question: words.question || "", expected: "", not_in_documents: false, sources: [] };
-  editing = { version: checks.version, questions: checks.questions, index };
-  setText("pair-title", index < 0 ? "Add a question" : "Edit the question");
+/** The page of one check question, or of a new one. What is typed stays while the rest is fetched again. */
+async function refreshPair(now) {
+  if (editing?.at === location.hash || view().name !== "pair") return;
+  editing = null;
+  const state = checks;
+  const index = now.of ? state.questions.findIndex((pair) => pair.question === now.of) : -1;
+  const closed = !state.editable ? "Changes from this page are turned off. Edit the checks file, or set server.page_edits in the monkey's file."
+    : now.of && index < 0 ? "There is no such check question. It may have been changed or deleted." : "";
+  problem("pair-closed", closed);
+  $("pair-form").hidden = Boolean(closed);
+  setText("pair-crumb", now.of ? "› Edit" : "› Add");
+  if (closed) return;
+  const pair = state.questions[index] || { question: now.start, expected: "", not_in_documents: false, sources: [] };
+  setText("pair-title", index < 0 ? "Add a check question" : "Edit the check question");
   $("pair-question").value = pair.question;
   $("pair-expected").value = pair.expected;
   $("pair-missing").checked = pair.not_in_documents;
   $("pair-sources").value = sourceLines(pair.sources);
   // Shown, not filled in: the agent's own answer may be the mistake to catch.
-  setText("pair-given", words.answer ? `The monkey answered: ${words.answer}` : "");
-  $("pair-problem").textContent = "";
-  $("pair-form").hidden = false;
-  $("add-pair").hidden = true;
+  setText("pair-given", now.start && answered?.question === now.start ? `The monkey answered: ${answered.answer}` : "");
+  setText("pair-problem", "");
+  $("pair-away").hidden = $("pair-tabs").hidden = index < 0;
+  $("pair-tabs").replaceChildren();
   showAnswerFields();
-  $(words.question ? "pair-expected" : "pair-question").focus();
-  $("pair-form").scrollIntoView({ block: "nearest" });
+  editing = { at: location.hash, version: state.version, questions: state.questions, index, was: held() };
+  tellUnsaved();
+  if (index < 0) return $(now.start ? "pair-expected" : "pair-question").focus();
+  $("pair-title").focus({ preventScroll: true });
+  const opened = editing;
+  const last = lastFinished(state);
+  const result = last && (await detailsOf(last.id)).results.find((one) => one.question === pair.question);
+  if (editing !== opened) return;
+  drawLinks("pair-tabs", [...(result ? [[questionLink(result.id), "How it went"]] : []), [editing.at, "Edit", true]]);
 }
 
-function closePair() {
+const held = () => JSON.stringify([...$("pair-form").querySelectorAll("textarea, input")].map((field) => (field.type === "checkbox" ? field.checked : field.value)));
+const unsaved = () => Boolean(editing) && held() !== editing.was;
+const leaving = () => unsaved() && location.hash !== editing.at;
+const tellUnsaved = () => { $("pair-unsaved").hidden = !unsaved(); };
+
+/** Back to the list, which says what was done. */
+function closePair(text, question) {
   editing = null;
-  $("pair-form").hidden = true;
-  $("add-pair").hidden = !checks?.editable;
-  $("add-pair").focus();
+  news = { text, question };
+  location.hash = "#checks";
 }
 
 function showAnswerFields() {
@@ -1414,19 +1465,20 @@ function readSources(text) {
   });
 }
 
-async function deletePair(question) {
-  if (!confirm(`Delete this check question?\n\n${question}`)) return;
-  if (editing) closePair();
+$("delete-pair").addEventListener("click", async () => {
+  const { version, questions, index } = editing;
+  if (!confirm(`Delete this check question?\n\n${questions[index].question}`)) return;
   try {
-    await saveChecks(checks.version, { questions: checks.questions.filter((q) => q.question !== question) });
+    await saveChecks(version, { questions: questions.filter((_, i) => i !== index) });
+    closePair("The question is deleted.");
   } catch (error) {
-    problem("check-problem", `Not deleted. ${error.message}`);
+    setText("pair-problem", `Not deleted. ${error.message}`);
   }
-}
-
-$("add-pair").addEventListener("click", () => openPair());
-$("first-pair").addEventListener("click", () => { addNext = {}; });
-$("cancel-pair").addEventListener("click", closePair);
+});
+$("cancel-pair").addEventListener("click", (event) => {
+  if (!event.ctrlKey && !event.metaKey && !event.shiftKey) editing = null; // a clear enough answer
+});
+$("pair-form").addEventListener("input", tellUnsaved);
 $("pair-missing").addEventListener("change", showAnswerFields);
 $("pair-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -1442,7 +1494,8 @@ $("pair-form").addEventListener("submit", async (event) => {
     if (editing.index < 0) questions.push(pair);
     else questions[editing.index] = pair;
     await saveChecks(editing.version, { questions });
-    closePair();
+    // The server trims what was typed, so the list knows the question as it came back.
+    closePair("Saved. It counts from the next check.", checks.questions.at(editing.index)?.question);
   } catch (error) {
     $("pair-problem").textContent = `Not saved. ${error.message}`;
   }
@@ -1450,10 +1503,11 @@ $("pair-form").addEventListener("submit", async (event) => {
 });
 $("tell-users").addEventListener("change", async () => {
   $("tell-problem").textContent = "";
+  setText("tell-saved", "");
   const before = checks.version;
   try {
     await saveChecks(before, { tell_users: $("tell-users").value });
-    if (editing?.version === before) editing.version = checks.version; // our own change
+    setText("tell-saved", "Saved.");
   } catch (error) {
     $("tell-problem").textContent = `Not saved. ${error.message}`;
     $("tell-users").value = checks.tell_users;
@@ -1546,7 +1600,21 @@ $("prompt").addEventListener("keydown", (event) => {
   event.preventDefault();
   $("prompt-form").requestSubmit();
 });
+// The places in the browser's history are numbered, to know which way leads back to what is not saved.
+let historyAt = history.state?.at ?? 0;
+if (history.state?.at === undefined) history.replaceState({ at: historyAt }, "");
+addEventListener("beforeunload", (event) => { if (unsaved()) event.preventDefault(); });
 addEventListener("hashchange", () => {
+  if (history.state?.at === undefined) history.replaceState({ at: historyAt + 1 }, "");
+  if (leaving()) {
+    if (!confirm("Leave without saving?\n\nWhat you changed on this page is not saved.")) return history.go(historyAt - history.state.at);
+    editing = null;
+  }
+  historyAt = history.state.at;
+  if (editing?.at !== location.hash) {
+    editing = null;
+    $("pair-form").hidden = true; // until it holds the right question
+  }
   if (!$("sign-in").hidden) return;
   showView();
   poll();
@@ -1558,14 +1626,14 @@ for (const [id, link] of [
   $(id).addEventListener("input", () => {
     clearTimeout(typing);
     typing = setTimeout(() => {
-      history.replaceState(null, "", link($(id).value.trim()));
+      history.replaceState(history.state, "", link($(id).value.trim()));
       shownAs = location.hash; // still in the same place: the focus stays in the field
       poll();
     }, 200);
   });
 }
 $("sort").addEventListener("change", () => {
-  history.replaceState(null, "", filesLink({ ...view(), sort: $("sort").value, page: 0 }));
+  history.replaceState(history.state, "", filesLink({ ...view(), sort: $("sort").value, page: 0 }));
   shownAs = location.hash;
   poll();
 });
