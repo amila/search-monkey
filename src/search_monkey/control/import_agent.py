@@ -213,7 +213,7 @@ def run(folder: Path, url: str, provider: str, attached: list[str], start: bool)
         return 2
     print(f"\n{url.rstrip('/')}/#agent/{made}")
     if config.roles:
-        print("Who has which role was not brought along. Give access again, on the agent's page.")
+        print("Who has which role was not brought along. Give access again, on its page.")
     if config.settings.llm_url:
         print("It had a model address of its own (llm.base_url). The provider in the control plane says where that is now.")
     if problems:

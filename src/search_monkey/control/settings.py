@@ -34,6 +34,8 @@ class ControlSettings:
         default_factory=lambda: {f"monkey-{role}": role for role in ROLES}
     )
     ollama_url: str = "http://host.docker.internal:11434"
+    token_audience: str = "search-monkey-api"  # what an access token must be for, to count here
+    tools_client_id: str = ""  # with which AI tools sign people in; empty: they use API tokens
 
     @property
     def secure(self) -> bool:
@@ -72,14 +74,18 @@ def load_settings(env=os.environ) -> ControlSettings:
             ("client_id", "OIDC_CLIENT_ID"), ("user_claim", "OIDC_USER_CLAIM"),
             ("roles_claim", "OIDC_ROLES_CLAIM"), ("groups_claim", "OIDC_GROUPS_CLAIM"),
             ("launcher_socket", "LAUNCHER_SOCKET"), ("ollama_url", "OLLAMA_URL"),
+            ("token_audience", "OIDC_TOKEN_AUDIENCE"), ("tools_client_id", "OIDC_TOOLS_CLIENT_ID"),
         )
         if env.get(variable)
     }
-    return ControlSettings(
+    settings = ControlSettings(
         public_url=url, data_dir=Path(env.get("DATA_DIR", "/data")),
         db_path=Path(env.get("CONTROL_DB", "/control/control.db")), box=box,
         issuer=issuer, client_secret=secret, **given,
     )
+    if settings.token_audience == settings.client_id:
+        raise SetupError("OIDC_TOKEN_AUDIENCE must not be the client ID: what signs in a browser would count as an API token")
+    return settings
 
 
 AGENT_ID = re.compile(r"[a-z0-9]([a-z0-9-]{0,46}[a-z0-9])?")

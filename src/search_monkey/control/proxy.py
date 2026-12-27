@@ -44,7 +44,7 @@ def _signed(secret: str, person: Person) -> list[tuple]:
     return [
         ("authorization", f"Bearer {secret}".encode()),
         (USER_HEADER, person.user.encode()),
-        (GROUPS_HEADER, group_names(person.at_least("operator"), person.groups).encode()),
+        (GROUPS_HEADER, group_names(person.at_least("operator"), person.groups, [person.user]).encode()),
     ]
 
 
@@ -79,7 +79,7 @@ async def forward(
     except TooLarge as exc:
         return JSONResponse({"error": str(exc)}, 413)
     except httpx.HTTPError:
-        return JSONResponse({"error": "The agent does not answer. It may be starting, or have stopped."}, 503)
+        return JSONResponse({"error": "The monkey does not answer. It may be starting, or have stopped."}, 503)
     kind = response.headers.get("content-type", "").partition(";")[0].strip().lower()
     returned = {name: response.headers[name] for name in RETURNED if name in response.headers}
     if "location" in returned:  # such as /api/questions/<id>, which here is further down
@@ -90,7 +90,7 @@ async def forward(
         await response.aclose()
         if response.status_code in (202, 204):
             return Response(None, response.status_code, returned | SAFE)
-        return JSONResponse({"error": "The agent gave no usable reply."}, 502)
+        return JSONResponse({"error": "The monkey gave no usable reply."}, 502)
 
     async def body_of():
         try:

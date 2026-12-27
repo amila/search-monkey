@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Search monkeys</title>
+  <title>Search Monkey</title>
   <link rel="icon" href="/static/monkey.png">
   <link rel="stylesheet" href="/static/style.css">
   <link rel="stylesheet" href="/static/control.css">
@@ -11,6 +11,7 @@
 <body>
   <svg class="sprite" aria-hidden="true">
     <symbol id="i-agents" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><path d="M12.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM2.5 20c0-4 2.5-6 6.5-6s6.5 2 6.5 6M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.6c2.2.8 3.5 2.6 3.5 5.4"/></symbol>
     <symbol id="i-models" viewBox="0 0 24 24"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v10H3z"/></symbol>
     <symbol id="i-key" viewBox="0 0 24 24"><path d="M12 15.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM10.7 12.3L20 3M16.5 6.5l3 3"/></symbol>
@@ -31,16 +32,17 @@
 
   <div id="signed-out" class="sign-in panel" hidden>
     <img class="mark" src="/static/monkey.png" alt="">
-    <h1>Search monkeys</h1>
+    <h1>Search Monkey</h1>
     <a class="button primary" href="/auth/sign-in">Sign in</a>
   </div>
 
   <div id="plane" hidden>
     <header>
-      <a class="brand" href="#"><img class="mark" src="/static/monkey.png" alt=""><span>Search monkeys</span></a>
-      <a id="new-link" class="button primary" href="#new" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New agent</span></a>
+      <a class="brand" href="#"><img class="mark" src="/static/monkey.png" alt=""><span>Search Monkey</span></a>
+      <a id="new-link" class="button primary" href="#new" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New monkey</span></a>
       <nav id="nav" aria-label="Views">
-        <a href="#" data-view="agents"><svg class="icon" aria-hidden="true"><use href="#i-agents"/></svg><span>Agents</span></a>
+        <a href="#" data-view="agents"><svg class="icon" aria-hidden="true"><use href="#i-agents"/></svg><span>Monkeys</span></a>
+        <a href="#access" data-view="access" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span>Access</span></a>
         <a href="#models" data-view="models" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span>Model providers</span></a>
         <a href="#folders" data-view="folders" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Document stores</span></a>
         <a href="#tokens" data-view="tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>API tokens</span></a>
@@ -55,17 +57,17 @@
       <p id="problem" class="alert" role="alert" hidden></p>
 
       <main id="agents" hidden>
-        <div class="head"><h1 tabindex="-1">Agents</h1><p id="summary" class="note"></p><div id="all-actions" class="actions"></div></div>
+        <div class="head"><h1 tabindex="-1">Monkeys</h1><p id="summary" class="note"></p><div id="all-actions" class="actions"></div></div>
         <div id="cards"></div>
         <p id="no-agents" class="empty" hidden></p>
       </main>
 
       <main id="agent-view" hidden>
-        <p><a href="#">All agents</a></p>
+        <p><a href="#">All monkeys</a></p>
         <div class="head"><h1 id="agent-name" tabindex="-1"></h1><p id="agent-state"></p><div id="agent-actions" class="actions"></div></div>
         <p id="agent-description" class="note"></p>
         <div id="agent-notes"></div>
-        <nav id="agent-tabs" class="tabs" aria-label="Parts of this agent"></nav>
+        <nav id="agent-tabs" class="tabs" aria-label="Parts of this monkey"></nav>
 
         <div id="tab-overview">
           <section class="panel" aria-labelledby="status-title" data-role="operator">
@@ -80,19 +82,19 @@
           <section class="panel" aria-labelledby="connect-title">
             <div class="head"><h2 id="connect-title">Ask it from other programs</h2><div class="actions"><a class="button" href="#tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>Make an API token</span></a></div></div>
             <dl id="connect" class="facts"></dl>
-            <p class="note">Each request needs an API token, in place of YOUR_TOKEN.</p>
+            <p class="note">Programs need an API token, in place of YOUR_TOKEN, unless they sign in.</p>
           </section>
         </div>
 
         <div id="tab-documents"><div id="sources"></div></div>
 
         <form id="tab-access" class="panel">
-          <div class="head"><h2>Who may ask</h2><div class="actions"><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group</span></button><button class="primary">Save access</button></div></div>
-          <p class="note">Members of a group see this agent, and get answers only from the datasources ticked for it. Operators and administrators can use every agent. A change applies at once.</p>
+          <div class="head"><h2>Who may ask</h2><div class="actions"><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group or person</span></button><button class="primary">Save access</button></div></div>
+          <p class="note">These groups and people see this monkey, and get answers only from the datasources ticked for them. Operators and administrators can use every monkey. A change applies at once.</p>
           <p id="access-problem" class="bad" role="alert"></p>
           <p id="access-saved" class="good" role="status"></p>
           <ol id="groups"></ol>
-          <p id="no-groups" class="empty">No group may use this agent yet, so only operators and administrators see it.</p>
+          <p id="no-groups" class="empty">Nobody was given access to this monkey yet, so only operators and administrators see it.</p>
         </form>
 
         <div id="tab-settings">
@@ -124,7 +126,7 @@
             <section class="panel form"><div class="head"><h2>About</h2></div>
               <label>Name<input id="f-name" maxlength="100" required autocomplete="off"></label>
               <label>What its documents cover<textarea id="f-description" rows="2" maxlength="20000"></textarea></label>
-              <p class="note">Other AI tools read this to decide when to ask this agent.</p>
+              <p class="note">Other AI tools read this to decide when to ask this monkey.</p>
               <label>How it should answer<textarea id="f-meta_prompt" rows="5" maxlength="20000" placeholder="Answer briefly and in plain language."></textarea></label>
             </section>
             <section class="panel form"><div class="head"><h2>Model</h2></div>
@@ -154,7 +156,7 @@
                 <label>Tokens in a day<input id="f-daily_tokens" type="number" min="1" placeholder="No limit"></label>
                 <label>CPUs<input id="f-cpus" type="number" min="0.25" max="16" step="0.25" required></label>
               </div>
-              <p class="note">Once the tokens of a day are used up, the agent cannot ask its model until 00:00 UTC. A new limit applies at once.</p>
+              <p class="note">Once the tokens of a day are used up, the monkey cannot ask its model until 00:00 UTC. A new limit applies at once.</p>
             </section>
           </div>
         </form>
@@ -164,7 +166,7 @@
         <h1 tabindex="-1">Model providers</h1>
         <form id="provider-form" class="panel" data-role="admin">
           <div class="head"><h2>Add or change a provider</h2><div class="actions"><button class="primary">Save provider</button></div></div>
-          <p class="note">Keys are stored encrypted and never shown again. Agents never get them: they ask their model through this control plane, which adds the key.</p>
+          <p class="note">Keys are stored encrypted and never shown again. Monkeys never get them: they ask their model through this control plane, which adds the key.</p>
           <p id="provider-problem" class="bad" role="alert"></p>
           <div class="pairs">
             <label>Name<input id="provider-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="gemini"></label>
@@ -184,9 +186,9 @@
 
       <main id="folders" hidden>
         <h1 tabindex="-1">Document stores</h1>
-        <p class="note">Places that agents can read documents from, besides uploads. Administrators add them here, and operators then choose one as a datasource of an agent. Agents read them and cannot change them.</p>
+        <p class="note">Places that monkeys can read documents from, besides uploads. Administrators add them here, and operators then choose one as a datasource of a monkey. Monkeys read them and cannot change them.</p>
         <section class="panel" aria-label="All document stores"><table id="store-list"></table>
-          <p id="no-stores" class="empty" hidden>None yet. Documents can always be uploaded to an agent instead.</p>
+          <p id="no-stores" class="empty" hidden>None yet. Documents can always be uploaded to a monkey instead.</p>
           <p id="store-problem" class="bad" role="alert"></p>
           <p id="store-done" class="good" role="status"></p></section>
         <form id="store-form" class="panel" data-role="admin">
@@ -202,6 +204,23 @@
           <datalist id="folder-choices"></datalist>
           <p id="store-note" class="note"></p>
         </form>
+      </main>
+
+      <main id="access" hidden>
+        <h1 tabindex="-1">Access</h1>
+        <form id="access-form" class="panel">
+          <div class="head"><h2 id="grant-title">Give access</h2><div class="actions"><button class="primary">Save access</button><button id="grant-cancel" type="button" hidden>Cancel</button></div></div>
+          <p class="note">Tick what a group or a person may ask about. They see only those monkeys, and a change applies at once. Operators and administrators can use every monkey.</p>
+          <p id="grant-problem" class="bad" role="alert"></p>
+          <p id="grant-saved" class="good" role="status"></p>
+          <div class="pairs">
+            <label>Kind<select id="grant-kind"><option value="access">Group</option><option value="people">Person</option></select></label>
+            <label>Name<input id="grant-name" required maxlength="200" autocomplete="off" spellcheck="false"></label>
+          </div>
+          <div id="grants"></div>
+        </form>
+        <section class="panel" aria-label="Who has access"><div id="access-list"></div>
+          <p id="no-access" class="empty" hidden>Nobody was given access yet, so only operators and administrators can ask.</p></section>
       </main>
 
       <main id="tokens" hidden>
@@ -220,7 +239,7 @@
             <label>Role<select id="token-role"></select></label>
             <label>Days until it expires<input id="token-days" type="number" min="1" max="365" value="90" required></label>
           </div>
-          <fieldset><legend>Agents</legend><label class="tick"><input id="token-all" type="checkbox" checked> All that I may use, also later ones</label><div id="token-agents" hidden></div></fieldset>
+          <fieldset><legend>Monkeys</legend><label class="tick"><input id="token-all" type="checkbox" checked> All that I may use, also later ones</label><div id="token-agents" hidden></div></fieldset>
         </form>
         <section class="panel" aria-label="Tokens"><table id="token-list"></table><p id="no-tokens" class="empty" hidden>No tokens yet.</p></section>
       </main>
@@ -229,7 +248,7 @@
         <h1 tabindex="-1">Alerts</h1>
         <form id="webhook-form" class="panel">
           <div class="head"><h2>Add or change a webhook</h2><div class="actions"><button class="primary">Save webhook</button></div></div>
-          <p class="note">It is told when an agent fails, does not respond or drops in health, and when it is well again. Slack, Mattermost and Discord addresses work as they are. The message has the agent's name and what happened, and nothing from documents or questions.</p>
+          <p class="note">It is told when a monkey fails, does not respond or drops in health, and when it is well again. Slack, Mattermost and Discord addresses work as they are. The message has the monkey's name and what happened, and nothing from documents or questions.</p>
           <p id="webhook-problem" class="bad" role="alert"></p>
           <p id="webhook-done" class="good" role="status"></p>
           <div class="pairs">
@@ -252,6 +271,7 @@
   <dialog id="confirm" aria-labelledby="confirm-title"><h2 id="confirm-title"></h2><p id="confirm-text"></p>
     <div class="actions"><button id="confirm-yes" type="button" class="primary"></button><button id="confirm-no" type="button">Cancel</button></div></dialog>
   <datalist id="known-groups"></datalist>
+  <datalist id="known-people"></datalist>
   <script src="/static/control.js"></script>
 </body>
 </html>

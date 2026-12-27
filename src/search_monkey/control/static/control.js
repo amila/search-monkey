@@ -3,8 +3,8 @@
 
 const POLL_MS = 3000;
 const ROLES = ["viewer", "operator", "admin"];
-const VIEWS = ["agents", "agent-view", "form-view", "models", "provider-view", "folders", "tokens", "alerts", "audit"];
-const NEEDS = { "form-view": "operator", models: "operator", "provider-view": "operator", folders: "operator", alerts: "admin", audit: "admin" };
+const VIEWS = ["agents", "agent-view", "form-view", "access", "models", "provider-view", "folders", "tokens", "alerts", "audit"];
+const NEEDS = { "form-view": "operator", access: "operator", models: "operator", "provider-view": "operator", folders: "operator", alerts: "admin", audit: "admin" };
 const TABS = { overview: "Overview", documents: "Documents", access: "Access", settings: "Settings", logs: "Logs" };
 const $ = (id) => document.getElementById(id);
 
@@ -153,19 +153,19 @@ function orders(agent, all) {
   if (agent.state === "running") shown.push(ask);
   if (!atLeast("operator")) return shown;
   if (["stopped", "crashed"].includes(agent.state)) shown.push(button("Start", "play", () => order(agent, "start"), "primary"));
-  if (all && ["running", "not responding"].includes(agent.state)) shown.push(link("Agent page", `/agents/${agent.id}/`));
+  if (all && ["running", "not responding"].includes(agent.state)) shown.push(link("Monkey page", `/agents/${agent.id}/`));
   if (agent.newer && !agent.upgrading) shown.push(button("Upgrade", "newer", () => order(agent, "upgrade")));
   if (["running", "not responding"].includes(agent.state)) shown.push(button("Restart", "refresh", () => order(agent, "restart")));
   if (["running", "not responding", "starting"].includes(agent.state)) shown.push(button("Stop", "stop", () => order(agent, "stop")));
   if (all && ["running", "not responding", "starting", "stopping"].includes(agent.state)) {
-    shown.push(button("Kill", "kill", () => order(agent, "kill")));
+    shown.push(button("Force stop", "kill", () => order(agent, "kill")));
   }
   if (all && atLeast("admin") && ["stopped", "crashed"].includes(agent.state)) shown.push(button("Delete", "delete", () => remove(agent)));
   return shown;
 }
 
 async function remove(agent) {
-  if (!await confirmed(`Delete ${agent.name}?`, "Its settings, uploaded documents, check questions and history go too. This cannot be undone. Files in document stores stay.", "Delete the agent")) return;
+  if (!await confirmed(`Delete ${agent.name}?`, "Its settings, uploaded documents, check questions and history go too. This cannot be undone. Files in document stores stay.", "Delete the monkey")) return;
   await attempt($("problem"), async () => {
     if (agent.state === "crashed") await api(`/api/agents/${agent.id}/stop`, "POST");
     await api(`/api/agents/${agent.id}`, "DELETE");
@@ -207,10 +207,10 @@ function troubles(agent) {
   }
   if (agent.upgrading) {
     lines.push(element("p", "note", agent.upgrading === "waiting" ? "It is upgraded when its turn comes."
-      : agent.wanted === "running" ? "A new version of search-monkey is being tried. If it does not work, the earlier one runs again."
-        : "It tries the new version of search-monkey at its next start."));
+      : agent.wanted === "running" ? "A new version of Search Monkey is being tried. If it does not work, the earlier one runs again."
+        : "It tries the new version of Search Monkey at its next start."));
   } else if (agent.newer) {
-    lines.push(element("p", "note", "A newer version of search-monkey is ready. Upgrading restarts the agent, and goes back by itself if that fails."));
+    lines.push(element("p", "note", "A newer version of Search Monkey is ready. Upgrading restarts the monkey, and goes back by itself if that fails."));
   }
   if (agent.restart_needed) {
     const note = element("div", "alert", "The saved settings are newer than those it runs with. Restart it to apply them.");
@@ -240,13 +240,13 @@ function refreshAgents() {
   paint($("all-actions"), newer, () => (newer > 1 ? [button("Upgrade all", "newer", upgradeAll)] : []));
   $("no-agents").hidden = agents.length > 0;
   $("no-agents").textContent = atLeast("operator")
-    ? "No agents yet. Make one with New agent, then upload the documents it should answer from."
-    : "No agent is open to your groups yet. Ask an operator for access.";
+    ? "No monkeys yet. Make one with New monkey, then upload the documents it should answer from."
+    : "No monkey is open to your groups yet. Ask an operator for access.";
 }
 
 async function upgradeAll() {
-  const text = "Each running agent restarts with the newest version of search-monkey, one after another. If one does not work with it, that one goes back and the rest are left as they are.";
-  if (!await confirmed("Upgrade all agents?", text, "Upgrade all")) return;
+  const text = "Each running monkey restarts with the newest version of Search Monkey, one after another. If one does not work with it, that one goes back and the rest are left as they are.";
+  if (!await confirmed("Upgrade all monkeys?", text, "Upgrade all")) return;
   await attempt($("problem"), async () => { await api("/api/upgrade", "POST"); await refresh(); });
 }
 
@@ -257,7 +257,10 @@ function drawConnect(agent) {
   if (protocols.includes("rest")) lines.push(["REST", `${address}/api/ask`]);
   if (protocols.includes("mcp")) {
     lines.push(["MCP", `${address}/mcp`]);
-    lines.push(["Claude Code", `claude mcp add --transport http ${agent.id} ${address}/mcp --header "Authorization: Bearer YOUR_TOKEN"`]);
+    if (me.tools_client_id) {
+      lines.push(["Claude Code, signing in", `claude mcp add --transport http ${agent.id} ${address}/mcp --client-id ${me.tools_client_id} --callback-port 8765`]);
+    }
+    lines.push(["Claude Code, with a token", `claude mcp add --transport http ${agent.id} ${address}/mcp --header "Authorization: Bearer YOUR_TOKEN"`]);
   }
   paint($("connect"), lines, () => lines.flatMap(([name, text]) => {
     const copier = element("button", "copy", "Copy");
@@ -272,10 +275,10 @@ async function refreshAgent({ id, tab }, arrived) {
   const agent = agents.find((one) => one.id === id);
   if (!agent) {
     $("agent-view").hidden = true;
-    return say($("problem"), "There is no such agent, or you may not use it.");
+    return say($("problem"), "There is no such monkey, or you may not use it.");
   }
   $("agent-view").hidden = false;
-  document.title = `${agent.name}, Search monkeys`;
+  document.title = `${agent.name}, Search Monkey`;
   $("agent-name").textContent = agent.name;
   $("agent-description").textContent = agent.description;
   paint($("agent-state"), agent.state, () => [stateText(agent)]);
@@ -340,7 +343,7 @@ function drawSource(agent, source, about, all) {
   if (source.folder) {
     head.append(element("p", "note", `From the document store ${source.folder}`));
     head.append(element("div", "actions", link("See its files", `/agents/${agent.id}/#files`)));
-    panel.append(element("p", "note", "The agent reads these documents where they are kept. They are listed on the agent's page while it runs."));
+    panel.append(element("p", "note", "The monkey reads these documents where they are kept. They are listed on the monkey's page while it runs."));
     return panel;
   }
   const chooser = element("input");
@@ -372,7 +375,7 @@ function drawDocument(agent, source, file, read, all) {
   const [kind, word] = READ[read?.status] || ["note", all ? "Waiting to be read" : ""];
   const pages = Number.isInteger(read?.page_count) && read.page_count ? plural(read.page_count, "page") : "";
   const drop = button("Delete", "", async () => {
-    if (!await confirmed(`Delete ${file.name}?`, "The agent forgets it. This cannot be undone.", "Delete the document")) return;
+    if (!await confirmed(`Delete ${file.name}?`, "The monkey forgets it. This cannot be undone.", "Delete the document")) return;
     await attempt($("problem"), async () => {
       await api(`/api/agents/${agent.id}/documents/${source.name}/${inPath(file.name)}`, "DELETE");
       await refresh();
@@ -410,38 +413,61 @@ async function send(agent, source, files) {
 
 let opened = null; // the agent whose access is being edited, as it was then
 
-function openAccess(agent) {
-  opened = agent;
-  say($("access-problem"), "");
-  $("groups").replaceChildren(...Object.entries(agent.definition.access).map(([group, sources]) => drawGroup(group, sources)));
-  const groups = new Set([...me.groups, ...agents.flatMap((one) => Object.keys(one.definition.access))]);
-  $("known-groups").replaceChildren(...[...groups].sort().map((name) => new Option(name)));
-  $("no-groups").hidden = $("groups").children.length > 0;
+const KINDS_OF_WHO = { access: "Group", people: "Person" }; // by the setting that holds them
+const NAMES_OF = { access: "known-groups", people: "known-people" };
+
+/** Offers the groups and people that are known, so that nobody has to remember how they are written. */
+async function offerNames() {
+  const found = await api("/api/known-names");
+  for (const [id, names] of [["known-groups", found.groups], ["known-people", found.people]]) {
+    $(id).replaceChildren(...names.map((name) => new Option(name)));
+  }
 }
 
-function drawGroup(group, chosen) {
-  const row = element("li", "group");
-  const name = element("input");
-  name.value = group;
-  name.required = true;
-  name.maxLength = 200;
-  name.placeholder = "/HR";
-  name.setAttribute("list", "known-groups");
-  const ticks = element("div", "ticks", ...opened.definition.datasources.map((source) => {
+function suitName(field, setting) {
+  field.setAttribute("list", NAMES_OF[setting]);
+  field.placeholder = setting === "access" ? "/HR" : "ana";
+}
+
+function sourceTicks(sources, chosen) {
+  return element("div", "ticks", ...sources.map((source) => {
     const box = element("input");
     box.type = "checkbox";
     box.value = source;
     box.checked = chosen.includes(source);
     return element("label", "tick", box, ` ${source}`);
   }));
+}
+const ticked = (node) => [...node.querySelectorAll("input:checked")].map((box) => box.value);
+
+function openAccess(agent) {
+  opened = agent;
+  say($("access-problem"), "");
+  $("groups").replaceChildren(...Object.keys(KINDS_OF_WHO).flatMap((setting) =>
+    Object.entries(agent.definition[setting]).map(([who, sources]) => drawWho(setting, who, sources))));
+  $("no-groups").hidden = $("groups").children.length > 0;
+  attempt($("access-problem"), offerNames);
+}
+
+function drawWho(setting, who, chosen) {
+  const row = element("li", "group");
+  const kind = element("select", "", ...Object.entries(KINDS_OF_WHO).map(([value, text]) => new Option(text, value)));
+  kind.value = setting;
+  const name = element("input");
+  name.value = who;
+  name.required = true;
+  name.maxLength = 200;
+  suitName(name, setting);
+  kind.onchange = () => suitName(name, kind.value);
   const drop = button("Remove", "", () => { row.remove(); $("no-groups").hidden = $("groups").children.length > 0; });
-  row.append(element("label", "", "Group", name), element("fieldset", "", element("legend", "", "May ask about"), ticks), drop);
+  row.append(element("label", "", "Kind", kind), element("label", "", "Name", name),
+    element("fieldset", "", element("legend", "", "May ask about"), sourceTicks(opened.definition.datasources, chosen)), drop);
   return row;
 }
 
 $("add-group").onclick = () => {
   const { datasources } = opened.definition;
-  $("groups").append(drawGroup("", datasources.length === 1 ? datasources : []));
+  $("groups").append(drawWho("access", "", datasources.length === 1 ? datasources : []));
   $("no-groups").hidden = true;
   $("groups").lastElementChild.querySelector("input").focus();
 };
@@ -450,21 +476,135 @@ $("tab-access").onsubmit = async (event) => {
   say($("access-saved"), "");
   const agent = opened;
   await attempt($("access-problem"), async () => {
-    const access = {};
+    const found = { access: {}, people: {} };
     for (const row of $("groups").children) {
-      const [name, ...boxes] = row.querySelectorAll("input");
-      const group = name.value.trim();
-      const chosen = boxes.filter((box) => box.checked).map((box) => box.value);
-      if (group in access) throw new Error(`${group} is there twice.`);
-      if (!chosen.length) throw new Error(`Tick at least one datasource for ${group}, or remove the group.`);
-      access[group] = chosen;
+      const rules = found[row.querySelector("select").value];
+      const who = row.querySelector("input").value.trim();
+      const chosen = ticked(row);
+      if (Object.hasOwn(rules, who)) throw new Error(`${who} is there twice.`);
+      if (!chosen.length) throw new Error(`Tick at least one datasource for ${who}, or remove the row.`);
+      rules[who] = chosen;
     }
-    const saved = await api(`/api/agents/${agent.id}/access`, "PUT", { version: agent.version, access });
+    const saved = await api(`/api/agents/${agent.id}/access`, "PUT", { version: agent.version, ...found });
     if (opened === agent) openAccess(saved);
     say($("access-saved"), "Saved.");
     await refresh();
   });
 };
+
+// --- access to all agents, by group and person
+
+const mayAsk = (agent, setting, who) => (Object.hasOwn(agent.definition[setting], who) ? agent.definition[setting][who] : []);
+
+function drawGrants(setting, who) {
+  $("grants").replaceChildren(...agents.map((agent) => {
+    const row = element("fieldset", "grant", element("legend", "", agent.name), sourceTicks(agent.definition.datasources, mayAsk(agent, setting, who)));
+    row.dataset.agent = agent.id;
+    return row;
+  }));
+}
+
+function editGrants(setting, who) {
+  $("grant-kind").value = setting;
+  $("grant-name").value = who;
+  suitName($("grant-name"), setting);
+  drawGrants(setting, who);
+  $("grant-title").textContent = who ? `Change access for ${who}` : "Give access";
+  $("grant-cancel").hidden = !who;
+}
+
+/** For someone who has access already, their ticks are shown, so that saving takes nothing away unseen. */
+function grantNamed() {
+  const setting = $("grant-kind").value;
+  const who = $("grant-name").value.trim();
+  say($("grant-saved"), "");
+  suitName($("grant-name"), setting);
+  if (who && agents.some((agent) => mayAsk(agent, setting, who).length)) editGrants(setting, who);
+  else {
+    $("grant-title").textContent = "Give access";
+    $("grant-cancel").hidden = true;
+  }
+}
+$("grant-kind").onchange = grantNamed;
+$("grant-name").onchange = grantNamed;
+$("grant-cancel").onclick = () => { say($("grant-problem"), ""); editGrants("access", ""); };
+
+/** Saves what one group or person may ask, in each agent where that changes. */
+async function saveGrants(setting, who, wanted) {
+  const done = [];
+  try {
+    for (const agent of agents) {
+      const sources = wanted[agent.id] ?? [];
+      if (JSON.stringify([...sources].sort()) === JSON.stringify([...mayAsk(agent, setting, who)].sort())) continue;
+      const rules = Object.fromEntries(Object.entries(agent.definition[setting]).filter(([name]) => name !== who));
+      if (sources.length) rules[who] = sources;
+      await api(`/api/agents/${agent.id}/access`, "PUT", { version: agent.version, [setting]: rules });
+      done.push(agent.name);
+    }
+  } catch (error) {
+    if (done.length) error.message += ` This was saved already for ${done.join(", ")}.`;
+    throw error;
+  } finally {
+    await refresh();
+  }
+}
+
+$("access-form").onsubmit = (event) => {
+  event.preventDefault();
+  say($("grant-saved"), "");
+  attempt($("grant-problem"), async () => {
+    const setting = $("grant-kind").value;
+    const who = $("grant-name").value.trim();
+    const wanted = Object.fromEntries([...$("grants").children].map((row) => [row.dataset.agent, ticked(row)]));
+    if (!who) throw new Error("Name a group or a person.");
+    if (!Object.values(wanted).some((sources) => sources.length)) {
+      throw new Error("Tick at least one datasource. To take access away, use Remove in the list.");
+    }
+    await saveGrants(setting, who, wanted);
+    editGrants("access", "");
+    say($("grant-saved"), `Saved for ${who}.`);
+  });
+};
+
+async function refreshAccess(now, arrived) {
+  if (arrived) {
+    say($("grant-problem"), "");
+    say($("grant-saved"), "");
+    editGrants("access", "");
+    await offerNames();
+  }
+  const rows = Object.keys(KINDS_OF_WHO).flatMap((setting) =>
+    [...new Set(agents.flatMap((agent) => Object.keys(agent.definition[setting])))].sort().map((who) => ({
+      setting, who,
+      may: agents.filter((agent) => mayAsk(agent, setting, who).length)
+        .map((agent) => [agent.id, agent.name, mayAsk(agent, setting, who), agent.definition.datasources.length]),
+    })));
+  $("no-access").hidden = rows.length > 0;
+  paint($("access-list"), rows, () => {
+    if (!rows.length) return [];
+    const list = element("table", "");
+    table(list, ["Who", "Kind", "May ask", ""], rows.map(({ setting, who, may }) => [
+      who, KINDS_OF_WHO[setting],
+      element("div", "", ...may.map(([id, name, sources, all]) => element("div", "", link(name, `#agent/${id}/access`, "", ""),
+        element("span", "note", ` ${sources.length === all ? "everything" : sources.join(", ")}`)))),
+      actions(button("Change", "", () => {
+        say($("grant-problem"), "");
+        say($("grant-saved"), "");
+        editGrants(setting, who);
+        $("access-form").scrollIntoView();
+        $("grant-name").focus({ preventScroll: true });
+      }), button("Remove", "", async () => {
+        if (!await confirmed(`Take all access from ${who}?`, `This stops at once for ${may.map(([, name]) => name).join(", ")}, except where another entry here still allows it.`, "Take access away")) return;
+        say($("grant-saved"), "");
+        if (await attempt($("grant-problem"), () => saveGrants(setting, who, {}))) {
+          editGrants("access", "");
+          say($("grant-saved"), `Removed ${who}.`);
+        }
+      })),
+    ]));
+    return [list];
+  });
+}
 
 // --- settings, earlier versions and logs
 
@@ -482,7 +622,7 @@ async function refreshSettings(agent, arrived) {
     ["How it answers", d.meta_prompt || "No instructions of its own"],
     ["Other programs", d.protocols.map((name) => name.toUpperCase()).join(" and ") || "None"],
     ["Limits", `${d.memory_mb} MB of memory, ${plural(d.cpus, "CPU")}, ${d.daily_tokens ? `${number(d.daily_tokens)} tokens in a day` : "any number of tokens"}`],
-    ["Search-monkey built", agent.built ? date(Date.parse(agent.built) / 1000) : "Chosen at its first start"],
+    ["Search Monkey built", agent.built ? date(Date.parse(agent.built) / 1000) : "Chosen at its first start"],
     ["Created", `${date(agent.created_at)} by ${agent.created_by}`],
   ]);
   if (!arrived && $("versions").dataset.of === `${agent.id} ${agent.version}`) return;
@@ -494,7 +634,7 @@ async function refreshSettings(agent, arrived) {
 }
 
 async function bringBack(agent, { version, definition }) {
-  const lines = differences(agent.definition, definition).filter(([name]) => name !== "access");
+  const lines = differences(agent.definition, definition).filter(([name]) => !["access", "people"].includes(name));
   if (!lines.length) return say($("versions-problem"), `Version ${version} has the settings of now, apart from who may ask.`);
   const text = lines.map(([name, was, will]) => `${name}: ${was} → ${will}`).join("\n");
   if (!await confirmed(`Bring back version ${version}?`, text, "Bring it back")) return;
@@ -557,11 +697,11 @@ async function openForm({ id }) {
   [{ providers }, folders] = await Promise.all([api("/api/providers"), allStores()]);
   if (location.hash !== here) return;
   editing = id ? agents.find((agent) => agent.id === id) : null;
-  if (id && !editing) return say($("problem"), "There is no such agent.");
+  if (id && !editing) return say($("problem"), "There is no such monkey.");
   const d = editing ? editing.definition : NEW;
-  $("form-title").textContent = editing ? `Edit ${editing.name}` : "New agent";
-  document.title = `${$("form-title").textContent}, Search monkeys`;
-  $("save").textContent = editing ? "Save" : "Create agent";
+  $("form-title").textContent = editing ? `Edit ${editing.name}` : "New monkey";
+  document.title = `${$("form-title").textContent}, Search Monkey`;
+  $("save").textContent = editing ? "Save" : "Create monkey";
   $("save-restart").hidden = editing?.wanted !== "running";
   $("start-now").hidden = Boolean(editing);
   $("cancel").href = editing ? `#agent/${id}/settings` : "#";
@@ -575,7 +715,7 @@ async function openForm({ id }) {
   $("f-mcp").checked = d.protocols.includes("mcp");
   $("f-sources").replaceChildren(...d.datasources.map((name) => drawSourceRow(name, d.folders[name])));
   $("f-no-stores").hidden = folders.length > 0;
-  $("f-no-stores").replaceChildren("Documents are uploaded after the agent is created. To have it read a folder, bucket or share instead, ",
+  $("f-no-stores").replaceChildren("Documents are uploaded after the monkey is created. To have it read a folder, bucket or share instead, ",
     ...(atLeast("admin") ? ["add one under ", link("Document stores", "#folders", "", ""), " first."] : ["ask an administrator to add one under Document stores."]));
   showUsualModel();
   $("form-view").hidden = false;
@@ -623,10 +763,12 @@ function formData() {
     if (row.querySelector("select").value) data.folders[name] = row.querySelector("select").value;
   }
   if (editing) {
-    // Access goes with a datasource that is removed; a group left without any goes too.
-    data.access = Object.fromEntries(Object.entries(editing.definition.access)
-      .map(([group, sources]) => [group, sources.filter((source) => data.datasources.includes(source))])
-      .filter(([, sources]) => sources.length));
+    // Access goes with a datasource that is removed; who is left without any goes too.
+    for (const setting of Object.keys(KINDS_OF_WHO)) {
+      data[setting] = Object.fromEntries(Object.entries(editing.definition[setting])
+        .map(([who, sources]) => [who, sources.filter((source) => data.datasources.includes(source))])
+        .filter(([, sources]) => sources.length));
+    }
   }
   return data;
 }
@@ -659,20 +801,20 @@ const actions = (...nodes) => element("div", "actions", ...nodes);
 /** How many agents use a provider, leading to which. One that also reads pictures with it counts once. */
 function users(one) {
   const count = new Set(one.used_by.map((use) => use.id)).size;
-  return count ? link(plural(count, "agent"), `#models/${one.name}`, "", "") : element("span", "note", "No agents");
+  return count ? link(plural(count, "monkey"), `#models/${one.name}`, "", "") : element("span", "note", "No monkeys");
 }
 
 async function refreshProvider({ id }) {
   const here = location.hash;
   const one = (await api("/api/providers")).providers.find((found) => found.name === id);
   if (location.hash !== here) return;
-  $("provider-title").textContent = one ? `Agents that use ${id}` : `There is no provider called ${id}`;
-  document.title = `${$("provider-title").textContent}, Search monkeys`;
+  $("provider-title").textContent = one ? `Monkeys that use ${id}` : `There is no provider called ${id}`;
+  document.title = `${$("provider-title").textContent}, Search Monkey`;
   const rows = (one?.used_by ?? []).map((use) => ({ ...use, agent: agents.find((found) => found.id === use.id) }));
   paint($("provider-agents"), [id, Boolean(one), rows.map((use) => [use, use.agent?.state])], () => {
-    if (!rows.length) return [element("p", "empty", one ? "No agent uses it." : "It may have been deleted.")];
+    if (!rows.length) return [element("p", "empty", one ? "No monkey uses it." : "It may have been deleted.")];
     const list = element("table", "");
-    table(list, ["Agent", "Model", "Used for", "State"], rows.map((use) => [
+    table(list, ["Monkey", "Model", "Used for", "State"], rows.map((use) => [
       link(use.name, `#agent/${use.id}`, "", ""), use.model || "None set", use.for === "pictures" ? "Reading pictures" : "Answering",
       use.agent ? stateText(use.agent) : ""]));
     return [list];
@@ -720,9 +862,9 @@ const STORE_FIELDS = {
 };
 const STORE_NOTES = {
   folder: "",
-  s3: "Works with Garage, Cloudflare R2, Backblaze B2, AWS and others. Give it a key that may only read. For Garage the region is usually garage, and for R2 it is auto. Agents fetch each PDF once, index it and keep only its text. They never get the key.",
-  smb: "Give it a user that may only read. A change here reaches an agent when it is restarted.",
-  nfs: "The share must be exported to the machine that runs the agents, and its files readable for everyone or for user 10001. A change here reaches an agent when it is restarted.",
+  s3: "Works with Garage, Cloudflare R2, Backblaze B2, AWS and others. Give it a key that may only read. For Garage the region is usually garage, and for R2 it is auto. Monkeys fetch each PDF once, index it and keep only its text. They never get the key.",
+  smb: "Give it a user that may only read. A change here reaches a monkey when it is restarted.",
+  nfs: "The share must be exported to the machine that runs the monkeys, and its files readable for everyone or for user 10001. A change here reaches a monkey when it is restarted.",
 };
 const KINDS = { folder: "Folder on this server", s3: "S3 bucket", smb: "SMB share", nfs: "NFS share" };
 let place = ""; // what to say of folders on this server
@@ -833,7 +975,7 @@ async function openTokens(now, arrived) {
     }));
   }
   const { tokens } = await api("/api/tokens");
-  table($("token-list"), ["Name", "Role", "Agents", "Owner", "Last used", "Expires", ""], tokens.map((one) => [
+  table($("token-list"), ["Name", "Role", "Monkeys", "Owner", "Last used", "Expires", ""], tokens.map((one) => [
     one.name, one.role, one.agents ? one.agents.join(", ") : "All", one.owner, one.used_at ? date(one.used_at) : "Never", date(one.expires_at),
     actions(button("Revoke", "", async () => {
       if (!await confirmed(`Revoke ${one.name}?`, "Programs that use it stop working at once.", "Revoke the token")) return;
@@ -848,7 +990,7 @@ $("token-form").onsubmit = (event) => {
     const data = { name: $("token-name").value.trim(), role: $("token-role").value, days: Number($("token-days").value) };
     if (!$("token-all").checked) {
       data.agents = [...$("token-agents").querySelectorAll("input:checked")].map((box) => box.value);
-      if (!data.agents.length) throw new Error("Tick at least one agent.");
+      if (!data.agents.length) throw new Error("Tick at least one monkey.");
     }
     const made = await api("/api/tokens", "POST", data);
     $("token").textContent = made.token;
@@ -897,8 +1039,8 @@ async function openAudit(now, arrived, before = "") {
   const { entries } = await api(`/api/audit?before=${before}`);
   oldest = entries.at(-1)?.id;
   $("older").disabled = entries.length < 200;
-  table($("entries"), ["When", "Who", "What", "Agent", "Details"], entries.map((one) => [
-    date(one.time), one.actor, one.action, one.agent || "", one.detail]));
+  table($("entries"), ["When", "Who", "What", "Monkey", "Details"], entries.map((one) => [
+    date(one.time), one.actor, one.action.replace(/\ban agent\b/, "a monkey").replace(/\bagent(s?)\b/, "monkey$1"), one.agent || "", one.detail]));
 }
 $("older").onclick = () => attempt($("problem"), async () => { await openAudit(null, false, oldest); scrollTo(0, 0); });
 
@@ -934,11 +1076,11 @@ function showView() {
   forgetToken();
   scrollTo(0, 0);
   const title = $(now.name).querySelector("h1");
-  if (!["agent-view", "form-view", "provider-view"].includes(now.name)) document.title = `${title.textContent}, Search monkeys`;
+  if (!["agent-view", "form-view", "provider-view"].includes(now.name)) document.title = `${title.textContent}, Search Monkey`;
   return [now, true, first ? null : title];
 }
 
-const DRAW = { agents: refreshAgents, "agent-view": refreshAgent, "provider-view": refreshProvider };
+const DRAW = { agents: refreshAgents, access: refreshAccess, "agent-view": refreshAgent, "provider-view": refreshProvider };
 const OPEN = { "form-view": openForm, models: openModels, folders: openFolders, tokens: openTokens, alerts: openAlerts, audit: openAudit };
 
 function signedOut() {
@@ -959,7 +1101,7 @@ async function refresh() {
   $("signed-out").hidden = true;
   $("plane").hidden = false;
   const [now, arrived, title] = showView();
-  if (found.problem) say($("problem"), `Agents cannot be started or stopped at the moment. ${found.problem}`);
+  if (found.problem) say($("problem"), `Monkeys cannot be started or stopped at the moment. ${found.problem}`);
   else if (halted) say($("problem"), "");
   halted = Boolean(found.problem);
   if (DRAW[now.name]) await DRAW[now.name](now, arrived);

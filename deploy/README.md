@@ -3,6 +3,8 @@
 The control plane creates agents, runs each in a locked-down container of its own, and is the only way
 to reach them. It has a web page, and everything on it can also be done through the API.
 
+**On the page, an agent is called a monkey.** This guide, the API, commands and `agent.yaml` say agent, and mean the same.
+
 This guide uses Docker on one machine. [On Kubernetes](kubernetes/README.md), starting it and upgrading it are different, and
 shares, server folders and the backup scripts do not work yet. The rest applies there too.
 
@@ -50,18 +52,57 @@ Cloud-IAM is Keycloak, run for you. Any other Keycloak works the same way.
 docker compose -f deploy/compose.yaml up -d --force-recreate control
 ```
 
+## Sign-in from tools and scripts
+
+API tokens work without any of this. With it, people and scripts use Cloud-IAM instead: nobody copies a token, a blocked
+account stops working within minutes, and groups are always those of now.
+
+**Claude Code and other AI tools** open a browser, where each person signs in as themselves:
+
+1. **Clients → Import client**: choose [keycloak-tools-client.json](keycloak-tools-client.json) and save.
+2. Set `OIDC_TOOLS_CLIENT_ID=search-monkey-tools` in `deploy/.env`, and start the control plane again as above.
+3. Run the command *Claude Code, signing in* from an agent's *Overview*, and then `claude mcp login` with the agent's name.
+
+If the control plane has a certificate that you made yourself, start Claude Code with
+`NODE_EXTRA_CA_CERTS=/path/to/the.crt`, since it does not use those that the system trusts.
+
+**A script** has its own ID and secret, and gets a token for a few minutes at a time:
+
+1. **Clients → Import client**: choose [keycloak-script-client.json](keycloak-script-client.json), give it a *Client ID* of its own, and save.
+2. On its **Service accounts roles** tab, assign the realm role `monkey-viewer`, or `monkey-operator` if it manages agents.
+3. **Credentials** has its secret. Under **Access**, it is the person `service-account-` and its client ID.
+
+```bash
+curl -s "$OIDC_ISSUER/protocol/openid-connect/token" -d grant_type=client_credentials -d client_id=my-script --data-urlencode "client_secret=$SECRET"
+```
+
+The `access_token` in the reply goes where an API token would. Such tokens count for as long as Keycloak says, usually five
+minutes, also after an account is blocked. They never count as administrator: for that, use the page, or an API token with that role.
+
 ## A first agent
 
-1. **New agent**: give it a name, and the model it uses. Leave *Start it right away* ticked.
+1. **New monkey**: give it a name, and the model it uses. Leave *Start it right away* ticked.
 2. **Documents → Upload PDFs**, or drop them on the box. It reads them at once. A file can have up to 200 MB.
 3. **Ask**. The answer says which pages it is from.
-4. **Access → Add a group**: write the group as the sign-in service gives it, such as `/HR`, and tick what
-   its members may ask about. They then see the agent, and get answers only from those datasources.
+4. **Access**: choose a group or a person, and tick what they may ask about. They then see the agent, and get
+   answers only from those datasources.
 
-For Claude Code, make a token under **API tokens**, and run the command that is on the agent's *Overview*.
-The viewer role is enough for asking.
+For Claude Code, run the command that is on the agent's *Overview*. It signs in through the browser if you
+[set that up](#sign-in-from-tools-and-scripts), or takes a token from **API tokens**, where the viewer role is enough for asking.
 
 Settings that you change apply when the agent is restarted; the page says so. Access applies at once.
+
+## Who may ask what
+
+**Access** shows every group and person with the agents and datasources they may ask about, and changes them. An agent's
+own *Access* tab has the same for that agent alone. Operators and administrators can use every agent, so they need no entry.
+
+- Groups are written with their path, as Keycloak gives them: `/HR`, or `/Staff/Night shift`. Groups and people that have
+  signed in are offered as you type.
+- A person is written as the user name in Keycloak, in small letters. Someone gets what their groups may ask, and what they may themselves.
+- Everyone still needs a role to sign in; `monkey-viewer` is enough.
+- **Access for a person goes with the user name.** Leave *Edit username* off in Keycloak (**Realm settings → Login**), or someone
+  could take the name of another. When someone leaves, remove their entry too, since a new user might get the same name.
 
 ## Models
 
@@ -190,8 +231,8 @@ back as well, so look through them. What is in document stores is not in a backu
 
 | Role | May |
 |---|---|
-| `monkey-viewer` | See and ask the agents that one of their groups has access to |
-| `monkey-operator` | Also create, change, start, stop, restart, kill and upgrade any agent, upload and delete documents, and give access |
+| `monkey-viewer` | See and ask the agents that they or one of their groups have access to |
+| `monkey-operator` | Also create, change, start, stop, force to stop, restart and upgrade any agent, upload and delete documents, and give access |
 | `monkey-admin` | Also delete agents, upgrade all of them, set provider keys, add document stores, set webhooks, revoke anyone's tokens and read the audit log |
 
 Someone who is blocked in Keycloak loses their session within five minutes of use. **Their API tokens
@@ -207,8 +248,9 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/agents`, `GET /api/agents/{id}` | The agents and their state |
 | `POST /api/agents` | Create one; it needs only a `name` |
 | `PUT /api/agents/{id}` | Change settings. Send the `version` you are changing. Applies at the next restart |
-| `PUT /api/agents/{id}/access` | Who may use which datasource. Applies at once |
-| `POST /api/agents/{id}/start`, `stop`, `restart`, `kill` | `stop` lets it finish cleanly, `kill` does not |
+| `PUT /api/agents/{id}/access` | Who may use which datasource: `access` for groups, `people` for single people. What you leave out stays. Applies at once |
+| `GET /api/known-names` | Groups and people that have signed in or have access |
+| `POST /api/agents/{id}/start`, `stop`, `restart`, `kill` | `stop` lets it finish cleanly, `kill` does not (*Force stop* on the page) |
 | `POST /api/agents/{id}/upgrade`, `POST /api/upgrade` | Use the newest search-monkey, for one agent or all |
 | `GET /api/agents/{id}/logs?lines=200`, `/versions`, `/usage` | Its output, its earlier settings, and its tokens by day |
 | `POST /api/agents/{id}/versions/{version}/restore` | Bring earlier settings back. Send the `version` of now |
@@ -228,10 +270,9 @@ Send `Authorization: Bearer <token>` with each request.
 curl -s http://localhost:8400/api/agents -H "Authorization: Bearer $TOKEN" -d '{
   "name": "HR", "model": "qwen3.5:9b",
   "datasources": ["handbook", "contracts"],
-  "access": {"/HR": ["handbook", "contracts"], "/Staff": ["handbook"]}}'
+  "access": {"/HR": ["handbook", "contracts"], "/Staff": ["handbook"]},
+  "people": {"ana": ["handbook"]}}'
 ```
-
-Groups are written with their path, as Keycloak gives them: `/HR`, or `/Staff/Night shift`.
 
 A hosted model needs its provider first. The key is stored encrypted, and agents never get it:
 `PUT /api/providers/gemini` with `{"kind": "gemini", "key": "..."}`, then `"provider": "gemini"` in the agent.
@@ -269,4 +310,5 @@ provider, and containers share the machine's kernel. Whoever can use Docker on t
 | "The storage refused: ..." | Compare key, region and bucket. Garage calls a wrong secret "access denied" |
 | "Cannot reach ollama" | Ollama must run at the address under **Model providers**, at first this machine. On Linux it must also listen on Docker's bridge: set `OLLAMA_HOST` |
 | "OIDC_ISSUER is not exactly the address" | Copy `issuer` again, with or without its last `/` |
-| "have no role here" | Give the user one of the three realm roles |
+| "have no role here" | Give the user, or the script's service account, one of the three realm roles |
+| "The token is not for this agent" | The client in Keycloak has no *audience* mapper for `search-monkey-api`. Import it from the file here |

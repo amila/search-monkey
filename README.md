@@ -309,7 +309,7 @@ wording of a question can bring them back. The same rules apply to the web page,
 ### Many agents in one place
 
 `serve` runs one agent, on your own machine or a server. The **control plane** runs many, and is the only way
-to reach them:
+to reach them. On its page, each agent is a monkey:
 
 - **A web page and an API** to create, start, stop, upgrade and delete agents, upload their documents and see how they are.
 - **One sign-in** through Keycloak, which decides who may ask which agent about which documents. Scripts and
