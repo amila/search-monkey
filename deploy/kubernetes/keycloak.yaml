@@ -1,0 +1,133 @@
+# Accounts and sign-in: Keycloak and its database. ./monkey up kubernetes applies it, with PUBLIC_URL filled in, and makes the
+# secret "keycloak" and the config map "theme". Not with --no-accounts. People reach it through the control plane alone.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: search-monkey-accounts
+  labels: {pod-security.kubernetes.io/enforce: restricted}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: accounts, namespace: search-monkey-accounts}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+# The control plane reaches Keycloak, and Keycloak the database. Keycloak may also go out, to sign-in services such as Microsoft's.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: keycloak, namespace: search-monkey-accounts}
+spec:
+  podSelector: {matchLabels: {app: keycloak}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: search-monkey}}
+          podSelector: {matchLabels: {app: control}}
+      ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: database, namespace: search-monkey-accounts}
+spec:
+  podSelector: {matchLabels: {app: database}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: keycloak}}}]
+      ports: [{port: 5432}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: keycloak, namespace: search-monkey-accounts}
+spec:
+  selector: {app: keycloak}
+  ports: [{port: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: database, namespace: search-monkey-accounts}
+spec:
+  selector: {app: database}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: database, namespace: search-monkey-accounts}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: database}}
+  template:
+    metadata: {labels: {app: database}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 70, runAsGroup: 70, fsGroup: 70, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: database
+          image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+          env:
+            - {name: POSTGRES_USER, value: keycloak}
+            - {name: POSTGRES_DB, value: keycloak}
+            - {name: POSTGRES_PASSWORD_FILE, value: /run/secrets/keycloak/db}
+          ports: [{containerPort: 5432}]
+          # Over TCP: while it prepares itself, it answers on its socket only.
+          startupProbe: {exec: {command: [pg_isready, -q, -h, 127.0.0.1, -U, keycloak]}, periodSeconds: 2, failureThreshold: 90}
+          readinessProbe: {exec: {command: [pg_isready, -q, -h, 127.0.0.1, -U, keycloak]}, periodSeconds: 10}
+          resources: {requests: {memory: 96Mi, cpu: 20m}, limits: {memory: 512Mi}}
+          securityContext: &locked {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: accounts, mountPath: /var/lib/postgresql}
+            - {name: secrets, mountPath: /run/secrets/keycloak, readOnly: true}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: accounts, persistentVolumeClaim: {claimName: accounts}}
+        - {name: secrets, secret: {secretName: keycloak, items: [{key: db, path: db}]}}
+        - {name: run, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: keycloak, namespace: search-monkey-accounts}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: keycloak}}
+  template:
+    metadata: {labels: {app: keycloak}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 0, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+          args: [start]
+          env:
+            - {name: KC_HOSTNAME, value: "PUBLIC_URL/keycloak"}
+            - {name: KC_HTTP_RELATIVE_PATH, value: /keycloak}
+            - {name: KC_HTTP_ENABLED, value: "true"}
+            - {name: KC_PROXY_HEADERS, value: xforwarded}
+            - {name: KC_CACHE, value: local}
+            - {name: KC_DB, value: postgres}
+            - {name: KC_DB_URL, value: "jdbc:postgresql://database/keycloak"}
+            - {name: KC_DB_USERNAME, value: keycloak}
+            - {name: KC_DB_PASSWORD, valueFrom: {secretKeyRef: {name: keycloak, key: db}}}
+            - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin}
+            - {name: KC_BOOTSTRAP_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: keycloak, key: admin}}}
+          ports: [{containerPort: 8080}]
+          startupProbe: {tcpSocket: {port: 8080}, periodSeconds: 3, failureThreshold: 200}
+          livenessProbe: {tcpSocket: {port: 8080}, periodSeconds: 20}
+          resources: {requests: {memory: 640Mi, cpu: 100m}, limits: {memory: 1536Mi}}
+          # It puts itself together at each start, in its own folder, so that cannot be read-only.
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: theme, mountPath: /opt/keycloak/themes/search-monkey, readOnly: true}]
+      volumes:
+        - name: theme
+          configMap:
+            name: theme
+            items:
+              - {key: theme.properties, path: login/theme.properties}
+              - {key: monkey.css, path: login/resources/css/monkey.css}
+              - {key: monkey.png, path: login/resources/img/monkey.png}

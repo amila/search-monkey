@@ -9,7 +9,10 @@
 | `./monkey up kubernetes` | The same, on a cluster |
 | `./monkey sign-in` | Prints a link that signs you in once, as an administrator. For a cluster without an address, it also opens a tunnel |
 | `./monkey status` | What runs, and whether models can be reached |
-| `./monkey logs` | The control plane's output. `./monkey logs launcher` has that of the launcher |
+| `./monkey logs` | The control plane's output. `./monkey logs launcher` and `./monkey logs keycloak` have that of the others |
+| `./monkey backup FOLDER` | Makes [a backup](../deploy/maintenance.md#backups) in a new folder there |
+| `./monkey restore BACKUP` | Puts one back, in place of all that is there. It asks first |
+| `./monkey keycloak` | Opens the [admin console of Keycloak](../deploy/sign-in.md#keycloak-itself), on this computer alone |
 | `./monkey down` | Stops everything, and deletes nothing |
 | `./monkey uninstall` | Deletes everything, documents too. It asks first |
 
@@ -24,9 +27,8 @@
 | `--with-ollama` | Also runs Ollama there, and fetches a model |
 | `--model NAME` | Which one. `qwen3.5:9b` unless you say otherwise |
 | `--ollama-url URL` | An Ollama that you have. It counts at the very first start; after that, change it under **Model providers** |
-| `--oidc-issuer URL`, `--oidc-secret-file FILE` | Your [sign-in service](../deploy/sign-in.md), and a file with the client's secret |
-| `--oidc-client-id ID` | The client, if it is not called `search-monkey` |
-| `--oidc-tools-client-id ID` | The client for [AI tools](../deploy/sign-in.md#sign-in-from-tools-and-scripts) |
+| `--no-accounts` | Runs [without accounts](../deploy/sign-in.md#without-accounts): only links and API tokens let people in |
+| `--accounts` | Adds them again |
 | `--no-build` | Uses the version that was built last |
 | `--yes` | Answers yes to questions, except those about deleting |
 

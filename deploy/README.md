@@ -5,16 +5,18 @@
 - [Install](../docs/get-started/install.md)
 - [On one machine, with Docker](../docs/deploy/docker.md)
 - [On Kubernetes](../docs/deploy/kubernetes.md)
-- [Sign-in](../docs/deploy/sign-in.md)
+- [Accounts and sign-in](../docs/deploy/sign-in.md)
 - [Upgrades and backups](../docs/deploy/maintenance.md)
 - [If something is wrong](../docs/deploy/troubleshooting.md)
 
 | File | What it is |
 |---|---|
 | `docker.sh`, `kubernetes/cluster.sh` | The commands of `./monkey` |
-| `setup.sh` | Makes `.env` and the master key |
+| `setup.sh` | Makes `.env` and the secrets |
 | `compose.yaml`, `Dockerfile`, `Caddyfile` | The containers |
 | `kubernetes/` | The same for a cluster |
-| `backup.sh`, `restore.sh` | Copies, with Docker |
-| `keycloak-*.json` | Clients to import into Keycloak |
+| `backup.sh`, `restore.sh` | `./monkey backup` and `restore`, with Docker |
+| `accounts.sh` | Puts accounts back, for both |
+| `keycloak/theme/` | How the sign-in pages look |
+| `keycloak-script-client.json` | A script's client, to import into Keycloak |
 | `.env`, `secrets/` | Yours, and not in Git. Keep a copy of them |

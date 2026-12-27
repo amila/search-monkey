@@ -65,6 +65,21 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("GET", "/api/providers"): "operator",
     ("PUT", "/api/providers/{name}"): "admin",
     ("DELETE", "/api/providers/{name}"): "admin",
+    ("GET", "/api/people"): "admin",
+    ("POST", "/api/people"): "admin",
+    ("PUT", "/api/people/{person}"): "admin",
+    ("DELETE", "/api/people/{person}"): "admin",
+    ("POST", "/api/people/{person}/new-password"): "admin",
+    ("POST", "/api/people/{person}/forget-two-step"): "admin",
+    ("POST", "/api/people/{person}/block"): "admin",
+    ("POST", "/api/people/{person}/unblock"): "admin",
+    ("POST", "/api/groups"): "admin",
+    ("PUT", "/api/groups/{group}"): "admin",
+    ("DELETE", "/api/groups/{group}"): "admin",
+    ("GET", "/api/sign-in-services"): "admin",
+    ("GET", "/api/sign-in-services/{name}"): "admin",
+    ("PUT", "/api/sign-in-services/{name}"): "admin",
+    ("DELETE", "/api/sign-in-services/{name}"): "admin",
     ("GET", "/api/tokens"): "viewer",
     ("POST", "/api/tokens"): "viewer",
     ("DELETE", "/api/tokens/{token}"): "viewer",
@@ -72,7 +87,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
 }
 OPEN = {"/", "/agents/{id}/", "/static/control.js", "/static/control.css", "/static/app.js",
         "/static/style.css", "/static/monkey.png",
-        "/health", "/auth/sign-in", "/auth/callback", "/auth/link", "/.well-known/oauth-protected-resource/agents/{id}/mcp"}
+        "/health", "/keycloak/{path:path}", "/auth/sign-in", "/auth/callback", "/auth/link", "/.well-known/oauth-protected-resource/agents/{id}/mcp"}
 
 
 def test_every_route_against_every_role(plane):
@@ -86,7 +101,7 @@ def test_every_route_against_every_role(plane):
     clients = {role: plane.client(role, ["hr"]) for role in ROLES}
     nobody = plane.client()
     for (method, path), needed in NEEDS.items():
-        address = path.replace("{id}", "x-1").replace("{name}", "x").replace("{name:path}", "x").replace("{version}", "1").replace("{token}", "x").replace("{source}", "x")
+        address = path.replace("{id}", "x-1").replace("{name}", "x").replace("{name:path}", "x").replace("{version}", "1").replace("{token}", "x").replace("{source}", "x").replace("{person}", "x").replace("{group}", "x")
         assert nobody.request(method, address).status_code == 401, (method, path)
         for role, client in clients.items():
             status = client.request(method, address).status_code
@@ -551,14 +566,16 @@ def test_set_up(tmp_path):
     key.write_bytes(Fernet.generate_key())
     secret.write_text("s\n")
     good = {"PUBLIC_URL": "https://m.example.com/", "MASTER_KEY_FILE": str(key),
-            "OIDC_CLIENT_SECRET_FILE": str(secret), "OIDC_ISSUER": "https://id.example.com/realms/x"}
+            "KEYCLOAK_CLIENT_SECRET_FILE": str(secret), "KEYCLOAK_URL": "http://keycloak:8080/keycloak"}
     found = load_settings(good)
     assert found.secure and found.client_secret == "s" and found.public_url == "https://m.example.com"
     assert "client_secret" not in repr(found)
+    assert found.issuer == "https://m.example.com/keycloak/realms/search-monkey"
+    assert load_settings(good | {"KEYCLOAK_URL": ""}).issuer == ""
     for change in ({"PUBLIC_URL": "http://m.example.com"}, {"PUBLIC_URL": "https://m.example.com/x"},
-                   {"MASTER_KEY_FILE": ""}, {"OIDC_ISSUER": "http://id.example.com"},
-                   {"OIDC_CLIENT_SECRET_FILE": ""}, {"MASTER_KEY_FILE": str(tmp_path / "none")},
-                   {"OIDC_TOKEN_AUDIENCE": "search-monkey"}):
+                   {"MASTER_KEY_FILE": ""}, {"OIDC_ISSUER": "https://id.example.com"},
+                   {"KEYCLOAK_CLIENT_SECRET_FILE": ""}, {"MASTER_KEY_FILE": str(tmp_path / "none")},
+                   {"KEYCLOAK_URL": "keycloak:8080"}):
         with pytest.raises(SetupError):
             load_settings(good | change)
 

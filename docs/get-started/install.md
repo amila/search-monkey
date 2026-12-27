@@ -9,7 +9,7 @@ git clone https://github.com/amila/search-monkey.git && cd search-monkey
 ## One machine
 
 You need [Docker](https://docs.docker.com/get-started/get-docker/) 28 or later with Compose, running. On a Mac, Docker Desktop,
-OrbStack and Colima all work. On Windows, use WSL 2. On Linux without Docker, the command offers to install it.
+OrbStack and Colima all work. Give it at least 4 GB of memory. On Windows, use WSL 2. On Linux without Docker, the command offers to install it.
 
 ```bash
 ./monkey up
@@ -22,7 +22,8 @@ For another one:
 ./monkey sign-in
 ```
 
-Now [create your first monkey](first-monkey.md).
+Under **People**, [add an account for yourself](../deploy/sign-in.md#the-first-account), so that you need no more links. Then
+[create your first monkey](first-monkey.md).
 
 ### Give it a model
 
@@ -60,8 +61,8 @@ Now [create your first monkey](first-monkey.md).
 ./monkey up --url https://monkeys.example.com
 ```
 
-The name must lead to the server, with ports 80 and 443 open. The certificate comes by itself. Then set up
-[sign-in](../deploy/sign-in.md), so that each person has an account.
+The name must lead to the server, with ports 80 and 443 open. The certificate comes by itself. Then [add the others](../deploy/sign-in.md#people) under
+**People**, or let them sign in with their [Microsoft or Google account](../deploy/sign-in.md#microsoft-google-and-others).
 
 ## A Kubernetes cluster
 
@@ -104,6 +105,7 @@ model keys that you enter, and without it they are lost.
 |---|---|
 | See what runs, and whether models can be reached | `./monkey status` |
 | Get a new version | `git pull`, then `./monkey up` |
+| Make a backup | `./monkey backup FOLDER` |
 | Stop it, and keep everything | `./monkey down` |
 | Delete everything | `./monkey uninstall` |
 

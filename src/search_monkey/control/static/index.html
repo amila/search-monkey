@@ -12,6 +12,7 @@
   <svg class="sprite" aria-hidden="true">
     <symbol id="i-agents" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol>
     <symbol id="i-people" viewBox="0 0 24 24"><path d="M12.5 8a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0zM2.5 20c0-4 2.5-6 6.5-6s6.5 2 6.5 6M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.6c2.2.8 3.5 2.6 3.5 5.4"/></symbol>
+    <symbol id="i-access" viewBox="0 0 24 24"><path d="M5 11h14v9H5zM8 11V8a4 4 0 0 1 8 0v3M12 14.5v2.5"/></symbol>
     <symbol id="i-models" viewBox="0 0 24 24"><path d="M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 3h9v10H3z"/></symbol>
     <symbol id="i-key" viewBox="0 0 24 24"><path d="M12 15.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM10.7 12.3L20 3M16.5 6.5l3 3"/></symbol>
@@ -42,7 +43,8 @@
       <a id="new-link" class="button primary" href="#new" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New monkey</span></a>
       <nav id="nav" aria-label="Views">
         <a href="#" data-view="agents"><svg class="icon" aria-hidden="true"><use href="#i-agents"/></svg><span>Monkeys</span></a>
-        <a href="#access" data-view="access" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span>Access</span></a>
+        <a id="people-link" href="#people" data-view="people" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span>People</span></a>
+        <a href="#access" data-view="access" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-access"/></svg><span>Access</span></a>
         <a href="#models" data-view="models" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span>Model providers</span></a>
         <a href="#folders" data-view="folders" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Document stores</span></a>
         <a href="#tokens" data-view="tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>API tokens</span></a>
@@ -203,6 +205,75 @@
           <div id="store-fields" class="pairs"></div>
           <datalist id="folder-choices"></datalist>
           <p id="store-note" class="note"></p>
+        </form>
+      </main>
+
+      <main id="people" hidden>
+        <h1 tabindex="-1">People</h1>
+        <p id="first-person" class="alert" hidden></p>
+        <section id="password-made" class="panel" hidden aria-labelledby="password-title">
+          <div class="head"><h2 id="password-title"></h2><div class="actions"><button id="copy-password" type="button" class="primary">Copy</button><button id="hide-password" type="button">Done</button></div></div>
+          <p>Give it to them in a safe way. It is not shown again. At the first sign-in they choose their own.</p>
+          <pre id="password" class="kept"></pre>
+        </section>
+        <form id="person-form" class="panel">
+          <div class="head"><h2 id="person-title">Add someone</h2><div class="actions"><button id="person-save" class="primary">Add</button><button id="person-cancel" type="button" hidden>Cancel</button></div></div>
+          <p id="person-problem" class="bad" role="alert"></p>
+          <p id="person-done" class="good" role="status"></p>
+          <div class="pairs">
+            <label>User name<input id="person-user" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ana"></label>
+            <label>Full name<input id="person-name" maxlength="200" autocomplete="off" placeholder="Ana Silva"></label>
+            <label>Role<select id="person-role"><option value="viewer">Viewer</option><option value="operator">Operator</option><option value="admin">Administrator</option><option value="">None yet</option></select></label>
+          </div>
+          <fieldset><legend>Groups</legend><div id="person-groups"></div></fieldset>
+          <p class="note">Viewers ask the monkeys that they or their groups were given under Access. Operators also manage monkeys, and administrators everything. Without a role, someone cannot come in.</p>
+          <div id="person-actions" class="actions"></div>
+        </form>
+        <section class="panel" aria-labelledby="people-title">
+          <div class="head"><h2 id="people-title">Everyone</h2><div class="actions"><input id="people-find" type="search" placeholder="Find" aria-label="Find people"></div></div>
+          <table id="people-list"></table><p id="no-people" class="empty" hidden></p>
+        </section>
+        <section id="missing" class="panel" aria-labelledby="missing-title" hidden>
+          <div class="head"><h2 id="missing-title">Without an account</h2></div>
+          <p class="note">These names have access or API tokens here, but no account or group. With the same name, they get what it was given.</p>
+          <table id="missing-list"></table>
+        </section>
+        <section class="panel" aria-labelledby="groups-title">
+          <div class="head"><h2 id="groups-title">Groups</h2></div>
+          <p id="group-problem" class="bad" role="alert"></p>
+          <table id="group-list"></table>
+          <form id="group-form"><div class="pairs"><label id="group-label">New group<input id="group-name" required maxlength="100" autocomplete="off" placeholder="HR"></label>
+            <div class="actions"><button id="group-save">Add group</button><button id="group-cancel" type="button" hidden>Cancel</button></div></div></form>
+        </section>
+        <section class="panel" aria-labelledby="services-title">
+          <div class="head"><h2 id="services-title">Sign in with another service</h2></div>
+          <p class="note">People can use the account that they have at Microsoft, Google or elsewhere. The button for it appears on the sign-in page.</p>
+          <table id="service-list"></table>
+        </section>
+        <form id="service-form" class="panel">
+          <div class="head"><h2 id="service-title">Connect a service</h2><div class="actions"><button class="primary">Save service</button><button id="service-cancel" type="button" hidden>Cancel</button></div></div>
+          <p id="service-problem" class="bad" role="alert"></p>
+          <p id="service-done" class="good" role="status"></p>
+          <div class="pairs">
+            <label>Kind<select id="service-kind"><option value="microsoft">Microsoft Entra ID</option><option value="google">Google</option><option value="openid">Another, with OpenID Connect</option></select></label>
+            <label>Name in addresses<input id="service-name" required maxlength="30" autocomplete="off" spellcheck="false"></label>
+            <label>Name on the button<input id="service-label" maxlength="100" autocomplete="off"></label>
+          </div>
+          <p id="service-note" class="note"></p>
+          <p>Return address: <code id="service-return"></code> <button id="service-copy" type="button">Copy</button></p>
+          <div class="pairs">
+            <label data-kind="microsoft">Tenant ID<input id="service-tenant" autocomplete="off" spellcheck="false"></label>
+            <label data-kind="openid">Issuer<input id="service-issuer" type="url" autocomplete="off" placeholder="https://"></label>
+            <label data-kind="google">Only this domain<input id="service-domain" autocomplete="off" spellcheck="false" placeholder="example.com"></label>
+            <label>Client ID<input id="service-id" required autocomplete="off" spellcheck="false"></label>
+            <label>Client secret<input id="service-secret" type="password" autocomplete="off"></label>
+            <label>New people begin as<select id="service-role"><option value="">Without a role</option><option value="viewer">Viewer</option></select></label>
+          </div>
+          <p class="note">Without a role, new people see a page that says to ask an administrator, and appear above.</p>
+          <div data-kind="microsoft openid">
+            <p class="note">Groups there can put people into groups here, at each sign-in. Microsoft names a group by its object ID.</p>
+            <ol id="service-groups"></ol><button id="service-add-group" type="button">Add a group</button>
+          </div>
         </form>
       </main>
 

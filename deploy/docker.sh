@@ -62,7 +62,7 @@ up() {
   address=$(env_of PUBLIC_URL)
 
   if [ -n "$with_ollama" ]; then
-    set_env COMPOSE_PROFILES ollama
+    use_profile ollama
     ollama_url=${ollama_url:-http://ollama:11434}
     memory=$(docker info -f '{{.MemTotal}}')
     [ "$memory" -ge 9000000000 ] || [ "$model" != qwen3.5:9b ] ||
@@ -72,26 +72,18 @@ up() {
     set_env OLLAMA_URL "$ollama_url"
     [ -n "$first" ] || say "Search Monkey was started before, so set the address of Ollama under Model providers: $ollama_url"
   fi
-  [ -z "$issuer" ] || set_env OIDC_ISSUER "$issuer"
-  [ -z "$client_id" ] || set_env OIDC_CLIENT_ID "$client_id"
-  [ -z "$tools_client_id" ] || set_env OIDC_TOOLS_CLIENT_ID "$tools_client_id"
-  if [ -n "$secret_file" ]; then
-    cat "$secret_file" > "$deploy/secrets/oidc_client_secret" # keeps who may read it
-  fi
-  [ -z "$(env_of OIDC_ISSUER)" ] || [ -s "$deploy/secrets/oidc_client_secret" ] ||
-    fail "A sign-in service needs its client secret too: --oidc-secret-file FILE"
+  choose_accounts
 
   if [ -n "$build" ]; then
     say "Building Search Monkey. The first time takes a few minutes."
     compose build --quiet control || fail "It could not be built. The reason is above."
   fi
   say "Starting it."
-  # The secrets are only read at a start, and Compose does not see that they changed.
-  if [ -n "$secret_file" ]; then compose up -d --no-build --quiet-pull --force-recreate control > /dev/null; fi
   compose up -d --no-build --quiet-pull ||
     fail "It could not be started. If a port is taken, choose another: ./monkey up --url http://localhost:8500"
   remember
   wait_for_it
+  [ "$(env_of KEYCLOAK_URL)" = "" ] || set_up_accounts
   if [ -n "$with_ollama" ]; then
     say "Fetching the model $model. This can take a while."
     if [ -t 2 ]; then
@@ -108,11 +100,66 @@ up() {
     say ""
     say "Keep a copy of deploy/secrets/master_key somewhere safe. Without it, stored keys and passwords are lost."
   fi
-  if [ -z "$(env_of OIDC_ISSUER)" ]; then
+  if [ -z "$first$new_accounts" ] && [ -n "$(env_of KEYCLOAK_URL)" ]; then
+    say "If nobody can sign in, this makes a link for an administrator: ./monkey sign-in"
+  else
     say ""
     say "Open this to sign in. It works once, for ten minutes; ./monkey sign-in makes another:"
     link
+    [ -z "$(env_of KEYCLOAK_URL)" ] || say "Then add yourself and others under People."
   fi
+}
+
+use_profile() { # adds a part of compose.yaml, or takes it out with "" as the second word
+  others=$(env_of COMPOSE_PROFILES | tr , '\n' | grep -vx "$1" | paste -s -d , - || :)
+  if [ $# -gt 1 ]; then set_env COMPOSE_PROFILES "$others"; else set_env COMPOSE_PROFILES "${others:+$others,}$1"; fi
+}
+
+choose_accounts() {
+  new_accounts=
+  old=$(env_of OIDC_ISSUER)
+  if [ "$accounts" = no ]; then
+    set_env KEYCLOAK_URL ""
+    use_profile accounts ""
+    compose --profile accounts rm --stop --force keycloak keycloak-db > /dev/null 2>&1 || :
+  elif [ "$accounts" = yes ] || ! grep -q '^KEYCLOAK_URL=' "$deploy/.env"; then
+    replace_service "$old"
+    set_env KEYCLOAK_URL http://keycloak:8080/keycloak
+    use_profile accounts
+    new_accounts=1
+  fi
+  if grep -q '^OIDC_' "$deploy/.env"; then
+    new=$(mktemp "$deploy/.env.XXXXXX")
+    grep -v '^OIDC_' "$deploy/.env" > "$new"
+    mv "$new" "$deploy/.env"
+  fi
+}
+
+set_up_accounts() {
+  say "Preparing accounts. The first time takes a minute or two."
+  docker exec -i monkey-control python -m search_monkey.control.set_up_accounts < "$deploy/secrets/keycloak_admin" ||
+    fail "Search Monkey runs, but accounts do not work yet. The reason is above. ./monkey sign-in still lets you in."
+}
+
+keycloak_console() {
+  find_docker
+  running monkey-keycloak || fail "Keycloak is not running. ./monkey up starts it, unless it was told --no-accounts."
+  say "Open http://localhost:8480/keycloak/admin/ and sign in as admin. The password is in deploy/secrets/keycloak_admin"
+  say "People and groups are easier to manage in Search Monkey. It is open for as long as this runs. Ctrl-C ends it."
+  image=$(docker inspect -f '{{.Config.Image}}' "$(compose ps -q caddy)")
+  docker run --rm -i --init --network search-monkey_accounts -p 127.0.0.1:8480:8480 --read-only --tmpfs /config --tmpfs /data \
+    --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges "$image" \
+    caddy reverse-proxy --from http://localhost:8480 --to keycloak:8080 > /dev/null 2>&1
+}
+
+backup() { find_docker; must_run; "$deploy/backup.sh" "$folder"; }
+
+restore() {
+  find_docker
+  [ -f "$folder/state.tar" ] || fail "There is no backup in $folder"
+  say "This puts back $folder, and deletes the monkeys, documents and accounts that are here now."
+  typed "replace everything"
+  "$deploy/restore.sh" --replace "$folder"
 }
 
 wait_for_it() {
@@ -157,17 +204,14 @@ down() {
 
 uninstall() {
   find_docker
-  say "This deletes all monkeys on this machine, with their documents, questions, settings and API tokens:"
+  say "This deletes all monkeys on this machine, with their documents, questions, settings, accounts and API tokens:"
   agent_containers -a | sed 's/^/  /'
-  say "It cannot be undone. deploy/backup.sh makes a copy first."
-  [ -t 0 ] || fail "Run this in a terminal, since it asks."
-  printf 'Type "delete everything" to go on: '
-  read -r answer || answer=
-  [ "$answer" = "delete everything" ] || fail "Nothing was deleted."
+  say "It cannot be undone. ./monkey backup makes a copy first."
+  typed "delete everything"
   [ -f "$deploy/.env" ] || "$deploy/setup.sh" > /dev/null
   compose stop
   for name in $(agent_containers -a); do docker rm -f "$name" > /dev/null; done
-  COMPOSE_PROFILES=ollama compose down --volumes
+  COMPOSE_PROFILES=ollama,accounts compose down --volumes
   for kind in volume network; do
     label=search-monkey.agent
     [ $kind = network ] || label=search-monkey.share

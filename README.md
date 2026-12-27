@@ -48,7 +48,7 @@ OpenAI or Anthropic. [Install](docs/get-started/install.md) goes through it step
 - **Answers with page citations**, over the web page, REST, or MCP for tools such as Claude Code.
 - **Many agents in one place**, each shut in a container of its own, without internet access or your model provider's key.
 - **Access for each person and group**: documents that someone may not use are left out before the model searches.
-- **One sign-in** through Keycloak, or a one-time link to begin with.
+- **Accounts built in**, with a page to manage people, and sign-in with Microsoft, Google and others.
 - **Documents from uploads or S3 buckets**, and with Docker also from SMB and NFS shares and folders of the server.
 - **Check questions** that show whether an agent still answers well, daily token limits, and alerts to a webhook.
 
@@ -62,7 +62,7 @@ OpenAI or Anthropic. [Install](docs/get-started/install.md) goes through it step
 | | |
 |---|---|
 | [Install](docs/get-started/install.md), [your first monkey](docs/get-started/first-monkey.md) | From nothing to an answer |
-| [With Docker](docs/deploy/docker.md), [on Kubernetes](docs/deploy/kubernetes.md), [sign-in](docs/deploy/sign-in.md), [upgrades and backups](docs/deploy/maintenance.md) | Running it |
+| [With Docker](docs/deploy/docker.md), [on Kubernetes](docs/deploy/kubernetes.md), [accounts and sign-in](docs/deploy/sign-in.md), [upgrades and backups](docs/deploy/maintenance.md) | Running it |
 | [Access](docs/use/access.md), [models](docs/use/models.md), [document stores](docs/use/documents.md) | Using it |
 | [Agent settings](docs/agents/settings.md), [who may use what](docs/agents/access.md), [checks](docs/agents/checks.md) | Agents that run by themselves |
 | [monkey](docs/reference/monkey.md), [search-monkey](docs/reference/cli.md), [control plane API](docs/reference/control-api.md), [agent API](docs/reference/agent-api.md) | Reference |

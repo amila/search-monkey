@@ -39,6 +39,10 @@ case "$*" in
   "-n search-monkey get pod isolation"*) echo Succeeded ;;
   "-n search-monkey logs isolation"*) echo "${ISOLATION:-shut in}" ;;
   "-n search-monkey get configmap control"*PUBLIC_URL*) echo http://localhost:8400 ;;
+  "-n search-monkey get configmap control"*KEYCLOAK_URL*) echo "${KEYCLOAK_URL:-}" ;;
+  "-n search-monkey get configmap control"*OIDC_ISSUER*) echo "${OIDC_ISSUER:-}" ;;
+  "-n search-monkey get configmap control"*"{.data}"*) echo "${CONFIG:-}" ;;
+  "-n search-monkey get secret control"*keycloak_client_secret*) echo "${CLIENT_SECRET:-}" ;;
 esac
 """
 
@@ -142,22 +146,46 @@ def test_up_refuses_a_docker_that_would_not_work(place, env, said):
     assert " up -d " not in place.calls
 
 
-def test_sign_in_service(place, tmp_path):
-    done = place.monkey("up", "--oidc-issuer", "https://id.example/realms/x")
-    assert done.returncode == 1 and "--oidc-secret-file" in done.stderr
-    secret = tmp_path / "secret"
-    secret.write_text("hidden-value")
-    done = place.monkey("up", "--oidc-issuer", "https://id.example/realms/x", "--oidc-secret-file", secret)
+def test_accounts_come_along(place):
+    done = place.monkey("up")
+    assert "People" in done.stdout and "set_up_accounts" in place.calls
+    assert place.setting("KEYCLOAK_URL") == ["http://keycloak:8080/keycloak"]
+    names = ("keycloak_admin", "keycloak_db", "keycloak_client_secret")
+    kept = {name: (place.deploy / "secrets" / name).read_text() for name in names}
+    assert len(set(kept.values())) == 3 and all(len(value.strip()) == 64 for value in kept.values())
+    assert not any(value.strip() in place.calls + done.stdout + done.stderr for value in kept.values())
+    place.monkey("up", INSTALLED="1")
+    assert kept == {name: (place.deploy / "secrets" / name).read_text() for name in names}
+
+
+def test_accounts_can_be_left_out(place):
+    done = place.monkey("up", "--no-accounts")
     assert done.returncode == 0, done.stderr
-    assert (place.deploy / "secrets/oidc_client_secret").read_text() == "hidden-value"
-    assert "--force-recreate" in place.calls and "auth/link" not in done.stdout
-    assert "hidden-value" not in place.calls + done.stdout + done.stderr
+    assert "set_up_accounts" not in place.calls and place.setting("KEYCLOAK_URL") == [""]
+    place.monkey("up", INSTALLED="1")
+    assert "set_up_accounts" not in place.calls  # it stays that way
+    place.monkey("up", "--accounts", INSTALLED="1")
+    assert "set_up_accounts" in place.calls and place.setting("COMPOSE_PROFILES") == ["accounts"]
+
+
+def test_an_outside_sign_in_service_is_not_replaced_unasked(place):
+    place.monkey("up")
+    file = place.deploy / ".env"
+    kept = [line for line in file.read_text().splitlines() if not line.startswith(("KEYCLOAK_URL", "COMPOSE_PROFILES"))]
+    before = "\n".join([*kept, "OIDC_ISSUER=https://id.example/realms/x", "OIDC_CLIENT_ID=c", ""])
+    file.write_text(before)
+    done = place.monkey("up", INSTALLED="1")
+    assert done.returncode == 1 and "https://id.example/realms/x" in done.stdout and "--yes" in done.stderr
+    assert file.read_text() == before and " up -d " not in place.calls
+    done = place.monkey("up", "--yes", INSTALLED="1")
+    assert done.returncode == 0, done.stderr
+    assert "OIDC_" not in file.read_text() and place.setting("KEYCLOAK_URL") == ["http://keycloak:8080/keycloak"]
 
 
 def test_with_ollama(place):
     done = place.monkey("up", "--with-ollama", "--model", "qwen3.5:4b")
     assert done.returncode == 0, done.stderr
-    assert place.setting("COMPOSE_PROFILES") == ["ollama"]
+    assert place.setting("COMPOSE_PROFILES") == ["accounts,ollama"]
     assert place.setting("OLLAMA_URL") == ["http://ollama:11434"]
     assert "exec monkey-ollama ollama pull qwen3.5:4b" in place.calls
 
@@ -195,11 +223,55 @@ def test_kubernetes_up(place):
     assert (place.deploy / ".target").read_text().startswith("place=kubernetes\ncontext=mine\n")
 
 
-def test_kubernetes_keeps_the_key_that_is_there(place):
-    done = kubernetes(place, EXISTS="secret/control configmap/control deployment/control pvc/control")
+THERE = "secret/control configmap/control deployment/control pvc/control"
+WITH_ACCOUNTS = {
+    "EXISTS": f"{THERE} namespace/search-monkey-accounts secret/keycloak pvc/accounts deployment/keycloak",
+    "CONFIG": '{"KEYCLOAK_URL":"http://k"}', "KEYCLOAK_URL": "http://k", "CLIENT_SECRET": "aHVzaA==",
+}
+
+
+def test_kubernetes_keeps_the_secrets_that_are_there(place):
+    done = kubernetes(place, **WITH_ACCOUNTS)
     assert done.returncode == 0, done.stderr
     assert "create secret" not in place.calls and "patch secret" not in place.calls
-    assert "rollout restart deployment/control" in place.calls
+    assert "rollout restart deployment/control" in place.calls and "set_up_accounts" in place.calls
+
+
+def test_kubernetes_adds_accounts_to_an_older_install(place):
+    old = {"EXISTS": THERE, "CONFIG": '{"OIDC_ISSUER":"https://id.example"}', "OIDC_ISSUER": "https://id.example"}
+    done = kubernetes(place, **old)
+    assert done.returncode == 0, done.stderr
+    assert "https://id.example" in done.stdout and '"OIDC_ISSUER":null' in place.calls
+    changed = [line for line in place.calls.splitlines() if "secret" in line and ("create" in line or "patch" in line)]
+    assert changed and not any("master_key" in line for line in changed)
+
+
+def test_kubernetes_without_accounts(place):
+    assert kubernetes(place, "--no-accounts").returncode == 0
+    assert "create namespace search-monkey-accounts" not in place.calls and "kind: PersistentVolumeClaim\nmetadata: {name: accounts" not in place.calls
+    assert "--from-literal=KEYCLOAK_URL= " in place.calls + " "
+    left_out = {"EXISTS": THERE, "CONFIG": '{"KEYCLOAK_URL":""}'}
+    assert kubernetes(place, **left_out).returncode == 0 and "set_up_accounts" not in place.calls  # it stays that way
+    assert kubernetes(place, "--accounts", **left_out).returncode == 0 and "set_up_accounts" in place.calls
+
+
+def test_accounts_whose_passwords_are_lost(place):
+    done = kubernetes(place, **WITH_ACCOUNTS | {"EXISTS": f"{THERE} pvc/accounts"})
+    assert done.returncode == 1 and "but not their passwords" in done.stderr
+    assert "create secret" not in place.calls
+
+
+@pytest.mark.parametrize("where", ["docker", "kubernetes"])
+def test_backups_need_a_folder_and_restoring_a_person(place, tmp_path, where):
+    for command in ("backup", "restore"):
+        done = place.monkey(command, where)
+        assert done.returncode == 1 and "Say which folder" in done.stderr
+    assert "There is no backup in" in place.monkey("restore", where, tmp_path).stderr
+    for name in ("state.tar", "documents.tar"):
+        subprocess.run(["tar", "-cf", tmp_path / name, "-C", ROOT, "monkey"], check=True)
+    done = place.monkey("restore", where, tmp_path, "--yes", EXISTS=THERE)
+    assert done.returncode == 1 and "in a terminal" in done.stderr
+    assert "scale" not in place.calls and " run " not in place.calls
 
 
 @pytest.mark.parametrize("arguments, env, said", [

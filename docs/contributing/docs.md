@@ -11,7 +11,7 @@ A change is finished when the pages that describe it are right. The site is plai
 | `deploy/kubernetes/` | `deploy/kubernetes.md` |
 | `control/settings.py` | `reference/environment.md` |
 | A route in `control/app.py` | `reference/control-api.md` |
-| Roles or sign-in, `control/auth.py` | `deploy/sign-in.md`, `use/access.md` |
+| Roles, accounts or sign-in: `control/auth.py`, `people.py`, `keycloak.py`, `set_up_accounts.py` | `deploy/sign-in.md`, `use/access.md` |
 | `control/stores.py` | `use/documents.md` |
 | `control/gateway.py`, a launcher | `how/architecture.md`, `how/security.md` |
 | `server/agent_config.py` | `agents/settings.md`, `examples/agent.yaml` |

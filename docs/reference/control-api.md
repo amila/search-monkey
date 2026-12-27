@@ -21,9 +21,16 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
 | `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown |
 | `GET /api/webhooks`, `PUT` and `DELETE /api/webhooks/{name}`, `POST .../test` | Where alerts go; `PUT` needs a `url` |
+| `GET`, `POST /api/people`, `PUT` and `DELETE /api/people/{id}` | Accounts: `user`, `name`, `role` and `groups`. `POST` gives a temporary password |
+| `POST /api/people/{id}/new-password`, `forget-two-step`, `block`, `unblock` | As on the page **People** |
+| `POST /api/groups`, `PUT` and `DELETE /api/groups/{id}` | Groups, by `name`. Access follows a new name |
+| `GET /api/sign-in-services`, `PUT` and `DELETE /api/sign-in-services/{name}` | Microsoft, Google and other services to sign in with |
 | `GET`, `POST /api/tokens`, `DELETE /api/tokens/{id}` | API tokens |
 | `GET /api/audit` | Who did what |
 | `POST /agents/{id}/api/ask`, `/agents/{id}/mcp` | Ask an agent, by REST or MCP |
+
+People, groups and sign-in services can only be managed by an administrator who signed in with a browser. Tokens are refused there, so that one that leaks
+cannot make accounts.
 
 ```bash
 curl -s http://localhost:8400/api/agents -H "Authorization: Bearer $TOKEN" -d '{

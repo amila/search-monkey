@@ -49,7 +49,7 @@ nav:
   - Run it:
       - With Docker: deploy/docker.md
       - On Kubernetes: deploy/kubernetes.md
-      - Sign-in: deploy/sign-in.md
+      - Accounts and sign-in: deploy/sign-in.md
       - Upgrades and backups: deploy/maintenance.md
       - If something is wrong: deploy/troubleshooting.md
   - Use it:

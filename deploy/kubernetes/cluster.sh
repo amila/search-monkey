@@ -7,12 +7,19 @@ work=$(mktemp -d)
 tester='' forward=''
 clean() {
   [ -z "$forward" ] || kill "$forward" 2> /dev/null || :
+  [ -z "${helper:-}" ] || kubectl delete pod "$helper" -n search-monkey --ignore-not-found --wait=false > /dev/null 2>&1 || :
+  [ -z "${stopped:-}" ] || kubectl -n search-monkey scale deployment/control --replicas=1 > /dev/null 2>&1 || :
+  [ -z "${restoring:-}" ] || echo "Not everything is back, for the reason above. Once it is solved, run the same command again." >&2
+  [ -z "${unfinished:-}" ] || echo "The backup is not complete. Delete $unfinished" >&2
   [ -z "$tester" ] || kubectl delete pod "$tester" -n search-monkey --ignore-not-found --wait=false > /dev/null 2>&1 || :
   rm -rf "$work"
 }
 trap clean EXIT
 trap 'exit 1' INT TERM HUP
 
+accounts_space=search-monkey-accounts
+keycloak_url=http://keycloak.$accounts_space.svc.cluster.local:8080/keycloak
+accounts_in() { kubectl -n "$accounts_space" "$@"; }
 monkey() { kubectl -n search-monkey "$@"; }
 exists() { kubectl get "$@" > /dev/null 2>&1; }
 setting() { monkey get configmap control -o "jsonpath={.data.$1}" 2> /dev/null || :; }
@@ -53,7 +60,7 @@ $(kubectl get storageclass -o name)"
   fi
   if exists pvc control -n search-monkey && ! exists secret control -n search-monkey; then
     fail "Search Monkey's data is in this cluster, but not its key. Put the key back first:
-  kubectl -n search-monkey create secret generic control --from-file=master_key=FILE --from-literal=oidc_client_secret="
+  kubectl -n search-monkey create secret generic control --from-file=master_key=FILE"
   fi
   # Someone else's things may have the same names.
   if exists namespace registry && ! exists networkpolicy registry -n registry && [ "$image" = "$ours" ]; then
@@ -103,31 +110,88 @@ fill_namespace() {
       need openssl "openssl is needed to make a key."
       openssl rand -base64 32 | tr '+/' '-_' > "$kept"
     fi
-    : > "$work/empty"
-    monkey create secret generic control --from-file=master_key="$kept" \
-      --from-file=oidc_client_secret="${secret_file:-$work/empty}" > /dev/null
+    monkey create secret generic control --from-file=master_key="$kept" > /dev/null
     say "Made the key that protects stored passwords. Keep a copy of this file somewhere safe:
   $kept"
-  elif [ -n "$secret_file" ]; then
-    monkey create secret generic control --from-file=oidc_client_secret="$secret_file" --dry-run=client -o json > "$work/patch"
+  fi
+  # Added, and never replaced: Keycloak and the control plane both have to know it.
+  if [ -z "$(monkey get secret control -o 'jsonpath={.data.keycloak_client_secret}' 2> /dev/null || :)" ]; then
+    new_password "$work/client"
+    monkey create secret generic control --from-file=keycloak_client_secret="$work/client" --dry-run=client -o json > "$work/patch"
     monkey patch secret control --type merge --patch-file "$work/patch" > /dev/null
   fi
 
   exists configmap control -n search-monkey ||
-    monkey create configmap control --from-literal=PUBLIC_URL=http://localhost:8400 --from-literal=OIDC_CLIENT_ID=search-monkey > /dev/null
+    monkey create configmap control --from-literal=PUBLIC_URL=http://localhost:8400 > /dev/null
   set --
   [ -z "$url" ] || set -- "$@" "--from-literal=PUBLIC_URL=$url"
-  [ -z "$issuer" ] || set -- "$@" "--from-literal=OIDC_ISSUER=$issuer"
-  [ -z "$client_id" ] || set -- "$@" "--from-literal=OIDC_CLIENT_ID=$client_id"
-  [ -z "$tools_client_id" ] || set -- "$@" "--from-literal=OIDC_TOOLS_CLIENT_ID=$tools_client_id"
+  if [ -n "$with_accounts" ]; then
+    set -- "$@" "--from-literal=KEYCLOAK_URL=$keycloak_url"
+  else
+    set -- "$@" --from-literal=KEYCLOAK_URL=
+  fi
   [ -z "$ollama_url" ] || set -- "$@" "--from-literal=OLLAMA_URL=$ollama_url"
   if [ $# -gt 0 ]; then
     monkey create configmap control "$@" --dry-run=client -o json > "$work/patch"
     monkey patch configmap control --type merge --patch-file "$work/patch" > /dev/null
   fi
-  if [ -n "$(setting OIDC_ISSUER)" ] && [ -z "$(monkey get secret control -o 'jsonpath={.data.oidc_client_secret}')" ]; then
-    fail "A sign-in service needs its client secret too: --oidc-secret-file FILE"
+  if monkey get configmap control -o 'jsonpath={.data}' 2> /dev/null | grep -q '"OIDC_'; then # from before accounts were built in
+    monkey patch configmap control --type merge -p '{"data":{"OIDC_ISSUER":null,"OIDC_CLIENT_ID":null,"OIDC_TOOLS_CLIENT_ID":null,"OIDC_USER_CLAIM":null,"OIDC_ROLES_CLAIM":null,"OIDC_GROUPS_CLAIM":null,"OIDC_TOKEN_AUDIENCE":null}}' > /dev/null
   fi
+}
+
+new_password() { # into a file, so that it is in no list of processes
+  need openssl "openssl is needed to make passwords."
+  openssl rand -hex 32 | tr -d '\n' > "$1"
+}
+
+choose_accounts() {
+  with_accounts=1 new_accounts=
+  if [ "$accounts" = no ]; then
+    with_accounts=
+  elif exists configmap control -n search-monkey; then
+    if monkey get configmap control -o 'jsonpath={.data}' | grep -q '"KEYCLOAK_URL"'; then
+      [ -n "$accounts$(setting KEYCLOAK_URL)" ] || with_accounts=
+    else
+      replace_service "$(setting OIDC_ISSUER)"
+    fi
+    [ -z "$with_accounts" ] || [ -n "$(setting KEYCLOAK_URL)" ] || new_accounts=1
+  fi
+  if exists pvc accounts -n "$accounts_space" && ! exists secret keycloak -n "$accounts_space"; then
+    fail "The accounts are in this cluster, but not their passwords: the secret \"keycloak\" in $accounts_space. Put it back first."
+  fi
+}
+
+start_keycloak() { # and its database
+  if [ -z "$with_accounts" ]; then
+    ! exists deployment keycloak -n "$accounts_space" || accounts_in scale deployment/keycloak deployment/database --replicas=0 > /dev/null
+    return 0
+  fi
+  exists namespace "$accounts_space" || kubectl create namespace "$accounts_space" > /dev/null
+  if ! exists secret keycloak -n "$accounts_space"; then
+    new_password "$work/db"
+    new_password "$work/admin"
+    accounts_in create secret generic keycloak --from-file=db="$work/db" --from-file=admin="$work/admin" > /dev/null
+  fi
+  theme=$deploy/keycloak/theme/login
+  accounts_in create configmap theme --from-file="$theme/theme.properties" --from-file="$theme/resources/css/monkey.css" \
+    --from-file="$theme/resources/img/monkey.png" --dry-run=client -o yaml | kubectl apply -f - > /dev/null
+  address=${url:-$(setting PUBLIC_URL)}
+  with_storage "$accounts_space" accounts "$here/keycloak.yaml" | sed "s|PUBLIC_URL/keycloak|${address:-http://localhost:8400}/keycloak|" |
+    kubectl apply -f - > /dev/null 2> "$work/problem" || fail "$(cat "$work/problem")"
+}
+
+set_up_accounts() {
+  [ -n "$with_accounts" ] || return 0
+  say "Preparing accounts. The first time takes a few minutes."
+  accounts_in rollout status deployment/keycloak --timeout=600s > /dev/null || {
+    accounts_in get pods >&2 || :
+    accounts_in logs deployment/keycloak --tail=15 >&2 || :
+    fail "Search Monkey runs, but Keycloak does not start. The reason should be above. ./monkey sign-in still lets you in."
+  }
+  accounts_in get secret keycloak -o 'jsonpath={.data.admin}' | openssl base64 -d -A |
+    monkey exec -i deployment/control -c control -- python -m search_monkey.control.set_up_accounts ||
+    fail "Search Monkey runs, but accounts do not work yet. The reason is above. ./monkey sign-in still lets you in."
 }
 
 make_image() {
@@ -313,14 +377,17 @@ up() {
     sure "Put Search Monkey there?" || fail "Nothing was changed."
   fi
   check_cluster
+  choose_accounts
   first=1
   ! exists deployment control -n search-monkey || first=
   [ -z "$with_ollama" ] || start_ollama
   fill_namespace
   remember "$kube_context" "$kube_files"
+  start_keycloak # early, since it takes the longest
   make_image
   start_control
   open_to_people
+  set_up_accounts
   if [ -n "$with_ollama" ]; then
     say "Starting Ollama, and fetching the model $model. This can take a while."
     kubectl -n search-monkey-ollama rollout status deployment/ollama --timeout=600s > /dev/null || fail "Ollama does not start."
@@ -336,8 +403,9 @@ up() {
   say ""
   case $(setting PUBLIC_URL) in
     http://localhost:*) say "Open it, and sign in, with: ./monkey sign-in" ;;
-    *) say "It is at $(setting PUBLIC_URL). To sign in without a sign-in service: ./monkey sign-in" ;;
+    *) say "It is at $(setting PUBLIC_URL). To sign in there as an administrator, once: ./monkey sign-in" ;;
   esac
+  if [ -n "$with_accounts" ] && [ -n "$first$new_accounts" ]; then say "Then add yourself and others under People."; fi
 }
 
 # --- from then on
@@ -371,19 +439,145 @@ status() {
   choose_cluster
   say "In the cluster $kube_context, at $server"
   monkey get pods -o wide
+  ! exists namespace "$accounts_space" || accounts_in get pods -o wide
   say ""
   say "Address: $(setting PUBLIC_URL)"
   in_control search_monkey.control.reachable
 }
 
-logs() { choose_cluster; monkey logs deployment/control -c "$part" --tail=200 -f; }
-
-down() {
+logs() {
   choose_cluster
-  # First, so that the control plane does not start the agents again.
+  if [ "$part" = keycloak ]; then accounts_in logs deployment/keycloak --tail=200 -f; else monkey logs deployment/control -c "$part" --tail=200 -f; fi
+}
+
+keycloak_console() {
+  choose_cluster
+  exists deployment keycloak -n "$accounts_space" || fail "Keycloak is not in the cluster $kube_context. ./monkey up --accounts adds it."
+  say "Open http://localhost:8480/keycloak/admin/ and sign in as admin. This prints the password:"
+  say "  kubectl --context $kube_context -n $accounts_space get secret keycloak -o jsonpath='{.data.admin}' | openssl base64 -d -A"
+  say "People and groups are easier to manage in Search Monkey. It is open for as long as this runs. Ctrl-C ends it."
+  accounts_in port-forward service/keycloak 8480:8080 > /dev/null
+}
+
+# --- backups
+
+helper=''
+stop_all() {
   monkey scale deployment/control --replicas=0 > /dev/null
   monkey wait --for=delete pod -l app=control --timeout=90s > /dev/null 2>&1 || :
   monkey delete pod -l search-monkey.agent > /dev/null
+}
+
+start_helper() { # sees the volumes, and has no network. "true" as the first word: only to read
+  helper=copy-$$
+  image=$(monkey get deployment control -o 'jsonpath={.spec.template.spec.containers[0].image}')
+  monkey apply -f - > /dev/null <<END
+apiVersion: v1
+kind: Pod
+metadata: {name: $helper}
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  terminationGracePeriodSeconds: 1
+  securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: copy
+      image: $image
+      command: [sleep, "86400"]
+      envFrom: [{configMapRef: {name: control}}]
+      env:
+        - {name: MASTER_KEY_FILE, value: /run/secrets/monkey/master_key}
+        - {name: KEYCLOAK_CLIENT_SECRET_FILE, value: /run/secrets/monkey/keycloak_client_secret}
+      securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      volumeMounts:
+        - {name: data, mountPath: /data, readOnly: $1}
+        - {name: control, mountPath: /control, readOnly: $1}
+        - {name: secrets, mountPath: /run/secrets/monkey, readOnly: true}
+        - {name: tmp, mountPath: /tmp}
+  volumes:
+    - {name: data, persistentVolumeClaim: {claimName: data}}
+    - {name: control, persistentVolumeClaim: {claimName: control}}
+    - {name: secrets, secret: {secretName: control}}
+    - {name: tmp, emptyDir: {}}
+END
+  monkey wait --for=condition=Ready "pod/$helper" --timeout=180s > /dev/null || fail "The pod that copies does not start."
+}
+inside() { monkey exec -i "$helper" -- "$@"; }
+in_db() { accounts_in exec -i deployment/database -- "$@"; }
+end_helper() { monkey delete pod "$helper" --wait=false > /dev/null; helper=''; }
+
+backup() {
+  choose_cluster
+  exists deployment control -n search-monkey || fail "Search Monkey is not in the cluster $kube_context."
+  mkdir -p "$folder"
+  target=$folder/monkeys-$(date +%Y-%m-%d-%H%M%S)
+  mkdir "$target"
+  say "Search Monkey stops for a moment, so that the copies fit together."
+  stopped=1 unfinished=$target
+  stop_all
+  start_helper true
+  inside tar -C / --exclude='data/agents/*/documents' --exclude='data/agents/*/incoming' -cf - data control > "$target/state.tar"
+  monkey scale deployment/control --replicas=1 > /dev/null
+  stopped=''
+  if [ -n "$(setting KEYCLOAK_URL)" ]; then
+    in_db pg_dump -U keycloak -Fc keycloak > "$target/accounts.dump"
+    in_db pg_restore -l < "$target/accounts.dump" > /dev/null
+  fi
+  inside sh -c 'cd / && find data/agents -mindepth 2 -maxdepth 2 -name documents -print0 2> /dev/null | tar --null -T - -cf -' > "$target/documents.tar"
+  for name in state documents; do tar -tf "$target/$name.tar" > /dev/null; done
+  end_helper
+  unfinished=''
+  monkey rollout status deployment/control --timeout=300s > /dev/null
+  say "$target"
+  du -sh "$target" | cut -f1
+  say "It holds documents, questions and accounts: keep it safe. The key that protects stored passwords is not in it."
+  name=$(printf %s "$kube_context" | tr -c 'A-Za-z0-9.-' '_')
+  say "Keep that too, but somewhere else. The install that made it has it in deploy/secrets/kubernetes-$name-master_key"
+}
+
+restore() {
+  choose_cluster
+  [ -f "$folder/state.tar" ] && [ -f "$folder/documents.tar" ] || fail "There is no backup in $folder"
+  for name in state documents; do tar -tf "$folder/$name.tar" > /dev/null || fail "$folder/$name.tar is damaged."; done
+  exists deployment control -n search-monkey || fail "Search Monkey is not in the cluster $kube_context. Begin with: ./monkey up kubernetes"
+  say "This puts back $folder in $kube_context, and deletes the monkeys, documents and accounts that are there now."
+  say "The master key in the cluster must be the one of that time, or stored keys and passwords cannot be read."
+  typed "replace everything"
+  restoring=1
+  stop_all
+  start_helper false
+  inside sh -c 'find /data /control -mindepth 1 -delete' < /dev/null
+  # Without the volumes themselves (the first part of each name), which belong to root here.
+  for name in data control; do inside tar -C "/$name" --strip-components=1 -xpf - "$name" < "$folder/state.tar"; done
+  inside tar -C /data --strip-components=1 -xpf - < "$folder/documents.tar"
+  inside python -m search_monkey.control.restored < /dev/null
+  end_helper
+  monkey scale deployment/control --replicas=1 > /dev/null
+  monkey rollout status deployment/control --timeout=300s > /dev/null
+  if [ -s "$folder/accounts.dump" ] && [ -n "$(setting KEYCLOAK_URL)" ]; then
+    say "Putting back the accounts."
+    . "$deploy/accounts.sh"
+    with_accounts=1
+    stop_keycloak() {
+      accounts_in scale deployment/keycloak --replicas=0 > /dev/null
+      accounts_in wait --for=delete pod -l app=keycloak --timeout=120s > /dev/null 2>&1 || :
+    }
+    start_keycloak() { accounts_in scale deployment/keycloak --replicas=1 > /dev/null; }
+    cp "$folder/accounts.dump" "$work/accounts"
+    restore_accounts "$work/accounts"
+    set_up_accounts
+  elif [ -s "$folder/accounts.dump" ]; then
+    say "The backup has accounts, which are not put back: this install is without them. ./monkey up --accounts adds them."
+  fi
+  restoring=''
+  say "Everything is back."
+}
+
+down() {
+  choose_cluster
+  stop_all # the control plane first, so that it does not start the agents again
+  ! exists deployment keycloak -n "$accounts_space" ||
+    accounts_in scale deployment/keycloak deployment/database --replicas=0 > /dev/null
   ! exists deployment ollama -n search-monkey-ollama ||
     kubectl -n search-monkey-ollama scale deployment/ollama --replicas=0 > /dev/null
   say "Stopped. Everything is kept, and ./monkey up starts it again."
@@ -395,13 +589,11 @@ uninstall() {
   spaces=search-monkey
   ! exists namespace search-monkey-ollama || spaces="$spaces search-monkey-ollama"
   ! exists networkpolicy registry -n registry || spaces="$spaces registry"
-  say "This deletes all monkeys in the cluster $kube_context, with their documents, questions, settings and API tokens."
+  ! exists namespace "$accounts_space" || spaces="$spaces $accounts_space"
+  say "This deletes all monkeys in the cluster $kube_context, with their documents, questions, settings, accounts and API tokens."
   say "These namespaces go, with everything in them: $spaces"
   say "It cannot be undone."
-  [ -t 0 ] || fail "Run this in a terminal, since it asks."
-  printf 'Type "delete everything" to go on: '
-  read -r answer || answer=
-  [ "$answer" = "delete everything" ] || fail "Nothing was deleted."
+  typed "delete everything"
   for space in $spaces; do kubectl delete namespace "$space"; done
   rm -f "$target_file"
   say "Deleted. The keys in deploy/secrets are still here, for backups that need them."

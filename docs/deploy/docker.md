@@ -9,6 +9,7 @@
 | `search-monkey-caddy-1` | Takes requests, and gets the certificate for a public address |
 | `monkey-control` | The control plane: web page, API, and the only way to agents and models |
 | `monkey-launcher` | Starts and stops agents. It alone can use Docker, and cannot be reached over the network |
+| `monkey-keycloak`, `monkey-keycloak-db` | [Accounts and sign-in](sign-in.md), and their database. Not with `--no-accounts` |
 | `monkey-agent-...` | One for each agent |
 | `monkey-ollama` | Only with `--with-ollama` |
 
@@ -39,6 +40,9 @@ deploy/setup.sh
 ```
 ```bash
 docker compose -f deploy/compose.yaml up -d --build
+```
+```bash
+docker exec -i monkey-control python -m search_monkey.control.set_up_accounts < deploy/secrets/keycloak_admin
 ```
 
 ## Limits

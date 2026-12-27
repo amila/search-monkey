@@ -11,7 +11,10 @@ help() {
 ./monkey up kubernetes      on your cluster, with kubectl
 ./monkey sign-in            a link that signs you in once, as an administrator
 ./monkey status             what runs, and whether the models can be reached
-./monkey logs [launcher]    the output of the control plane, or of its launcher
+./monkey logs [PART]        the output of the control plane, or of its launcher or keycloak
+./monkey backup FOLDER      copies everything into a new folder in it
+./monkey restore BACKUP     puts such a copy back, in place of what is there
+./monkey keycloak           opens Keycloak's own administration, for rare settings of accounts
 ./monkey down               stops everything. Nothing is deleted
 ./monkey uninstall          deletes everything, documents too, after asking
 
@@ -23,8 +26,7 @@ Options of "up", in both places:
   --with-ollama             also runs Ollama there, and fetches a model
   --model NAME              which one (qwen3.5:9b)
   --ollama-url URL          an Ollama that you have already. Counts at the very first start
-  --oidc-issuer URL         your sign-in service, with --oidc-secret-file FILE, --oidc-client-id ID
-                            and --oidc-tools-client-id ID
+  --no-accounts             without Keycloak: only links and API tokens. --accounts adds it again
   --no-build                starts the version that was built last
   --yes                     answers yes to questions, except those about deleting
 
@@ -55,6 +57,13 @@ sure() { # a question whose answer --yes knows
   case $answer in [yY]|[yY][eE][sS]) ;; *) return 1 ;; esac
 }
 
+typed() { # for what cannot be undone. --yes does not know this one
+  [ -t 0 ] || fail "Run this in a terminal, since it asks."
+  printf 'Type "%s" to go on: ' "$1"
+  read -r answer || answer=
+  [ "$answer" = "$1" ] || fail "Nothing was changed."
+}
+
 saved() { [ ! -f "$target_file" ] || sed -n "s/^$1=//p" "$target_file"; }
 
 # --- what was asked for
@@ -63,7 +72,7 @@ saved() { [ ! -f "$target_file" ] || sed -n "s/^$1=//p" "$target_file"; }
 command=$1; shift
 place='' kube_context='' yes='' build=1 part=control
 url='' with_ollama='' model=qwen3.5:9b ollama_url=''
-issuer='' client_id='' secret_file='' tools_client_id=''
+accounts='' folder=''
 image='' push='' pull_secret='' storage_class='' data_size=''
 ingress_class='' ingress_namespace=kube-system tls_secret='' cluster_issuer='' check_isolation=1
 only_kubernetes=''
@@ -72,22 +81,22 @@ while [ $# -gt 0 ]; do
     kubernetes|k8s) place=kubernetes; shift; continue ;;
     docker|--docker) place=docker; shift; continue ;;
     control|launcher) part=$1; shift; continue ;;
+    keycloak) part=$1; shift; continue ;;
+    --accounts) accounts=yes; shift; continue ;;
+    --no-accounts) accounts=no; shift; continue ;;
     --yes|-y) yes=1; shift; continue ;;
     --with-ollama) with_ollama=1; shift; continue ;;
     --no-build) build=; shift; continue ;;
     --skip-isolation-check) check_isolation=; only_kubernetes=$1; shift; continue ;;
     --help|-h) help; exit 0 ;;
   esac
+  case $command:$1 in backup:--*|restore:--*) ;; backup:*|restore:*) folder=$1; shift; continue ;; esac
   case $1 in --*) ;; *) fail "\"$1\" is not understood. See: ./monkey help" ;; esac
   [ $# -ge 2 ] && [ -n "$2" ] || fail "$1 is not an option, or needs a value. See: ./monkey help"
   case $1 in
     --url) url=${2%/} ;;
     --model) model=$2 ;;
     --ollama-url) ollama_url=${2%/} ;;
-    --oidc-issuer) issuer=$2 ;;
-    --oidc-client-id) client_id=$2 ;;
-    --oidc-secret-file) secret_file=$2 ;;
-    --oidc-tools-client-id) tools_client_id=$2 ;;
     --context) kube_context=$2 place=${place:-kubernetes} ;;
     --image) image=$2 only_kubernetes=$1 ;;
     --push) push=$2 only_kubernetes=$1 ;;
@@ -107,11 +116,11 @@ case $url in
   ''|https://*|http://localhost:*) ;;
   *) fail "--url must be like https://monkeys.example.com, or http://localhost:8400" ;;
 esac
-[ -z "$secret_file" ] || [ -s "$secret_file" ] || fail "There is nothing in $secret_file"
+case $command in backup|restore) [ -n "$folder" ] || fail "Say which folder: ./monkey $command FOLDER" ;; esac
 
 case $command in
   up) place=${place:-$(saved place)}; place=${place:-docker} ;;
-  sign-in|status|logs|down|uninstall)
+  sign-in|status|logs|down|uninstall|backup|restore|keycloak)
     place=${place:-$(saved place)}
     [ -n "$place" ] || [ ! -f "$deploy/.env" ] || place=docker
     [ -n "$place" ] || fail "Nothing was started from here yet. Begin with: ./monkey up" ;;
@@ -119,6 +128,15 @@ case $command in
   *) fail "There is no command \"$command\". See: ./monkey help" ;;
 esac
 [ "$place" = kubernetes ] || [ -z "$only_kubernetes" ] || fail "$only_kubernetes is for Kubernetes: ./monkey up kubernetes"
+
+# An install from before accounts were built in may use a sign-in service of its own.
+replace_service() { # its address
+  [ -n "$1" ] || return 0
+  say "People sign in here with $1. From this version on, accounts are part of Search Monkey."
+  say "Whoever gets the same user name as before keeps their access and API tokens. Everyone gets a new password from you, or"
+  say "signs in with a service such as Microsoft or Google that you connect on the People page."
+  sure "Use the accounts of Search Monkey instead?" || fail "Nothing was changed. The version before this one goes on with your service."
+}
 
 remember() { printf 'place=%s\ncontext=%s\nkubeconfig=%s\n' "$place" "${1:-}" "${2:-}" > "$target_file"; }
 
@@ -134,4 +152,7 @@ case $command in
   logs) logs ;;
   down) down ;;
   uninstall) uninstall ;;
+  backup) backup ;;
+  restore) restore ;;
+  keycloak) keycloak_console ;;
 esac
