@@ -23,4 +23,9 @@ dist/
 
 # The control plane's own settings and keys
 /deploy/secrets/
+/deploy/.target
 /deploy/backups/
+
+# The documentation site
+/site/
+/.venv-docs/

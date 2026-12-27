@@ -1,10 +1,13 @@
 #!/bin/sh
 # Builds search-monkey on the cluster itself, from the files that are here now. No Docker is needed.
+# ./monkey up kubernetes runs it.
 #   KUBECONFIG=~/.kube/basement.yaml deploy/kubernetes/build.sh
 # The builder needs special rights, so it has a namespace of its own, which is deleted afterwards.
 set -eu
 cd "$(dirname "$0")/../.."
 space=search-monkey-build
+# One that is still going away, from a moment ago.
+kubectl wait --for=delete namespace/$space --timeout=120s > /dev/null 2>&1 || :
 kubectl create namespace $space > /dev/null
 trap 'kubectl delete namespace $space --wait=false > /dev/null' EXIT
 trap 'exit 1' INT TERM HUP
@@ -14,6 +17,11 @@ kind: Pod
 metadata: {name: builder}
 spec:
   automountServiceAccountToken: false
+  # Where the image will run, so that it is for that kind of processor.
+  affinity:
+    podAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - {labelSelector: {matchLabels: {app: registry}}, namespaces: [registry], topologyKey: kubernetes.io/hostname}
   containers:
     - name: builder
       image: moby/buildkit:latest

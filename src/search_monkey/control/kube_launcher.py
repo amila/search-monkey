@@ -6,7 +6,9 @@ What an agent may reach is decided by the network policies in deploy/kubernetes.
 Shares and folders of the server cannot be attached yet; uploads and S3 buckets work.
 """
 
+import json
 import os
+import re
 import ssl
 import time
 from pathlib import Path
@@ -77,10 +79,55 @@ class Registry:
             response.raise_for_status()
 
 
+class Pulled:
+    """The same for an image from a registry elsewhere, which this may not write to. The current version
+    is the one that this pod itself runs. Earlier ones are only remembered, so the registry must keep them."""
+
+    def __init__(self, own_pod, kept: Path, now=time.time):
+        self._own_pod, self._path, self._now = own_pod, kept, now
+        self._current = ""
+
+    def _known(self) -> dict[str, str]:
+        """When each version was first used here, by digest."""
+        try:
+            return json.loads(self._path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+
+    def _write(self, known: dict[str, str]) -> None:
+        new = self._path.with_suffix(".new")
+        new.write_text(json.dumps(known), encoding="utf-8")
+        new.replace(self._path)
+
+    def images(self) -> dict:
+        known = self._known()
+        if not self._current:
+            statuses = self._own_pod().get("status", {}).get("containerStatuses") or ()
+            image = next((one.get("imageID", "") for one in statuses if one.get("name") == "launcher"), "")
+            found = re.search(r"@(sha256:[0-9a-f]{64})$", image)
+            if not found:
+                raise LaunchError("Kubernetes does not say yet which version this is" if not image else
+                                  "Search Monkey's image must come from a registry, so that monkeys can use the same")
+            self._current = found[1]
+        if self._current not in known:
+            known[self._current] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self._now()))
+            self._write(known)
+        return {"current": self._current, "built": known}
+
+    def keep(self, image: str) -> None:
+        if image not in self.images()["built"]:
+            raise LaunchError("That version of Search Monkey is not known here")
+
+    def forget(self, image: str) -> None:
+        known = self._known()
+        if known.pop(image, None):
+            self._write(known)
+
+
 class KubernetesDriver:
     """One pod and one service for each agent, in the namespace of the control plane."""
 
-    def __init__(self, http: httpx.Client, registry: Registry, namespace: str, image: str, claim: str,
+    def __init__(self, http: httpx.Client, registry: Registry | Pulled, namespace: str, image: str, claim: str,
                  control: str = "control", wait=time.sleep, clock=time.monotonic):
         self._http, self._registry = http, registry
         self._root = f"/api/v1/namespaces/{namespace}"
@@ -204,6 +251,10 @@ class KubernetesDriver:
                 "enableServiceLinks": False,
                 "terminationGracePeriodSeconds": STOP_SECONDS,
                 # Agents know one name, and can look up no other: that would be a way out for data.
+                # The documents are on a disk that one machine at a time can use.
+                "affinity": {"podAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": [
+                    {"labelSelector": {"matchLabels": {"app": self._control}}, "topologyKey": "kubernetes.io/hostname"},
+                ]}},
                 "dnsPolicy": "None", "dnsConfig": {"nameservers": ["127.0.0.1"]},
                 "hostAliases": [{"ip": control, "hostnames": ["control"]}],
                 "securityContext": {
@@ -264,6 +315,14 @@ class KubernetesDriver:
         return "".join(self._last.get(agent_id, "").splitlines(keepends=True)[-lines:])
 
 
+def split_image(whole: str) -> tuple[str, str]:
+    """The name and the tag. A registry's port is not a tag, and a digest is left out."""
+    whole = whole.partition("@")[0]
+    folder, slash, last = whole.rpartition("/")
+    name, _, tag = last.partition(":")
+    return folder + slash + name, tag
+
+
 class _Token(httpx.Auth):
     def auth_flow(self, request):
         request.headers["Authorization"] = f"Bearer {(ACCOUNT / 'token').read_text()}"  # it is renewed at times
@@ -276,10 +335,19 @@ def main() -> None:
     host, port = os.environ["KUBERNETES_SERVICE_HOST"], os.environ["KUBERNETES_SERVICE_PORT"]
     api = httpx.Client(base_url=f"https://{host}:{port}", auth=_Token(), timeout=30, trust_env=False,
                        verify=ssl.create_default_context(cafile=str(ACCOUNT / "ca.crt")))
-    image, _, tag = os.environ["AGENT_IMAGE"].rpartition(":")  # as the machine sees it
-    registry = Registry(httpx.Client(base_url=os.environ["REGISTRY_URL"], timeout=30, trust_env=False),
-                        image.partition("/")[2], tag)
-    driver = KubernetesDriver(api, registry, (ACCOUNT / "namespace").read_text().strip(), image, os.environ["DATA_CLAIM"])
+    image, tag = split_image(os.environ["AGENT_IMAGE"])  # as the machine sees it
+    namespace = (ACCOUNT / "namespace").read_text().strip()
+    if url := os.environ.get("REGISTRY_URL"):
+        registry = Registry(httpx.Client(base_url=url, timeout=30, trust_env=False), image.partition("/")[2], tag)
+    else:
+        def own_pod() -> dict:
+            response = api.get(f"/api/v1/namespaces/{namespace}/pods/{os.environ['HOSTNAME']}")
+            if response.is_error:
+                raise LaunchError(f"Kubernetes does not show this pod: status {response.status_code}")
+            return response.json()
+
+        registry = Pulled(own_pod, Path(os.environ["VERSIONS_FILE"]))
+    driver = KubernetesDriver(api, registry, namespace, image, os.environ["DATA_CLAIM"])
     uvicorn.run(create_app(driver), uds=os.environ.get("LAUNCHER_SOCKET", "/run/launcher/launcher.sock"),
                 log_level="warning", access_log=False)
 

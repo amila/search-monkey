@@ -1,0 +1,54 @@
+# Only with ./monkey up kubernetes --with-ollama. It uses the CPU: for a graphics card, add its resource
+# (such as nvidia.com/gpu: 1) to the limits, or run Ollama elsewhere and give its address.
+apiVersion: v1
+kind: Namespace
+metadata: {name: search-monkey-ollama}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: ollama, namespace: search-monkey-ollama}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 30Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: ollama, namespace: search-monkey-ollama}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: ollama}}
+  template:
+    metadata: {labels: {app: ollama}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: {seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: ollama
+          image: ollama/ollama:latest
+          ports: [{containerPort: 11434}]
+          readinessProbe: {httpGet: {path: /, port: 11434}}
+          resources: {requests: {memory: 1Gi, cpu: 500m}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: models, mountPath: /root/.ollama}]
+      volumes: [{name: models, persistentVolumeClaim: {claimName: ollama}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: ollama, namespace: search-monkey-ollama}
+spec:
+  selector: {app: ollama}
+  ports: [{port: 11434}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: ollama, namespace: search-monkey-ollama}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: search-monkey}}
+          podSelector: {matchLabels: {app: control}}
+      ports: [{port: 11434}]

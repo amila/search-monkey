@@ -6,7 +6,7 @@ import json
 import httpx
 import pytest
 
-from search_monkey.control.kube_launcher import KubernetesDriver, Registry
+from search_monkey.control.kube_launcher import KubernetesDriver, Pulled, Registry, split_image
 from search_monkey.control.launcher import LaunchError
 
 LAUNCH = "0123456789abcdef"
@@ -111,6 +111,8 @@ def test_an_agent_runs_locked_down(driver, cluster):
     writable = [m["mountPath"] for m in agent["volumeMounts"] if not m.get("readOnly")]
     assert writable == ["/agent/state", "/tmp"]
     assert all(m["subPath"].startswith("agents/hr/") for m in agent["volumeMounts"] if m["name"] == "data")
+    beside = spec["affinity"]["podAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+    assert beside[0]["labelSelector"] == {"matchLabels": {"app": "control"}}  # they share a disk
     assert "monkey-agent-hr" in cluster.services
     assert driver.list() == [{"id": "hr", "launch": LAUNCH, "running": True, "exit_code": 0,
                               "out_of_memory": False, "attached": True}]
@@ -172,3 +174,43 @@ def test_no_shares_or_folders_yet(driver, cluster):
         with pytest.raises(LaunchError, match="yet"):
             start(driver, **options)
     assert not cluster.pods
+
+
+def own_pod(image_id):
+    return lambda: {"status": {"containerStatuses": [{"name": "control", "imageID": "x"},
+                                                     {"name": "launcher", "imageID": image_id}]}}
+
+
+def test_versions_from_a_registry_elsewhere(cluster, tmp_path):
+    one, two = ("sha256:" + digit * 64 for digit in "12")
+    kept = tmp_path / "versions.json"
+
+    def driver(image):
+        return KubernetesDriver(client(cluster), Pulled(own_pod(f"ghcr.io/me/monkey@{image}"), kept, now=lambda: 0),
+                                "monkeys", "ghcr.io/me/monkey", "data")
+
+    start(driver(one))
+    assert cluster.pods["monkey-agent-hr"]["spec"]["containers"][0]["image"] == f"ghcr.io/me/monkey@{one}"
+    later = driver(two)  # after an upgrade of the control plane
+    assert later.images() == {"current": two, "built": dict.fromkeys((one, two), "1970-01-01T00:00:00Z")}
+    start(later, one)
+    later.forget_images([one])
+    later.forget_images([one])
+    assert set(driver(two).images()["built"]) == {two}
+    with pytest.raises(LaunchError, match="not known"):
+        start(later, one)
+
+
+def test_a_version_that_no_registry_has(tmp_path):
+    for image, why in (("", "not say yet"), ("sha256:" + "1" * 64, "from a registry")):
+        with pytest.raises(LaunchError, match=why):
+            Pulled(own_pod(image), tmp_path / "versions.json").images()
+
+
+def test_names_of_images():
+    for whole, found in {
+        "localhost:5000/search-monkey:local": ("localhost:5000/search-monkey", "local"),
+        "registry:5000/monkey": ("registry:5000/monkey", ""),
+        "ghcr.io/me/monkey:1@sha256:00": ("ghcr.io/me/monkey", "1"),
+    }.items():
+        assert split_image(whole) == found

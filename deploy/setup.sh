@@ -1,5 +1,6 @@
 #!/bin/sh
-# Prepares deploy/ for the first start. Safe to run again: it never replaces what is there.
+# Prepares deploy/ for the first start; ./monkey up runs it. Safe to run again: it never replaces a key,
+# and changes the address only if you give one.
 #   deploy/setup.sh                              for this machine, at http://localhost:8400
 #   deploy/setup.sh https://monkeys.example.com  for a server; Caddy gets the certificate
 set -eu
@@ -18,21 +19,27 @@ fi
 # itself stays closed to other users of this machine.
 chmod 644 secrets/master_key secrets/oidc_client_secret
 
-if [ -e .env ]; then
+case $url in
+  https://*) listen=0.0.0.0 http=80 https=443 ;;
+  http://localhost:*) listen=127.0.0.1 http=${url##*:} https=8443 ;;
+  *) echo "Give an https:// address, or http://localhost:PORT" >&2; exit 2 ;;
+esac
+if [ -e .env ] && [ $# -gt 0 ]; then
+  new=$(mktemp .env.XXXXXX)
+  grep -Ev '^(PUBLIC_URL|LISTEN_ON|HTTP_PORT|HTTPS_PORT)=' .env > "$new" || :
+  printf 'PUBLIC_URL=%s\nLISTEN_ON=%s\nHTTP_PORT=%s\nHTTPS_PORT=%s\n' "$url" "$listen" "$http" "$https" >> "$new"
+  mv "$new" .env
+  echo "Changed the address in deploy/.env to $url"
+elif [ -e .env ]; then
   echo "deploy/.env is there already, and stays as it is."
 else
-  case $url in
-    https://*) listen=0.0.0.0 http=80 https=443 ;;
-    http://localhost:*) listen=127.0.0.1 http=${url##*:} https=8443 ;;
-    *) echo "Give an https:// address, or http://localhost:PORT" >&2; exit 2 ;;
-  esac
   cat > .env <<END
 PUBLIC_URL=$url
 LISTEN_ON=$listen
 HTTP_PORT=$http
 HTTPS_PORT=$https
 
-# From your sign-in service; see README.md. The client secret goes in secrets/oidc_client_secret.
+# From your sign-in service; see docs/deploy/sign-in.md. The client secret goes in secrets/oidc_client_secret.
 OIDC_ISSUER=
 OIDC_CLIENT_ID=search-monkey
 # search-monkey-tools, once that client is there, so that Claude Code and other tools can sign people in.

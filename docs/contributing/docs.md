@@ -1,0 +1,60 @@
+# Keep the docs up to date
+
+A change is finished when the pages that describe it are right. The site is plain Markdown in `docs/`, and `mkdocs.yml` has its menu.
+
+## Which page to change
+
+| You changed | Look at |
+|---|---|
+| `monkey`, `deploy/*.sh` | `reference/monkey.md`, `get-started/install.md`, the help text in `monkey` |
+| `deploy/compose.yaml` | `deploy/docker.md`, `reference/environment.md` |
+| `deploy/kubernetes/` | `deploy/kubernetes.md` |
+| `control/settings.py` | `reference/environment.md` |
+| A route in `control/app.py` | `reference/control-api.md` |
+| Roles or sign-in, `control/auth.py` | `deploy/sign-in.md`, `use/access.md` |
+| `control/stores.py` | `use/documents.md` |
+| `control/gateway.py`, a launcher | `how/architecture.md`, `how/security.md` |
+| `server/agent_config.py` | `agents/settings.md`, `examples/agent.yaml` |
+| `server/access.py`, `server/oidc.py` | `agents/access.md`, `examples/access.yaml` |
+| `server/checks.py` | `agents/checks.md`, `examples/checks.yaml` |
+| A route in `server/app.py` | `reference/agent-api.md` |
+| `cli.py`, `config.py` | `reference/cli.md` |
+| `extract.py`, `figures.py` | `agents/formats.md` |
+| `agent.py`, `tools.py`, `store.py`, `ingest.py` | `how/methodology.md` |
+| A module that is new, renamed or gone | `contributing/code-map.md` |
+| An error message that people see | The tables of problems: `deploy/troubleshooting.md`, `agents/tasks.md` |
+
+`tests/test_docs.py` fails if a setting, a route, an option of `./monkey` or a module is missing from its page. It cannot tell whether the text is right.
+
+## How to write
+
+- Say a thing in one place, and link to it from others.
+- Lead with what to do. Then say why, if it matters.
+- Give commands that work as they are, one to a block.
+- Short sentences and plain words. Say "agent", except for what is on the page, where it is a monkey.
+- Do not describe what is planned. If something is missing, say so where people would look for it.
+- Numbers in `how/results.md` are records of runs. Add new ones, and do not change old ones.
+
+Links to pages are relative and end in `.md`. Links to files outside `docs/` are full GitHub addresses, because they are not on the site.
+
+## See the site
+
+```bash
+python3 -m venv .venv-docs && .venv-docs/bin/pip install -r docs/requirements.txt
+```
+```bash
+.venv-docs/bin/zensical serve
+```
+
+It is at http://127.0.0.1:8000, and changes as you save. Before you finish, this must pass; it fails on broken links:
+
+```bash
+.venv-docs/bin/python docs/build.py
+```
+
+`docs/build.py` runs [Zensical](https://zensical.org), which reads `mkdocs.yml`, and adds `llms.txt` and the `.md` copy of each page. To add a page, put it in the menu in `mkdocs.yml` too.
+
+## Publish it
+
+The workflow *Docs* builds the site for every pull request. It publishes only when someone starts it by hand, from the *Actions* tab on GitHub. The first
+time, choose **GitHub Actions** under **Settings → Pages → Source**.

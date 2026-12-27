@@ -5,7 +5,7 @@ Analysis of the full baseline with local `qwen3.5:9b-32k` (164 questions, 84 fil
 page**. This looks at those 27.
 
 The baseline is the first version, which used Docling and SQLite FTS5. The text reader and the index
-have been replaced since ([results](RESULTS.md)), but `search` still requires every word on the page
+have been replaced since ([results](results.md)), but `search` still requires every word on the page
 by default. The suggestions below are as they were written at the time.
 
 ## Summary

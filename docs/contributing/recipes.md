@@ -1,0 +1,57 @@
+# Recipes
+
+The steps for common changes. Finish each with the tests and [the docs](docs.md).
+
+## Add a setting to an agent
+
+For agents that run by themselves:
+
+1. `server/agent_config.py`: read and check it. An unknown key is an error, so it must be known there.
+2. Carry it in `AgentConfig` or `Settings`, and use it.
+3. `server/new_agent.py` and `examples/agent.yaml`, if most people should see it.
+
+For the control plane too:
+
+1. `control/agents.py`: add it to `DEFAULTS`, check it in `check`, and write it in `_agent_yaml`. If it applies without a restart, add it to `LIVE`.
+2. `control/db.py`: add it to `NEW_SETTINGS`, because older definitions do not have it.
+3. `control/static/control.js` and `index.html`: the form, and the settings view.
+4. `control/import_agent.py`: bring it along from an agent that moves in.
+
+## Add a route to the control plane
+
+1. `control/app.py`: add `api(path, method, role, handler)` with the lowest role that should have it.
+2. If it changes something, write to the audit log with `db.log`.
+3. `tests/test_control.py`: add it to `NEEDS`. The test fails until you do.
+
+## Change a database
+
+1. Raise `SCHEMA_VERSION` in `control/db.py`, and the same in `server/history.py` for that one.
+2. New tables go in `SCHEMA`. For new columns, also add the `ALTER TABLE` to `UPDATES` under the new version, or `()` if there are none.
+3. Test that a database of the version before still opens.
+
+An older version refuses a newer database, so going back needs a backup.
+
+## Add a model provider
+
+1. `config.py`: `PROVIDERS`, and `KEY_VARIABLES` for its key. The default model must be one that people can get.
+2. `llm.py`: a client that turns its replies into `Reply`, and `build_llm`.
+3. `control/gateway.py`: `KINDS`, with the only path that agents may call and the header for its key, and `tokens_of`, so that daily limits count.
+4. The choices in `control/static/`, and `server/new_agent.py`.
+5. `tests/test_providers.py`: against a fake server.
+
+## Read another kind of file
+
+Add a reader to `READERS` in `extract.py`. It takes a path and gives the text of each page. Decide what a page is, since answers cite pages. The
+upload check in `control/app.py` expects PDFs, and has to learn the new kind.
+
+## Add a platform for agents
+
+Write a class with the methods of `Driver` in `control/launcher.py`, and a `main` like that of `kube_launcher.py`. Agents need the same
+three mounts, no way out but port 8100, no root and a read-only system. Then add a script with the functions of `deploy/docker.sh`.
+
+## Add an option to ./monkey
+
+1. `monkey`: the help text, a default, and the line that reads it. For Kubernetes alone, also set `only_kubernetes`.
+2. `deploy/docker.sh`, `deploy/kubernetes/cluster.sh` or both.
+3. Running `up` again without the option must keep what was set.
+4. `tests/test_deploy.py`, then a real run in a throwaway Docker or cluster.

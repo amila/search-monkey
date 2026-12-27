@@ -19,7 +19,7 @@ MODELS = {
 CONFIG = """\
 # One search monkey. Restart it after changing this file.
 # Relative paths start from this folder. Every setting is explained in
-# https://github.com/amila/search-monkey/blob/main/docs/AGENTS.md
+# https://github.com/amila/search-monkey/blob/main/docs/agents/settings.md
 
 # Shown on the web page and to AI tools. Change it freely; the folder can keep its name.
 name: {name}

@@ -8,7 +8,7 @@ MEMORY_INDEX = ":memory:"
 
 # Per provider: default model, context budget in tokens, largest read_pages result.
 PROVIDERS = {
-    "ollama": ("qwen3.5:9b-32k", 32768, 18000),
+    "ollama": ("qwen3.5:9b", 32768, 18000),
     "gemini": ("gemini-3.8-flash", 200000, 40000),
     "openai": ("", 128000, 40000),  # no default: the model depends on the server
     "anthropic": ("claude-opus-5-6", 200000, 40000),
@@ -30,7 +30,7 @@ class Settings:
     min_page_chars: int = 50
     log_path: Path | None = Path("data/logs/questions.jsonl")  # None: no log
     provider: str = "ollama"
-    model: str = "qwen3.5:9b-32k"
+    model: str = "qwen3.5:9b"
     gemini_api_key: str = field(default="", repr=False)
     gemini_rpm: int = 14  # the free tier allows 15 requests a minute
     llm_url: str = ""  # empty means the provider's usual address

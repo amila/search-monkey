@@ -1,0 +1,46 @@
+# Control plane API
+
+Send `Authorization: Bearer <token>` with each request.
+
+| Request | What it does |
+|---|---|
+| `GET /api/agents`, `GET /api/agents/{id}` | The agents and their state |
+| `POST /api/agents` | Create one; it needs only a `name` |
+| `PUT /api/agents/{id}` | Change settings. Send the `version` you are changing. Applies at the next restart |
+| `PUT /api/agents/{id}/access` | Who may use which datasource: `access` for groups, `people` for single people. What you leave out stays. Applies at once |
+| `GET /api/known-names` | Groups and people that have signed in or have access |
+| `POST /api/agents/{id}/start`, `stop`, `restart`, `kill` | `stop` lets it finish cleanly, `kill` does not (*Force stop* on the page) |
+| `POST /api/agents/{id}/upgrade`, `POST /api/upgrade` | Use the newest search-monkey, for one agent or all |
+| `GET /api/agents/{id}/logs?lines=200`, `/versions`, `/usage` | Its output, its earlier settings, and its tokens by day |
+| `POST /api/agents/{id}/versions/{version}/restore` | Bring earlier settings back. Send the `version` of now |
+| `GET /api/agents/{id}/documents` | Its datasources and the uploaded documents |
+| `PUT /api/agents/{id}/documents/{datasource}/{name}` | Upload a PDF; the file is the body. `?replace=true` puts it in place of an earlier one |
+| `DELETE /api/agents/{id}/documents/{datasource}/{name}` | Delete an uploaded document |
+| `DELETE /api/agents/{id}` | Delete it with its documents and history, once stopped. Cannot be undone |
+| `GET /api/providers`, `PUT` and `DELETE /api/providers/{name}` | Where models are, which agents use them (`used_by`), and their keys, which are never shown |
+| `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
+| `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown |
+| `GET /api/webhooks`, `PUT` and `DELETE /api/webhooks/{name}`, `POST .../test` | Where alerts go; `PUT` needs a `url` |
+| `GET`, `POST /api/tokens`, `DELETE /api/tokens/{id}` | API tokens |
+| `GET /api/audit` | Who did what |
+| `POST /agents/{id}/api/ask`, `/agents/{id}/mcp` | Ask an agent, by REST or MCP |
+
+```bash
+curl -s http://localhost:8400/api/agents -H "Authorization: Bearer $TOKEN" -d '{
+  "name": "HR", "model": "qwen3.5:9b",
+  "datasources": ["handbook", "contracts"],
+  "access": {"/HR": ["handbook", "contracts"], "/Staff": ["handbook"]},
+  "people": {"ana": ["handbook"]}}'
+```
+
+A hosted model needs its provider first. The key is stored encrypted, and agents never get it:
+`PUT /api/providers/gemini` with `{"kind": "gemini", "key": "..."}`, then `"provider": "gemini"` in the agent.
+The kinds are `ollama`, `gemini`, `openai` and `anthropic`.
+
+Upload a document like this:
+
+```bash
+curl -T leave.pdf http://localhost:8400/api/agents/$AGENT/documents/handbook/ -H "Authorization: Bearer $TOKEN"
+```
+
+To use a document store for a datasource, name it in `folders`: `"folders": {"contracts": "legal"}`.

@@ -255,3 +255,41 @@ def test_tools_learn_where_to_sign_in(tmp_path, issuer):
     assert about["resource"] == f"{URL}/agents/hr-1/mcp" and about["authorization_servers"] == [issuer.url]
     assert client.get("/agents/hr-1/api/agent").headers["www-authenticate"] == "Bearer"
     assert client.get(path.replace("hr-1", "HR%22")).status_code == 404
+
+
+def test_a_link_signs_in_once(tmp_path):
+    plane = Plane(tmp_path)  # without a sign-in service
+    link = plane.auth.new_link()
+    assert link.startswith(f"{URL}/auth/link?code=")
+    client = plane.client()
+    found = client.get(link)
+    assert found.status_code == 303 and found.headers["location"] == "/"
+    assert "httponly" in found.headers["set-cookie"].lower()
+    plane.clock.now += CHECK_EVERY + 1  # when the sign-in service would be asked
+    assert client.get("/api/me").json() | {"tools_client_id": ""} == {
+        "user": "local", "role": "admin", "groups": [], "token": None, "tools_client_id": ""}
+    again = plane.client()
+    assert again.get(link).status_code == 403 and again.get("/api/me").status_code == 401
+    plane.clock.now += SESSION
+    assert client.get("/api/me").status_code == 401
+
+
+def test_links_end_and_cannot_be_guessed(tmp_path):
+    plane = Plane(tmp_path)
+    link = plane.auth.new_link()
+    assert link.partition("code=")[2] not in str(plane.db.rows("SELECT * FROM links"))
+    for wrong in ("/auth/link", "/auth/link?code=", "/auth/link?code=x"):
+        assert plane.client().get(wrong).status_code == 403
+    assert plane.client().get(link, headers={"Host": "elsewhere"}).status_code == 403
+    plane.clock.now += 601
+    assert plane.client().get(link).status_code == 403
+    plane.auth.new_link()
+    assert len(plane.db.rows("SELECT * FROM links")) == 1  # the old one is gone
+
+
+def test_someone_signed_in_with_a_link_can_sign_out(tmp_path):
+    plane = Plane(tmp_path)
+    client = plane.client()
+    client.get(plane.auth.new_link())
+    assert client.post("/auth/sign-out", headers={"Origin": URL}).json() == {"go": "/"}
+    assert client.get("/api/me").status_code == 401

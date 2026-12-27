@@ -1,7 +1,7 @@
 # Results (2026-12-23)
 
-This follows the baseline in [METHODOLOGY.md](METHODOLOGY.md) and the miss analysis in
-[SEARCH_ANALYSIS.md](SEARCH_ANALYSIS.md), in the order the changes were made:
+This follows the baseline in [METHODOLOGY.md](methodology.md) and the miss analysis in
+[SEARCH_ANALYSIS.md](search-analysis.md), in the order the changes were made:
 
 1. [Extra keywords](#extra-keywords) and [Gemini](#gemini-flash-lite), measured on the first version,
    which used Docling and SQLite FTS5.
