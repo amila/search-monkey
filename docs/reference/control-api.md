@@ -17,7 +17,8 @@ Send `Authorization: Bearer <token>` with each request.
 | `PUT /api/agents/{id}/documents/{datasource}/{name}` | Upload a PDF; the file is the body. `?replace=true` puts it in place of an earlier one |
 | `DELETE /api/agents/{id}/documents/{datasource}/{name}` | Delete an uploaded document |
 | `DELETE /api/agents/{id}` | Delete it with its documents and history, once stopped. Cannot be undone |
-| `GET /api/providers`, `PUT` and `DELETE /api/providers/{name}` | Where models are, which agents use them (`used_by`), and their keys, which are never shown |
+| `GET /api/providers`, `PUT` and `DELETE /api/providers/{name}` | Where models are, which agents use them (`used_by`), the usual model of each kind (`usual_models`), and whether a key is kept. Keys are never shown |
+| `POST /api/providers/{name}/test` | Asks it one short question. `model` says which model; without it, the usual one |
 | `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
 | `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown |
 | `GET /api/webhooks`, `PUT` and `DELETE /api/webhooks/{name}`, `POST .../test` | Where alerts go; `PUT` needs a `url` |
