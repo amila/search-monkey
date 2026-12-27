@@ -23,6 +23,7 @@ For phase 1 the test is: *does a person have to open Keycloak to give someone an
 | [4. Search by meaning](#phase-4-search-by-meaning) | A second kind of agent, with embeddings and a vector index | L | 2; 3 to judge it |
 | [5. The tuner](#phase-5-the-tuner) | An agent that improves the others, with proof | L | 3, 4 |
 | [6. Collectors](#phase-6-collectors) | Websites and downloads as sources, kept up to date | L | 2 |
+| [7. Easier screens](#phase-7-easier-screens) | Change something on a page of its own, not in a form elsewhere on the screen | M | – |
 
 Phase 1 came first: Search Monkey is made for several people, and each install needed a sign-in service that someone set up elsewhere.
 
@@ -30,6 +31,8 @@ Phase 3 comes before embeddings because both the embeddings and the tuner need s
 questions by hand, and that is the data scientist's job we want to remove.
 
 Phase 6 depends on none of 3 to 5, but better answers come first. This order was decided on 2026-12-27.
+
+Phase 7 depends on nothing and can go anywhere in the order. See [decisions needed](#decisions-needed).
 
 ## Phase 1: Accounts built in
 
@@ -176,6 +179,64 @@ Build it in steps, each useful by itself:
 **Done when** someone without programming experience turns a public website into an agent that cites it, and sees next week's changes in its answers without
 doing anything.
 
+## Phase 7: Easier screens
+
+**The problem.** On several screens, *Change* fills in a form somewhere else on the same screen and moves you there. It is easy to miss what happened. The same
+form adds and changes, so it is not always clear which you are doing. The Back button does not undo it, and a reload loses it.
+
+| Screen | What *Change* does today |
+|---|---|
+| **Access** | Fills the form above the list, and scrolls up |
+| **People** | The same for a person. A sign-in service fills a form below its list, and renaming a group uses the box for a new one |
+| **Model providers** | Fills the form above, still titled "Add or change a provider", with no Cancel. If you edit the name, you get a second provider |
+| **Document stores** | The same, with the form below the list |
+| **Alerts** | Has no *Change*. You type the webhook's name again, exactly, to replace it |
+| **Check questions**, on a monkey's own page | Opens a form above the list |
+
+Editing a monkey already works better: a page of its own, with an address, *Save* and *Cancel*. The rest should work the same way.
+
+**The pattern, the same everywhere**
+
+1. **A list is only a list.** Click a row to open it. *Add* is at the top right.
+2. **Each thing has its own page and address**, such as `#people/ana`. Back, reload and sending someone the link all work.
+3. **Adding and changing look different.** The title says which it is, and a name that cannot change is not a field.
+4. ***Save* and *Cancel* stay at the top right.** Leaving with unsaved changes asks first.
+5. **After saving, you are back in the list**, with what changed marked and said in words. After an error you stay, with everything you typed.
+6. **Only one-field changes use a small window**, such as renaming a group.
+7. **What takes something away is apart from the rest**, and says what it does.
+
+### Mockups
+
+These are drawings with invented people, to settle the direction. Details may change when it is built.
+
+**People, just after a save.** Four tabs replace one long page of lists and forms.
+
+![The People list with tabs, a message that ana is now an Operator, and her row marked](assets/roadmap/people.png)
+
+**One person.** Everything about Ana in one place, also what she may ask and why. Today that is on another screen.
+
+![A page for Ana Silva with her role and groups, what she may ask, signing in, and block or remove](assets/roadmap/person.png)
+
+**What a group may ask.** It shows what a save would change before you save.
+
+![A page for the group HR with ticks for each monkey's datasources and a summary of the change](assets/roadmap/access.png)
+
+**Adding a model provider.** Choose the kind first, then see only the fields it needs. Testing on save is new for providers; document stores have it already.
+
+![Three steps: choose where the model runs, give its key, and test](assets/roadmap/provider.png)
+
+**A small change.** One field, so a small window over the list.
+
+![A small window to rename the group HR](assets/roadmap/group.png)
+
+The drawings come from [one page](assets/roadmap/mockups.html) that uses the app's own styles. Open it in a browser with `?people`, `?person`, `?access`, `?provider` or `?group`.
+
+**Build it in steps:** Access and People first, then providers, stores and alerts, then check questions. It needs no new dependency and stays plain HTML, CSS and
+JavaScript.
+
+**Done when** no button fills in a form elsewhere on the screen, every page above survives Back and reload, all of it works on a phone and by keyboard, and someone
+new changes a person's access without being shown how.
+
 ## Not now
 
 - **Questions that need calculation over tables**, such as totals from a spreadsheet or database. Search cannot answer these reliably; they need a query tool, which
@@ -191,3 +252,4 @@ doing anything.
 | Is *Both* a kind of its own? | Yes. It costs little once the other two exist, and suits people who do not know which to choose | Phase 4 |
 | Does the tuner apply changes by itself? | No. It proposes and a person clicks | Phase 5 |
 | Who may create collectors? | Operators, for sites an administrator allowed. Logins and own code: administrators only | Phase 6 |
+| When to do the easier screens? | Before phase 3. Phases 3, 5 and 6 all add screens, which can then follow the new pattern from the start | Phase 3 |

@@ -1,0 +1,104 @@
+<!doctype html>
+<!-- Drawings for ROADMAP.md, not part of the app. They use its real styles. Open with ?people, ?person, ?access, ?provider or ?group. -->
+<html lang="en"><head><meta charset="utf-8"><title>Mockups</title>
+<link rel="stylesheet" href="../../src/search_monkey/server/static/style.css">
+<link rel="stylesheet" href="../../src/search_monkey/control/static/control.css">
+<style>
+  .saved { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 14px; border: 1px solid var(--good); border-left-width: 4px; background: var(--panel); color: var(--good); }
+  .saved a { margin-left: auto; }
+  td { padding: 11px 12px 11px 0; vertical-align: middle; }
+  td a.name { font-weight: 600; text-decoration: none; }
+  td:last-child { width: 24px; color: var(--soft); text-align: right; }
+  tr.just td { background: color-mix(in srgb, var(--good) 9%, transparent); }
+  .crumb { margin-bottom: 4px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; align-items: start; }
+  .two .panel { margin: 0; }
+  .unsaved { color: var(--warn); }
+  .line { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .head + .line, .line:first-child { border: 0; } .line > :last-child { margin-left: auto; }
+  .kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .kind { padding: 12px 14px; border: 1px solid var(--edge); border-radius: 4px; }
+  .kind.on { border: 2px solid var(--accent); padding: 11px 13px; background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  .danger { border-color: var(--bad); color: var(--bad); }
+  .step { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 13px; }
+  .veil { position: fixed; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / .45); }
+  .box { width: 440px; padding: 18px 20px; border-top: 3px solid var(--accent); background: var(--panel); }
+  .box label { margin: 14px 0 6px; } .box .actions { margin-top: 16px; }
+</style></head><body>
+<div id="plane"><header><a class="brand"><img class="mark" src="../../src/search_monkey/server/static/monkey.png" alt=""><span>Search Monkey</span></a>
+<a id="new-link" class="button primary">+ New monkey</a>
+<nav id="nav"><a data-v="x">Monkeys</a><a data-v="people person group">People</a><a data-v="access">Access</a><a data-v="provider">Model providers</a><a data-v="x">Document stores</a><a data-v="x">API tokens</a><a data-v="x">Alerts</a><a data-v="x">Audit log</a></nav>
+<div id="who"><p>sam</p><p class="note">Role: admin</p></div></header><div id="content">
+
+<main id="people">
+  <div class="head"><h1>People</h1><div class="actions"><input type="search" placeholder="Find" style="width:200px"><a class="button primary">+ Add someone</a></div></div>
+  <nav class="tabs"><a aria-current="page">Everyone (4)</a><a>Groups (3)</a><a>Sign-in services (1)</a><a>Without an account (2)</a></nav>
+  <p class="saved">Saved. ana is now an Operator.<a>Undo</a></p>
+  <section class="panel"><table><thead><tr><th>User name</th><th>Name</th><th>Role</th><th>Groups</th><th>Signs in with</th><th></th></tr></thead><tbody>
+  <tr class="just"><td><a class="name">ana</a></td><td>Ana Silva</td><td>Operator</td><td>HR</td><td>Password</td><td>›</td></tr>
+  <tr><td><a class="name">ben</a></td><td>Ben Okafor</td><td>Viewer</td><td>HR, Finance</td><td>Microsoft</td><td>›</td></tr>
+  <tr><td><a class="name">mei</a></td><td>Mei Tan</td><td><span class="warn">None yet</span></td><td>–</td><td>Microsoft</td><td>›</td></tr>
+  <tr><td><a class="name">sam</a></td><td>Sam Reyes</td><td>Administrator</td><td>–</td><td>Password</td><td>›</td></tr>
+  </tbody></table></section>
+</main>
+
+<main id="person">
+  <p class="crumb"><a href="#">People</a> <span class="note">› ana</span></p>
+  <div class="head"><h1>Ana Silva</h1><p class="state good">Can sign in</p><div class="actions"><span class="unsaved" style="align-self:center">Not saved yet</span><button class="primary">Save</button><button>Cancel</button></div></div>
+  <div class="two">
+    <section class="panel"><div class="head"><h2>Role and groups</h2></div>
+      <label>Role<select><option>Operator</option></select></label><p class="note" style="margin:8px 0 12px">Operators also create and manage monkeys.</p>
+      <fieldset><legend>Groups</legend><div class="ticks"><label class="tick"><input type="checkbox" checked> HR</label><label class="tick"><input type="checkbox"> Finance</label><label class="tick"><input type="checkbox"> Legal</label></div></fieldset></section>
+    <section class="panel"><div class="head"><h2>May ask</h2><div class="actions"><a class="button">Change access</a></div></div>
+      <div class="line"><span><a>HR handbook</a><br><span class="note">everything</span></span><span class="note">through the group HR</span></div>
+      <div class="line"><span><a>Contracts</a><br><span class="note">2026</span></span><span class="note">given to ana</span></div></section>
+    <section class="panel"><div class="head"><h2>Signing in</h2></div>
+      <div class="line"><span>Password</span><button>New password</button></div>
+      <div class="line"><span>Two-step verification<br><span class="note">Set up</span></span><button>Reset</button></div></section>
+    <section class="panel" style="border-top-color:var(--bad)"><div class="head"><h2>Take away</h2></div>
+      <div class="line"><span>Block<br><span class="note">Keeps the account. Cannot sign in.</span></span><button class="danger">Block</button></div>
+      <div class="line"><span>Remove<br><span class="note">Deletes the account for good.</span></span><button class="danger">Remove</button></div></section>
+  </div>
+</main>
+
+<main id="access">
+  <p class="crumb"><a href="#">Access</a> <span class="note">› Group › HR</span></p>
+  <div class="head"><h1>What HR may ask</h1><p class="note">Group, 2 people</p><div class="actions"><button class="primary">Save access</button><button>Cancel</button></div></div>
+  <section class="panel"><div class="head"><h2>Monkeys</h2><div class="actions"><input type="search" placeholder="Find a monkey" style="width:200px"></div></div>
+    <div class="line"><span style="width:220px"><strong>HR handbook</strong><br><span class="good">Everything</span></span><span class="ticks"><label class="tick"><input type="checkbox" checked> policies</label><label class="tick"><input type="checkbox" checked> benefits</label></span><span></span></div>
+    <div class="line"><span style="width:220px"><strong>Contracts</strong><br><span class="warn">1 of 2 datasources</span></span><span class="ticks"><label class="tick"><input type="checkbox" checked> 2026</label><label class="tick"><input type="checkbox"> archive</label></span><span></span></div>
+    <div class="line"><span style="width:220px"><strong>Finance reports</strong><br><span class="note">Nothing</span></span><span class="ticks"><label class="tick"><input type="checkbox"> quarterly</label></span><span></span></div></section>
+  <section class="panel"><div class="head"><h2>What this save changes</h2></div><p><strong>Contracts:</strong> <span class="good">adds 2026</span></p><p class="note">Applies at once to ana and ben.</p></section>
+  <section class="panel" style="border-top-color:var(--bad)"><div class="line"><span>Take all access from HR</span><button class="danger">Take access away</button></div></section>
+</main>
+
+<main id="provider">
+  <p class="crumb"><a href="#">Model providers</a> <span class="note">› Add</span></p>
+  <div class="head"><h1>Add a model provider</h1><div class="actions"><button class="primary">Save and test</button><button>Cancel</button></div></div>
+  <section class="panel"><div class="head"><h2><span class="step">1</span>Where the model runs</h2></div><div class="kinds">
+    <div class="kind"><strong>Ollama</strong><br><span class="note">On your own machine. No key.</span></div>
+    <div class="kind on"><strong>Google Gemini</strong><br><span class="note">Hosted. Needs a key.</span></div>
+    <div class="kind"><strong>OpenAI</strong><br><span class="note">Or anything that speaks its API.</span></div>
+    <div class="kind"><strong>Anthropic</strong><br><span class="note">Hosted. Needs a key.</span></div></div></section>
+  <section class="panel"><div class="head"><h2><span class="step">2</span>Google Gemini</h2></div>
+    <div class="pairs"><label>Key<input type="password" value="not-a-real-key-1"></label><label>Name here<input value="gemini"></label></div>
+    <p class="note">The key is stored encrypted and never shown again. Monkeys never get it.</p>
+    <p style="margin-top:10px"><a>Use another address</a></p></section>
+  <section class="panel"><div class="head"><h2><span class="step">3</span>Test</h2></div><p class="note">Save and test asks the provider one short question, and says here whether it answered. If not, you stay on this page and nothing you typed is lost.</p></section>
+</main>
+
+<main id="group">
+  <div class="head"><h1>People</h1><div class="actions"><a class="button primary">+ Add a group</a></div></div>
+  <nav class="tabs"><a>Everyone (4)</a><a aria-current="page">Groups (3)</a><a>Sign-in services (1)</a><a>Without an account (2)</a></nav>
+  <section class="panel"><table><thead><tr><th>Group</th><th>People</th><th></th></tr></thead><tbody>
+  <tr><td>Finance</td><td>1</td><td><div class="actions"><button>Rename</button><button>Delete</button></div></td></tr>
+  <tr><td>HR</td><td>2</td><td><div class="actions"><button>Rename</button><button>Delete</button></div></td></tr>
+  <tr><td>Legal</td><td>0</td><td><div class="actions"><button>Rename</button><button>Delete</button></div></td></tr></tbody></table></section>
+  <div class="veil"><div class="box"><h2>Rename HR</h2><label>New name<input value="People team"></label><p class="note">Its 2 people keep their access.</p><div class="actions"><button class="primary">Rename</button><button>Cancel</button></div></div></div>
+</main>
+</div></div>
+<script>
+  const shown = location.search.slice(1) || "people";
+  for (const main of document.querySelectorAll("main")) main.hidden = main.id !== shown;
+  for (const a of document.querySelectorAll("#nav a")) if (a.dataset.v.split(" ").includes(shown)) a.setAttribute("aria-current", "page");
+</script></body></html>
