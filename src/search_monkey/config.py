@@ -16,6 +16,8 @@ PROVIDERS = {
 }
 # How an agent finds pages: by the words on them, or by what they mean.
 SEARCHES = ("words", "meaning")
+# For search by meaning: what each vector stands for. meaning.py cuts them.
+CHUNKS = ("passages", "sentences", "pages")
 # The usual embedding model of each provider that has any. Anthropic offers none.
 EMBEDDING_MODELS = {
     "ollama": "embeddinggemma",
@@ -63,6 +65,7 @@ class Settings:
     embedding_model: str = EMBEDDING_MODELS["ollama"]
     embedding_url: str = ""
     embedding_key: str = field(default="", repr=False)
+    chunks: str = "passages"  # one of CHUNKS
     # Set for an agent that a control plane runs. All model calls go there, with this secret in
     # place of a provider's key, which the agent never gets.
     gateway: str = ""
@@ -96,6 +99,9 @@ def load_settings() -> Settings:
     search = get("SEARCH_MONKEY_SEARCH", "words").lower()
     if search not in SEARCHES:
         raise ValueError(f"SEARCH_MONKEY_SEARCH must be one of: {', '.join(SEARCHES)}")
+    chunks = get("SEARCH_MONKEY_CHUNKS", "passages").lower()
+    if chunks not in CHUNKS:
+        raise ValueError(f"SEARCH_MONKEY_CHUNKS must be one of: {', '.join(CHUNKS)}")
     embedding_provider = get("SEARCH_MONKEY_EMBEDDING_PROVIDER", "ollama").lower()
     same = embedding_provider == provider
     index = get("SEARCH_MONKEY_INDEX", str(home / "data" / ("lancedb" if search == "meaning" else "index")))
@@ -122,4 +128,5 @@ def load_settings() -> Settings:
         embedding_model=get("SEARCH_MONKEY_EMBEDDING_MODEL", EMBEDDING_MODELS.get(embedding_provider, "")),
         embedding_url=get("SEARCH_MONKEY_EMBEDDING_URL", get("SEARCH_MONKEY_LLM_URL", "") if same else ""),
         embedding_key=get(KEY_VARIABLES.get(embedding_provider, ""), ""),
+        chunks=chunks,
     )

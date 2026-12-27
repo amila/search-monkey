@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ..config import EMBEDDING_MODELS, KEY_VARIABLES, LANCEDB, PROVIDERS, SEARCHES, Settings, read_env_file
+from ..config import CHUNKS, EMBEDDING_MODELS, KEY_VARIABLES, LANCEDB, PROVIDERS, SEARCHES, Settings, read_env_file
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 PROTOCOLS = ("mcp", "rest")
@@ -25,7 +25,7 @@ KEYS = {
     "roles": ("datasources", "manage"),
     "llm": ("provider", "model", "api_key", "api_key_env", "base_url", "context_tokens",
             "requests_per_minute", "think"),
-    "search": ("by", "provider", "model", "api_key", "api_key_env", "base_url"),
+    "search": ("by", "provider", "model", "api_key", "api_key_env", "base_url", "chunks"),
     "server": ("host", "port", "protocols", "auth_token", "auth_token_env", "tls", "page_edits",
                "public_url"),
     "server.tls": ("cert", "key"),
@@ -222,6 +222,9 @@ def _search(raw, llm: dict, llm_provider: str, llm_key: str, env: dict[str, str]
         if len(section) > ("by" in section):
             raise ConfigError("search: provider, model and the rest are only for by: meaning")
         return {}
+    chunks = _text(section, "chunks", "passages").lower()
+    if chunks not in CHUNKS:
+        raise ConfigError(f"search.chunks must be one of: {', '.join(CHUNKS)}")
     provider = _text(section, "provider", "ollama").lower()
     if provider not in EMBEDDING_MODELS:
         raise ConfigError(
@@ -231,7 +234,7 @@ def _search(raw, llm: dict, llm_provider: str, llm_key: str, env: dict[str, str]
         url, key = _text(llm, "base_url"), key or llm_key
     return {
         "search": by, "embedding_provider": provider, "embedding_url": url, "embedding_key": key,
-        "embedding_model": _text(section, "model") or EMBEDDING_MODELS[provider],
+        "embedding_model": _text(section, "model") or EMBEDDING_MODELS[provider], "chunks": chunks,
     }
 
 

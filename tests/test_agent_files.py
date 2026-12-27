@@ -146,6 +146,15 @@ def test_search_by_meaning(tmp_path, monkeypatch):
     assert found("search: {by: meaning, provider: openai, base_url: 'http://b/v1'}\n" + llm)[3:] == ("http://b/v1", "")
 
 
+def test_chunks(tmp_path):
+    def found(extra):
+        return load_agent(agent_file(tmp_path, f"search: {{by: meaning{extra}}}\n")).settings.chunks
+
+    assert (found(""), found(", chunks: pages")) == ("passages", "pages")
+    with pytest.raises(ConfigError, match="passages, sentences, pages"):
+        found(", chunks: chapters")
+
+
 def test_settings_of_earlier_versions_are_accepted(tmp_path):
     load_agent(agent_file(tmp_path, "ingest: {ocr: false, pause_questions: true}\n"))
 

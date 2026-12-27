@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import agent, evaluate, meaning, store, tools, tracking
-from .config import EMBEDDING_MODELS, KEY_VARIABLES, PROVIDERS, SEARCHES, Settings, load_settings
+from .config import CHUNKS, EMBEDDING_MODELS, KEY_VARIABLES, PROVIDERS, SEARCHES, Settings, load_settings
 from .extract import extract
 from .ingest import format_report, ingest, read_pictures, summarise
 from .llm import LLMError, build_embedder, build_llm, build_vision_llm
@@ -68,6 +68,11 @@ def main(argv: list[str] | None = None) -> int:
         help="how it finds pages: by the words on them, good for names, codes and exact terms, or by "
         "meaning, good for questions in everyday language, which needs an embedding model too "
         "(default: it asks, or words in a script)"
+    )
+    new_parser.add_argument(
+        "--chunks", choices=CHUNKS, default="passages",
+        help="for search by meaning, how pages are cut up: in passages of about 1,200 characters, in whole "
+        "sentences up to that size, or not at all (default: passages)"
     )
     ingest_parser = commands.add_parser("ingest", help="read and index new or changed PDFs")
     ingest_parser.add_argument("--force", action="store_true", help="read every file again")
@@ -193,7 +198,7 @@ def _ask_search() -> str:
 def _new(args: argparse.Namespace) -> int:
     try:
         search = args.search or _ask_search()
-        path = create_agent(args.name, args.folder, args.provider, args.documents, search)
+        path = create_agent(args.name, args.folder, args.provider, args.documents, search, args.chunks)
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

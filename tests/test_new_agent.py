@@ -36,10 +36,10 @@ def test_creates_a_working_agent(tmp_path, capsys, provider):
 
 
 def test_by_words_or_by_meaning(tmp_path, monkeypatch, capsys):
-    assert main(["new", "a", "--folder", str(tmp_path / "a"), "--search", "meaning"]) == 0
+    assert main(["new", "a", "--folder", str(tmp_path / "a"), "--search", "meaning", "--chunks", "pages"]) == 0
     assert "ollama pull embeddinggemma" in capsys.readouterr().out
     settings = load_agent(tmp_path / "a").settings
-    assert (settings.search, settings.embedding_provider) == ("meaning", "ollama")
+    assert (settings.search, settings.embedding_provider, settings.chunks) == ("meaning", "ollama", "pages")
     assert main(["new", "b", "--folder", str(tmp_path / "b")]) == 0  # a script is not asked
     assert load_agent(tmp_path / "b").settings.search == "words"
 

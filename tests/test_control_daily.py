@@ -344,7 +344,7 @@ def test_an_agent_moves_in(plane, folder):
 
 def test_search_by_meaning_moves_in_too(plane, folder):
     file = folder / "agent.yaml"
-    file.write_text(file.read_text() + "search: {by: meaning, provider: gemini, model: finder}\n")
+    file.write_text(file.read_text() + "search: {by: meaning, provider: gemini, model: finder, chunks: sentences}\n")
     admin = plane.client("admin")
     admin.put("/api/providers/hosted", json={"kind": "openai", "key": "k"})
     here = Here(plane.client("operator"))
@@ -356,7 +356,8 @@ def test_search_by_meaning_moves_in_too(plane, folder):
         import_agent.bring(load_agent(folder), here, say=lambda text: None)
     made, _ = import_agent.bring(load_agent(folder), here, say=lambda text: None, embedding_provider="two")
     found = plane.db.definition(made, 1)
-    assert (found["search"], found["embedding_provider"], found["embedding_model"]) == ("meaning", "two", "finder")
+    assert (found["search"], found["embedding_provider"], found["embedding_model"], found["chunks"]) == (
+        "meaning", "two", "finder", "sentences")
 
 
 def test_moving_in_needs_a_provider(plane, folder):
@@ -417,7 +418,7 @@ def test_a_database_from_the_first_version(tmp_path):
         assert db.agent("a-1")["image"] == ""
         assert db.definition("a-1", 1) == {
                 "name": "A", "folders": {}, "daily_tokens": None, "people": {},
-                "search": "words", "embedding_provider": "ollama", "embedding_model": ""}
+                "search": "words", "embedding_provider": "ollama", "embedding_model": "", "chunks": "passages"}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
     assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 5

@@ -48,8 +48,12 @@ only scans. How this index compares with the one used before it is in
 An agent with `search.by: meaning` has another `search` tool. The rest is the same: the catalogue, reading whole pages, and the
 citation check. It has no Tantivy index: an agent uses either Tantivy or LanceDB, never both.
 
-- **Pieces.** Each page is cut into pieces of about 1,200 characters that overlap by 200, not counting the spaces that line up
-  columns. A model turns each into a vector. A piece never crosses a page, so a match leads to the page that is read and cited.
+- **Pieces.** Each page is cut into pieces, and a model turns each into a vector. A piece never crosses a page, so a match leads to the page that is read and
+  cited. `search.chunks` says how to cut. The spaces that line up columns do not count.
+    - `passages`: about 1,200 characters, of which 200 are also in the next piece.
+    - `sentences`: whole sentences up to that size. The next piece begins with the last one again, unless it is long. A table row counts as a sentence, and
+      a sentence longer than a piece is cut like a passage.
+    - `pages`: the whole page. If it has more than about 1,800 tokens it is cut with an overlap, because small embedding models leave out what is over 2,048.
 - **Ranking.** The query becomes a vector too, and is compared with every piece (cosine similarity). A page ranks by its best piece. Some pages always come
   back, so the model is told that a result need not fit.
 - **LanceDB, inside the agent.** [LanceDB](https://github.com/lancedb/lancedb) is a library that keeps its tables in the folder `lancedb`, so there is no server to run or to protect.
@@ -59,8 +63,8 @@ citation check. It has no Tantivy index: an agent uses either Tantivy or LanceDB
 - **Within the memory of an agent.** Searches take turns, and LanceDB's threads and caches are kept small. Without that, four searches at a time took up to 1.6 GB, more than
   the 1 GB that an agent has. With it, the process stayed at about 0.6 GB.
 - **Deleted text** is out of reach at once, and gone from the disk about a day later. Until then, a question or a check that began before still sees what it began with.
-- **Kept by content.** Vectors belong to a file's hash, the model and the way of cutting. A renamed file costs no calls, and a page that gains text
-  from a picture is embedded again. Vectors of an earlier model are deleted once the new ones are complete.
+- **Kept by content.** Vectors belong to a file's hash, the model and the way of cutting, so after a change of either, those of before stay until the new ones are complete. A renamed file costs no calls, and a page that gains text
+  from a picture is embedded again.
 - **Access.** Only the vectors of documents that the person may see are compared.
 - **Failures are not "Not found".** If the embedding model does not answer, or nothing is ready yet, the question ends with an error. If only some documents
   are not ready, the model is told which. What failed is tried again at the next check of the folders.

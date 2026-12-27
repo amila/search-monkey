@@ -454,17 +454,18 @@ def test_search_by_meaning_has_a_provider_of_its_own(tmp_path):
         admin.put(f"/api/providers/{name}", json={"kind": name, "key": f"{name}-secret"})
     operator = plane.client("operator")
     for wrong in ({"search": "guess"}, {"search": "meaning", "embedding_provider": "anthropic"},
-                  {"search": "meaning", "embedding_provider": "none"}):
+                  {"search": "meaning", "embedding_provider": "none"}, {"search": "meaning", "chunks": "chapters"}):
         assert operator.post("/api/agents", json={"name": "A", "model": "m"} | wrong).status_code == 400, wrong
     words = plane.create(provider="anthropic")
-    agent_id = plane.create(provider="anthropic", search="meaning", embedding_provider="gemini")
+    agent_id = plane.create(provider="anthropic", search="meaning", embedding_provider="gemini", chunks="pages")
     assert plane.create(search="meaning")  # with Ollama, as usual
     by_words, secret = plane.run(words), plane.run(agent_id)
 
     # What the two are told. Agents of earlier versions do not know the setting, so words is not mentioned.
     files = {one: yaml.safe_load((tmp_path / "agents" / one / "config/agent.yaml").read_text()) for one in (words, agent_id)}
     assert "search" not in files[words]
-    assert files[agent_id]["search"] == {"by": "meaning", "provider": "gemini", "model": "gemini-embedding-2"}
+    assert files[agent_id]["search"] == {"by": "meaning", "provider": "gemini", "model": "gemini-embedding-2",
+                                         "chunks": "pages"}
 
     gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
     path = "/llm/embedding/v1beta/models/gemini-embedding-2:batchEmbedContents"

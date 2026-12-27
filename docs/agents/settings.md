@@ -126,6 +126,7 @@ search:
   by: meaning
   provider: ollama
   model: embeddinggemma
+  chunks: passages
 ```
 
 | Setting | Default | What it connects to |
@@ -135,6 +136,7 @@ search:
 | `model` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) | The embedding model. After a change, all documents are embedded again. |
 | `api_key_env`, `api_key` | as for `llm` | The key. If the provider is that of `llm`, its key is used. |
 | `base_url` | that of `llm` if the provider is the same, or else the provider's own | Another server. The key of `llm` is not sent to an address given here. |
+| `chunks` | `passages` | How pages are cut up before they are embedded: `passages`, `sentences` or `pages`. [Which to choose](../use/search.md#how-pages-are-cut-up). After a change, all documents are embedded again. |
 
 `requests_per_minute` does not count these calls.
 

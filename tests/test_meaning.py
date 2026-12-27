@@ -78,6 +78,50 @@ def test_pieces_cover_the_page_and_overlap():
     assert len(meaning.pieces((" " * 300).join(["Total", "1", "2"]))) == 1
 
 
+def cut(text, chunks):
+    return [text[start:stop] for start, stop in meaning.pieces(text, chunks)]
+
+
+def test_sentences_are_kept_whole():
+    text = "\n".join(f"Rule {n} says that staff of grade {n} may\ntravel by train (see 4.{n})." for n in range(60))
+    found = cut(text, "sentences")
+    assert len(found) > 2 and max(map(len, found)) <= meaning.PIECE_CHARS + 2 * meaning.OVERLAP_CHARS
+    assert all(piece.startswith("Rule") and piece.endswith(").") for piece in found)
+    for before, after in zip(found, found[1:]):  # they share a sentence, and none is left out
+        assert before.rsplit("Rule", 1)[1] == after.split("Rule")[1].rstrip("\n")
+    # A table has rows in place of sentences.
+    rows = [f"Revenue of year {n}    1,{n:03}    2,{n:03}" for n in range(100)]
+    assert all(line in rows for piece in cut("\n".join(rows), "sentences") for line in piece.split("\n"))
+    # What has no end is cut like a passage, and nothing is lost.
+    endless = " ".join(f"word{n}" for n in range(1000))
+    spans = meaning.pieces(f"Short. {endless}. Short again.", "sentences")
+    assert all(after[0] <= before[1] + 1 for before, after in zip(spans, spans[1:]))
+    assert (spans[0][0], spans[-1][1]) == (0, len(endless) + 21)
+    assert cut(" \n ", "sentences") == [] and cut("No end", "sentences") == ["No end"]
+
+
+def test_a_page_is_one_piece_unless_the_model_would_leave_some_out():
+    page = "The allowance is paid monthly. " * 130
+    assert cut(page, "pages") == [page.strip()]
+    figures = "1,234,567 " * 600
+    spans = meaning.pieces(figures, "pages")
+    assert len(spans) > 1 and spans[-1][1] == len(figures.rstrip())
+    assert all(after[0] < before[1] for before, after in zip(spans, spans[1:]))
+    assert cut(" \n ", "pages") == []
+
+
+@pytest.mark.parametrize("chunks", ["sentences", "pages"])
+def test_another_way_of_cutting_makes_its_own_vectors(conn, ours, embedder, chunks):
+    add(conn, "a.pdf", "a", "Vacation is long. " * 100, "Teeth.", "")
+    meaning.prepare(conn, ours, embedder)
+    other = replace(ours, chunks=chunks)
+    with pytest.raises(meaning.NotReady):
+        found(conn, other, "holiday")
+    assert meaning.prepare(conn, other, embedder) == {}
+    assert found(conn, other, "holiday", limit=1) == ([(1, 1)], [])
+    assert found(conn, other, "dental", limit=1) == ([(1, 2)], [])
+
+
 def test_finds_other_words_for_the_same(conn, ours, embedder):
     add(conn, "a.pdf", "a", "Vacation is 23 days.", "", "Company vehicle rules.")
     add(conn, "b.pdf", "b", "Teeth.")
@@ -314,6 +358,8 @@ def test_settings_from_the_environment(monkeypatch, tmp_path):
     found = load_settings()
     assert found.index_path == f"{LANCEDB}{tmp_path / 'data' / 'lancedb'}"
     assert (found.search, found.embedding_model, found.embedding_key) == ("meaning", "gemini-embedding-2", "k")
+    monkeypatch.setenv("SEARCH_MONKEY_CHUNKS", "pages")
+    assert load_settings().chunks == "pages"
     monkeypatch.setenv("SEARCH_MONKEY_SEARCH", "guess")
     with pytest.raises(ValueError, match="words, meaning"):
         load_settings()

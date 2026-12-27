@@ -37,6 +37,22 @@ docker exec monkey-ollama ollama pull embeddinggemma
 
 The calls count towards the [daily limit](limits.md).
 
+## How pages are cut up
+
+Each page is cut into pieces, and the question is compared with every piece. The agent then reads the whole page that the best ones are on, so this decides
+what is found, not how much is read. Choose under **How should it cut up the pages?**:
+
+| | What a piece is | Good for | Weak at |
+|---|---|---|---|
+| **Passages** | About 1,200 characters, a little of it shared with the next | Most documents. Start here | May begin or end in the middle of a sentence |
+| **Whole sentences** | As many whole sentences as fit in a passage | Policies, manuals, contracts and other running text | Documents that are mostly lists |
+| **Whole pages** | The page | Slides, forms and short pages. It needs the fewest calls to the embedding model | A small detail on a full page |
+
+**What others measured.** [NVIDIA](https://developer.nvidia.com/blog/finding-the-best-chunking-strategy-for-accurate-ai-responses/) compared sizes on five sets
+of documents: whole pages were best on average, but not on every set, and an overlap of 15% did best. On financial PDFs,
+[another study](https://arxiv.org/pdf/2604.12047) found whole sentences close behind the best and much more costly way. Cutting where the meaning changes needs many more
+calls, and was [not consistently better](https://arxiv.org/abs/2410.13070v1), so it is not offered. None of this was measured with Search Monkey yet.
+
 ## Where it runs
 
 An agent that searches by meaning keeps its pages and vectors in LanceDB, in its own folder, and has no keyword index. There is nothing to install or start for it, on Docker or Kubernetes. Two kinds of machine cannot use it:
@@ -47,7 +63,7 @@ An agent that searches by meaning keeps its pages and vectors in LanceDB, in its
 ## Changing it later
 
 It is a setting like the others, under **Settings → Edit**, or [`search`](../agents/settings.md#search-how-it-finds-pages) in `agent.yaml`. After a change to
-search by meaning, or to another embedding model, the agent goes through all documents again. Until the first are done it answers no questions. After that, it says which
+search by meaning, to another embedding model or to another way of cutting up pages, the agent goes through all documents again. Until the first are done it answers no questions. After that, it says which
 documents it could not search yet.
 
 An agent made with an earlier version of Search Monkey has to be [upgraded](../deploy/maintenance.md) before it can search by meaning. Otherwise it stops with

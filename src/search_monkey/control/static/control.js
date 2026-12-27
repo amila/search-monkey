@@ -1193,6 +1193,7 @@ async function refreshSettings(agent, arrived) {
   facts($("settings"), [
     ["Name in addresses", agent.id],
     ["Searches", d.search === "meaning" ? `By meaning, with ${d.embedding_model || "the usual model"} of ${d.embedding_provider}` : "By words"],
+    ...(d.search === "meaning" ? [["Cuts pages into", CHUNKS[d.chunks][0]]] : []),
     ["Provider", d.provider], ["Model", d.model || "The provider's usual one"], ["Thinking", yes(d.think)],
     ["Reads scans with", d.vision_model || "No model"],
     ["Datasources", d.datasources.map((name) => (d.folders[name] ? `${name} (from ${d.folders[name]})` : name)).join(", ")],
@@ -1263,11 +1264,16 @@ const NEW = {
   name: "", description: "", meta_prompt: "", datasources: ["documents"], folders: {}, provider: "ollama", model: "",
   context_tokens: null, requests_per_minute: null, think: false, protocols: ["mcp", "rest"], concurrent_questions: null,
   queue_size: 50, watch_minutes: 5, summaries: true, vision_model: "", access: {}, memory_mb: 1024, cpus: 2,
-  daily_tokens: null, search: "words", embedding_provider: "ollama", embedding_model: "",
+  daily_tokens: null, search: "words", embedding_provider: "ollama", embedding_model: "", chunks: "passages",
 };
 const SEARCHES = {
   words: ["By words", "Finds the words you use. For names, codes, figures and exact terms."],
   meaning: ["By meaning", "Finds pages that say the same in other words. For everyday questions, policies and manuals. Needs an embedding model."],
+};
+const CHUNKS = {
+  passages: ["Passages", "About 1,200 characters each, a little of it shared with the next. A good start for most documents."],
+  sentences: ["Whole sentences", "As long as passages, but never cut within a sentence. For policies, manuals and other running text."],
+  pages: ["Whole pages", "One piece for each page, so the fewest calls to the embedding model. For slides and short pages. Can miss a detail on a full page."],
 };
 let editing = null; // the agent as it was when the form was opened, or null for a new one
 let providers = [];
@@ -1292,6 +1298,7 @@ async function openForm({ id }) {
   for (const name of [...TEXTS, ...NUMBERS]) $(`f-${name}`).value = d[name] ?? "";
   if (!$("f-embedding_provider").value) $("f-embedding_provider").selectedIndex = 0;
   drawKinds("f-search", SEARCHES, d.search, suitSearch);
+  drawKinds("f-chunks", CHUNKS, d.chunks);
   suitSearch();
   if (!editing && !$("f-provider").value) $("f-provider").selectedIndex = 0;
   $("f-think").checked = d.think;
@@ -1352,6 +1359,7 @@ function formData() {
   for (const name of TEXTS) data[name] = $(`f-${name}`).value.trim();
   for (const name of NUMBERS) data[name] = $(`f-${name}`).value === "" ? null : Number($(`f-${name}`).value);
   data.search = chosenKind("f-search");
+  data.chunks = chosenKind("f-chunks");
   data.embedding_provider ||= "ollama"; // it is not used by words, and none may be there to choose
   data.think = $("f-think").checked;
   data.summaries = $("f-summaries").checked;

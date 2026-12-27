@@ -21,9 +21,12 @@ from .lance import LIBRARY, Folder
 from .lance import text as _text
 from .llm import Embedder, LLMError, build_embedder
 
-PIECE_CHARS = 1200  # about a third of a full page; small models read at most 2,048 tokens
+PIECE_CHARS = 1200  # about a third of a full page
 OVERLAP_CHARS = 200
-CUT = f"{PIECE_CHARS}-{OVERLAP_CHARS}"  # part of what the vectors are kept by
+PAGE_TOKENS = 1800  # the most of a page in one piece; small models read 2,048 tokens and leave out the rest unasked
+CUTS = {  # part of what the vectors are kept by, so give a way of cutting another name when it changes
+    "passages": f"{PIECE_CHARS}-{OVERLAP_CHARS}", "sentences": f"sentences-{PIECE_CHARS}", "pages": f"pages-{PAGE_TOKENS}",
+}
 BATCH = 32  # pieces for each call
 TIDY_AFTER = 50  # calls; each leaves a small file and a version of the table
 SNIPPET_CHARS = 300
@@ -36,7 +39,7 @@ class NotReady(LLMError):
 
 def model_id(settings: Settings) -> str:
     """Vectors can only be compared if they were made in the same way."""
-    return f"{settings.embedding_provider}/{settings.embedding_model}/{CUT}"
+    return f"{settings.embedding_provider}/{settings.embedding_model}/{CUTS[settings.chunks]}"
 
 
 def _among(documents: list[dict]) -> str:
@@ -144,23 +147,73 @@ class _Vectors:
             many *= 4
 
 
-def pieces(text: str) -> list[tuple[int, int]]:
-    """Where each piece starts and stops. Neighbours overlap, so that no sentence is only ever cut."""
+def pieces(text: str, chunks: str = "passages") -> list[tuple[int, int]]:
+    """Where each piece starts and stops. chunks: one of CHUNKS."""
     # Without the spaces that line up columns, or a table would make many nearly empty pieces.
     words = [found.span() for found in re.finditer(r"\S{1,100}", text)]
+    if chunks == "sentences":
+        return _by_sentence(text, words)
+    if chunks == "pages" and sum(_tokens(text[start:stop]) for start, stop in words) <= PAGE_TOKENS:
+        return [(words[0][0], words[-1][1])] if words else []
+    if chunks == "pages":
+        return _packed(words, [_tokens(text[start:stop]) for start, stop in words], PAGE_TOKENS, PAGE_TOKENS // 8)
+    return _packed(words, [stop - start + 1 for start, stop in words], PIECE_CHARS, OVERLAP_CHARS)
+
+
+def _packed(spans: list[tuple[int, int]], sizes: list[int], most: int, overlap: int) -> list[tuple[int, int]]:
+    """As many as fit in each piece. The next one repeats at least overlap, so that nothing is only ever cut."""
     found, first = [], 0
-    while first < len(words):
+    while first < len(spans):
         size, last = 0, first
-        while last < len(words) and size < PIECE_CHARS:
-            size += words[last][1] - words[last][0] + 1
+        while last < len(spans) and size < most:
+            size += sizes[last]
             last += 1
-        found.append((words[first][0], words[last - 1][1]))
-        if last == len(words):
+        found.append((spans[first][0], spans[last - 1][1]))
+        if last == len(spans):
             break
         back, first = 0, last
-        while back < OVERLAP_CHARS:
+        while back < overlap:
             first -= 1
-            back += words[first][1] - words[first][0] + 1
+            back += sizes[first]
+    return found
+
+
+def _tokens(word: str) -> int:
+    """A careful guess. Figures and signs, and letters of other scripts, can take one each."""
+    letters = len(re.findall("[A-Za-z]", word))
+    return len(word) - letters + (letters + 3) // 4
+
+
+# After a full stop and the like, or at the end of a table row, which has wide gaps and seldom a full stop.
+SENTENCE_END = re.compile(r"""[.!?]["'”’)\]]*(?=\s)|[。！？]|\S {2,}\S.*$|\n(?=[ \t]*\n)""", re.MULTILINE)
+
+
+def _by_sentence(text: str, words: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Whole sentences up to the size of a passage. The next piece repeats the last one, unless it is long."""
+    sentences: list[list[tuple[int, int]]] = [[]]
+    ends = [found.end() for found in SENTENCE_END.finditer(text)]
+    for word in words:
+        while ends and ends[0] <= word[0]:
+            ends.pop(0)
+            if sentences[-1]:
+                sentences.append([])
+        sentences[-1].append(word)
+    found: list[tuple[int, int]] = []
+    held: list[tuple[int, int, int]] = []  # start, stop and size of the sentences of the next piece
+    fresh = False  # whether any of them is not in an earlier piece
+    for sentence in filter(None, sentences):
+        size = sum(stop - start + 1 for start, stop in sentence)
+        if fresh and sum(one[2] for one in held) + size > PIECE_CHARS:
+            found.append((held[0][0], held[-1][1]))
+            held, fresh = [held[-1]] if held[-1][2] <= 2 * OVERLAP_CHARS else [], False
+        if size > PIECE_CHARS:  # or it may be no sentence at all
+            found += _packed(sentence, [stop - start + 1 for start, stop in sentence], PIECE_CHARS, OVERLAP_CHARS)
+            held, fresh = [], False
+            continue
+        held.append((sentence[0][0], sentence[-1][1], size))
+        fresh = True
+    if fresh:
+        found.append((held[0][0], held[-1][1]))
     return found
 
 
@@ -178,29 +231,28 @@ def _checked(vectors: list[list[float]]) -> list[list[float]]:
     return vectors
 
 
-def _embed_pages(vectors: _Vectors, embedder: Embedder, document: str, pages: list[tuple[int, str]],
+def _embed_pages(vectors: _Vectors, embedder: Embedder, document: str, pages: list[tuple[int, str, list]],
                  stale: list[int]) -> None:
     """All of these pages at once, so that a page is there whole or not at all."""
-    cut = [(number, text, pieces(text)) for number, text in pages]
     # If all are blank, a word still tells how long the vectors of this model are.
-    texts = [_plain(text[start:stop]) for _, text, spans in cut for start, stop in spans] or ["page"]
+    texts = [_plain(text[start:stop]) for _, text, spans in pages for start, stop in spans] or ["page"]
     made: list[list[float]] = []
     for at in range(0, len(texts), BATCH):
         made += _checked(embedder.embed(texts[at : at + BATCH]))
     left = iter(made)
     rows = [
         {"page": number, "text_hash": _hash(text), "start": start, "stop": stop, "vector": next(left) if stop else None}
-        for number, text, spans in cut for start, stop in spans or [(0, 0)]
+        for number, text, spans in pages for start, stop in spans or [(0, 0)]
     ]
     vectors.put(document, stale, rows, len(made[0]))
 
 
-def _batches(pages: list[tuple[int, str]]) -> Iterator[list[tuple[int, str]]]:
-    """Enough pages for one call at a time, so that little is lost when it is cut short."""
+def _batches(pages: list[tuple[int, str]], chunks: str) -> Iterator[list[tuple[int, str, list]]]:
+    """Pages and their pieces, enough for one call at a time, so that little is lost when it is cut short."""
     batch, size = [], 0
     for number, text in pages:
-        batch.append((number, text))
-        size += len(pieces(text))
+        batch.append((number, text, pieces(text, chunks)))
+        size += len(batch[-1][2])
         if size >= BATCH:
             yield batch
             batch, size = [], 0
@@ -231,8 +283,8 @@ def prepare(
         progress(f"embedding {doc['path']}")
         events({"event": "embedding", "path": doc["path"], "position": position, "total": len(documents)})
         try:
-            for batch in _batches(todo):
-                _embed_pages(vectors, embedder, doc["sha256"], batch, [number for number, _ in batch if number in done])
+            for batch in _batches(todo, settings.chunks):
+                _embed_pages(vectors, embedder, doc["sha256"], batch, [number for number, *_ in batch if number in done])
                 calls += 1
                 if calls % TIDY_AFTER == 0:
                     vectors.tidy()

@@ -75,6 +75,7 @@ search:
   by: meaning   # words | meaning; for words, remove the lines below
   provider: ollama   # ollama | gemini | openai; it can be another than the one that answers
   model: {EMBEDDING_MODELS["ollama"]}
+  chunks: CHUNKS   # passages | sentences | pages: what is compared with a question
 """,
 }
 
@@ -105,7 +106,7 @@ def _keys(provider: str) -> str:
 
 def create_agent(
     name: str, folder: Path | None = None, provider: str = "ollama", documents: Path | None = None,
-    search: str = "words",
+    search: str = "words", chunks: str = "passages",
 ) -> Path:
     """Returns the new agent file. Raises ConfigError rather than touch a folder in use."""
     name = name.strip()
@@ -138,7 +139,7 @@ def create_agent(
         config = CONFIG.format(
             name=json.dumps(name, ensure_ascii=False),
             documents=json.dumps(str(documents), ensure_ascii=False) if documents else DOCUMENTS,
-            search=SEARCHES[search],
+            search=SEARCHES[search].replace("CHUNKS", chunks),
             provider=provider,
             model=MODELS[provider],
         )

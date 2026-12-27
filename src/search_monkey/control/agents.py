@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 import yaml
 
-from ..config import EMBEDDING_MODELS, PROVIDERS, SEARCHES
+from ..config import CHUNKS, EMBEDDING_MODELS, PROVIDERS, SEARCHES
 from ..extract import READERS
 from ..server.agent_config import CONTROL_SECRET, ConfigError, load_agent
 from ..server import access
@@ -35,9 +35,10 @@ DEFAULTS = {
     "meta_prompt": "",
     "datasources": ["documents"],
     "folders": {},  # by datasource: the server folder, bucket or share it is, instead of uploaded documents
-    "search": "words",  # or "meaning", with the two below
+    "search": "words",  # or "meaning", with the three below
     "embedding_provider": "ollama",
     "embedding_model": "",
+    "chunks": "passages",
     "provider": "ollama",
     "model": "",
     "context_tokens": None,
@@ -79,13 +80,14 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
             raise BadDefinition(message)
 
     for name in ("name", "description", "meta_prompt", "provider", "model", "vision_model", "search",
-                 "embedding_provider", "embedding_model"):
+                 "embedding_provider", "embedding_model", "chunks"):
         need(isinstance(found[name], str) and len(found[name]) <= MAX_TEXT, f"{name} must be text")
     found["name"] = found["name"].strip()
     need(0 < len(found["name"]) <= 100, "The monkey needs a name of up to 100 characters")
     need(found["provider"] in providers, f"There is no provider called {found['provider']}")
 
     need(found["search"] in SEARCHES, f"search must be one of: {', '.join(SEARCHES)}")
+    need(found["chunks"] in CHUNKS, f"chunks must be one of: {', '.join(CHUNKS)}")
     if found["search"] == "meaning":
         embedding = found["embedding_provider"]
         need(embedding in providers, f"There is no provider called {embedding}, which search by meaning needs")
@@ -145,7 +147,8 @@ def _search_yaml(definition: dict, providers: dict[str, dict]) -> dict:
         return {}
     kind = providers[definition["embedding_provider"]]["kind"]
     model = definition["embedding_model"].strip() or EMBEDDING_MODELS[kind]
-    return {"search": {"by": definition["search"], "provider": kind, "model": model}}
+    return {"search": {"by": definition["search"], "provider": kind, "model": model,
+                       "chunks": definition["chunks"]}}
 
 
 def _agent_yaml(definition: dict, providers: dict[str, dict], fetched=()) -> dict:

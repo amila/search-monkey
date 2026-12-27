@@ -84,6 +84,7 @@ def definition(config: AgentConfig, provider: str, names: dict[str, str], folder
     settings = config.settings
     search = {
         "search": settings.search, "embedding_provider": embedding_provider, "embedding_model": settings.embedding_model,
+        "chunks": settings.chunks,
     } if settings.search == "meaning" else {}
     usual_context = PROVIDERS[settings.provider][1]
     return {
