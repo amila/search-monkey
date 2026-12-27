@@ -11,25 +11,72 @@ Someone who knows their documents, and nothing about retrieval, should be able t
 3. **have it tuned and kept good**, by the system and not by a data scientist.
 
 Every phase is held to one test: *does a person have to understand a retrieval setting to get a good result?* If so, it is not finished.
+For phase 1 the test is: *does a person have to open Keycloak to give someone an account?*
 
 ## The order
 
 | Phase | What people get | Size | Needs |
 |---|---|---|---|
-| [0. Clean start](#phase-0-clean-start) | Current work merged, and a fresh baseline | S | – |
-| [1. Questions without the work](#phase-1-questions-without-the-work) | The system drafts the check questions; people approve them | M | 0 |
-| [2. Search by meaning](#phase-2-search-by-meaning) | A second kind of agent, with embeddings and a vector index | L | 0; 1 to judge it |
-| [3. The tuner](#phase-3-the-tuner) | An agent that improves the others, with proof | L | 1, 2 |
-| [4. Collectors](#phase-4-collectors) | Websites and downloads as sources, kept up to date | L | 0 |
+| [1. Accounts built in](#phase-1-accounts-built-in) | Sign-in that works from the start, and people managed in Search Monkey | L | – |
+| [2. Clean start](#phase-2-clean-start) | A fresh baseline, and the cheap fixes to search | S | – |
+| [3. Questions without the work](#phase-3-questions-without-the-work) | The system drafts the check questions; people approve them | M | 2 |
+| [4. Search by meaning](#phase-4-search-by-meaning) | A second kind of agent, with embeddings and a vector index | L | 2; 3 to judge it |
+| [5. The tuner](#phase-5-the-tuner) | An agent that improves the others, with proof | L | 3, 4 |
+| [6. Collectors](#phase-6-collectors) | Websites and downloads as sources, kept up to date | L | 2 |
 
-Phase 1 comes before embeddings because both the embeddings and the tuner need something to be judged by. Today someone has to write the check
+Phase 1 comes first: Search Monkey is made for several people, and today each install needs a sign-in service that someone sets up elsewhere.
+
+Phase 3 comes before embeddings because both the embeddings and the tuner need something to be judged by. Today someone has to write the check
 questions by hand, and that is the data scientist's job we want to remove.
 
-Phase 4 depends on none of 1 to 3, but better answers come first. This order was decided on 2026-12-27.
+Phase 6 depends on none of 3 to 5, but better answers come first. This order was decided on 2026-12-27.
 
-## Phase 0: Clean start
+## Phase 1: Accounts built in
 
-- Merge the `control-plane` branch.
+`./monkey up` brings its own sign-in service, and administrators look after people in Search Monkey. Keycloak does the security work in the
+background. Its connections to other services let people sign in with their company's Microsoft or Google account.
+
+| Step | What people can do |
+|---|---|
+| **1a. Bundled sign-in** | Install on Kubernetes at an https address, and have accounts at once. Keycloak and its Postgres database come along |
+| **1b. Backup and restore** | Save and bring back the accounts, and the control plane's database and key, for which Kubernetes has no script yet |
+| **1c. Move from another Keycloak** | Change from Cloud-IAM or the like, keeping user names, so that access and API tokens stay |
+| **1d. People page** | Manage people and groups in Search Monkey, beside *Access* |
+| **1e. Microsoft, Google and others** | Connect a company's accounts with a short form: ID, secret, and the return address to copy |
+| **1f. The same with Docker** | Get all of this from `./monkey up` on one machine |
+
+**How it is installed**
+
+- On by default for a new install with an https `--url`. Without one, the one-time link of `./monkey sign-in` stays the way in: a tunnel to `localhost`
+  is an address that the control plane itself cannot use to reach Keycloak.
+- Opt out with `--oidc-issuer`, for a service that people have, or with a new option for links and API tokens only. An install that exists
+  keeps the sign-in it has until someone asks to change it.
+- Keycloak is at the same address, under `/keycloak`, so it needs no name or certificate of its own. The control plane learns to trust an install's own
+  certificate, for sign-in only.
+- Both run in a namespace of their own. Only Keycloak reaches Postgres, and agents reach neither. The network sees the sign-in pages, not Keycloak's admin console.
+- `up` makes the passwords once and never replaces them. `status`, `down` and `uninstall` cover the new parts too.
+
+**The People page**
+
+- Add someone, with a role, groups, and a temporary password that is shown once. Change these, or reset a password or two-step verification.
+- Block or remove someone with one button, which also ends their sessions and revokes their API tokens. Today the tokens carry on until they expire.
+- Create, rename and delete groups. *Access* follows a new name.
+- Passwords are typed only on Keycloak's page, styled like Search Monkey. Rare settings stay in Keycloak's admin console.
+- With a sign-in service from elsewhere, the page is hidden, and people are managed there.
+
+**Watch out for**
+
+- Search Monkey gets a credential that can manage accounts. It is limited to this one realm, only administrators who signed in with a browser can use it, and every
+  change is in the audit log.
+- Access goes with the user name. With several services, nobody may choose their name, and accounts are never joined just because the email matches.
+- Someone blocked at Microsoft can stay signed in here until their Keycloak session ends, so those sessions must be short.
+- Keycloak and Postgres need about 2.5 GB of memory at most, as well as updates. That is a lot for a small server.
+
+**Done when** someone installs Search Monkey on a cluster, adds a colleague who signs in and asks a question, connects Microsoft sign-in, and
+blocks someone at once, all without opening Keycloak.
+
+## Phase 2: Clean start
+
 - Run all 164 questions on the present version. The last full run predates aligned tables, exact search and picture reading, so there is no
   number to compare embeddings with.
 - Try the cheap fixes from [why search misses pages](docs/how/search-analysis.md#what-to-try), one at a time: fall back to "any word" when nothing is
@@ -37,7 +84,7 @@ Phase 4 depends on none of 1 to 3, but better answers come first. This order was
 
 **Done when** the results page has a full run of the present version.
 
-## Phase 1: Questions without the work
+## Phase 3: Questions without the work
 
 An agent gets a trustworthy set of check questions from its own documents, in minutes of a person's time.
 
@@ -54,7 +101,7 @@ the page should show how many of them came from real users.
 **Done when** someone who has never seen the project gets 40 approved questions for a new folder in under 20 minutes, and scores on drafted questions
 rank two known setups the same way as the hand-written ones do.
 
-## Phase 2: Search by meaning
+## Phase 4: Search by meaning
 
 When creating a monkey, people choose how it searches:
 
@@ -89,7 +136,7 @@ needs a yes first.
 **Done when** all three kinds have run on FinanceBench and on a new invented set, the results are published whichever way they go, and the access tests pass for
 each kind. Words stays the default unless the numbers say otherwise. The README and docs, which now say "without embeddings", are changed to match.
 
-## Phase 3: The tuner
+## Phase 5: The tuner
 
 An agent that does what a data scientist would: looks at what went wrong, forms an idea, tries it, and keeps it only if it helps. It works for every kind
 of agent, including today's.
@@ -128,7 +175,7 @@ Trials now cover only the model and the prompt, so they need to cover search set
 **Done when** starting from default settings, on two sets it has not seen, it gets a gain on the held-back questions that is unlikely to be chance, without
 anyone touching a setting.
 
-## Phase 4: Collectors
+## Phase 6: Collectors
 
 People describe where data is, and it arrives and stays current. A **collector** fetches; an agent reads what it fetched. Several agents can use one
 collector, chosen as a datasource like a bucket is today.
@@ -140,12 +187,12 @@ Build it in steps, each useful by itself:
 
 | Step | What people can do |
 |---|---|
-| **4a. More formats** | Use web pages, Word, Markdown and text files, not only PDF. A citation leads to the web address and heading where there are no pages |
-| **4b. Download on a schedule** | Give a list of links, a feed or a sitemap. New and changed files are fetched, unchanged ones are not |
-| **4c. Websites** | Give an address and how far to follow links. Pages that need a browser to load are supported |
-| **4d. Describe it in words** | "Get the council's meeting minutes every Monday." A model drafts the collector and shows ten results. The person approves before it runs |
-| **4e. Sites with a sign-in** | An administrator stores a login, encrypted. Only that collector can use it |
-| **4f. Your own code** | An administrator runs a container that writes files to a folder. For everything else |
+| **6a. More formats** | Use web pages, Word, Markdown and text files, not only PDF. A citation leads to the web address and heading where there are no pages |
+| **6b. Download on a schedule** | Give a list of links, a feed or a sitemap. New and changed files are fetched, unchanged ones are not |
+| **6c. Websites** | Give an address and how far to follow links. Pages that need a browser to load are supported |
+| **6d. Describe it in words** | "Get the council's meeting minutes every Monday." A model drafts the collector and shows ten results. The person approves before it runs |
+| **6e. Sites with a sign-in** | An administrator stores a login, encrypted. Only that collector can use it |
+| **6f. Your own code** | An administrator runs a container that writes files to a folder. For everything else |
 
 **Rules for it**
 
@@ -153,7 +200,7 @@ Build it in steps, each useful by itself:
 - It respects `robots.txt`, limits its speed, and has a ceiling on files and size. The person who sets it up is told that they need the right to use the content.
 - If a site is down or suddenly almost empty, the last good copy stays and someone is alerted.
 - Each file keeps its address and the time it was fetched, and answers show them.
-- Web content is untrusted. In 4d the model fills in a form that code checks; it does not write a program.
+- Web content is untrusted. In 6d the model fills in a form that code checks; it does not write a program.
 
 **Done when** someone without programming experience turns a public website into an agent that cites it, and sees next week's changes in its answers without
 doing anything.
@@ -169,7 +216,8 @@ doing anything.
 
 | Decision | Recommendation | Needed before |
 |---|---|---|
-| Elasticsearch itself, or keep Tantivy? | Keep Tantivy. It ranks by keyword relevance as Elasticsearch does, without a server to run. Search an existing Elasticsearch later, if a user has one | Phase 2 |
-| Is *Both* a kind of its own? | Yes. It costs little once the other two exist, and suits people who do not know which to choose | Phase 2 |
-| Does the tuner apply changes by itself? | No. It proposes and a person clicks | Phase 3 |
-| Who may create collectors? | Operators, for sites an administrator allowed. Logins and own code: administrators only | Phase 4 |
+| Bundled sign-in with Docker too? | Yes, after Kubernetes works, so that both installs stay alike | Step 1f |
+| Elasticsearch itself, or keep Tantivy? | Keep Tantivy. It ranks by keyword relevance as Elasticsearch does, without a server to run. Search an existing Elasticsearch later, if a user has one | Phase 4 |
+| Is *Both* a kind of its own? | Yes. It costs little once the other two exist, and suits people who do not know which to choose | Phase 4 |
+| Does the tuner apply changes by itself? | No. It proposes and a person clicks | Phase 5 |
+| Who may create collectors? | Operators, for sites an administrator allowed. Logins and own code: administrators only | Phase 6 |
