@@ -67,7 +67,9 @@ def test_one_row_per_page_and_second_run_skips(conn, settings):
     assert len(extract.calls) == 2
 
 
-def test_changed_and_deleted_files(conn, settings):
+def test_changed_and_deleted_files(settings, index_path):
+    settings = replace(settings, index_path=index_path)
+    conn = store.connect(index_path)
     write(settings, "a.pdf", "old one " + LONG, "old two " + LONG)
     write(settings, "b.pdf", LONG)
     ingest(conn, settings, FakeExtractor())
@@ -198,8 +200,8 @@ def test_other_kinds_of_file_are_listed(conn, settings):
     assert "only PDF files are: b.docx, c.zip" in format_report(report)
 
 
-def test_a_busy_index_stops_the_run(settings, tmp_path):
-    settings = replace(settings, index_path=str(tmp_path / "index"))
+def test_a_busy_index_stops_the_run(settings, index_path):
+    settings = replace(settings, index_path=index_path)
     write(settings, "a.pdf", LONG)
     first, second = store.connect(settings.index_path), store.connect(settings.index_path)
     store.replace_document(first, store.Document("x.pdf", "1", "x"), ["text"])
@@ -208,8 +210,8 @@ def test_a_busy_index_stops_the_run(settings, tmp_path):
     first.close()
 
 
-def test_index_folder_persists(settings, tmp_path):
-    settings = replace(settings, index_path=str(tmp_path / "data" / "index"))
+def test_index_folder_persists(settings, index_path):
+    settings = replace(settings, index_path=index_path)
     write(settings, "a.pdf", LONG)
     first = store.connect(settings.index_path)
     ingest(first, settings, FakeExtractor())
@@ -220,7 +222,8 @@ def test_index_folder_persists(settings, tmp_path):
     second.close()
 
 
-def test_failed_replace_rolls_back(conn):
+def test_failed_replace_rolls_back(index_path):
+    conn = store.connect(index_path)
     store.replace_document(conn, store.Document("a.pdf", "1", "a"), ["original"])
     with pytest.raises(TypeError):
         store.replace_document(conn, store.Document("a.pdf", "2", "a"), ["new", object()])

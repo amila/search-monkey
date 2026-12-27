@@ -89,5 +89,5 @@ Put your PDFs in `pdfs/`, then:
 | `SEARCH_MONKEY_EMBEDDING_MODEL` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) |
 | `SEARCH_MONKEY_EMBEDDING_URL` | `SEARCH_MONKEY_LLM_URL` if the provider is the same, or else the provider's own |
 | `SEARCH_MONKEY_THINK` | off; `1` enables thinking on Ollama |
-| `SEARCH_MONKEY_PDF_DIR`, `SEARCH_MONKEY_INDEX` | `pdfs/`, `data/index/` |
+| `SEARCH_MONKEY_PDF_DIR`, `SEARCH_MONKEY_INDEX` | `pdfs/`, `data/index/` (by meaning: `data/lancedb/`) |
 | `SEARCH_MONKEY_HOME` | the current directory |

@@ -78,7 +78,7 @@ rank two known setups the same way as the hand-written ones do.
 ## Phase 4: Search by meaning
 
 **Built in part, in December 2026:** the choice between *By words* and *By meaning* for a new monkey, and search by meaning itself, which
-[its page](docs/use/search.md) describes. The vectors are in LanceDB, inside each agent: about 0.1 seconds a search for 36,000, within 1 GB. **Still to do:**
+[its page](docs/use/search.md) describes. Such an agent keeps its pages and vectors in LanceDB and has no Tantivy index: about 0.2 seconds a search for 36,000 vectors, within 1 GB. **Still to do:**
 *Both*, the measurements, and answering from the old vectors while those of another model are made.
 
 When creating a monkey, people choose how it searches:
@@ -97,7 +97,7 @@ aim at those 10. Another 9 were the wrong filing, where near-identical reports m
 
 **What to build**
 
-- A search interface with three implementations. Tantivy stays in every agent, because it also holds the page text, the catalogue and the file records.
+- A search interface with three implementations. An agent by words has only Tantivy, and one by meaning only LanceDB. Each also holds the page text, the documents and the file records.
 - Pages cut into overlapping pieces for embedding. A match leads back to its page, so citations do not change.
 - Embedding calls in `llm.py`, and in the gateway, which today lets agents call chat paths only. They count towards the daily limit.
 - The embedding model as a choice of its own. Anthropic offers none, so an agent that answers with Claude needs a second provider. Ollama is the default, to keep

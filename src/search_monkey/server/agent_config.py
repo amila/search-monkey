@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ..config import EMBEDDING_MODELS, KEY_VARIABLES, PROVIDERS, SEARCHES, Settings, read_env_file
+from ..config import EMBEDDING_MODELS, KEY_VARIABLES, LANCEDB, PROVIDERS, SEARCHES, Settings, read_env_file
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 PROTOCOLS = ("mcp", "rest")
@@ -350,11 +350,13 @@ def load_agent(path: Path | str) -> AgentConfig:
     # Questions to a model on this machine would only slow each other down.
     concurrent = 1 if local_model or on_this_machine else 4
 
+    search = _search(data.get("search"), llm, provider, api_key, env)
+
     settings = Settings(
         pdf_dir=sources[0][1],
         sources=sources,
         catalogue_path=workspace / "catalogue.json",
-        index_path=str(workspace / "index"),
+        index_path=f"{LANCEDB}{workspace / 'lancedb'}" if search else str(workspace / "index"),
         log_path=workspace / "logs" / "questions.jsonl",
         data_dir=workspace,
         provider=provider,
@@ -372,7 +374,7 @@ def load_agent(path: Path | str) -> AgentConfig:
         gateway_secret=control_secret if control_url else "",
         documents_url=f"{control_url}/documents" if control_url else "",
         remote=_remote(data["datasources"], sources, control_url),
-        **_search(data.get("search"), llm, provider, api_key, env),
+        **search,
     )
     return AgentConfig(
         path=path,

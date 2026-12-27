@@ -1,86 +1,42 @@
 """Search by meaning: pages cut into pieces, their vectors, and the pages closest to a query.
 
-The vectors are in LanceDB, a library that keeps them in a folder of the agent's workspace, so there is no
-server to run or to reach. They are kept by the hash of a document, with a table for each model. So a
-renamed file or a rebuilt index costs no calls, and a change of model keeps the earlier vectors until the
-new ones are complete. Which documents may be searched is always up to the index, which also has the text.
+The vectors are in LanceDB (lance.py), beside the pages. They are kept by the hash of a document, with a table for each
+model. So a renamed file costs no calls, and a change of model keeps the earlier vectors until the new ones are
+complete. Which documents may be searched is always up to the store, which also has the text.
 
 There is no index of the vectors: every search compares all that it may see, which is exact, and takes about
 a tenth of a second for 36,000.
 """
 
 import hashlib
-import os
-import platform
 import re
-import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 
 from . import store
-from .config import Settings
+from .config import LANCEDB, Settings
+from .lance import LIBRARY, Folder
+from .lance import text as _text
 from .llm import Embedder, LLMError, build_embedder
 
-VECTORS = "vectors"
 PIECE_CHARS = 1200  # about a third of a full page; small models read at most 2,048 tokens
 OVERLAP_CHARS = 200
 CUT = f"{PIECE_CHARS}-{OVERLAP_CHARS}"  # part of what the vectors are kept by
 BATCH = 32  # pieces for each call
-TIDY_AFTER = 200  # calls; each leaves a small file and a version of the table
+TIDY_AFTER = 50  # calls; each leaves a small file and a version of the table
 SNIPPET_CHARS = 300
 GIVE_UP_AFTER = 2  # documents in a row: the model server is down, or lacks the model
-
-# LanceDB would use the whole machine, and an agent has 1 GB. With these, and one search at a time, the process
-# needs about 0.6 GB for 36,000 vectors, instead of up to 1.6.
-CACHE = 32 * 1024**2  # bytes; for each of its two caches, which are for the indexes and what describes the files
-LIMITS = {
-    "LANCE_CPU_THREADS": "2", "LANCE_IO_THREADS": "4", "TOKIO_WORKER_THREADS": "2",
-    "LANCE_DEFAULT_BATCH_SIZE": "1024", "LANCE_DEFAULT_IO_BUFFER_SIZE": str(32 * 1024**2),
-}
-_ONE_AT_A_TIME = threading.RLock()  # also so that no version is removed while it is read
 
 
 class NotReady(LLMError):
     """Nothing can be searched yet. It ends the question: an answer of "Not found" would be wrong."""
 
 
-def _lacks_avx2() -> bool:
-    if platform.system() != "Linux" or platform.machine() != "x86_64":
-        return False
-    try:
-        return not re.search(r"\bavx2\b", Path("/proc/cpuinfo").read_text())
-    except OSError:
-        return False
-
-
-def _lancedb():
-    """Loaded when it is needed, because it is large, and most agents search by words."""
-    if _lacks_avx2():  # it would end the whole agent, without a word
-        raise LLMError("Search by meaning needs a processor with AVX2, which this one lacks or a virtual machine hides")
-    for name, value in LIMITS.items():
-        os.environ.setdefault(name, value)
-    try:
-        import lancedb
-    except ImportError as exc:
-        raise LLMError("Search by meaning needs LanceDB, which is not installed or not made for this machine "
-                       f"({exc}). Install the 'meaning' extra") from exc
-    return lancedb
-
-
-def vectors_path(settings: Settings) -> Path:
-    return settings.catalogue_path.with_name(VECTORS)
-
-
 def model_id(settings: Settings) -> str:
     """Vectors can only be compared if they were made in the same way."""
     return f"{settings.embedding_provider}/{settings.embedding_model}/{CUT}"
-
-
-def _text(value: str) -> str:
-    """For a condition."""
-    return "'" + value.replace("'", "''") + "'"
 
 
 def _among(documents: list[dict]) -> str:
@@ -92,32 +48,26 @@ class _Vectors:
     which says that it was seen."""
 
     def __init__(self, settings: Settings):
-        lancedb = _lancedb()
         self._name = "m" + hashlib.sha256(model_id(settings).encode()).hexdigest()[:20]
-        self._path = vectors_path(settings)
         self._table = None
-        with self._using():
-            self._path.mkdir(parents=True, exist_ok=True)
-            self._db = lancedb.connect(self._path, session=lancedb.Session(CACHE, CACHE))
-            if self._name in self._names():
-                self._table = self._db.open_table(self._name)
+        with self._errors():
+            self._folder = Folder(Path(settings.index_path.removeprefix(LANCEDB)))
+            self._table = self._folder.table(self._name)
+
+    @contextmanager
+    def _errors(self) -> Iterator[None]:
+        """As an error that ends a question. The model would take it for "Not found"."""
+        try:
+            yield
+        except store.IndexUnusable as exc:
+            raise LLMError(str(exc)) from exc
 
     @contextmanager
     def _using(self) -> Iterator[None]:
-        """What LanceDB raises, as an error that ends a question. The model would take it for "Not found"."""
-        with _ONE_AT_A_TIME:
-            try:
-                if self._table is not None:
-                    self._table.checkout_latest()  # the version of a moment ago may have been tidied away
-                yield
-            except (OSError, RuntimeError, ValueError) as exc:
-                if isinstance(exc, LLMError):
-                    raise
-                raise LLMError(f"The vectors in {self._path} cannot be used: {' '.join(str(exc).split())[:300]}. If this "
-                               "stays, stop the agent, delete that folder and start it again") from exc
-
-    def _names(self) -> list[str]:
-        return list(self._db.list_tables())
+        with self._errors(), self._folder.using():
+            if self._table is not None:
+                self._table.checkout_latest()  # the version of a moment ago may have been tidied away
+            yield
 
     def seen(self, documents: list[dict] | None = None) -> dict[str, dict[int, str]]:
         """By document, the hash of the text of each page that is here."""
@@ -134,22 +84,22 @@ class _Vectors:
     def _fits(self, vector: list[float]) -> None:
         if self._table is not None and self._table.schema.field("vector").type.list_size != len(vector):
             raise LLMError("The embedding model gives vectors of another length than before. "
-                           f"Stop the agent, delete {self._path} and start it again")
+                           f"Stop the agent, delete {self._folder.path} and start it again")
 
     def put(self, document: str, stale: list[int], rows: list[dict], length: int) -> None:
         import pyarrow as pa
 
+        for vector in (row["vector"] for row in rows if row["vector"]):
+            self._fits(vector)
         with self._using():
             if self._table is None:
-                self._table = self._db.create_table(self._name, schema=pa.schema([
+                self._table = self._folder.db.create_table(self._name, schema=pa.schema([
                     ("document", pa.string()),  # the hash of the file
                     ("page", pa.int32()),
                     ("text_hash", pa.string()),  # a page can gain text that is read from its pictures
                     ("start", pa.int32()), ("stop", pa.int32()),
                     ("vector", pa.list_(pa.float32(), length)),
                 ]))
-            for vector in (row["vector"] for row in rows if row["vector"]):
-                self._fits(vector)
             if stale:
                 self._table.delete(f"document = {_text(document)} AND page IN ({', '.join(map(str, stale))})")
             self._table.add([{"document": document} | row for row in rows])
@@ -163,11 +113,13 @@ class _Vectors:
     def keep(self, documents: list[dict], complete: bool) -> None:
         """Forgets every other document, for every model. complete: the other models are not needed any more."""
         with self._using():
-            for name in self._names():
-                if name != self._name and complete:  # until then, going back to that model costs nothing
-                    self._db.drop_table(name)
+            for name in self._folder.db.list_tables():
+                if name == LIBRARY:
                     continue
-                table = self._db.open_table(name)
+                if name != self._name and complete:  # until then, going back to that model costs nothing
+                    self._folder.db.drop_table(name)
+                    continue
+                table = self._folder.db.open_table(name)
                 gone = f"NOT ({_among(documents)})" if documents else "true"
                 if table.count_rows(gone):
                     table.delete(gone)

@@ -9,7 +9,8 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `config.py` | Settings from `.env`, and the default model of each provider | `test_llm.py` |
 | `extract.py` | A PDF to text, page by page. `READERS` chooses by file extension | `test_extract.py` |
 | `figures.py` | Scans, charts and diagrams to text, with a vision model | `test_figures.py` |
-| `store.py` | The Tantivy index: search, snapshots, file records | `test_store.py` |
+| `store.py` | What was read: pages, documents, file records, snapshots, who may see what. And the Tantivy index, for search by words | `test_store.py` |
+| `lance.py` | The same in LanceDB, for search by meaning, and the limits on its memory | `test_store.py`, `test_meaning.py` |
 | `meaning.py` | Search by meaning: pieces of pages, their vectors, the closest ones | `test_meaning.py` |
 | `ingest.py` | Finds changed files, reads them, writes the catalogue | `test_ingest.py` |
 | `tools.py` | What the model can call: `list_docs`, `search`, `read_pages` | `test_tools.py` |

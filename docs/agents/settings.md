@@ -92,14 +92,17 @@ here, not from the original files, which are only read when they are new or chan
 
 ```
 finance-data/
-  index/          the Tantivy index that questions are answered from
+  index/          by words: the Tantivy index that questions are answered from
+  lancedb/        by meaning: the pages and their vectors, in place of index/
   catalogue.json  titles and summaries written by the model
   figures.json    what a vision model read from pictures
-  vectors/        for search by meaning: the vectors of each page
   logs/           ingest.jsonl, worker.log, and questions.jsonl from the command line
   server.json     the agent's address, while it is running
   lock            stops a second process from using the folder
 ```
+
+After a change of `search.by`, the folder of the other kind stays, so that changing back is quick. It holds the text of your
+documents, so delete it if you will not. Do that while the agent is stopped.
 
 One file is kept outside the workspace, beside `agent.yaml`: `history.db`, a SQLite database with
 this agent's checks and its users' questions and answers. (`hr.yaml` uses `hr.history.db`.) Unlike the

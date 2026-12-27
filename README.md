@@ -10,7 +10,7 @@ over REST, or from AI tools over MCP, with a model on your own machine or a host
 agent with a team, and each person gets answers only from the documents their role allows.
 
 A language model searches your documents, reads the promising pages, searches again if needed, then answers. Each agent searches either
-[by words or by meaning](docs/use/search.md): with a keyword index ([Tantivy](https://github.com/quickwit-oss/tantivy)), or with embeddings.
+[by words or by meaning](docs/use/search.md): with a keyword index ([Tantivy](https://github.com/quickwit-oss/tantivy)), or with embeddings in [LanceDB](https://github.com/lancedb/lancedb).
 
 <p align="center">
   <img src="docs/media/demo.gif" width="860" alt="Recording: one command creates an agent for a folder of filings, its settings say which role may use which documents, another command starts it, it reads the filings, answers a question with a page citation, does not find the answer for someone whose role has other documents, and searches its files">

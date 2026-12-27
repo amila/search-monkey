@@ -350,12 +350,14 @@ def run_tool(
     max_read_chars: int | None = None,
     by_meaning: meaning.Search | None = None,
 ) -> ToolResult:
-    """by_meaning replaces the search by words. Raises LLMError if its model cannot be used: the
+    """by_meaning replaces the search by words. Raises LLMError if its model, or what was read, cannot be used: the
     answer would be a "Not found" that is not true."""
     try:
         return _dispatch(conn, name, args, max_read_chars, by_meaning)
     except LLMError:
         raise
+    except store.IndexUnusable as exc:
+        raise LLMError(str(exc)) from exc
     except ToolError as exc:
         return ToolResult(f"Error: {exc}")
     except Exception as exc:  # the question loop must survive any tool failure

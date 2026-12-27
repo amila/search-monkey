@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from search_monkey import store
-from search_monkey.config import MEMORY_INDEX, Settings
+from search_monkey.config import LANCEDB, MEMORY_INDEX, Settings
 
 
 @pytest.fixture
@@ -18,6 +18,12 @@ def conn(settings: Settings):
     connection = store.connect(settings.index_path)
     yield connection
     connection.close()
+
+
+@pytest.fixture(params=["words", "meaning"])
+def index_path(request, tmp_path: Path) -> str:
+    """Where an agent of each kind keeps what it read. Both have to behave the same."""
+    return str(tmp_path / "index") if request.param == "words" else f"{LANCEDB}{tmp_path / 'lancedb'}"
 
 
 def make_pdf(pages: list[list[str | list[tuple[int, str]]]]) -> bytes:

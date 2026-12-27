@@ -4,13 +4,14 @@ import json
 import sys
 import threading
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from test_agent import ScriptedLLM, call, say
 from test_llm import fake_server
 
-from search_monkey import agent, llm, meaning, store, tools, tracking
-from search_monkey.config import load_settings
+from search_monkey import agent, lance, llm, meaning, store, tools, tracking
+from search_monkey.config import LANCEDB, load_settings
 from search_monkey.llm import LLMError
 
 SUBJECTS = (("holiday", "leave", "vacation"), ("car", "vehicle", "driving"), ("dentist", "teeth", "dental"))
@@ -40,11 +41,23 @@ def embedder(monkeypatch):
 
 @pytest.fixture
 def ours(settings, tmp_path):
-    return replace(settings, search="meaning", log_path=tmp_path / "log.jsonl")
+    return replace(settings, search="meaning", index_path=f"{LANCEDB}{tmp_path / 'lancedb'}", log_path=tmp_path / "log.jsonl")
+
+
+@pytest.fixture
+def conn(ours):
+    connection = store.connect(ours.index_path)
+    yield connection
+    connection.close()
 
 
 def add(conn, path, sha256, *pages):
     store.replace_document(conn, store.Document(path, sha256, path), pages)
+
+
+def vector_files(settings):
+    folder = Path(settings.index_path.removeprefix(LANCEDB))
+    return [path for table in folder.glob("m*.lance") for path in table.rglob("*.lance")]
 
 
 def found(conn, settings, query, doc_id=None, limit=10):
@@ -93,7 +106,7 @@ def test_only_what_is_new_is_embedded(conn, ours, embedder):
     store.delete_document(conn, "renamed.pdf")
     meaning.prepare(conn, ours, embedder)
     assert meaning._Vectors(ours).seen() == {}
-    left = [path for path in meaning.vectors_path(ours).rglob("*") if path.suffix == ".lance" and path.is_file()]
+    left = [path for path in vector_files(ours) if path.is_file()]
     assert left == []  # what is deleted is gone from the disk too
 
 
@@ -135,9 +148,8 @@ def test_a_model_that_is_away_ends_the_question(conn, ours, embedder):
         agent.ask(conn, ScriptedLLM(call("search", query="holiday")), "?", ours)
 
 
-def test_nothing_of_what_someone_may_not_see(tmp_path, ours, embedder):
+def test_nothing_of_what_someone_may_not_see(ours, embedder):
     """Not in the results, nor by their order or number, nor in what is said to be waiting."""
-    ours = replace(ours, index_path=str(tmp_path / "index"))
     conn = store.connect(ours.index_path)
     try:
         add(conn, "hr/secret.pdf", "a", "Vacation vacation vacation.")
@@ -194,7 +206,7 @@ def test_vectors_that_cannot_be_read_end_the_question(conn, ours, embedder, monk
     meaning.prepare(conn, ours, embedder)
     assert found(conn, ours, "holiday")[0] == [(1, 1)]
     with monkeypatch.context() as patch:
-        patch.setattr(meaning, "_lacks_avx2", lambda: True)
+        patch.setattr(lance, "_lacks_avx2", lambda: True)
         with pytest.raises(LLMError, match="AVX2"):
             found(conn, ours, "holiday")
     with monkeypatch.context() as patch:
@@ -204,11 +216,28 @@ def test_vectors_that_cannot_be_read_end_the_question(conn, ours, embedder, monk
     embedder.embed = lambda texts, query=False: [[1.0, 2.0] for _ in texts]
     with pytest.raises(LLMError, match="another length"):
         found(conn, ours, "holiday")
-    for path in meaning.vectors_path(ours).rglob("*.lance"):
+    del embedder.embed
+    lance._session.cache_clear()
+    for path in vector_files(ours):
         if path.is_file():
             path.write_bytes(b"broken")
-    with pytest.raises(LLMError, match="cannot be used"):
+    with pytest.raises(LLMError, match="Cannot use"):
         found(conn, ours, "holiday")
+
+
+def test_there_is_no_tantivy_index(tmp_path, ours, embedder, monkeypatch):
+    def refuse(*args, **options):
+        raise AssertionError("opened a Tantivy index")
+
+    monkeypatch.setattr(store.tantivy, "Index", refuse)
+    conn = store.connect(ours.index_path)
+    add(conn, "a.pdf", "a", "Vacation is 23 days.")
+    meaning.prepare(conn, ours, embedder)
+    conn.close()
+    view = store.snapshot(ours.index_path)
+    model = ScriptedLLM(call("list_docs"), call("search", query="holiday"),
+                        call("read_pages", doc_id=1, start=1, end=1), say("23 [doc 1, p. 1]."))
+    assert agent.ask(view, model, "How much holiday?", ours).text == "23 [a.pdf, p. 1]."
 
 
 def test_the_model_is_told_how_to_search(conn, ours, settings, embedder):
@@ -283,6 +312,7 @@ def test_settings_from_the_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("SEARCH_MONKEY_EMBEDDING_PROVIDER", "gemini")
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     found = load_settings()
+    assert found.index_path == f"{LANCEDB}{tmp_path / 'data' / 'lancedb'}"
     assert (found.search, found.embedding_model, found.embedding_key) == ("meaning", "gemini-embedding-2", "k")
     monkeypatch.setenv("SEARCH_MONKEY_SEARCH", "guess")
     with pytest.raises(ValueError, match="words, meaning"):

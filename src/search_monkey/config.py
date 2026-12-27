@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 MEMORY_INDEX = ":memory:"
+LANCEDB = "lancedb:"  # and a folder: what an agent that searches by meaning has in place of a Tantivy index
 
 # Per provider: default model, context budget in tokens, largest read_pages result.
 PROVIDERS = {
@@ -33,7 +34,7 @@ KEY_VARIABLES = {
 class Settings:
     pdf_dir: Path
     catalogue_path: Path  # the model's titles and summaries
-    index_path: str  # a folder, or ":memory:" in tests
+    index_path: str  # a folder for Tantivy, LANCEDB and a folder, or ":memory:" in tests
     # Pages with fewer letters and digits than this are reported as probable scans.
     min_page_chars: int = 50
     log_path: Path | None = Path("data/logs/questions.jsonl")  # None: no log
@@ -97,10 +98,11 @@ def load_settings() -> Settings:
         raise ValueError(f"SEARCH_MONKEY_SEARCH must be one of: {', '.join(SEARCHES)}")
     embedding_provider = get("SEARCH_MONKEY_EMBEDDING_PROVIDER", "ollama").lower()
     same = embedding_provider == provider
+    index = get("SEARCH_MONKEY_INDEX", str(home / "data" / ("lancedb" if search == "meaning" else "index")))
     return Settings(
         pdf_dir=Path(get("SEARCH_MONKEY_PDF_DIR", home / "pdfs")),
         catalogue_path=home / "data" / "catalogue.json",
-        index_path=get("SEARCH_MONKEY_INDEX", str(home / "data" / "index")),
+        index_path=LANCEDB + index if search == "meaning" else index,
         log_path=home / "data" / "logs" / "questions.jsonl",
         data_dir=home / "data",
         questions_path=home / "eval" / "questions.jsonl",

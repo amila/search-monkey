@@ -55,9 +55,9 @@ agent gets its earlier version and state back.
 | Accounts, groups and connected sign-in services | Keycloak's Postgres, in the volume `monkey-accounts` or `accounts` | No |
 | Uploaded documents | `/data/agents/<id>/documents` | No |
 | Questions and checks of an agent | `/data/agents/<id>/state/history.db`, SQLite | No |
-| The search index | `/data/agents/<id>/state/workspace/index` | Yes, from the documents |
-| Vectors, for search by meaning | LanceDB, in the folder `vectors` beside the index | Yes, with calls to the embedding model |
-| Summaries and readings of pictures | `catalogue.json`, `figures.json` beside the index | Yes, with calls to a model |
+| By words: the Tantivy index | `/data/agents/<id>/state/workspace/index` | Yes, from the documents |
+| By meaning: pages and vectors, in LanceDB | `/data/agents/<id>/state/workspace/lancedb` | Yes, with calls to the embedding model |
+| Summaries and readings of pictures | `catalogue.json`, `figures.json` in the same workspace | Yes, with calls to a model |
 | `agent.yaml`, `access.yaml` for the agent | `/data/agents/<id>/config` | Yes, at each start |
 
 Agents see their own `config` and `documents` read-only, and can write to `state`.

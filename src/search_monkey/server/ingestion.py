@@ -179,6 +179,8 @@ class Ingestion:
                 self._embed(conn)  # before the summaries, since nothing is found without it
             if self._config.summaries and (changed or retry_summaries) and not self._stopping:
                 self._summarise(conn)
+            if not self._stopping:
+                conn.tidy()
         finally:
             conn.close()
         self._pictures_due |= changed or retry_summaries

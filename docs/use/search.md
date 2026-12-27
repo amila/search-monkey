@@ -39,7 +39,7 @@ The calls count towards the [daily limit](limits.md).
 
 ## Where it runs
 
-The vectors are in LanceDB, in the agent's own folder. There is nothing to install or start for it, on Docker or Kubernetes. Two kinds of machine cannot use it:
+An agent that searches by meaning keeps its pages and vectors in LanceDB, in its own folder, and has no keyword index. There is nothing to install or start for it, on Docker or Kubernetes. Two kinds of machine cannot use it:
 
 - **A processor without AVX2**, which are Intel and AMD ones from before about 2013, and some virtual machines that hide it. The agent says so. Search by words works.
 - **A Mac with an Intel processor**, if you run [one agent without Docker](../get-started/one-agent.md). In Docker it works.
