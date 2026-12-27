@@ -73,7 +73,8 @@ Calico and Cilium do. The command tests this, because it is what keeps agents of
 ./monkey up kubernetes
 ```
 
-It uses the cluster that `kubectl` uses now, shows which one that is, and asks first. `--context NAME` chooses another.
+It uses the cluster that `kubectl` uses now, shows which one that is, and asks first. `--context NAME` chooses another. For a k3s server of your
+own, [get its credentials file](../deploy/kubernetes.md#your-computer-and-the-cluster) first.
 Then open it:
 
 ```bash

@@ -76,6 +76,55 @@ outside the cluster, as with some cloud load balancers, use `any`.
 Sign-in follows a new address by itself. Only if you connected [Microsoft, Google or another service](sign-in.md#microsoft-google-and-others), give it the
 new return address, which is on the page **People**.
 
+## Your computer and the cluster
+
+`./monkey` runs on your own computer, in the project's folder, and manages the cluster from there. Search Monkey itself, with its accounts and documents, is
+only in the cluster, and runs on when your computer is off.
+
+**How it finds the cluster.** `kubectl` has a file with the cluster's address and the credentials to manage it: `~/.kube/config`, or the one that
+`KUBECONFIG` names. `./monkey up kubernetes` uses the cluster chosen there, and remembers it and the file in `deploy/.target`. So later commands go
+to the same cluster, also after you switch `kubectl` to another one. `./monkey status` begins by saying which it is.
+
+**Keep the credentials file as safe as a password.** Whoever has it, and can reach the cluster, controls everything in it.
+
+**For a k3s server of your own**, get the file like this, with your server's address and your name there:
+
+```bash
+ssh -t you@192.168.1.50 "sudo cat /etc/rancher/k3s/k3s.yaml" > ~/.kube/my-server.yaml
+```
+
+Open it, delete anything above `apiVersion`, such as a question for a password, and change `127.0.0.1` in the line `server:` to the server's address.
+Then let only yourself read it, and use it:
+
+```bash
+chmod 600 ~/.kube/my-server.yaml
+```
+```bash
+KUBECONFIG=~/.kube/my-server.yaml ./monkey up kubernetes
+```
+
+### From another computer
+
+You need the same version of the project there, `kubectl`, the credentials file, and `deploy/secrets` from the first computer, copied in a safe way. Name the file
+for each command, since `deploy/.target` does not exist there yet:
+
+```bash
+KUBECONFIG=~/.kube/my-server.yaml ./monkey sign-in kubernetes
+```
+
+After an `up` from there, it is remembered. Without `deploy/secrets`, `up` makes a new certificate for an IP address, which everyone then has to trust again.
+
+### If the address changes
+
+There are two addresses, and either can change alone:
+
+| Address | Where to change it |
+|---|---|
+| The one that people open | `./monkey up kubernetes --no-build --url https://192.168.1.60`, with the other options for [an address](#an-address-for-everyone) that you use |
+| The one by which `kubectl` reaches the cluster | The line `server:` in the credentials file |
+
+For a server at home or in an office, reserve its IP address in the router, so that this does not happen.
+
 ## Storage
 
 `--storage-class` and `--data-size` count only at the first start, when the volumes are made. The default is 20 GB for documents, on the
