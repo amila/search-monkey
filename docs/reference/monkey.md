@@ -17,7 +17,8 @@
 | `./monkey uninstall` | Deletes everything, documents too. It asks first |
 
 `up` can be run again at any time. It changes what you give options for, and keeps the rest. Other commands go to where `up` went last;
-`--docker` or `--context NAME` chooses another place.
+`--docker` or `--context NAME` chooses another place. For a cluster, [Your computer and the cluster](../deploy/kubernetes.md#your-computer-and-the-cluster)
+says how it is found, and how to manage it from another computer.
 
 ## Options of up
 
