@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ..config import KEY_VARIABLES, PROVIDERS, Settings, read_env_file
+from ..config import EMBEDDING_MODELS, KEY_VARIABLES, PROVIDERS, SEARCHES, Settings, read_env_file
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 PROTOCOLS = ("mcp", "rest")
@@ -20,11 +20,12 @@ CONTROL_URL, CONTROL_SECRET, STATE_DIR = "MONKEY_CONTROL_URL", "MONKEY_CONTROL_S
 # Every key a file may use, by section.
 AGENT_FILE = "agent.yaml"
 KEYS = {
-    "": ("name", "description", "meta_prompt", "datasources", "agent_workspace", "llm", "server",
+    "": ("name", "description", "meta_prompt", "datasources", "agent_workspace", "search", "llm", "server",
          "questions", "ingest", "roles"),
     "roles": ("datasources", "manage"),
     "llm": ("provider", "model", "api_key", "api_key_env", "base_url", "context_tokens",
             "requests_per_minute", "think"),
+    "search": ("by", "provider", "model", "api_key", "api_key_env", "base_url"),
     "server": ("host", "port", "protocols", "auth_token", "auth_token_env", "tls", "page_edits",
                "public_url"),
     "server.tls": ("cert", "key"),
@@ -205,6 +206,35 @@ def _roles(raw, sources: tuple[tuple[str, Path], ...]) -> dict[str, Role]:
     return roles
 
 
+def _key(section: dict, provider: str, env: dict[str, str]) -> str:
+    if variable := _text(section, "api_key_env"):
+        return env.get(variable, "")
+    return _text(section, "api_key") or env.get(KEY_VARIABLES.get(provider, ""), "")
+
+
+def _search(raw, llm: dict, llm_provider: str, llm_key: str, env: dict[str, str]) -> dict:
+    """The settings of the search, by their names in Settings."""
+    section = _section(raw, "search")
+    by = _text(section, "by", "words").lower()
+    if by not in SEARCHES:
+        raise ConfigError(f"search.by must be one of: {', '.join(SEARCHES)}")
+    if by == "words":
+        if len(section) > ("by" in section):
+            raise ConfigError("search: provider, model and the rest are only for by: meaning")
+        return {}
+    provider = _text(section, "provider", "ollama").lower()
+    if provider not in EMBEDDING_MODELS:
+        raise ConfigError(
+            f"search.provider must be one of: {', '.join(EMBEDDING_MODELS)}. It can be another than llm.provider")
+    url, key = _text(section, "base_url"), _key(section, provider, env)
+    if provider == llm_provider and not url:  # the same server, unless another is named
+        url, key = _text(llm, "base_url"), key or llm_key
+    return {
+        "search": by, "embedding_provider": provider, "embedding_url": url, "embedding_key": key,
+        "embedding_model": _text(section, "model") or EMBEDDING_MODELS[provider],
+    }
+
+
 def _public_url(server: dict) -> str:
     url = _text(server, "public_url").rstrip("/").lower()
     if not url:
@@ -267,10 +297,7 @@ def load_agent(path: Path | str) -> AgentConfig:
     if not model:
         raise ConfigError(f"llm.model is required for the {provider} provider")
     base_url = _text(llm, "base_url")
-    if key_variable := _text(llm, "api_key_env"):
-        api_key = env.get(key_variable, "")
-    else:
-        api_key = _text(llm, "api_key") or env.get(KEY_VARIABLES.get(provider, ""), "")
+    api_key = _key(llm, provider, env)
     rpm = _number(llm, "requests_per_minute", None)
 
     server = _section(data.get("server"), "server")
@@ -345,6 +372,7 @@ def load_agent(path: Path | str) -> AgentConfig:
         gateway_secret=control_secret if control_url else "",
         documents_url=f"{control_url}/documents" if control_url else "",
         remote=_remote(data["datasources"], sources, control_url),
+        **_search(data.get("search"), llm, provider, api_key, env),
     )
     return AgentConfig(
         path=path,

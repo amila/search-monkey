@@ -2,7 +2,7 @@
 
 You have [installed Search Monkey](install.md), opened the link from `./monkey sign-in`, and it can reach a model.
 
-1. **New monkey**: give it a name, and the model it uses. For Ollama, write the name exactly as `./monkey status` shows it.
+1. **New monkey**: choose whether it searches [by words or by meaning](../use/search.md), give it a name, and the model it uses. For Ollama, write the name exactly as `./monkey status` shows it.
    Leave *Start it right away* ticked.
 2. **Documents → Upload PDFs**, or drop them on the box. It reads them at once. A file can have up to 200 MB.
 3. **Ask** a question. The answer says which pages it is from.

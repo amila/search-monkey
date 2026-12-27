@@ -1,0 +1,232 @@
+"""Search by meaning: cutting, keeping and comparing vectors, and what may never come out of it."""
+
+import json
+import sqlite3
+from dataclasses import replace
+
+import pytest
+from test_agent import ScriptedLLM, call, say
+from test_llm import fake_server
+
+from search_monkey import agent, llm, meaning, store, tools, tracking
+from search_monkey.config import load_settings
+from search_monkey.llm import LLMError
+
+SUBJECTS = (("holiday", "leave", "vacation"), ("car", "vehicle", "driving"), ("dentist", "teeth", "dental"))
+
+
+class Embedder:
+    """Knows three subjects, by whatever word they go."""
+
+    model = "fake"
+
+    def __init__(self):
+        self.asked, self.broken = [], ""
+
+    def embed(self, texts, query=False):
+        if self.broken and any(self.broken in text for text in texts):
+            raise LLMError("no such model")
+        self.asked += texts
+        return [[0.1] + [float(sum(text.lower().count(w) for w in words)) for words in SUBJECTS] for text in texts]
+
+
+@pytest.fixture
+def embedder(monkeypatch):
+    fake = Embedder()
+    monkeypatch.setattr(meaning, "build_embedder", lambda settings: fake)
+    return fake
+
+
+@pytest.fixture
+def ours(settings, tmp_path):
+    return replace(settings, search="meaning", log_path=tmp_path / "log.jsonl")
+
+
+def add(conn, path, sha256, *pages):
+    store.replace_document(conn, store.Document(path, sha256, path), pages)
+
+
+def found(conn, settings, query, doc_id=None, limit=10):
+    rows, waiting = meaning.Search(settings).pages(conn, query, doc_id, limit)
+    return [(row["doc_id"], row["page"]) for row in rows], waiting
+
+
+def test_pieces_cover_the_page_and_overlap():
+    text = " ".join(f"word{n}" for n in range(1000)) + "   " + "." * 5000
+    spans = meaning.pieces(text)
+    assert spans[0][0] == 0 and spans[-1][1] == len(text)
+    for (start, stop), (after, end) in zip(spans, spans[1:]):
+        assert start < after < stop < end
+        assert stop - after >= meaning.OVERLAP_CHARS - 1
+    assert max(stop - start for start, stop in spans) < meaning.PIECE_CHARS + 200
+    assert meaning.pieces(" \n ") == []
+    # The spaces of a table do not count.
+    assert len(meaning.pieces((" " * 300).join(["Total", "1", "2"]))) == 1
+
+
+def test_finds_other_words_for_the_same(conn, ours, embedder):
+    add(conn, "a.pdf", "a", "Vacation is 23 days.", "", "Company vehicle rules.")
+    add(conn, "b.pdf", "b", "Teeth.")
+    assert meaning.prepare(conn, ours, embedder) == {}
+    assert found(conn, ours, "holiday")[0][0] == (1, 1)
+    assert found(conn, ours, "driving", limit=1) == ([(1, 3)], [])
+    assert found(conn, ours, "holiday", doc_id=2) == ([(2, 1)], [])
+    result = tools.run_tool(conn, "search", {"query": "holiday", "limit": 1}, by_meaning=meaning.Search(ours))
+    assert result.text == "doc 1, p. 1 (a.pdf): Vacation is 23 days." and result.found == ((1, 1),)
+    for args in ({"query": " "}, {"query": "x", "doc_id": 9}, {}):
+        assert tools.run_tool(conn, "search", args, by_meaning=meaning.Search(ours)).text.startswith("Error:")
+
+
+def test_only_what_is_new_is_embedded(conn, ours, embedder):
+    add(conn, "a.pdf", "a", "Vacation.", "Vehicle.")
+    meaning.prepare(conn, ours, embedder)
+    embedder.asked.clear()
+    add(conn, "renamed.pdf", "a", "Vacation.", "Vehicle.")
+    store.delete_document(conn, "a.pdf")
+    meaning.prepare(conn, ours, embedder)
+    assert embedder.asked == []
+    store.set_page(conn, 2, 2, "Vehicle.\nTeeth, from a picture.")
+    meaning.prepare(conn, ours, embedder)
+    assert embedder.asked == ["Vehicle.\nTeeth, from a picture."]
+    assert found(conn, ours, "dental", limit=1)[0] == [(2, 2)]
+    store.delete_document(conn, "renamed.pdf")
+    meaning.prepare(conn, ours, embedder)
+    with sqlite3.connect(meaning.vectors_path(ours)) as db:
+        assert db.execute("SELECT count(*) FROM pages").fetchone() == (0,)
+        assert db.execute("SELECT count(*) FROM pieces").fetchone() == (0,)
+
+
+def test_another_model_makes_its_own_vectors(conn, ours, embedder):
+    add(conn, "a.pdf", "a", "Vacation.")
+    add(conn, "b.pdf", "b", "Teeth.")
+    meaning.prepare(conn, ours, embedder)
+    other = replace(ours, embedding_model="other")
+    with pytest.raises(meaning.NotReady):  # they are never compared with those of another
+        found(conn, other, "holiday")
+    embedder.broken = "Teeth"
+    assert list(meaning.prepare(conn, other, embedder)) == ["b.pdf"]
+    assert found(conn, ours, "dental", limit=1) == ([(2, 1)], [])  # the earlier ones are there until it is done
+    embedder.broken = ""
+    assert meaning.prepare(conn, other, embedder) == {}
+    assert found(conn, other, "dental", limit=1) == ([(2, 1)], [])
+    with pytest.raises(meaning.NotReady):
+        found(conn, ours, "dental")
+
+
+def test_says_what_was_not_searched(conn, ours, embedder):
+    add(conn, "a.pdf", "a", "Vacation.")
+    add(conn, "b.pdf", "b", "Teeth.")
+    embedder.broken = "Teeth"
+    assert meaning.prepare(conn, ours, embedder) == {"b.pdf": "no such model"}
+    embedder.broken = ""
+    assert found(conn, ours, "dental") == ([(1, 1)], [2])
+    result = tools.run_tool(conn, "search", {"query": "dental", "doc_id": 2}, by_meaning=meaning.Search(ours))
+    assert result.found == () and "still being prepared: doc 2" in result.text
+
+
+def test_a_model_that_is_away_ends_the_question(conn, ours, embedder):
+    add(conn, "a.pdf", "a", "Vacation.")
+    with pytest.raises(LLMError, match="still being prepared"):
+        agent.ask(conn, ScriptedLLM(call("search", query="holiday")), "?", ours)
+    meaning.prepare(conn, ours, embedder)
+    embedder.broken = "holiday"
+    with pytest.raises(LLMError, match="no such model"):
+        agent.ask(conn, ScriptedLLM(call("search", query="holiday")), "?", ours)
+
+
+def test_nothing_of_what_someone_may_not_see(tmp_path, ours, embedder):
+    """Not in the results, nor by their order or number, nor in what is said to be waiting."""
+    ours = replace(ours, index_path=str(tmp_path / "index"))
+    conn = store.connect(ours.index_path)
+    try:
+        add(conn, "hr/secret.pdf", "a", "Vacation vacation vacation.")
+        add(conn, "law/open.pdf", "b", "Vacation and vehicle.", "Teeth.")
+        meaning.prepare(conn, ours, embedder)
+        add(conn, "hr/new.pdf", "c", "Not prepared.")
+    finally:
+        conn.close()
+    law = store.snapshot(ours.index_path, {"law"})
+    assert found(law, ours, "holiday", limit=1) == ([(2, 1)], [])
+    assert found(law, ours, "holiday")[0] == [(2, 1), (2, 2)]
+    refused = tools.run_tool(law, "search", {"query": "holiday", "doc_id": 1}, by_meaning=meaning.Search(ours))
+    assert "No document with id 1" in refused.text
+    assert found(store.snapshot(ours.index_path, set()), ours, "holiday") == ([], [])
+    assert found(store.snapshot(ours.index_path, {"hr"}), ours, "holiday", limit=1) == ([(1, 1)], [3])
+
+
+def test_the_model_is_told_how_to_search(conn, ours, settings, embedder):
+    add(conn, "a.pdf", "a", "Vacation is 23 days.")
+    meaning.prepare(conn, ours, embedder)
+    model = ScriptedLLM(call("search", query="holiday"), call("read_pages", doc_id=1, start=1, end=1),
+                        say("23 [doc 1, p. 1]."))
+    answer = agent.ask(conn, model, "How much holiday?", ours)
+    assert answer.text == "23 [a.pdf, p. 1]." and answer.flags == []
+    told = model.requests[0]
+    search = next(tool for tool in told["tools"] if tool["name"] == "search")
+    assert "exact" not in search["parameters"]["properties"] and "meaning" in search["description"]
+    system = told["messages"][0]["content"]
+    assert "every word on the same page" not in system and "Always read a page" in system
+    assert "every word on the same page" in agent.system_prompt("words")
+    questions = tmp = ours.log_path.with_name("q")
+    tmp.write_text("")
+    assert "meaning" in tracking.parameters(ours, questions, [], [])["search"]
+    assert "search" not in tracking.parameters(settings, questions, [], [])
+
+
+# --- the models
+
+def test_ollama(monkeypatch):
+    sent = fake_server(monkeypatch, {"embeddings": [[1, 2], [3, 4]]}, {"embeddings": [[1, 2]]}, {"embeddings": []}, 404)
+    model = llm.OllamaEmbedder("embeddinggemma")
+    assert model.embed(["a", "b"]) == [[1, 2], [3, 4]]
+    model.embed(["a"], query=True)
+    assert sent[0].full_url == "http://127.0.0.1:11434/api/embed"
+    assert json.loads(sent[0].data)["input"] == ["title: none | text: a", "title: none | text: b"]
+    assert json.loads(sent[1].data)["input"] == ["task: search result | query: a"]
+    for _ in range(2):  # too few vectors, and no such model
+        with pytest.raises(LLMError):
+            model.embed(["a"])
+
+
+def test_gemini(monkeypatch):
+    sent = fake_server(monkeypatch, *[{"embeddings": [{"values": [1, 2]}]}] * 2)
+    llm.GeminiEmbedder("gemini-embedding-2", "SECRET").embed(["a"])
+    llm.GeminiEmbedder("gemini-embedding-001", "SECRET").embed(["a"], query=True)
+    assert sent[0].full_url.endswith("/v1beta/models/gemini-embedding-2:batchEmbedContents")
+    assert sent[0].get_header("X-goog-api-key") == "SECRET"
+    first, second = (json.loads(request.data)["requests"][0] for request in sent)
+    assert first == {"model": "models/gemini-embedding-2", "outputDimensionality": 768,
+                     "content": {"parts": [{"text": "title: none | text: a"}]}}
+    assert second["taskType"] == "RETRIEVAL_QUERY" and second["content"]["parts"] == [{"text": "a"}]
+
+
+def test_openai(monkeypatch):
+    data = [{"index": 1, "embedding": [3, 4]}, {"index": 0, "embedding": [1, 2]}]
+    sent = fake_server(monkeypatch, {"data": data})
+    assert llm.OpenAIEmbedder("m", "SECRET", "http://localhost:1/v1").embed(["a", "b"]) == [[1, 2], [3, 4]]
+    assert sent[0].full_url == "http://localhost:1/v1/embeddings"
+    assert sent[0].get_header("Authorization") == "Bearer SECRET"
+    assert json.loads(sent[0].data) == {"model": "m", "input": ["a", "b"]}
+
+
+def test_which_model(settings):
+    hosted = replace(settings, embedding_provider="openai", embedding_model="m")
+    with pytest.raises(LLMError, match="No API key"):
+        llm.build_embedder(hosted)
+    with pytest.raises(LLMError, match="no embedding models"):
+        llm.build_embedder(replace(settings, embedding_provider="anthropic"))
+    inside = llm.build_embedder(replace(hosted, gateway="http://control:8100/llm", gateway_secret="hush"))
+    assert inside._url == "http://control:8100/llm/embedding/embeddings" and inside._key == "hush"
+
+
+def test_settings_from_the_environment(monkeypatch, tmp_path):
+    monkeypatch.setenv("SEARCH_MONKEY_HOME", str(tmp_path))
+    assert load_settings().search == "words"
+    monkeypatch.setenv("SEARCH_MONKEY_SEARCH", "meaning")
+    monkeypatch.setenv("SEARCH_MONKEY_EMBEDDING_PROVIDER", "gemini")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    found = load_settings()
+    assert (found.search, found.embedding_model, found.embedding_key) == ("meaning", "gemini-embedding-2", "k")
+    monkeypatch.setenv("SEARCH_MONKEY_SEARCH", "guess")
+    with pytest.raises(ValueError, match="words, meaning"):
+        load_settings()

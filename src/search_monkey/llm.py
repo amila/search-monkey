@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from .config import Settings
+from .config import EMBEDDING_MODELS, Settings
 
 
 class LLMError(RuntimeError):
@@ -53,6 +53,14 @@ class LLM(Protocol):
     def chat(
         self, messages: list[dict], tools: list[dict] | None = None, schema: dict | None = None
     ) -> Reply: ...
+
+
+class Embedder(Protocol):
+    model: str
+
+    def embed(self, texts: list[str], query: bool = False) -> list[list[float]]:
+        """A vector for each text. Many models tell what is asked from what is searched."""
+        ...
 
 
 def _to_ollama(message: dict) -> dict:
@@ -463,6 +471,115 @@ class AnthropicLLM(_HostedLLM):
         )
         raw = {"content": content, "tools": body.get("tools")}
         return Reply(text, calls, read, usage.get("output_tokens") or 0, raw)
+
+
+def _worded(model: str, texts: list[str], query: bool) -> list[str]:
+    """The texts as the makers of the model say to write them. Without this it finds less."""
+    name = model.rsplit("/", 1)[-1]
+    if name.startswith(("embeddinggemma", "gemini-embedding-2")):
+        before = "task: search result | query: " if query else "title: none | text: "
+    elif name.startswith("nomic-embed-text"):
+        before = "search_query: " if query else "search_document: "
+    elif name.startswith("qwen3-embedding") and query:
+        before = "Instruct: Given a question, retrieve passages that answer it\nQuery: "
+    else:
+        before = ""
+    return [before + text for text in texts]
+
+
+def _vectors(found, count: int) -> list[list[float]]:
+    """As many as were asked for, all of numbers and of one length. Raises LLMError."""
+    good = (
+        isinstance(found, list) and len(found) == count
+        and all(isinstance(v, list) and v and len(v) == len(found[0]) for v in found)
+        and all(type(n) in (int, float) for v in found for n in v)
+    )
+    if not good:
+        raise LLMError("Unexpected reply from the embedding model")
+    return found
+
+
+class OllamaEmbedder:
+    def __init__(self, model: str, url: str = "", secret: str = ""):
+        self.model = model
+        self._headers = {"Content-Type": "application/json"}
+        if secret:
+            self._headers["Authorization"] = f"Bearer {secret}"
+        self._url = (url or OllamaLLM.URL).rstrip("/") + "/api/embed"
+
+    def embed(self, texts: list[str], query: bool = False) -> list[list[float]]:
+        body = {"model": self.model, "input": _worded(self.model, texts, query)}
+        request = urllib.request.Request(self._url, json.dumps(body).encode(), self._headers)
+        try:
+            with urllib.request.urlopen(request, timeout=900) as response:
+                found = json.load(response)["embeddings"]
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="replace")[:300]
+            raise LLMError(f"Embedding model error {exc.code}: {detail}") from exc
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise LLMError(f"Cannot use the embedding model at {self._url}: {exc}") from exc
+        return _vectors(found, len(texts))
+
+
+class GeminiEmbedder(_HostedLLM):
+    """Google's Gemini API. Document text is sent to Google."""
+
+    NAME = "Gemini"
+    DIMENSIONS = 768  # a quarter of the usual, for little loss
+
+    def __init__(self, model: str, api_key: str, url: str = "", **options):
+        super().__init__(model, api_key, **options)
+        self._url = f"{(url or GeminiLLM.URL).rstrip('/')}/v1beta/models/{model}:batchEmbedContents"
+
+    def embed(self, texts: list[str], query: bool = False) -> list[list[float]]:
+        about = {"model": f"models/{self.model}", "outputDimensionality": self.DIMENSIONS}
+        if self.model.startswith("gemini-embedding-001"):  # later ones are told in the text
+            about["taskType"] = "RETRIEVAL_QUERY" if query else "RETRIEVAL_DOCUMENT"
+        body = {"requests": [
+            about | {"content": {"parts": [{"text": text}]}} for text in _worded(self.model, texts, query)
+        ]}
+        data = self._post(self._url, {"x-goog-api-key": self._key}, body)
+        try:
+            found = [one["values"] for one in data["embeddings"]]
+        except (KeyError, TypeError) as exc:
+            raise LLMError("Unexpected reply from the embedding model") from exc
+        return _vectors(found, len(texts))
+
+
+class OpenAIEmbedder(_HostedLLM):
+    """OpenAI, or any server with the same embeddings API."""
+
+    def __init__(self, model: str, api_key: str, url: str = "", **options):
+        super().__init__(model, api_key, **options)
+        self._url = (url or OpenAILLM.URL).rstrip("/") + "/embeddings"
+
+    def embed(self, texts: list[str], query: bool = False) -> list[list[float]]:
+        headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
+        data = self._post(self._url, headers, {"model": self.model, "input": _worded(self.model, texts, query)})
+        try:
+            found = [one["embedding"] for one in sorted(data["data"], key=lambda one: one["index"])]
+        except (KeyError, TypeError) as exc:
+            raise LLMError("Unexpected reply from the embedding model") from exc
+        return _vectors(found, len(texts))
+
+
+def build_embedder(settings: Settings) -> Embedder:
+    """The model behind search by meaning, which is a choice of its own."""
+    provider, model = settings.embedding_provider, settings.embedding_model
+    url, key = settings.embedding_url, settings.embedding_key
+    if provider not in EMBEDDING_MODELS:
+        raise LLMError(f"The provider {provider} has no embedding models")
+    if not model:
+        raise LLMError(f"Name an embedding model for the {provider} provider")
+    if settings.gateway:
+        url, key = f"{settings.gateway}/embedding", settings.gateway_secret
+    if provider == "ollama":
+        return OllamaEmbedder(model, url, key)
+    if not key and not (provider == "openai" and url):
+        raise LLMError(f"No API key for the embedding provider {provider}")
+    if provider == "gemini":
+        return GeminiEmbedder(model, key, url)
+    return OpenAIEmbedder(model, key, url)
 
 
 VISION_NUM_CTX = 8192  # one picture and what is written about it

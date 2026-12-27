@@ -8,7 +8,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .agents import Folders
+from .agents import Folders, providers_of
 from .alerts import Alerts
 from .db import Database
 from .launcher import Driver, LaunchError, NoAnswer
@@ -326,9 +326,10 @@ class Supervisor:
             secret=self._settings.box.encrypt(secret.encode()), secret_hash=hash_of(secret),
         )
         try:
-            provider = self._db.row("SELECT * FROM providers WHERE name = ?", definition["provider"])
-            if provider is None:
-                raise LaunchError(f"There is no provider called {definition['provider']}")
+            providers = {row["name"]: row for row in self._db.rows("SELECT * FROM providers")}
+            for name in providers_of(definition):
+                if name not in providers:
+                    raise LaunchError(f"There is no provider called {name}")
             known = {row["name"]: row["path"] for row in self._db.rows("SELECT * FROM folders")}
             attached, shares, fetched = {}, {}, []
             for source, name in definition["folders"].items():
@@ -350,7 +351,7 @@ class Supervisor:
                 self._db.set(agent_id, image=image, image_before="")
             elif agent["image_before"]:
                 self._folders.keep_state(agent_id)
-            self._folders.prepare(agent_id, definition, provider, secret, fetched)
+            self._folders.prepare(agent_id, definition, providers, secret, fetched)
             self._driver.start(agent_id, launch, definition["memory_mb"], definition["cpus"], attached, image,
                                shares)
         except (LaunchError, OSError) as exc:

@@ -4,7 +4,7 @@ import hashlib
 import os
 from pathlib import Path
 
-from . import agent, figures, keywords, tools
+from . import agent, figures, keywords, meaning, tools
 from .config import Settings
 
 EXPERIMENT = "search-monkey"
@@ -29,13 +29,15 @@ def parameters(
         "keywords": settings.keywords,
         "pictures": figures.reader_id(settings) if settings.vision_model else "",
         "keyword_prompt_sha": _digest(keywords.PROMPT),
-        "prompt_sha": _digest(agent.SYSTEM_PROMPT, str(tools.TOOL_SPECS)),
+        "prompt_sha": _digest(agent.system_prompt(settings.search), str(tools.specs(settings.search))),
         "code_sha": _digest(*(path.read_text() for path in source)),
         "questions_sha": _digest(questions_file.read_text()),
         "subset_sha": _digest(*sorted(question_ids)),
         "questions": len(question_ids),
         "documents": len(corpus),
         "corpus_sha": _digest(*sorted(corpus)),
+        # Left out for search by words, so that such runs compare with those from before there was a choice.
+        **({"search": f"meaning, {meaning.model_id(settings)}"} if settings.search == "meaning" else {}),
     }
 
 
@@ -60,6 +62,6 @@ def log_run(data_dir: Path, name: str, params: dict, summary: dict, files: list[
         for cause, count in summary["causes"].items():
             metrics[f"cause {cause.replace(',', '')}"] = count
         mlflow.log_metrics(metrics)
-        mlflow.log_text(agent.SYSTEM_PROMPT, "system_prompt.txt")
+        mlflow.log_text(agent.system_prompt("meaning" if "search" in params else "words"), "system_prompt.txt")
         for path in files:
             mlflow.log_artifact(str(path))

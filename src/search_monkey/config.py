@@ -13,6 +13,14 @@ PROVIDERS = {
     "openai": ("", 128000, 40000),  # no default: the model depends on the server
     "anthropic": ("claude-opus-5-6", 200000, 40000),
 }
+# How an agent finds pages: by the words on them, or by what they mean.
+SEARCHES = ("words", "meaning")
+# The usual embedding model of each provider that has any. Anthropic offers none.
+EMBEDDING_MODELS = {
+    "ollama": "embeddinggemma",
+    "gemini": "gemini-embedding-2",
+    "openai": "text-embedding-3-small",
+}
 # Where each hosted provider's key is looked for.
 KEY_VARIABLES = {
     "gemini": "GEMINI_API_KEY",
@@ -48,6 +56,12 @@ class Settings:
     requests_per_minute: int = 0  # 0: no pacing; Gemini uses gemini_rpm
     instructions: str = ""  # the agent's meta prompt
     vision_model: str = ""  # an Ollama model that reads pictures; empty: they are not read
+    search: str = "words"  # one of SEARCHES
+    # Only for search by meaning. The provider can be another than the one that answers.
+    embedding_provider: str = "ollama"
+    embedding_model: str = EMBEDDING_MODELS["ollama"]
+    embedding_url: str = ""
+    embedding_key: str = field(default="", repr=False)
     # Set for an agent that a control plane runs. All model calls go there, with this secret in
     # place of a provider's key, which the agent never gets.
     gateway: str = ""
@@ -78,6 +92,11 @@ def load_settings() -> Settings:
 
     provider = get("SEARCH_MONKEY_PROVIDER", "ollama").lower()
     model, num_ctx, max_read_chars = PROVIDERS.get(provider, PROVIDERS["ollama"])
+    search = get("SEARCH_MONKEY_SEARCH", "words").lower()
+    if search not in SEARCHES:
+        raise ValueError(f"SEARCH_MONKEY_SEARCH must be one of: {', '.join(SEARCHES)}")
+    embedding_provider = get("SEARCH_MONKEY_EMBEDDING_PROVIDER", "ollama").lower()
+    same = embedding_provider == provider
     return Settings(
         pdf_dir=Path(get("SEARCH_MONKEY_PDF_DIR", home / "pdfs")),
         catalogue_path=home / "data" / "catalogue.json",
@@ -96,4 +115,9 @@ def load_settings() -> Settings:
         think=get("SEARCH_MONKEY_THINK", "") == "1",
         keywords=get("SEARCH_MONKEY_KEYWORDS", "") == "1",
         vision_model=get("SEARCH_MONKEY_VISION_MODEL", ""),
+        search=search,
+        embedding_provider=embedding_provider,
+        embedding_model=get("SEARCH_MONKEY_EMBEDDING_MODEL", EMBEDDING_MODELS.get(embedding_provider, "")),
+        embedding_url=get("SEARCH_MONKEY_EMBEDDING_URL", get("SEARCH_MONKEY_LLM_URL", "") if same else ""),
+        embedding_key=get(KEY_VARIABLES.get(embedding_provider, ""), ""),
     )

@@ -35,6 +35,23 @@ def test_creates_a_working_agent(tmp_path, capsys, provider):
         assert load_agent(folder).settings.api_key == "abc"
 
 
+def test_by_words_or_by_meaning(tmp_path, monkeypatch, capsys):
+    assert main(["new", "a", "--folder", str(tmp_path / "a"), "--search", "meaning"]) == 0
+    assert "ollama pull embeddinggemma" in capsys.readouterr().out
+    settings = load_agent(tmp_path / "a").settings
+    assert (settings.search, settings.embedding_provider) == ("meaning", "ollama")
+    assert main(["new", "b", "--folder", str(tmp_path / "b")]) == 0  # a script is not asked
+    assert load_agent(tmp_path / "b").settings.search == "words"
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True, raising=False)
+    monkeypatch.setattr("sys.stdout.isatty", lambda: True, raising=False)
+    for number, (given, search) in enumerate(((["", ], "words"), (["what?", "2"], "meaning"))):
+        monkeypatch.setattr("builtins.input", lambda prompt, left=list(given): left.pop(0))
+        folder = tmp_path / f"asked-{number}"
+        assert main(["new", "c", "--folder", str(folder)]) == 0
+        assert load_agent(folder).settings.search == search
+
+
 def test_uses_an_existing_document_folder(tmp_path):
     documents = tmp_path / 'my "reports": #1'
     documents.mkdir()

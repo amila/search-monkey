@@ -313,7 +313,7 @@ async function copy(node, text) {
 
 const STATE = { running: "good", starting: "warn", stopping: "warn", crashed: "bad", "not responding": "bad", stopped: "off" };
 const HEALTH = { healthy: ["good", "Healthy"], deteriorating: ["warn", "Deteriorating"], poor: ["bad", "Poor"], unknown: ["", "Not checked"] };
-const WORK = { checking: "Looking for changes", converting: "Reading", summarising: "Describing", picturing: "Reading pictures in" };
+const WORK = { checking: "Looking for changes", converting: "Reading", embedding: "Learning the meaning of", summarising: "Describing", picturing: "Reading pictures in" };
 
 async function order(agent, action) {
   await attempt($("problem"), async () => {
@@ -1192,6 +1192,7 @@ async function refreshSettings(agent, arrived) {
   $("settings-version").textContent = `Version ${agent.version}${agent.running_version ? `, running version ${agent.running_version}` : ""}`;
   facts($("settings"), [
     ["Name in addresses", agent.id],
+    ["Searches", d.search === "meaning" ? `By meaning, with ${d.embedding_model || "the usual model"} of ${d.embedding_provider}` : "By words"],
     ["Provider", d.provider], ["Model", d.model || "The provider's usual one"], ["Thinking", yes(d.think)],
     ["Reads scans with", d.vision_model || "No model"],
     ["Datasources", d.datasources.map((name) => (d.folders[name] ? `${name} (from ${d.folders[name]})` : name)).join(", ")],
@@ -1257,12 +1258,16 @@ $("refresh-logs").onclick = refreshLogs;
 // --- the form for a new agent, and for changing one
 
 const NUMBERS = ["context_tokens", "requests_per_minute", "concurrent_questions", "queue_size", "watch_minutes", "memory_mb", "cpus", "daily_tokens"];
-const TEXTS = ["name", "description", "meta_prompt", "provider", "model", "vision_model"];
+const TEXTS = ["name", "description", "meta_prompt", "provider", "model", "vision_model", "embedding_provider", "embedding_model"];
 const NEW = {
   name: "", description: "", meta_prompt: "", datasources: ["documents"], folders: {}, provider: "ollama", model: "",
   context_tokens: null, requests_per_minute: null, think: false, protocols: ["mcp", "rest"], concurrent_questions: null,
   queue_size: 50, watch_minutes: 5, summaries: true, vision_model: "", access: {}, memory_mb: 1024, cpus: 2,
-  daily_tokens: null,
+  daily_tokens: null, search: "words", embedding_provider: "ollama", embedding_model: "",
+};
+const SEARCHES = {
+  words: ["By words", "Finds the words you use. For names, codes, figures and exact terms."],
+  meaning: ["By meaning", "Finds pages that say the same in other words. For everyday questions, policies and manuals. Needs an embedding model."],
 };
 let editing = null; // the agent as it was when the form was opened, or null for a new one
 let providers = [];
@@ -1282,7 +1287,12 @@ async function openForm({ id }) {
   $("cancel").href = editing ? `#agent/${id}/settings` : "#";
   say($("form-problem"), "");
   $("f-provider").replaceChildren(...providers.map((one) => new Option(one.name)));
+  const finders = providers.filter((one) => one.usual_embedding_model);
+  $("f-embedding_provider").replaceChildren(...finders.map((one) => new Option(one.name)));
   for (const name of [...TEXTS, ...NUMBERS]) $(`f-${name}`).value = d[name] ?? "";
+  if (!$("f-embedding_provider").value) $("f-embedding_provider").selectedIndex = 0;
+  drawKinds("f-search", SEARCHES, d.search, suitSearch);
+  suitSearch();
   if (!editing && !$("f-provider").value) $("f-provider").selectedIndex = 0;
   $("f-think").checked = d.think;
   $("f-summaries").checked = d.summaries;
@@ -1303,6 +1313,20 @@ function showUsualModel() {
   $("f-model").required = !usual;
 }
 $("f-provider").onchange = showUsualModel;
+
+function suitSearch() {
+  const byMeaning = chosenKind("f-search") === "meaning";
+  $("f-embedding").hidden = !byMeaning;
+  $("f-embedding_provider").required = byMeaning; // empty if no provider has such models
+  const finder = providers.find((one) => one.name === $("f-embedding_provider").value);
+  $("f-embedding_model").placeholder = finder ? `Usual: ${finder.usual_embedding_model}` : "";
+  const model = $("f-embedding_model").value.trim() || finder?.usual_embedding_model;
+  $("f-embedding-note").textContent = !finder ? "No provider here has embedding models. An administrator can add Ollama, Gemini or OpenAI under Model providers."
+    : finder.kind === "ollama" ? `Ollama needs the model first: ollama pull ${model}. Your documents stay on that machine.`
+      : `The text of your documents is sent to ${finder.name}.`;
+  $("f-search-change").hidden = !editing || !byMeaning;
+}
+$("f-embedding_provider").onchange = $("f-embedding_model").oninput = suitSearch;
 
 function drawSourceRow(name, folder) {
   const row = element("li", "source");
@@ -1327,6 +1351,8 @@ function formData() {
   const data = {};
   for (const name of TEXTS) data[name] = $(`f-${name}`).value.trim();
   for (const name of NUMBERS) data[name] = $(`f-${name}`).value === "" ? null : Number($(`f-${name}`).value);
+  data.search = chosenKind("f-search");
+  data.embedding_provider ||= "ollama"; // it is not used by words, and none may be there to choose
   data.think = $("f-think").checked;
   data.summaries = $("f-summaries").checked;
   data.protocols = [["mcp", $("f-mcp")], ["rest", $("f-rest")]].filter(([, box]) => box.checked).map(([name]) => name);
@@ -1468,7 +1494,7 @@ async function openProvider({ id }) {
 }
 
 const drawProviderUsers = () => drawUsers($("provider-view-monkeys"), ["Model", "Used for"], (provider?.used_by ?? []).map((use) => ({
-  id: use.id, name: use.name, cells: [use.model || "None set", use.for === "pictures" ? "Reading pictures" : "Answering"] })));
+  id: use.id, name: use.name, cells: [use.model || "None set", { pictures: "Reading pictures", search: "Search by meaning" }[use.for] ?? "Answering"] })));
 
 let tested = ""; // the model that was asked, for the page that a new provider then gets
 

@@ -95,6 +95,7 @@ finance-data/
   index/          the Tantivy index that questions are answered from
   catalogue.json  titles and summaries written by the model
   figures.json    what a vision model read from pictures
+  vectors.db      for search by meaning: the vectors of each page
   logs/           ingest.jsonl, worker.log, and questions.jsonl from the command line
   server.json     the agent's address, while it is running
   lock            stops a second process from using the folder
@@ -112,6 +113,27 @@ longer fit.
 
 **To start over,** stop it and delete only the workspace folder, not the agent's folder, which may
 hold your documents and keys. Every document is then read and summarised again, and its pictures too.
+
+### `search`: how it finds pages
+
+[By words or by meaning](../use/search.md) says which suits what. Without this section, it is by words.
+
+```yaml
+search:
+  by: meaning
+  provider: ollama
+  model: embeddinggemma
+```
+
+| Setting | Default | What it connects to |
+|---|---|---|
+| `by` | `words` | `words` or `meaning`. The settings below are only for `meaning`. |
+| `provider` | `ollama` | Who runs the embedding model: `ollama`, `gemini` or `openai`. It can be another than `llm.provider`. With a hosted one, the text of all pages is sent to it. |
+| `model` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) | The embedding model. After a change, all documents are embedded again. |
+| `api_key_env`, `api_key` | as for `llm` | The key. If the provider is that of `llm`, its key is used. |
+| `base_url` | that of `llm` if the provider is the same, or else the provider's own | Another server. The key of `llm` is not sent to an address given here. |
+
+`requests_per_minute` does not count these calls.
 
 ### `llm`: the model
 

@@ -34,6 +34,12 @@ KINDS = {
     "openai": ("https://api.openai.com/v1", re.compile(r"chat/completions"), "authorization"),
     "anthropic": ("https://api.anthropic.com", re.compile(r"v1/messages"), "x-api-key"),
 }
+# The same for the model behind search by meaning. Anthropic has none.
+EMBEDDING_PATHS = {
+    "ollama": re.compile(r"api/embed"),
+    "gemini": re.compile(r"v1beta/models/[A-Za-z0-9._-]+:batchEmbedContents"),
+    "openai": re.compile(r"embeddings"),
+}
 PASSED_ON = ("anthropic-version", "anthropic-beta")
 TEST_TIMEOUT = 120  # Ollama may have to load the model first
 
@@ -122,7 +128,7 @@ def today() -> str:
     return time.strftime("%Y-%m-%d", time.gmtime())
 
 
-def tokens_of(kind: str, sent: bytes, received: bytes) -> tuple[int, int]:
+def tokens_of(kind: str, sent: bytes, received: bytes, embedding: bool = False) -> tuple[int, int]:
     """Read and written, as the provider counts them. A reply without a count is estimated, so that
     an agent cannot get around its limit by asking for replies in another form."""
     def count(data, *names) -> int:
@@ -145,10 +151,12 @@ def tokens_of(kind: str, sent: bytes, received: bytes) -> tuple[int, int]:
             return found
     except (ValueError, KeyError, TypeError, AttributeError):
         pass
+    if embedding:  # vectors are long, and nobody counts them as text
+        return len(sent) // 4, 0
     return len(sent) // 4, len(received) // 4
 
 
-INGESTING = ("idle", "checking", "converting", "summarising", "picturing")
+INGESTING = ("idle", "checking", "converting", "embedding", "summarising", "picturing")
 HEALTHS = ("unknown", "healthy", "deteriorating", "poor")
 
 
@@ -223,6 +231,10 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             if found is None or found["kind"] != "ollama":
                 found = db.row("SELECT * FROM providers WHERE name = 'ollama' AND kind = 'ollama'")
         else:
+            if which == "embedding":
+                if definition["search"] != "meaning":
+                    return None
+                name = definition["embedding_provider"]
             found = db.row("SELECT * FROM providers WHERE name = ?", name)
         if found is None:
             return None
@@ -233,12 +245,15 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
         if agent is None:
             return _error(401, "Not known.")
         which = request.path_params["which"]
-        provider = await run_in_threadpool(target, agent, which) if which in ("main", "vision") else None
+        provider = await run_in_threadpool(target, agent, which) if which in ("main", "vision", "embedding") else None
         if provider is None:
             return _error(403, "This monkey has no such model.")
         usual, allowed, _ = KINDS[provider["kind"]]
+        embedding = which == "embedding"
+        if embedding:
+            allowed = EMBEDDING_PATHS.get(provider["kind"])
         path = request.path_params["path"]
-        if not allowed.fullmatch(path):
+        if not allowed or not allowed.fullmatch(path):
             return _error(403, "Monkeys may only ask the model.")
         headers = {"content-type": "application/json"} | {
             name: request.headers[name] for name in PASSED_ON
@@ -268,7 +283,7 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             calls[agent["id"]] -= 1
         content = response.content
         if response.is_success:
-            await run_in_threadpool(db.count_tokens, agent["id"], today(), *tokens_of(provider["kind"], body, content))
+            await run_in_threadpool(db.count_tokens, agent["id"], today(), *tokens_of(provider["kind"], body, content, embedding))
         if key:
             content = content.replace(key.encode(), b"***")
         return Response(content, response.status_code, media_type="application/json")

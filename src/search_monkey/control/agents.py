@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 import yaml
 
-from ..config import PROVIDERS
+from ..config import EMBEDDING_MODELS, PROVIDERS, SEARCHES
 from ..extract import READERS
 from ..server.agent_config import CONTROL_SECRET, ConfigError, load_agent
 from ..server import access
@@ -35,6 +35,9 @@ DEFAULTS = {
     "meta_prompt": "",
     "datasources": ["documents"],
     "folders": {},  # by datasource: the server folder, bucket or share it is, instead of uploaded documents
+    "search": "words",  # or "meaning", with the two below
+    "embedding_provider": "ollama",
+    "embedding_model": "",
     "provider": "ollama",
     "model": "",
     "context_tokens": None,
@@ -75,11 +78,19 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
         if not good:
             raise BadDefinition(message)
 
-    for name in ("name", "description", "meta_prompt", "provider", "model", "vision_model"):
+    for name in ("name", "description", "meta_prompt", "provider", "model", "vision_model", "search",
+                 "embedding_provider", "embedding_model"):
         need(isinstance(found[name], str) and len(found[name]) <= MAX_TEXT, f"{name} must be text")
     found["name"] = found["name"].strip()
     need(0 < len(found["name"]) <= 100, "The monkey needs a name of up to 100 characters")
     need(found["provider"] in providers, f"There is no provider called {found['provider']}")
+
+    need(found["search"] in SEARCHES, f"search must be one of: {', '.join(SEARCHES)}")
+    if found["search"] == "meaning":
+        embedding = found["embedding_provider"]
+        need(embedding in providers, f"There is no provider called {embedding}, which search by meaning needs")
+        need(providers[embedding]["kind"] in EMBEDDING_MODELS,
+             f"{embedding} has no models for search by meaning. Choose another provider for it")
 
     sources = found["datasources"]
     need(isinstance(sources, list) and 0 < len(sources) <= 50, "datasources must be a list of names")
@@ -114,7 +125,7 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
 
     # The agent has the last word on its own settings.
     with tempfile.TemporaryDirectory() as folder:
-        write_files(Path(folder), found, providers[found["provider"]], "x" * 43)
+        write_files(Path(folder), found, providers, "x" * 43)
         try:
             config = load_agent(Path(folder))
             access.Access(config, access.Audit(Path(folder) / "log"))
@@ -123,7 +134,22 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
     return found
 
 
-def _agent_yaml(definition: dict, provider: dict, fetched=()) -> dict:
+def providers_of(definition: dict) -> list[str]:
+    """Those that it cannot work without."""
+    return [definition["provider"]] + ([definition["embedding_provider"]] if definition["search"] == "meaning" else [])
+
+
+def _search_yaml(definition: dict, providers: dict[str, dict]) -> dict:
+    """Nothing for search by words, which agents of earlier versions do too, without knowing the setting."""
+    if definition["search"] == "words":
+        return {}
+    kind = providers[definition["embedding_provider"]]["kind"]
+    model = definition["embedding_model"].strip() or EMBEDDING_MODELS[kind]
+    return {"search": {"by": definition["search"], "provider": kind, "model": model}}
+
+
+def _agent_yaml(definition: dict, providers: dict[str, dict], fetched=()) -> dict:
+    provider = providers[definition["provider"]]
     llm = {"provider": provider["kind"], "think": definition["think"]}
     llm["model"] = definition["model"].strip() or PROVIDERS[provider["kind"]][0]
     if provider["base_url"] and provider["kind"] != "ollama":
@@ -146,6 +172,7 @@ def _agent_yaml(definition: dict, provider: dict, fetched=()) -> dict:
             for name in definition["datasources"]
         ],
         "agent_workspace": f"{MOUNT}/state/workspace",
+        **_search_yaml(definition, providers),
         "llm": llm,
         "server": {
             "host": "0.0.0.0", "port": AGENT_PORT, "protocols": definition["protocols"], "page_edits": True,
@@ -217,11 +244,11 @@ def write_access(config_dir: Path, definition: dict) -> None:
     _write(config_dir / "access.yaml", _yaml(_access_yaml(definition)))
 
 
-def write_files(config_dir: Path, definition: dict, provider: dict, secret: str, fetched=()) -> None:
+def write_files(config_dir: Path, definition: dict, providers: dict[str, dict], secret: str, fetched=()) -> None:
     """fetched: the datasources whose files the control plane gives out one by one."""
     _write(config_dir / ".env", f"{CONTROL_SECRET}={secret}\n")
     write_access(config_dir, definition)
-    _write(config_dir / "agent.yaml", _yaml(_agent_yaml(definition, provider, fetched)))
+    _write(config_dir / "agent.yaml", _yaml(_agent_yaml(definition, providers, fetched)))
 
 
 def document_name(given: str) -> str:
@@ -275,11 +302,11 @@ class Folders:
             raise ValueError("not an agent id")
         return self._root / agent_id
 
-    def prepare(self, agent_id: str, definition: dict, provider: dict, secret: str, fetched=()) -> None:
+    def prepare(self, agent_id: str, definition: dict, providers: dict[str, dict], secret: str, fetched=()) -> None:
         folder = self._of(agent_id)
         for part in ("config", "state", *(f"documents/{name}" for name in definition["datasources"])):
             (folder / part).mkdir(parents=True, exist_ok=True)
-        write_files(folder / "config", definition, provider, secret, fetched)
+        write_files(folder / "config", definition, providers, secret, fetched)
 
     def change_access(self, agent_id: str, definition: dict) -> None:
         """For an agent that has been launched; it notices by itself."""

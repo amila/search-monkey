@@ -136,6 +136,17 @@
           <div class="head"><h1 id="form-title" tabindex="-1"></h1><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="save" class="primary"></button><button id="save-restart" type="button">Save and restart</button><a id="cancel" class="button cancel">Cancel</a></div></div>
           <p id="form-problem" class="alert bad" role="alert" hidden></p>
           <label id="start-now" class="tick"><input id="f-start" type="checkbox" checked> Start it right away</label>
+          <section class="panel form"><div class="head"><h2 id="f-search-title">How should it search?</h2></div>
+            <div id="f-search" class="kinds" role="radiogroup" aria-labelledby="f-search-title"></div>
+            <div id="f-embedding" hidden>
+              <div class="pairs">
+                <label>Provider of the embedding model<select id="f-embedding_provider"></select></label>
+                <label>Embedding model<input id="f-embedding_model" autocomplete="off" spellcheck="false"></label>
+              </div>
+              <p id="f-embedding-note" class="note"></p>
+              <p id="f-search-change" class="note">After a change here, the monkey goes through all its documents again before it can answer.</p>
+            </div>
+          </section>
           <div class="columns">
             <section class="panel form"><div class="head"><h2>About</h2></div>
               <label>Name<input id="f-name" maxlength="100" required autocomplete="off"></label>

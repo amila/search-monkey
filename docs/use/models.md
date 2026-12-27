@@ -8,8 +8,8 @@ another Ollama, or any server that speaks OpenAI's language, each with its addre
 - **Save and test** asks the provider one short question and says whether it answered. Name the model to ask, or leave the usual one. For the
   kind `openai` there is no usual one: without a name, the provider is saved and not tested.
 - Click a provider to change it. An empty key keeps the present one, but with another address it has to be entered again.
-- Its tab *Monkeys* shows which agents use it, with their models, whether these write answers or read pictures, and the agents' states.
-- A provider that agents answer with cannot be deleted.
+- Its tab *Monkeys* shows which agents use it, with their models, whether these write answers, read pictures or [search by meaning](search.md), and the agents' states.
+- A provider that agents answer or search with cannot be deleted.
 
 ## On Kubernetes
 

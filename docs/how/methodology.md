@@ -4,8 +4,9 @@
 
 Most document question answering splits text into chunks, embeds them, and hands the model
 the chunks closest to the question. This project instead lets the model do what a person
-with a search box would do: look up words, open pages, try other words, and read on. The
-index is a plain keyword index, so it is small, rebuildable and easy to inspect.
+with a search box would do: look something up, open pages, try other words, and read on. By
+default the index is a plain keyword index, so it is small, rebuildable and easy to inspect. An agent
+can also [search by meaning](#search-by-meaning), and works the same way otherwise.
 
 ![How a question is answered: the AI chooses a search by words or for exact text, the index finds pages and BM25 ranks them, it reads pages, looks again if needed, then answers with page numbers](../media/how-it-answers.svg)
 
@@ -42,6 +43,25 @@ The case for ranking is reasoning, not a measured result: we have not compared i
 only scans. How this index compares with the one used before it is in
 [RESULTS.md](results.md#search-without-a-model).
 
+## Search by meaning
+
+An agent with `search.by: meaning` has another `search` tool. The rest is the same: the catalogue, reading whole pages, and the
+citation check. Tantivy still holds the text of the pages, the documents and the file records.
+
+- **Pieces.** Each page is cut into pieces of about 1,200 characters that overlap by 200, not counting the spaces that line up
+  columns. A model turns each into a vector. A piece never crosses a page, so a match leads to the page that is read and cited.
+- **Ranking.** The query becomes a vector too, and is compared with every piece (cosine similarity). A page ranks by its best piece. Some pages always come
+  back, so the model is told that a result need not fit.
+- **No vector database.** The vectors are in one SQLite file, `vectors.db`, and are compared one by one in Python. With 36,000 vectors
+  of 768 numbers, about what 12,000 pages give, a search took 0.5 seconds on a server CPU, and half as long again with Python 3.11.
+- **Kept by content.** Vectors belong to a file's hash, the model and the way of cutting. A renamed file or a rebuilt index costs no calls, and a page that gains text
+  from a picture is embedded again. Vectors of an earlier model are deleted once the new ones are complete.
+- **Access.** Only the vectors of documents that the person may see are read at all.
+- **Failures are not "Not found".** If the embedding model does not answer, or nothing is ready yet, the question ends with an error. If only some documents
+  are not ready, the model is told which. What failed is tried again at the next check of the folders.
+
+There is no search for exact text here, and the [results](results.md) are all for search by words: this has not been measured.
+
 ## Ingest
 
 - **Reading.** PDFium takes the text of each page from the PDF, one table row to a line,
@@ -73,6 +93,7 @@ A question is answered from the text in the index, never by opening the original
 | Original files | `pdfs/` / the `datasources` | Finding new, changed and deleted files, and reading them. |
 | Index | `data/index/` / `index/` in the `agent_workspace` | What `search` and `read_pages` read. It holds the full text of every page. |
 | Catalogue | `data/catalogue.json` / `catalogue.json` in the `agent_workspace` | The model's title, type, date and summary for each file, by its hash. |
+| Vectors, for search by meaning | `data/vectors.db` / `vectors.db` in the `agent_workspace` | Finding the pages closest to a query. |
 | Pictures | `data/figures.json` / `figures.json` in the `agent_workspace` | What the vision model read on each page, by file hash, model and prompt version. |
 
 ```mermaid
@@ -113,7 +134,7 @@ the file's hash, so it lasts until the content changes.
 | Tool | Returns | Notes |
 |---|---|---|
 | `list_docs` | the catalogue | Each document's id, title, type, date, page count and summary. |
-| `search` | BM25-ranked pages with snippets | English stemming. Every word must be on the page. If the query has punctuation (`147(5)`, `R&D`), any of its words will do. With `exact`, the query is looked for as written. |
+| `search` | BM25-ranked pages with snippets | For [search by meaning](#search-by-meaning), see above. English stemming. Every word must be on the page. If the query has punctuation (`147(5)`, `R&D`), any of its words will do. With `exact`, the query is looked for as written. |
 | `read_pages` | full text, at most 10 pages | A longer range returns the first 10 with a note. |
 
 A bad call returns a short message to the model instead of raising.

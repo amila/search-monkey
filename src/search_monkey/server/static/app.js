@@ -445,6 +445,7 @@ function statusText(state) {
   switch (state.status) {
     case "checking": return "Checking the folders for changes";
     case "converting": return `Reading ${state.current}${progress}`;
+    case "embedding": return `Learning the meaning of ${state.current}${progress}`;
     case "summarising": return `Describing ${state.current}${progress}`;
     case "picturing": return `Reading pictures in ${state.current}${progress}`;
   }
@@ -453,7 +454,7 @@ function statusText(state) {
 }
 
 function drawIngestion(state) {
-  const working = ["converting", "summarising", "picturing"].includes(state.status);
+  const working = ["converting", "embedding", "summarising", "picturing"].includes(state.status);
   setText("state", working ? "reading files" : "online");
   const text = statusText(state);
   for (const node of document.querySelectorAll(".ingest-status")) if (node.textContent !== text) node.textContent = text;
@@ -856,7 +857,7 @@ async function refreshRuns(now) {
 }
 
 const NAMES = {
-  think: "Thinking", num_ctx: "Context", max_tool_calls: "Most steps", keywords: "Extra search terms", pictures: "Pictures read by",
+  think: "Thinking", num_ctx: "Context", max_tool_calls: "Most steps", keywords: "Extra search terms", pictures: "Pictures read by", search: "Searches by",
 };
 
 function drawSetup(run) {

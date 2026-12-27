@@ -10,11 +10,12 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `extract.py` | A PDF to text, page by page. `READERS` chooses by file extension | `test_extract.py` |
 | `figures.py` | Scans, charts and diagrams to text, with a vision model | `test_figures.py` |
 | `store.py` | The Tantivy index: search, snapshots, file records | `test_store.py` |
+| `meaning.py` | Search by meaning: pieces of pages, their vectors, the closest ones | `test_meaning.py` |
 | `ingest.py` | Finds changed files, reads them, writes the catalogue | `test_ingest.py` |
 | `tools.py` | What the model can call: `list_docs`, `search`, `read_pages` | `test_tools.py` |
 | `agent.py` | The system prompt, the question loop, the citation check | `test_agent.py` |
 | `keywords.py` | Extra search terms. Off by default | `test_keywords.py` |
-| `llm.py` | The only code that talks to a model | `test_llm.py`, `test_providers.py` |
+| `llm.py` | The only code that talks to a model, for answers or embeddings | `test_llm.py`, `test_providers.py`, `test_meaning.py` |
 | `remote.py` | Documents that the control plane fetches | `test_stores.py`, `test_managed_agent.py` |
 | `evaluate.py`, `tracking.py` | Scoring, and MLflow | `test_evaluate.py` |
 | `cli.py` | The `search-monkey` command | in most of them |

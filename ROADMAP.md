@@ -1,6 +1,6 @@
 # Roadmap
 
-What comes next for Search Monkey. Phases 1 and 7 are built, and the rest is not. The pages in `docs/` describe only what exists, which is why this file is not among them.
+What comes next for Search Monkey. Phases 1 and 7 are built, phase 4 in part, and the rest is not. The pages in `docs/` describe only what exists, which is why this file is not among them.
 
 ## Where this is going
 
@@ -76,6 +76,10 @@ the page should show how many of them came from real users.
 rank two known setups the same way as the hand-written ones do.
 
 ## Phase 4: Search by meaning
+
+**Built in part, in December 2026:** the choice between *By words* and *By meaning* for a new monkey, and search by meaning itself, which
+[its page](docs/use/search.md) describes. It needed no new dependency: vectors are in SQLite and compared in Python, which took 0.5 seconds for 36,000. **Still to do:**
+*Both*, the measurements, and answering from the old vectors while those of another model are made.
 
 When creating a monkey, people choose how it searches:
 

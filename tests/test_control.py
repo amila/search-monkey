@@ -4,6 +4,7 @@ import json
 
 import httpx
 import pytest
+import yaml
 from control_fakes import URL, Plane
 from starlette.applications import Starlette
 from starlette.responses import HTMLResponse, JSONResponse, Response
@@ -12,7 +13,7 @@ from starlette.testclient import TestClient
 
 from search_monkey.control import agents
 from search_monkey.control import app as control
-from search_monkey.control.gateway import create_gateway, tidy
+from search_monkey.control.gateway import create_gateway, tidy, today
 from search_monkey.control.launcher import LaunchError, folder_in
 from search_monkey.control.launcher import create_app as create_launcher
 from search_monkey.control.settings import ROLES, SetupError, load_settings
@@ -272,7 +273,8 @@ def test_keys_are_kept_secret(plane):
     admin = plane.client("admin")
     reply = admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "AIza-secret"})
     assert reply.json() == {"name": "gemini", "kind": "gemini", "base_url": "", "has_key": True,
-                            "usual_model": "gemini-3.8-flash", "used_by": []}
+                            "usual_model": "gemini-3.8-flash", "usual_embedding_model": "gemini-embedding-2",
+                            "used_by": []}
     stored = plane.db.row("SELECT * FROM providers WHERE name = 'gemini'")
     assert b"AIza" not in stored["key"]
     assert "AIza" not in json.dumps(admin.get("/api/audit").json())
@@ -437,6 +439,52 @@ def test_the_gateway_adds_the_key_and_allows_only_the_model(tmp_path):
     plane.supervisor.restart(agent_id)
     plane.supervisor.tick(wait=True)
     assert gateway.post(path, headers=mine).status_code == 401
+
+
+def test_search_by_meaning_has_a_provider_of_its_own(tmp_path):
+    asked = []
+
+    def upstream(request):
+        asked.append(request)
+        return httpx.Response(200, json={"embeddings": [{"values": [0.123456789] * 768}]})
+
+    plane = Plane(tmp_path, upstream=upstream)
+    admin = plane.client("admin")
+    for name in ("gemini", "anthropic"):
+        admin.put(f"/api/providers/{name}", json={"kind": name, "key": f"{name}-secret"})
+    operator = plane.client("operator")
+    for wrong in ({"search": "guess"}, {"search": "meaning", "embedding_provider": "anthropic"},
+                  {"search": "meaning", "embedding_provider": "none"}):
+        assert operator.post("/api/agents", json={"name": "A", "model": "m"} | wrong).status_code == 400, wrong
+    words = plane.create(provider="anthropic")
+    agent_id = plane.create(provider="anthropic", search="meaning", embedding_provider="gemini")
+    assert plane.create(search="meaning")  # with Ollama, as usual
+    by_words, secret = plane.run(words), plane.run(agent_id)
+
+    # What the two are told. Agents of earlier versions do not know the setting, so words is not mentioned.
+    files = {one: yaml.safe_load((tmp_path / "agents" / one / "config/agent.yaml").read_text()) for one in (words, agent_id)}
+    assert "search" not in files[words]
+    assert files[agent_id]["search"] == {"by": "meaning", "provider": "gemini", "model": "gemini-embedding-2"}
+
+    gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
+    path = "/llm/embedding/v1beta/models/gemini-embedding-2:batchEmbedContents"
+    assert gateway.post(path, json={}, headers={"x-goog-api-key": by_words}).status_code == 403
+    mine = {"x-goog-api-key": secret}
+    body = {"requests": ["x" * 4000]}
+    assert gateway.post(path, json=body, headers=mine).status_code == 200
+    assert str(asked[0].url).endswith("/v1beta/models/gemini-embedding-2:batchEmbedContents")
+    assert asked[0].headers["x-goog-api-key"] == "gemini-secret"
+    # Neither way leads to what the other is for.
+    for bad in ("embedding/v1beta/models/m:generateContent", "main/v1beta/models/m:batchEmbedContents", "embedding/v1/messages"):
+        assert gateway.post(f"/llm/{bad}", headers=mine).status_code == 403, bad
+    # It counts towards the limit of the day, without the vectors.
+    assert 1000 <= plane.db.tokens_on(agent_id, today()) < 1100
+    operator.put(f"/api/agents/{agent_id}", json={"version": 1, "daily_tokens": 1000})
+    assert "used its" in gateway.post(path, json=body, headers=mine).json()["error"]
+
+    shown = {p["name"]: p["used_by"] for p in admin.get("/api/providers").json()["providers"]}
+    assert shown["gemini"] == [{"id": agent_id, "name": "HR", "model": "gemini-embedding-2", "for": "search"}]
+    assert admin.delete("/api/providers/gemini").status_code == 409
 
 
 def test_heartbeats(plane):

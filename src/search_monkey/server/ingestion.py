@@ -9,9 +9,9 @@ import time
 from collections import Counter, deque
 from datetime import datetime, timedelta, timezone
 
-from .. import store
+from .. import meaning, store
 from ..ingest import find_sources, find_unsupported, format_unsupported, has_changes, summarise
-from ..llm import LLM
+from ..llm import LLM, LLMError, build_embedder
 from .agent_config import AgentConfig
 
 LOGGED = ("added", "updated", "duplicate", "failed", "removed", "stopped")
@@ -38,12 +38,14 @@ class Ingestion:
         self._checked = False  # whether the folders have been gone through since the start
         self._process: subprocess.Popen | None = None
         self._pictures_due = True
+        self._by_meaning = config.settings.search == "meaning"
+        self._vectors_due = self._by_meaning
         self._picture_error: str | None = None  # stays until they are tried again
         self._broken_off = False  # pictures were left for new files, so go round again at once
         self._log_path = config.workspace / "logs" / "ingest.jsonl"
         self._log: deque[dict] = deque(self._read_log(), KEEP)
         self._state: dict = {
-            "status": "idle",  # idle, checking, converting, summarising or picturing
+            "status": "idle",  # idle, checking, converting, embedding, summarising or picturing
             "current": None,
             "position": 0,
             "total": 0,
@@ -106,7 +108,7 @@ class Ingestion:
         """
         with self._lock:
             return not self._checked or self._state["status"] in (
-                "checking", "converting", "summarising"
+                "checking", "converting", "embedding", "summarising"
             )
 
     def log(self, limit: int = 100) -> list[dict]:
@@ -172,6 +174,9 @@ class Ingestion:
                 if not finished:
                     return
             self._set(error=self._picture_error)
+            self._vectors_due |= changed and self._by_meaning
+            if self._vectors_due and not self._stopping:
+                self._embed(conn)  # before the summaries, since nothing is found without it
             if self._config.summaries and (changed or retry_summaries) and not self._stopping:
                 self._summarise(conn)
         finally:
@@ -182,6 +187,12 @@ class Ingestion:
             self._set(error=None)
             self._work("pictures")
             self._pictures_due = self._broken_off
+            if self._by_meaning and not self._stopping:  # for the text that was added
+                conn = store.connect(settings.index_path)
+                try:
+                    self._embed(conn)
+                finally:
+                    conn.close()
 
     def _new_files(self, since: float) -> bool:
         """Whether files are waiting. Reading pictures can take hours, and is broken off for them."""
@@ -266,6 +277,21 @@ class Ingestion:
                       position=event["position"], total=event["total"])
         elif kind in LOGGED:
             self._record(event)
+
+    def _embed(self, conn) -> None:
+        def follow(event: dict) -> None:
+            self._set(status="embedding", current=event["path"],
+                      position=event["position"], total=event["total"])
+
+        settings = self._config.settings
+        try:
+            failed = meaning.prepare(conn, settings, build_embedder(settings), events=follow)
+        except LLMError as exc:
+            failed = {"any document": str(exc)}
+        self._vectors_due = bool(failed)  # tried again at the next check
+        if failed:
+            path, error = next(iter(failed.items()))
+            self._set(error=f"{path} cannot be searched by meaning yet: {error}")
 
     def _summarise(self, conn) -> None:
         def follow(event: dict) -> None:

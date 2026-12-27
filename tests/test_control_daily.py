@@ -342,6 +342,23 @@ def test_an_agent_moves_in(plane, folder):
     assert [d["name"] for d in listed[0]["documents"]] == ["deep/a#1.pdf"]
 
 
+def test_search_by_meaning_moves_in_too(plane, folder):
+    file = folder / "agent.yaml"
+    file.write_text(file.read_text() + "search: {by: meaning, provider: gemini, model: finder}\n")
+    admin = plane.client("admin")
+    admin.put("/api/providers/hosted", json={"kind": "openai", "key": "k"})
+    here = Here(plane.client("operator"))
+    with pytest.raises(import_agent.ImportProblem, match="no providers of the kind gemini"):
+        import_agent.bring(load_agent(folder), here, say=lambda text: None)
+    for name in ("one", "two"):
+        admin.put(f"/api/providers/{name}", json={"kind": "gemini", "key": "k"})
+    with pytest.raises(import_agent.ImportProblem, match="--embedding-provider: one, two"):
+        import_agent.bring(load_agent(folder), here, say=lambda text: None)
+    made, _ = import_agent.bring(load_agent(folder), here, say=lambda text: None, embedding_provider="two")
+    found = plane.db.definition(made, 1)
+    assert (found["search"], found["embedding_provider"], found["embedding_model"]) == ("meaning", "two", "finder")
+
+
 def test_moving_in_needs_a_provider(plane, folder):
     with pytest.raises(import_agent.ImportProblem, match="no providers of the kind openai"):
         import_agent.bring(load_agent(folder), Here(plane.client("operator")), say=lambda text: None)
@@ -398,7 +415,9 @@ def test_a_database_from_the_first_version(tmp_path):
     for _ in range(2):  # and once more, with nothing left to change
         db = Database(path)
         assert db.agent("a-1")["image"] == ""
-        assert db.definition("a-1", 1) == {"name": "A", "folders": {}, "daily_tokens": None, "people": {}}
+        assert db.definition("a-1", 1) == {
+                "name": "A", "folders": {}, "daily_tokens": None, "people": {},
+                "search": "words", "embedding_provider": "ollama", "embedding_model": ""}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
     assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 5

@@ -1,6 +1,6 @@
 # Search Monkey, for coding agents
 
-Question answering over PDFs without embeddings: a language model searches a keyword index (Tantivy), reads pages and cites them. One Python
+Question answering over PDFs: a language model searches by words (Tantivy) or by meaning (embeddings), reads pages and cites them. One Python
 package, `src/search_monkey`, that runs in two ways:
 
 - **One agent**: `search-monkey serve FOLDER`, set up by an `agent.yaml`. Code in `server/`, on top of the modules beside it.

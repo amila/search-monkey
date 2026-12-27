@@ -3,8 +3,8 @@
 Search Monkey answers questions about your PDFs in plain English. Every answer cites the pages it came from, and if
 the documents do not hold the answer, it says so.
 
-A language model searches a keyword index, reads the promising pages, searches again if needed, then answers. There
-are no embeddings and no vector database. The model can run on your own machine or be a hosted one.
+A language model searches your documents, [by words or by meaning](use/search.md), reads the promising pages, searches
+again if needed, then answers. The model can run on your own machine or be a hosted one.
 
 ![An answer with the page cited and each search the agent made](media/answer.png)
 

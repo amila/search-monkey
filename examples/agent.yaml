@@ -18,6 +18,13 @@ agent_workspace: ../data/agents/finance
 #   analysts: {datasources: [pdfs]}
 #   keepers: {datasources: all, manage: true}
 
+# How it finds pages: by the words on them, or by what they mean.
+search:
+  by: words                   # words | meaning
+  # provider: ollama          # with meaning: ollama | gemini | openai, who runs the embedding model
+  # model: embeddinggemma
+  # base_url:                 # default: that of llm, if the provider is the same
+
 llm:
   provider: ollama            # ollama | gemini | openai | anthropic
   model: qwen3.5:9b

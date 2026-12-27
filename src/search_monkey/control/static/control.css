@@ -127,3 +127,4 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 #versions summary { cursor: pointer; }
 .change { margin: 0.4rem 0; }
 #confirm-text { white-space: pre-line; max-height: 50vh; overflow: auto; }
+#agent-form > .form { max-width: none; }

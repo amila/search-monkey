@@ -2,15 +2,15 @@
   <img src="assets/logo/logo-lens.png" width="220" alt="A cartoon monkey in a detective hat, seen through a magnifying glass">
 </p>
 
-# search-monkey: question answering over documents without embeddings
+# search-monkey: question answering over documents, with page citations
 
 Point an agent at your folders of PDFs and ask it questions in plain English. It answers
 with page citations, and says so when the documents hold no answer. Use it from its web page,
 over REST, or from AI tools over MCP, with a model on your own machine or a hosted one. Share one
 agent with a team, and each person gets answers only from the documents their role allows.
 
-A language model searches a keyword index ([Tantivy](https://github.com/quickwit-oss/tantivy)), reads the promising pages, searches
-again if needed, then answers. There are no embeddings and no vector database.
+A language model searches your documents, reads the promising pages, searches again if needed, then answers. Each agent searches either
+[by words or by meaning](docs/use/search.md): with a keyword index ([Tantivy](https://github.com/quickwit-oss/tantivy)), or with embeddings.
 
 <p align="center">
   <img src="docs/media/demo.gif" width="860" alt="Recording: one command creates an agent for a folder of filings, its settings say which role may use which documents, another command starts it, it reads the filings, answers a question with a page citation, does not find the answer for someone whose role has other documents, and searches its files">
@@ -63,7 +63,7 @@ OpenAI or Anthropic. [Install](docs/get-started/install.md) goes through it step
 |---|---|
 | [Install](docs/get-started/install.md), [your first monkey](docs/get-started/first-monkey.md) | From nothing to an answer |
 | [With Docker](docs/deploy/docker.md), [on Kubernetes](docs/deploy/kubernetes.md), [accounts and sign-in](docs/deploy/sign-in.md), [upgrades and backups](docs/deploy/maintenance.md) | Running it |
-| [Access](docs/use/access.md), [models](docs/use/models.md), [document stores](docs/use/documents.md) | Using it |
+| [Access](docs/use/access.md), [models](docs/use/models.md), [how it searches](docs/use/search.md), [document stores](docs/use/documents.md) | Using it |
 | [Agent settings](docs/agents/settings.md), [who may use what](docs/agents/access.md), [checks](docs/agents/checks.md) | Agents that run by themselves |
 | [monkey](docs/reference/monkey.md), [search-monkey](docs/reference/cli.md), [control plane API](docs/reference/control-api.md), [agent API](docs/reference/agent-api.md) | Reference |
 | [Architecture](docs/how/architecture.md), [methodology](docs/how/methodology.md), [results](docs/how/results.md) | How it works |
@@ -73,7 +73,7 @@ The same pages make up a site with a menu and search. [How to build it](docs/con
 
 ## How well it works
 
-On 164 questions about 84 company filings (12,013 pages). For the 156 that have an answer:
+Searching by words, on 164 questions about 84 company filings (12,013 pages). Search by meaning has not been measured yet. For the 156 that have an answer:
 
 | Model | Text and index | Correct | Correct, with borderline ones |
 |---|---|---|---|

@@ -8,10 +8,11 @@ import urllib.request
 import pytest
 from conftest import make_pdf
 
-from search_monkey import store
+from search_monkey import meaning, store
 from search_monkey.ingest import ingest
-from search_monkey.llm import Reply
+from search_monkey.llm import LLMError, Reply
 from search_monkey.server.agent_config import load_agent
+from search_monkey.server import ingestion as module
 from search_monkey.server.ingestion import Ingestion
 from test_serve import LEAVE, call, make_agent, model, serve  # noqa: F401 (fixtures)
 
@@ -102,6 +103,41 @@ def test_page_needs_no_token_but_its_data_does(tmp_path, model, serve):  # noqa:
     assert call(url + "/api/ingest", {}, headers=token)[0] == 202
     evil = token | {"Origin": "http://evil.example"}
     assert call(url + "/api/ingest", {}, headers=evil)[0] == 403
+
+
+def test_prepares_search_by_meaning_and_tries_again(tmp_path, monkeypatch):
+    path = tmp_path / "agent.yaml"
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "a.pdf").write_bytes(make_pdf([[LEAVE]]))
+    path.write_text("datasources: [docs]\nagent_workspace: out\nsearch: {by: meaning}\ningest: {watch_minutes: 0.005}\n")
+    config = load_agent(path)
+
+    class Embedder:
+        model, away, seen = "fake", True, []
+
+        def embed(self, texts, query=False):
+            self.seen.append(ingestion.state()["status"])
+            if self.away:
+                raise LLMError("no such model")
+            return [[1.0, 0.0]] * len(texts)
+
+    embedder = Embedder()
+    monkeypatch.setattr(module, "build_embedder", lambda settings: embedder)
+    monkeypatch.setattr(meaning, "build_embedder", lambda settings: embedder)
+    ingestion = Ingestion(config, Describer())
+    ingestion.start()
+    try:
+        until(lambda: "docs/a.pdf cannot be searched by meaning yet: no such model" == ingestion.state()["error"])
+        embedder.away = False  # nobody has to ask for it
+        until(lambda: ingestion.state()["error"] is None and idle(ingestion))
+        assert set(embedder.seen) == {"embedding"}
+        snapshot = store.snapshot(config.settings.index_path)
+        assert meaning.Search(config.settings).pages(snapshot, "?", None, 5)[0][0]["page"] == 1
+        done = len(embedder.seen)
+        time.sleep(1)  # a few checks: nothing is embedded again
+        assert len(embedder.seen) == done
+    finally:
+        ingestion.stop()
 
 
 def test_survives_a_crash_of_the_worker(ingestion, monkeypatch):

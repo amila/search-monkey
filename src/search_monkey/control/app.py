@@ -24,7 +24,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from ..config import PROVIDERS
+from ..config import EMBEDDING_MODELS, PROVIDERS
 from ..extract import READERS
 from ..server import oidc
 from ..server.app import PAGE_HEADERS
@@ -518,6 +518,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             if own not in providers or not call.person.may_see(agent["id"], definition):
                 continue
             who = {"id": agent["id"], "name": definition["name"]}
+            if definition["search"] == "meaning" and (finder := providers.get(definition["embedding_provider"])):
+                used[finder["name"]].append(
+                    who | {"model": definition["embedding_model"] or EMBEDDING_MODELS[finder["kind"]], "for": "search"})
             kind = providers[own]["kind"]
             used[own].append(who | {"model": definition["model"] or PROVIDERS[kind][0], "for": "answers"})
             # Only Ollama reads pictures, so the gateway sends them there from agents of other providers.
@@ -526,7 +529,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                 used[eyes].append(who | {"model": definition["vision_model"], "for": "pictures"})
         return {"providers": [
             {"name": p["name"], "kind": p["kind"], "base_url": p["base_url"], "has_key": bool(p["key"]),
-             "usual_model": PROVIDERS[p["kind"]][0], "used_by": used[p["name"]]}
+             "usual_model": PROVIDERS[p["kind"]][0],
+             "usual_embedding_model": EMBEDDING_MODELS.get(p["kind"]), "used_by": used[p["name"]]}
             for p in providers.values()
         ], "usual_models": {kind: PROVIDERS[kind][0] for kind in KINDS}}
 
@@ -566,7 +570,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def delete_provider(call: Call) -> dict:
         name = call.params["name"]
-        if users := _using(lambda definition: definition["provider"] == name):
+        if users := _using(lambda definition: name in agents.providers_of(definition)):
             raise Problem(409, f"These monkeys use it: {', '.join(users)}")
         if not db.write("DELETE FROM providers WHERE name = ?", name):
             raise Problem(404, "There is no such provider.")
