@@ -11,6 +11,9 @@ so read it. Agents cannot change what is there.
 | NFS share | Where it is; nothing is copied | Server and exported folder. The files must be readable for everyone, or for user 10001 |
 | Folder on this server | Where it is; nothing is copied | `SERVER_FOLDERS`, see below |
 
+**Save and test** says whether the store can be read; a folder on this server is checked as it is saved. Click a store in the list to change it, and choose *Monkeys* there to see
+which agents use it.
+
 If a store cannot be reached, its documents stay in the index, the agent's page says so, and it is tried again at every look.
 
 ## S3 buckets

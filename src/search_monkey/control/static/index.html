@@ -57,6 +57,18 @@
 
     <div id="content">
       <p id="problem" class="alert" role="alert" hidden></p>
+      <!-- These three move to where they belong in the view that is shown. -->
+      <div id="saved" role="status" hidden><p id="saved-text"></p><div id="saved-act"></div></div>
+      <section id="password-made" class="panel" hidden aria-labelledby="password-title">
+        <div class="head"><h2 id="password-title"></h2><div class="actions"><button id="copy-password" type="button" class="primary">Copy</button><button id="hide-password" type="button">Done</button></div></div>
+        <p>Give it to them in a safe way. It is not shown again. At the first sign-in they choose their own.</p>
+        <pre id="password" class="kept"></pre>
+      </section>
+      <section id="token-made" class="panel" hidden aria-labelledby="made-title">
+        <div class="head"><h2 id="made-title">Your new token</h2><div class="actions"><button id="copy-token" type="button" class="primary">Copy</button><button id="hide-token" type="button">Done</button></div></div>
+        <p>Copy it now. It is not shown again.</p>
+        <pre id="token" class="kept"></pre>
+      </section>
 
       <main id="agents" hidden>
         <div class="head"><h1 tabindex="-1">Monkeys</h1><p id="summary" class="note"></p><div id="all-actions" class="actions"></div></div>
@@ -91,7 +103,7 @@
         <div id="tab-documents"><div id="sources"></div></div>
 
         <form id="tab-access" class="panel">
-          <div class="head"><h2>Who may ask</h2><div class="actions"><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group or person</span></button><button class="primary">Save access</button></div></div>
+          <div class="head"><h2>Who may ask</h2><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group or person</span></button><button class="primary">Save access</button></div></div>
           <p class="note">These groups and people see this monkey, and get answers only from the datasources ticked for them. Operators and administrators can use every monkey. A change applies at once.</p>
           <p id="access-problem" class="bad" role="alert"></p>
           <p id="access-saved" class="good" role="status"></p>
@@ -121,7 +133,7 @@
 
       <main id="form-view" hidden>
         <form id="agent-form">
-          <div class="head"><h1 id="form-title" tabindex="-1"></h1><div class="actions"><button id="save" class="primary"></button><button id="save-restart" type="button">Save and restart</button><a id="cancel" class="button">Cancel</a></div></div>
+          <div class="head"><h1 id="form-title" tabindex="-1"></h1><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="save" class="primary"></button><button id="save-restart" type="button">Save and restart</button><a id="cancel" class="button cancel">Cancel</a></div></div>
           <p id="form-problem" class="alert bad" role="alert" hidden></p>
           <label id="start-now" class="tick"><input id="f-start" type="checkbox" checked> Start it right away</label>
           <div class="columns">
@@ -165,170 +177,222 @@
       </main>
 
       <main id="models" hidden>
-        <h1 tabindex="-1">Model providers</h1>
-        <form id="provider-form" class="panel" data-role="admin">
-          <div class="head"><h2>Add or change a provider</h2><div class="actions"><button class="primary">Save provider</button></div></div>
-          <p class="note">Keys are stored encrypted and never shown again. Monkeys never get them: they ask their model through this control plane, which adds the key.</p>
-          <p id="provider-problem" class="bad" role="alert"></p>
-          <div class="pairs">
-            <label>Name<input id="provider-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="gemini"></label>
-            <label>Kind<select id="provider-kind"><option>ollama</option><option>gemini</option><option>openai</option><option>anthropic</option></select></label>
-            <label>Address<input id="provider-url" type="url" autocomplete="off" placeholder="The provider's usual one"></label>
-            <label>Key<input id="provider-key" type="password" autocomplete="off" placeholder="Leave empty to keep the present one"></label>
-          </div>
-        </form>
-        <section class="panel" aria-label="All providers"><table id="providers"></table></section>
+        <div class="head"><h1 tabindex="-1">Model providers</h1><div class="actions"><a class="button primary" href="#add-provider" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a provider</span></a></div></div>
+        <p class="note">Where the models are. Monkeys ask them through this control plane, which adds the key.</p>
+        <section class="panel" aria-label="All providers"><table id="providers" class="list"></table></section>
       </main>
 
       <main id="provider-view" hidden>
-        <p><a href="#models">All model providers</a></p>
-        <h1 id="provider-title" tabindex="-1"></h1>
-        <section id="provider-agents" class="panel" aria-labelledby="provider-title"></section>
+        <p class="crumb"><a href="#models">Model providers</a> <span id="provider-crumb" class="note"></span></p>
+        <form id="provider-form">
+          <div class="head"><h1 id="provider-title" tabindex="-1"></h1><p id="provider-about" class="note"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button id="provider-save" class="primary">Save and test</button><a class="button cancel" href="#models">Cancel</a></div></div>
+          <p id="provider-problem" class="alert bad" role="alert" hidden></p>
+          <nav id="provider-view-tabs" class="tabs" aria-label="Parts of this provider"></nav>
+          <div id="provider-view-settings">
+            <section id="provider-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Where the model runs</h2></div><fieldset><legend class="unseen">Kind</legend><div id="provider-kind" class="kinds"></div></fieldset></section>
+            <section class="panel"><div class="head"><h2><span class="step">2</span><span id="provider-kind-title"></span></h2></div>
+              <div class="pairs">
+                <label id="provider-key-label">Key<input id="provider-key" type="password" maxlength="2000" autocomplete="new-password"></label>
+                <label id="provider-name-label">Name here<input id="provider-name" required maxlength="48" autocomplete="off" spellcheck="false"></label>
+                <label id="provider-url-label">Address<input id="provider-url" type="url" autocomplete="off" spellcheck="false"></label>
+              </div>
+              <p id="provider-key-note" class="note">The key is stored encrypted and never shown again. Monkeys never get it.</p>
+              <p><button id="provider-other" type="button" class="plain">Use another address</button></p>
+            </section>
+            <section class="panel"><div class="head"><h2><span class="step">3</span>Test</h2><div class="actions"><button id="provider-test" type="button">Test now</button></div></div>
+              <p class="note">Asks the provider one short question, and says whether it answered. If not, you stay here and can put it right.</p>
+              <div class="pairs"><label>Model to ask<input id="provider-model" maxlength="200" autocomplete="off" spellcheck="false"></label></div>
+              <p id="provider-model-note" class="note"></p>
+              <p id="provider-said" role="status"></p>
+            </section>
+            <section id="provider-away" class="panel danger-zone"><div class="line"><span>Delete this provider<br><span class="note">Its key goes too. This cannot be done while monkeys answer with it.</span></span><button id="provider-delete" type="button" class="danger">Delete</button></div></section>
+          </div>
+          <section id="provider-view-monkeys" class="panel" aria-label="Monkeys that use it"></section>
+        </form>
       </main>
 
       <main id="folders" hidden>
-        <h1 tabindex="-1">Document stores</h1>
+        <div class="head"><h1 tabindex="-1">Document stores</h1><div class="actions"><a class="button primary" href="#add-store" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a store</span></a></div></div>
         <p class="note">Places that monkeys can read documents from, besides uploads. Administrators add them here, and operators then choose one as a datasource of a monkey. Monkeys read them and cannot change them.</p>
-        <section class="panel" aria-label="All document stores"><table id="store-list"></table>
-          <p id="no-stores" class="empty" hidden>None yet. Documents can always be uploaded to a monkey instead.</p>
-          <p id="store-problem" class="bad" role="alert"></p>
-          <p id="store-done" class="good" role="status"></p></section>
-        <form id="store-form" class="panel" data-role="admin">
-          <div class="head"><h2>Add or change a store</h2><div class="actions"><button class="primary">Save and test</button></div></div>
-          <p id="store-form-problem" class="bad" role="alert"></p>
-          <div class="pairs">
-            <label>Kind<select id="store-kind">
-              <option value="folder">Folder on this server</option><option value="s3">S3 bucket</option>
-              <option value="smb">SMB share (Samba, Windows)</option><option value="nfs">NFS share</option></select></label>
-            <label>Name<input id="store-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="contracts"></label>
+        <section class="panel" aria-label="All document stores"><table id="store-list" class="list"></table>
+          <p id="no-stores" class="empty" hidden>None yet. Documents can always be uploaded to a monkey instead.</p></section>
+      </main>
+
+      <main id="store-view" hidden>
+        <p class="crumb"><a href="#folders">Document stores</a> <span id="store-crumb" class="note"></span></p>
+        <form id="store-form">
+          <div class="head"><h1 id="store-title" tabindex="-1"></h1><p id="store-about" class="note"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button id="store-save" class="primary"></button><a class="button cancel" href="#folders">Cancel</a></div></div>
+          <p id="store-problem" class="alert bad" role="alert" hidden></p>
+          <nav id="store-view-tabs" class="tabs" aria-label="Parts of this store"></nav>
+          <div id="store-view-settings">
+            <section id="store-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Where the documents are</h2></div><fieldset><legend class="unseen">Kind</legend><div id="store-kind" class="kinds"></div></fieldset></section>
+            <section class="panel"><div class="head"><h2><span class="step">2</span><span id="store-kind-title"></span></h2><div class="actions"><button id="store-test" type="button">Test now</button></div></div>
+              <div id="store-name-row" class="pairs"><label>Name here<input id="store-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="contracts"></label></div>
+              <div id="store-fields" class="pairs"></div>
+              <datalist id="folder-choices"></datalist>
+              <p id="store-note" class="note"></p>
+              <p id="store-said" role="status"></p>
+            </section>
+            <section id="store-away" class="panel danger-zone"><div class="line"><span>Stop offering this store<br><span class="note">The documents stay where they are. This cannot be done while monkeys use it.</span></span><button id="store-delete" type="button" class="danger">Stop offering it</button></div></section>
           </div>
-          <div id="store-fields" class="pairs"></div>
-          <datalist id="folder-choices"></datalist>
-          <p id="store-note" class="note"></p>
+          <section id="store-view-monkeys" class="panel" aria-label="Monkeys that use it"></section>
         </form>
       </main>
 
       <main id="people" hidden>
-        <h1 tabindex="-1">People</h1>
+        <div class="head"><h1 tabindex="-1">People</h1><div class="actions"><input id="people-find" type="search" placeholder="Find" aria-label="Find people"><div id="people-actions"></div></div></div>
+        <nav id="people-tabs" class="tabs" aria-label="Parts of People"></nav>
         <p id="first-person" class="alert" hidden></p>
-        <section id="password-made" class="panel" hidden aria-labelledby="password-title">
-          <div class="head"><h2 id="password-title"></h2><div class="actions"><button id="copy-password" type="button" class="primary">Copy</button><button id="hide-password" type="button">Done</button></div></div>
-          <p>Give it to them in a safe way. It is not shown again. At the first sign-in they choose their own.</p>
-          <pre id="password" class="kept"></pre>
-        </section>
-        <form id="person-form" class="panel">
-          <div class="head"><h2 id="person-title">Add someone</h2><div class="actions"><button id="person-save" class="primary">Add</button><button id="person-cancel" type="button" hidden>Cancel</button></div></div>
-          <p id="person-problem" class="bad" role="alert"></p>
-          <p id="person-done" class="good" role="status"></p>
-          <div class="pairs">
-            <label>User name<input id="person-user" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ana"></label>
-            <label>Full name<input id="person-name" maxlength="200" autocomplete="off" placeholder="Ana Silva"></label>
-            <label>Role<select id="person-role"><option value="viewer">Viewer</option><option value="operator">Operator</option><option value="admin">Administrator</option><option value="">None yet</option></select></label>
-          </div>
-          <fieldset><legend>Groups</legend><div id="person-groups"></div></fieldset>
-          <p class="note">Viewers ask the monkeys that they or their groups were given under Access. Operators also manage monkeys, and administrators everything. Without a role, someone cannot come in.</p>
-          <div id="person-actions" class="actions"></div>
-        </form>
-        <section class="panel" aria-labelledby="people-title">
-          <div class="head"><h2 id="people-title">Everyone</h2><div class="actions"><input id="people-find" type="search" placeholder="Find" aria-label="Find people"></div></div>
-          <table id="people-list"></table><p id="no-people" class="empty" hidden></p>
-        </section>
-        <section id="missing" class="panel" aria-labelledby="missing-title" hidden>
-          <div class="head"><h2 id="missing-title">Without an account</h2></div>
-          <p class="note">These names have access or API tokens here, but no account or group. With the same name, they get what it was given.</p>
-          <table id="missing-list"></table>
-        </section>
-        <section class="panel" aria-labelledby="groups-title">
-          <div class="head"><h2 id="groups-title">Groups</h2></div>
-          <p id="group-problem" class="bad" role="alert"></p>
-          <table id="group-list"></table>
-          <form id="group-form"><div class="pairs"><label id="group-label">New group<input id="group-name" required maxlength="100" autocomplete="off" placeholder="HR"></label>
-            <div class="actions"><button id="group-save">Add group</button><button id="group-cancel" type="button" hidden>Cancel</button></div></div></form>
-        </section>
-        <section class="panel" aria-labelledby="services-title">
-          <div class="head"><h2 id="services-title">Sign in with another service</h2></div>
+        <p id="group-problem" class="alert bad" role="alert" hidden></p>
+        <section id="people-everyone" class="panel" aria-label="Everyone"><table id="people-list" class="list"></table><p id="no-people" class="empty" hidden></p></section>
+        <section id="people-groups" class="panel" aria-label="Groups">
+          <p class="note">What is given to a group under Access counts for everyone in it.</p>
+          <table id="group-list" class="list"></table><p id="no-groups-yet" class="empty" hidden>No groups yet. With one, you give access once for several people.</p></section>
+        <section id="people-services" class="panel" aria-label="Sign-in services">
           <p class="note">People can use the account that they have at Microsoft, Google or elsewhere. The button for it appears on the sign-in page.</p>
-          <table id="service-list"></table>
-        </section>
-        <form id="service-form" class="panel">
-          <div class="head"><h2 id="service-title">Connect a service</h2><div class="actions"><button class="primary">Save service</button><button id="service-cancel" type="button" hidden>Cancel</button></div></div>
-          <p id="service-problem" class="bad" role="alert"></p>
-          <p id="service-done" class="good" role="status"></p>
-          <div class="pairs">
-            <label>Kind<select id="service-kind"><option value="microsoft">Microsoft Entra ID</option><option value="google">Google</option><option value="openid">Another, with OpenID Connect</option></select></label>
-            <label>Name in addresses<input id="service-name" required maxlength="30" autocomplete="off" spellcheck="false"></label>
-            <label>Name on the button<input id="service-label" maxlength="100" autocomplete="off"></label>
+          <table id="service-list" class="list"></table><p id="no-services" class="empty" hidden>None yet, so everyone signs in with a password.</p></section>
+        <section id="people-missing" class="panel" aria-label="Without an account">
+          <p class="note">These names have access or API tokens here, but no account or group. With the same name, they get what it was given.</p>
+          <table id="missing-list" class="list"></table><p id="no-missing" class="empty" hidden>None. Every name that has access also has an account or is a group.</p></section>
+      </main>
+
+      <main id="person-view" hidden>
+        <p class="crumb"><a href="#people">People</a> <span id="person-crumb" class="note"></span></p>
+        <form id="person-form">
+          <div class="head"><h1 id="person-title" tabindex="-1"></h1><p id="person-state"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button id="person-save" class="primary"></button><a class="button cancel" href="#people">Cancel</a></div></div>
+          <p id="person-problem" class="alert bad" role="alert" hidden></p>
+          <nav id="person-view-tabs" class="tabs" aria-label="Parts of this person"></nav>
+          <section id="person-view-about" class="panel" aria-label="Role and groups">
+            <div id="person-names" class="pairs">
+              <label>User name<input id="person-user" required maxlength="100" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ana"></label>
+              <label>Full name<input id="person-name" maxlength="200" autocomplete="off" placeholder="Ana Silva"></label>
+            </div>
+            <p id="person-names-note" class="note">The user name cannot be changed later, because access goes with it.</p>
+            <p id="person-self" class="note">This is you. Another administrator can change your role, or block you.</p>
+            <fieldset id="person-given">
+              <div class="pairs"><label>Role<select id="person-role"><option value="viewer">Viewer</option><option value="operator">Operator</option><option value="admin">Administrator</option><option value="">None yet</option></select></label></div>
+              <p id="person-role-note" class="note"></p>
+              <fieldset><legend>Groups</legend><div id="person-groups"></div></fieldset>
+            </fieldset>
+          </section>
+          <section id="person-view-access" class="panel" aria-label="May ask">
+            <div class="head"><h2>May ask</h2><div class="actions"><a id="person-change-access" class="button">Change access</a></div></div>
+            <p id="person-all" class="note"></p>
+            <div id="person-may"></div>
+          </section>
+          <div id="person-view-account">
+            <section class="panel" aria-labelledby="signing-title"><div class="head"><h2 id="signing-title">Signing in</h2></div><div id="person-signing"></div></section>
+            <section id="person-away" class="panel danger-zone" aria-labelledby="away-title"><div class="head"><h2 id="away-title">Take away</h2></div><div id="person-taking"></div></section>
           </div>
-          <p id="service-note" class="note"></p>
-          <p>Return address: <code id="service-return"></code> <button id="service-copy" type="button">Copy</button></p>
-          <div class="pairs">
-            <label data-kind="microsoft">Tenant ID<input id="service-tenant" autocomplete="off" spellcheck="false"></label>
-            <label data-kind="openid">Issuer<input id="service-issuer" type="url" autocomplete="off" placeholder="https://"></label>
-            <label data-kind="google">Only this domain<input id="service-domain" autocomplete="off" spellcheck="false" placeholder="example.com"></label>
-            <label>Client ID<input id="service-id" required autocomplete="off" spellcheck="false"></label>
-            <label>Client secret<input id="service-secret" type="password" autocomplete="off"></label>
-            <label>New people begin as<select id="service-role"><option value="">Without a role</option><option value="viewer">Viewer</option></select></label>
-          </div>
-          <p class="note">Without a role, new people see a page that says to ask an administrator, and appear above.</p>
-          <div data-kind="microsoft openid">
-            <p class="note">Groups there can put people into groups here, at each sign-in. Microsoft names a group by its object ID.</p>
-            <ol id="service-groups"></ol><button id="service-add-group" type="button">Add a group</button>
-          </div>
+        </form>
+      </main>
+
+      <main id="service-view" hidden>
+        <p class="crumb"><a href="#people">People</a> <span class="note">›</span> <a href="#sign-in-services">Sign-in services</a> <span id="service-crumb" class="note"></span></p>
+        <form id="service-form">
+          <div class="head"><h1 id="service-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save service</button><a class="button cancel" href="#sign-in-services">Cancel</a></div></div>
+          <p id="service-problem" class="alert bad" role="alert" hidden></p>
+          <section id="service-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Which service</h2></div><fieldset><legend class="unseen">Kind</legend><div id="service-kind" class="kinds"></div></fieldset></section>
+          <section class="panel"><div class="head"><h2><span class="step">2</span><span id="service-kind-title"></span></h2></div>
+            <p id="service-note" class="note"></p>
+            <p class="given">Return address: <code id="service-return"></code> <button id="service-copy" type="button" class="copy">Copy</button></p>
+            <div class="pairs">
+              <label data-kind="microsoft">Tenant ID<input id="service-tenant" autocomplete="off" spellcheck="false"></label>
+              <label data-kind="openid">Issuer<input id="service-issuer" type="url" autocomplete="off" placeholder="https://"></label>
+              <label data-kind="google">Only this domain<input id="service-domain" autocomplete="off" spellcheck="false" placeholder="example.com"></label>
+              <label>Client ID<input id="service-id" required autocomplete="off" spellcheck="false"></label>
+              <label>Client secret<input id="service-secret" type="password" autocomplete="new-password"></label>
+              <label id="service-name-label">Name in addresses<input id="service-name" required maxlength="30" autocomplete="off" spellcheck="false"></label>
+              <label>Name on the button<input id="service-label" maxlength="100" autocomplete="off"></label>
+            </div>
+          </section>
+          <section class="panel"><div class="head"><h2><span class="step">3</span>Who comes from there</h2></div>
+            <div class="pairs"><label>New people begin as<select id="service-role"><option value="">Without a role</option><option value="viewer">Viewer</option></select></label></div>
+            <p class="note">Without a role, new people see a page that says to ask an administrator, and appear in the list of people.</p>
+            <div data-kind="microsoft openid">
+              <p class="note">Groups there can put people into groups here, at each sign-in. Microsoft names a group by its object ID.</p>
+              <ol id="service-groups"></ol><button id="service-add-group" type="button">Connect a group</button>
+            </div>
+          </section>
+          <section id="service-away" class="panel danger-zone"><div class="line"><span>Remove this service<br><span class="note">People can no longer sign in with it. Their accounts stay.</span></span><button id="service-delete" type="button" class="danger">Remove</button></div></section>
         </form>
       </main>
 
       <main id="access" hidden>
-        <h1 tabindex="-1">Access</h1>
-        <form id="access-form" class="panel">
-          <div class="head"><h2 id="grant-title">Give access</h2><div class="actions"><button class="primary">Save access</button><button id="grant-cancel" type="button" hidden>Cancel</button></div></div>
-          <p class="note">Tick what a group or a person may ask about. They see only those monkeys, and a change applies at once. Operators and administrators can use every monkey.</p>
-          <p id="grant-problem" class="bad" role="alert"></p>
-          <p id="grant-saved" class="good" role="status"></p>
-          <div class="pairs">
-            <label>Kind<select id="grant-kind"><option value="access">Group</option><option value="people">Person</option></select></label>
-            <label>Name<input id="grant-name" required maxlength="200" autocomplete="off" spellcheck="false"></label>
-          </div>
-          <div id="grants"></div>
-        </form>
+        <div class="head"><h1 tabindex="-1">Access</h1><div class="actions"><a class="button primary" href="#add-access"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Give access</span></a></div></div>
+        <nav id="access-tabs" class="tabs" aria-label="Who has access"></nav>
         <section class="panel" aria-label="Who has access"><div id="access-list"></div>
-          <p id="no-access" class="empty" hidden>Nobody was given access yet, so only operators and administrators can ask.</p></section>
+          <p id="no-access" class="empty" hidden></p>
+          <p class="note">Operators and administrators can ask every monkey, so they need no entry here.</p></section>
+      </main>
+
+      <main id="access-view" hidden>
+        <p class="crumb"><a id="grant-back">Access</a> <span id="grant-crumb" class="note"></span></p>
+        <form id="access-form">
+          <div class="head"><h1 id="grant-title" tabindex="-1"></h1><p id="grant-about" class="note"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save access</button><a id="grant-cancel" class="button cancel">Cancel</a></div></div>
+          <p id="grant-problem" class="alert bad" role="alert" hidden></p>
+          <section id="grant-who" class="panel"><div class="head"><h2>Who</h2></div>
+            <div class="pairs">
+              <label>Kind<select id="grant-kind"><option value="access">Group</option><option value="people">Person</option></select></label>
+              <label>Name<input id="grant-name" required maxlength="200" autocomplete="off" spellcheck="false"></label>
+            </div>
+            <p id="grant-there" class="warn" role="status"></p>
+          </section>
+          <section class="panel"><div class="head"><h2>Monkeys</h2><div class="actions"><input id="grant-find" type="search" placeholder="Find a monkey" aria-label="Find a monkey"></div></div>
+            <p class="note">Tick what they may ask about. They see only those monkeys.</p>
+            <div id="grants"></div></section>
+          <section class="panel" aria-labelledby="changes-title"><div class="head"><h2 id="changes-title">What this save changes</h2></div><div id="grant-changes" aria-live="polite"></div></section>
+          <section id="grant-away" class="panel danger-zone"><div class="line"><span id="grant-away-text"></span><button id="grant-delete" type="button" class="danger">Take access away</button></div></section>
+        </form>
       </main>
 
       <main id="tokens" hidden>
-        <h1 tabindex="-1">API tokens</h1>
-        <section id="token-made" class="panel" hidden aria-labelledby="made-title">
-          <div class="head"><h2 id="made-title">Your new token</h2><div class="actions"><button id="copy-token" type="button" class="primary">Copy</button><button id="hide-token" type="button">Done</button></div></div>
-          <p>Copy it now. It is not shown again.</p>
-          <pre id="token" class="kept"></pre>
-        </section>
-        <form id="token-form" class="panel">
-          <div class="head"><h2>New token</h2><div class="actions"><button class="primary">Create token</button></div></div>
-          <p class="note">For scripts and AI tools. It acts for you, with the role chosen here and the groups you are in today, until it expires or is revoked.</p>
-          <p id="token-problem" class="bad" role="alert"></p>
-          <div class="pairs">
-            <label>Name<input id="token-name" required maxlength="100" autocomplete="off" placeholder="Claude Code on my laptop"></label>
-            <label>Role<select id="token-role"></select></label>
-            <label>Days until it expires<input id="token-days" type="number" min="1" max="365" value="90" required></label>
-          </div>
-          <fieldset><legend>Monkeys</legend><label class="tick"><input id="token-all" type="checkbox" checked> All that I may use, also later ones</label><div id="token-agents" hidden></div></fieldset>
+        <div class="head"><h1 tabindex="-1">API tokens</h1><div class="actions"><a class="button primary" href="#add-token"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New token</span></a></div></div>
+        <p class="note">For scripts and AI tools. A token acts for you, until it expires or is revoked.</p>
+        <p id="token-list-problem" class="alert bad" role="alert" hidden></p>
+        <section class="panel" aria-label="Tokens"><table id="token-list" class="list"></table><p id="no-tokens" class="empty" hidden>No tokens yet.</p></section>
+      </main>
+
+      <main id="token-view" hidden>
+        <p class="crumb"><a href="#tokens">API tokens</a> <span class="note">› New</span></p>
+        <form id="token-form">
+          <div class="head"><h1 tabindex="-1">New API token</h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Create token</button><a class="button cancel" href="#tokens">Cancel</a></div></div>
+          <p id="token-problem" class="alert bad" role="alert" hidden></p>
+          <section class="panel">
+            <p class="note">It acts for you, with the role chosen here and the groups you are in today.</p>
+            <div class="pairs">
+              <label>Name<input id="token-name" required maxlength="100" autocomplete="off" placeholder="Claude Code on my laptop"></label>
+              <label>Role<select id="token-role"></select></label>
+              <label>Days until it expires<input id="token-days" type="number" min="1" max="365" value="90" required></label>
+            </div>
+            <fieldset><legend>Monkeys</legend><label class="tick"><input id="token-all" type="checkbox" checked> All that I may use, also later ones</label><div id="token-agents" hidden></div></fieldset>
+          </section>
         </form>
-        <section class="panel" aria-label="Tokens"><table id="token-list"></table><p id="no-tokens" class="empty" hidden>No tokens yet.</p></section>
       </main>
 
       <main id="alerts" hidden>
-        <h1 tabindex="-1">Alerts</h1>
-        <form id="webhook-form" class="panel">
-          <div class="head"><h2>Add or change a webhook</h2><div class="actions"><button class="primary">Save webhook</button></div></div>
-          <p class="note">It is told when a monkey fails, does not respond or drops in health, and when it is well again. Slack, Mattermost and Discord addresses work as they are. The message has the monkey's name and what happened, and nothing from documents or questions.</p>
-          <p id="webhook-problem" class="bad" role="alert"></p>
-          <p id="webhook-done" class="good" role="status"></p>
-          <div class="pairs">
-            <label>Name<input id="webhook-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="team-chat"></label>
-            <label>Address<input id="webhook-url" type="url" required maxlength="2000" autocomplete="off" spellcheck="false" placeholder="https://"></label>
-          </div>
-        </form>
-        <section class="panel" aria-label="Webhooks"><table id="webhooks"></table>
+        <div class="head"><h1 tabindex="-1">Alerts</h1><div class="actions"><a class="button primary" href="#add-webhook"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a webhook</span></a></div></div>
+        <p class="note">A webhook is told when a monkey fails, does not respond or drops in health, and when it is well again. The message has the monkey's name and what happened, and nothing from documents or questions.</p>
+        <section class="panel" aria-label="Webhooks"><table id="webhooks" class="list"></table>
           <p id="no-webhooks" class="empty" hidden>No webhooks yet, so nobody is told.</p></section>
+      </main>
+
+      <main id="webhook-view" hidden>
+        <p class="crumb"><a href="#alerts">Alerts</a> <span id="webhook-crumb" class="note"></span></p>
+        <form id="webhook-form">
+          <div class="head"><h1 id="webhook-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save webhook</button><a class="button cancel" href="#alerts">Cancel</a></div></div>
+          <p id="webhook-problem" class="alert bad" role="alert" hidden></p>
+          <section id="webhook-now" class="panel"><div class="head"><h2>Now</h2><div class="actions"><button id="webhook-test" type="button">Send a test</button></div></div>
+            <dl id="webhook-facts" class="facts"></dl>
+            <p id="webhook-said" role="status"></p></section>
+          <section class="panel"><div class="head"><h2 id="webhook-where"></h2></div>
+            <div class="pairs">
+              <label id="webhook-name-label">Name here<input id="webhook-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="team-chat"></label>
+              <label>Address<input id="webhook-url" type="url" required maxlength="2000" autocomplete="off" spellcheck="false" placeholder="https://"></label>
+            </div>
+            <p class="note">Slack, Mattermost and Discord addresses work as they are. An address often holds a secret, so it is stored encrypted and never shown again.</p></section>
+          <section id="webhook-away" class="panel danger-zone"><div class="line"><span>Delete this webhook<br><span class="note">Nothing more is sent there.</span></span><button id="webhook-delete" type="button" class="danger">Delete</button></div></section>
+        </form>
       </main>
 
       <main id="audit" hidden>
@@ -341,6 +405,10 @@
 
   <dialog id="confirm" aria-labelledby="confirm-title"><h2 id="confirm-title"></h2><p id="confirm-text"></p>
     <div class="actions"><button id="confirm-yes" type="button" class="primary"></button><button id="confirm-no" type="button">Cancel</button></div></dialog>
+  <dialog id="small" aria-labelledby="small-title"><form id="small-form"><h2 id="small-title"></h2>
+    <label><span id="small-label"></span><input id="small-field" required maxlength="100" autocomplete="off"></label>
+    <p id="small-note" class="note"></p><p id="small-problem" class="bad" role="alert"></p>
+    <div class="actions"><button id="small-yes" class="primary"></button><button id="small-no" type="button">Cancel</button></div></form></dialog>
   <datalist id="known-groups"></datalist>
   <datalist id="known-people"></datalist>
   <script src="/static/control.js"></script>

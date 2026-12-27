@@ -198,11 +198,29 @@ th { color: var(--soft); }
 #compare h3 { margin-top: 12px; font-size: 14px; color: var(--soft); }
 #compare .tools { align-items: end; }
 
+/* The page of one thing */
+.crumb { margin-bottom: 4px; }
+.unsaved { align-self: center; color: var(--warn); }
+.line { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+.line:first-child, .head + div > .line:first-child { border: 0; }
+.line > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.line > :last-child:not(:first-child) { flex: none; max-width: 50%; margin-left: auto; }
+.danger-zone { border-top-color: var(--bad); }
+button.danger { border-color: var(--bad); color: var(--bad); }
+button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 14%, transparent); }
+
 /* Check questions */
-#pair-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; padding: 12px 0; border-top: 1px solid var(--line); }
+#checks .panel, #pair .panel { margin-top: 12px; }
+#checks #saved { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--good); border-left-width: 4px; background: var(--panel); color: var(--good); }
+#pair .form { max-width: none; }
+#pair-list li.opens { cursor: pointer; }
+#pair-list li.opens:hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+#pair-list li.just { background: color-mix(in srgb, var(--good) 11%, transparent); }
+#pair-list .asked a { font-weight: 600; text-decoration: none; }
+#pair-list .more { align-self: center; padding-right: 6px; color: var(--soft); }
+#pair-list li { display: flex; justify-content: space-between; gap: 8px 20px; padding: 12px 0; border-top: 1px solid var(--line); }
 #pair-list li > div:first-child { flex: 1 1 320px; min-width: 0; }
 #pair-list .label { display: inline; }
-#pair-list .actions { align-items: flex-start; }
 .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; margin: 10px 0; }
 .facts dt { color: var(--soft); }
 .facts dd { overflow-wrap: anywhere; user-select: text; }

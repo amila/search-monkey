@@ -1,7 +1,11 @@
 # Who may ask what
 
-**Access** shows every group and person with the agents and datasources they may ask about, and changes them. An agent's
-own *Access* tab has the same for that agent alone. Operators and administrators can use every agent, so they need no entry.
+**Access** shows every group and person with the agents and datasources they may ask about, on two tabs, *Groups*
+and *People*. Click one to change what it may ask: before you save, the page says what would be added and taken away. **Give access** is for a group
+or person not in the list yet, and **Undo**, after a save, puts back what was there. An agent's own *Access* tab has the same for that agent alone.
+Operators and administrators can use every agent, so they need no entry.
+
+To see what one person may ask, and through which group, open them under **People** and choose *May ask*.
 
 - Groups are written with their path: `/HR`, or `/Staff/Night shift`. Groups and people that have an account are offered as you type.
 - A person is written as their user name, in small letters. Someone gets what their groups may ask, and what they may themselves.

@@ -16,15 +16,16 @@ administrators look after people on the page **People**. Nobody has to open Keyc
 | To | Do |
 |---|---|
 | Let someone in | **Add someone**, with a role and groups. Give them the temporary password in a safe way; it is shown once |
-| Change what they may do | **Change**. It counts at their next request |
-| Help with a lost password or phone | **New password**, or **Reset two-step verification** |
-| Keep someone out | **Block**. It ends their sessions and revokes their API tokens at once. Unblocking does not bring the tokens back |
-| Delete an account | **Remove**. Their personal access goes too, so that someone new with the same name does not get it |
-| Rename a group | **Rename**. **Access** follows. Deleting a group takes its access away |
+| Change what they may do | Click them in the list, and choose another role or other groups. It counts at their next request, and **Undo** takes it back |
+| See what they may ask | Their tab *May ask*, which also says through which group |
+| Help with a lost password or phone | On their tab *Account*: **New password**, or **Reset** beside two-step verification |
+| Keep someone out | **Block**, on the same tab. It ends their sessions and revokes their API tokens at once. Unblocking does not bring the tokens back |
+| Delete an account | **Remove**, on the same tab. Their personal access goes too, so that someone new with the same name does not get it |
+| Rename a group | **Rename**, on the tab *Groups*. **Access** follows. Deleting a group takes its access away |
 
 You cannot change, block or remove yourself. That takes another administrator.
 
-A user name cannot be changed, because access goes with it. **Without an account** lists names that have access or tokens but no account.
+A user name cannot be changed, because access goes with it. The tab *Without an account* lists names that have access or tokens but no account.
 
 People change their password, and set up two-step verification, at `/keycloak/realms/search-monkey/account/` of your address. Passwords have
 at least 12 characters. Everyone is signed out after two hours without use, and after eight in any case.
@@ -41,7 +42,7 @@ Keycloak calls them `monkey-viewer`, `monkey-operator` and `monkey-admin`.
 
 ## Microsoft, Google and others
 
-People can sign in with an account that they have already. Under **People → Connect a service**, choose the kind. The form shows a
+People can sign in with an account that they have already. Under **People → Sign-in services → Connect a service**, choose the kind. The form shows a
 *return address*, which the other service needs. It must be `https`, unless you only try this on your own machine.
 
 === "Microsoft Entra ID"

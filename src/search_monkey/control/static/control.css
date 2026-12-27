@@ -35,22 +35,51 @@ legend { padding: 0; color: var(--soft); }
 .group { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 2fr) auto; }
 .ticks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; }
 .pairs select, .group select, .source select { min-height: 43px; }
-#people form .note { margin: 10px 0; }
 .mapped { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 8px 0; }
 .mapped select { min-height: 43px; }
-#people form > .actions:not(:empty) { flex-wrap: wrap; margin-top: 12px; }
-#people-find { width: 200px; }
-#people code { overflow-wrap: anywhere; }
-.grant { padding: 8px 0 0; border-top: 1px solid var(--line); }
-.grant legend { float: left; width: 100%; color: var(--ink); font-weight: 600; }
-.grant .ticks { clear: both; }
+
+/* A list, and the page of one thing in it */
+.head input[type=search] { width: 200px; }
+main > .note { margin-top: 8px; max-width: 90ch; }
+main form .panel .note { margin: 8px 0; }
+main form > .panel, main form > div > .panel { margin-top: 12px; }
+.save { align-items: center; }
+.list { margin-top: 0; }
+.note + .list { margin-top: 10px; }
+#access-list table + .note, #access-list + p + .note { margin-top: 10px; }
+.list td { padding: 11px 12px 11px 0; vertical-align: middle; }
+.list a.name { font-weight: 600; text-decoration: none; }
+.list tr.opens { cursor: pointer; }
+.list tr.opens:hover td { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.list tr.opens:hover a.name { text-decoration: underline; }
+.list .more { width: 24px; color: var(--soft); text-align: right; }
+.list tr.just td { background: color-mix(in srgb, var(--good) 11%, transparent); }
+#saved { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 12px 0; padding: 10px 14px; border: 1px solid var(--good); border-left-width: 4px; background: var(--panel); color: var(--good); overflow-wrap: anywhere; }
+#saved.bad { border-color: var(--bad); color: var(--bad); }
+#saved-text { flex: 1 1 260px; }
+#password-made, #token-made { margin: 12px 0; }
+.grant { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.grant:first-child { border: 0; }
+.grant strong { overflow-wrap: anywhere; }
+button.plain { padding: 0; border: 0; }
+button.plain:hover:not(:disabled) { background: none; text-decoration: underline; }
+.step { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 13px; }
+.kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; }
+.kind { position: relative; display: block; min-width: 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 4px; color: var(--ink); cursor: pointer; }
+.kind input { position: absolute; opacity: 0; }
+.kind .note { display: block; }
+.kind:has(:checked) { box-shadow: 0 0 0 2px var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.kind:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 4px; }
+code { overflow-wrap: anywhere; }
+#small label { margin: 14px 0 6px; }
+#small .actions { margin-top: 16px; }
 
 #sources .panel { margin-top: 12px; }
 #sources .panel.over { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .file { display: grid; grid-template-columns: minmax(0, 1fr) 150px 80px 120px auto; gap: 2px 16px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .note + .file { border: 0; }
 .file .why { grid-column: 1 / -1; }
-#logs, #token, #password, #connect dd { font-family: var(--mono); font-size: 12.5px; }
+#logs, #token, #password, #connect dd, code { font-family: var(--mono); font-size: 12.5px; }
 #connect .copy { font-family: var(--sans); }
 #logs { max-height: 65vh; }
 #entries td:first-child, #versions td:first-child { white-space: nowrap; }
@@ -74,6 +103,20 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
   #who button { margin-left: auto; }
 }
 @media (max-width: 640px) {
+  /* Each row of a list becomes a box, with the heads beside their values. */
+  .list thead { display: none; }
+  .list, .list tbody, .list tr, .list td { display: block; }
+  .list tr { position: relative; padding: 10px 28px 10px 0; border-top: 1px solid var(--line); }
+  .list tr:first-child { border: 0; }
+  .list td, .list tbody tr:first-child > td { padding: 2px 0; border: 0; }
+  .list td[data-head]:not(:first-child)::before { content: attr(data-head) ": "; color: var(--soft); }
+  .list td:empty { display: none; }
+  .list .more { position: absolute; top: 10px; right: 0; }
+  .list td .actions { flex-wrap: wrap; justify-content: flex-start; padding-top: 4px; }
+  .grant { grid-template-columns: minmax(0, 1fr); }
+  .mapped { grid-template-columns: minmax(0, 1fr); }
+  .head > .actions { flex: 1 1 auto; }
+  .head input[type=search] { flex: 1 1 140px; width: auto; }
   .source, .group { grid-template-columns: minmax(0, 1fr); }
   .file { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
   .file .path { grid-column: 1 / -1; }
