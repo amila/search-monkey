@@ -1,5 +1,5 @@
 # Opens the control plane to the network, at https://<the server's address>, through k3s's own Traefik.
-# It needs the secret "certificate"; see README.md.
+# It needs the secret "certificate"; see docs/deploy/kubernetes.md.
 apiVersion: traefik.io/v1alpha1
 kind: TLSStore  # browsers name no host when they open an IP address, so this must be the default
 metadata: {name: default, namespace: search-monkey}

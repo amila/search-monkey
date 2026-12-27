@@ -1,0 +1,73 @@
+# Code map
+
+Paths are below `src/search_monkey/` unless they start with another folder. Each module begins with a docstring that says why it is there.
+
+## Finding and answering
+
+| File | What it does | Tests |
+|---|---|---|
+| `config.py` | Settings from `.env`, and the default model of each provider | `test_llm.py` |
+| `extract.py` | A PDF to text, page by page. `READERS` chooses by file extension | `test_extract.py` |
+| `figures.py` | Scans, charts and diagrams to text, with a vision model | `test_figures.py` |
+| `store.py` | The Tantivy index: search, snapshots, file records | `test_store.py` |
+| `ingest.py` | Finds changed files, reads them, writes the catalogue | `test_ingest.py` |
+| `tools.py` | What the model can call: `list_docs`, `search`, `read_pages` | `test_tools.py` |
+| `agent.py` | The system prompt, the question loop, the citation check | `test_agent.py` |
+| `keywords.py` | Extra search terms. Off by default | `test_keywords.py` |
+| `llm.py` | The only code that talks to a model | `test_llm.py`, `test_providers.py` |
+| `remote.py` | Documents that the control plane fetches | `test_stores.py`, `test_managed_agent.py` |
+| `evaluate.py`, `tracking.py` | Scoring, and MLflow | `test_evaluate.py` |
+| `cli.py` | The `search-monkey` command | in most of them |
+
+## One agent as a service: `server/`
+
+| File | What it does | Tests |
+|---|---|---|
+| `agent_config.py` | Reads and checks `agent.yaml` | `test_agent_files.py` |
+| `new_agent.py` | `search-monkey new` | `test_new_agent.py` |
+| `app.py`, `mcp_server.py` | REST, MCP, `serve` | `test_serve.py` |
+| `security.py` | Token, `Host` and `Origin`, for every request | `test_serve.py` |
+| `access.py`, `oidc.py` | Who someone is, their roles, their datasources | `test_access.py`, `test_oidc.py` |
+| `jobs.py` | The queue of questions | `test_serve.py` |
+| `ingestion.py`, `ingest_worker.py` | When files are read, and the process that does it | `test_ingestion.py` |
+| `checks.py` | Check questions, schedule, health, trials | `test_checks.py` |
+| `history.py` | `history.db`: checks and users' questions | `test_history.py` |
+| `heartbeat.py` | Tells the control plane how the agent is | `test_managed_agent.py` |
+| `locks.py` | One process for each workspace | `test_agent_files.py` |
+| `static/` | The agent's web page. The control plane serves the same files | by hand |
+
+## The control plane: `control/`
+
+| File | What it does | Tests |
+|---|---|---|
+| `app.py` | API, pages, and starting it all | `test_control.py` |
+| `auth.py` | Sign-in, sessions, API tokens, one-time links | `test_control_auth.py` |
+| `settings.py` | Its environment, and the three roles | `test_control.py` |
+| `db.py` | `control.db`, its schema and the steps between versions | `test_control_daily.py` |
+| `agents.py` | Checks an agent's definition, and writes its files and folders | `test_control.py` |
+| `supervisor.py` | Makes what runs match what is wanted; upgrades and going back | `test_control_supervisor.py`, `test_control_daily.py` |
+| `launcher.py` | The `Driver` that others implement, the one for Docker, and the launcher's socket | `test_control.py`, `test_stores.py` |
+| `kube_launcher.py` | The driver for Kubernetes | `test_kube_launcher.py` |
+| `gateway.py` | What agents reach: heartbeat, model, files | `test_control.py`, `test_stores.py` |
+| `proxy.py` | Passes people's requests on to agents | `test_control.py` |
+| `stores.py` | S3 buckets, SMB and NFS shares | `test_stores.py` |
+| `alerts.py` | Webhooks | `test_control_daily.py` |
+| `import_agent.py` | `search-monkey import` | `test_control_daily.py` |
+| `make_token.py`, `sign_in_link.py`, `reachable.py`, `restored.py` | Small commands that scripts run inside the container | `test_control_auth.py`, `test_deploy.py` |
+| `static/` | The control plane's web page | by hand |
+
+## Around it
+
+| Path | What it is |
+|---|---|
+| `monkey` | Reads options, then runs a command from one of the next two |
+| `deploy/docker.sh`, `deploy/kubernetes/cluster.sh` | Each defines `up`, `sign_in`, `status`, `logs`, `down` and `uninstall` |
+| `deploy/setup.sh` | Makes `deploy/.env` and the master key |
+| `deploy/compose.yaml`, `deploy/Dockerfile`, `deploy/Caddyfile` | Docker. One image for control plane, launcher and agents |
+| `deploy/kubernetes/*.yaml` | Kubernetes. `cluster.sh` fills in image, storage and address |
+| `deploy/backup.sh`, `deploy/restore.sh` | Docker only |
+| `tests/test_deploy.py` | The scripts, with pretended `docker` and `kubectl` |
+| `tests/control_fakes.py` | `Plane`, a whole control plane without containers. Use it for new tests |
+| `examples/` | A commented `agent.yaml`, `access.yaml` and `checks.yaml` |
+| `eval/` | Test questions and tools for reviewing them |
+| `docs/`, `mkdocs.yml` | This site |

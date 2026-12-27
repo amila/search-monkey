@@ -14,6 +14,7 @@ def ready(db: Database) -> dict:
     if (found := db.row("PRAGMA integrity_check")["integrity_check"]) != "ok":
         raise ValueError(f"The database in this backup is damaged: {found}")
     db.write("DELETE FROM sessions")
+    db.write("DELETE FROM links")
     # Their containers are not there, or are from a launch that this database does not know. That is no crash.
     db.write("UPDATE agents SET ended = launch, failures = 0, next_try = 0, restart = 0, upgrade = 0")
     db.log("control plane", "restore a backup")

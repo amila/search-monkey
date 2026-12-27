@@ -1,5 +1,5 @@
 # The control plane. Agents are not listed here: the launcher makes a pod for each.
-# It needs the secret "control" and the config map "control"; see README.md.
+# ./monkey up kubernetes applies it, and makes the secret "control" and the config map "control" that it needs.
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: launcher, namespace: search-monkey}
@@ -66,7 +66,23 @@ spec:
       serviceAccountName: launcher
       automountServiceAccountToken: false  # the launcher alone gets it, below
       enableServiceLinks: false
-      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      # fsGroup: disks of cloud providers belong to root at first.
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
+      # The control plane and all agents use one disk, which only one machine at a time can have.
+      affinity:
+        podAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - {weight: 100, podAffinityTerm: {labelSelector: {matchExpressions: [{key: search-monkey.agent, operator: Exists}]}, topologyKey: kubernetes.io/hostname}}
+          requiredDuringSchedulingIgnoredDuringExecution: # only with our own registry
+            - {labelSelector: {matchLabels: {app: registry}}, namespaces: [registry], topologyKey: kubernetes.io/hostname} # only with our own registry
+      initContainers:
+        - name: folder
+          image: localhost:5000/search-monkey:local
+          imagePullPolicy: Always
+          command: [mkdir, -p, /control/versions]
+          resources: {requests: {memory: 16Mi, cpu: 10m}, limits: {memory: 64Mi}}
+          securityContext: &locked {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: control, mountPath: /control}]
       containers:
         - name: control
           image: localhost:5000/search-monkey:local
@@ -80,7 +96,7 @@ spec:
           startupProbe: {tcpSocket: {port: 8000}, periodSeconds: 2, failureThreshold: 60}
           livenessProbe: {tcpSocket: {port: 8000}, periodSeconds: 20}
           resources: {requests: {memory: 128Mi, cpu: 50m}, limits: {memory: 1Gi}}
-          securityContext: &locked {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          securityContext: *locked
           volumeMounts:
             - {name: data, mountPath: /data}
             - {name: control, mountPath: /control}
@@ -93,13 +109,15 @@ spec:
           command: [python, -m, search_monkey.control.kube_launcher]
           env:
             - {name: AGENT_IMAGE, value: "localhost:5000/search-monkey:local"}
-            - {name: REGISTRY_URL, value: "http://registry.registry.svc.cluster.local:5000"}
+            - {name: REGISTRY_URL, value: "http://registry.registry.svc.cluster.local:5000"} # only with our own registry
+            - {name: VERSIONS_FILE, value: /versions/versions.json}
             - {name: DATA_CLAIM, value: data}
           resources: {requests: {memory: 64Mi, cpu: 10m}, limits: {memory: 256Mi}}
           securityContext: *locked
           volumeMounts:
             - {name: launcher, mountPath: /run/launcher}
             - {name: launcher-tmp, mountPath: /tmp}
+            - {name: control, mountPath: /versions, subPath: versions}
             - {name: account, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
       volumes:
         - {name: data, persistentVolumeClaim: {claimName: data}}

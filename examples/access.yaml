@@ -5,7 +5,7 @@
 #     deal-makers: {datasources: [contracts, handbook]}
 #     keepers:     {datasources: all, manage: true}
 #
-# Changes here apply without a restart. See docs/AGENTS.md, "Who may use what".
+# Changes here apply without a restart. See docs/agents/access.md.
 
 # Ways to sign in. Use one or several, and give them any names you like.
 providers:

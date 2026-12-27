@@ -1,0 +1,91 @@
+"""The docs name everything that people can set, call or run, and their links lead somewhere."""
+
+import re
+from pathlib import Path
+
+import pytest
+from control_fakes import Plane
+
+ROOT = Path(__file__).parents[1]
+DOCS = ROOT / "docs"
+PAGES = sorted(DOCS.rglob("*.md"))
+LINK = re.compile(r"\]\(([^)\s]+)\)")
+
+
+def text(page):
+    return (DOCS / page).read_text(encoding="utf-8")
+
+
+def without_code(page):
+    return re.sub(r"^ *```.*?^ *```", "", page, flags=re.M | re.S)
+
+
+def anchors(path):
+    found = re.findall(r"^#+ (.+)$", without_code(path.read_text(encoding="utf-8")), re.M)
+    return {re.sub(r"[^\w\- ]", "", heading.lower()).strip().replace(" ", "-") for heading in found}
+
+
+@pytest.mark.parametrize("page", [*PAGES, *(ROOT / name for name in (
+    "README.md", "AGENTS.md", "deploy/README.md", "deploy/kubernetes/README.md"))], ids=lambda p: str(p.relative_to(ROOT)))
+def test_links_lead_somewhere(page):
+    here = "https://github.com/amila/search-monkey/blob/main/"
+    for link in LINK.findall(without_code(page.read_text(encoding="utf-8"))):
+        path, _, anchor = link.partition("#")
+        if link.startswith(here):
+            assert (ROOT / path.removeprefix(here)).exists(), link
+        elif "://" not in link:
+            target = (page.parent / path).resolve() if path else page
+            assert target.exists(), link
+            assert not anchor or anchor in anchors(target), link
+
+
+def test_every_page_is_in_the_menu():
+    menu = set(re.findall(r": (\S+\.md)$", (ROOT / "mkdocs.yml").read_text().partition("\nnav:")[2], re.M))
+    assert menu == {page.relative_to(DOCS).as_posix() for page in PAGES} - {"AGENTS.md"}
+
+
+def test_every_module_is_on_the_code_map():
+    known = set(re.findall(r"`(?:control/|server/)?(\w+\.py)`", text("contributing/code-map.md")))
+    modules = {path.name for path in (ROOT / "src/search_monkey").rglob("*.py")} - {"__init__.py"}
+    tests = {path.name for path in (ROOT / "tests").glob("test_*.py")}
+    assert modules - known == set()
+    assert {name for name in known if name.startswith("test_")} <= tests
+
+
+def test_every_option_of_the_script_is_explained():
+    script = (ROOT / "monkey").read_text()
+    options = set(re.findall(r"^    (--[a-z-]+)\)", script, re.M)) | {"--with-ollama", "--no-build", "--yes", "--skip-isolation-check"}
+    assert len(options) > 15
+    shown = script.partition("<<'END'")[2].partition("\nEND\n")[0]
+    for option in options:
+        assert f"`{option}" in text("reference/monkey.md"), option
+        assert option in shown, option
+
+
+def test_every_setting_of_the_control_plane_is_explained():
+    source = (ROOT / "src/search_monkey/control/settings.py").read_text()
+    page = text("reference/environment.md")
+    # Of these, people never change the first three; the other two are for sign-in services unlike Keycloak.
+    left_out = {"LAUNCHER_SOCKET", "DATA_DIR", "CONTROL_DB", "OIDC_ROLES_CLAIM", "OIDC_GROUPS_CLAIM"}
+    names = set(re.findall(r'"((?:OIDC|OLLAMA|PUBLIC|DATA|CONTROL|LAUNCHER)_[A-Z_]+)"', source)) - {"OIDC_CLIENT_SECRET"}
+    assert {name for name in names - left_out if f"`{name}`" not in page} == set()
+
+
+def test_every_route_of_the_control_plane_is_explained(tmp_path):
+    page = text("reference/control-api.md")
+    # Used by our own page and by search-monkey import.
+    left_out = {"/api/me", "/api/folders/browse", "/api/agents/{id}/state/{name}"}
+    for route in Plane(tmp_path).app.routes:
+        if route.path.startswith("/api/") and route.path not in left_out:
+            last = route.path.replace(":path", "")
+            last = re.sub(r"(/\{\w+\})+$", "", last).rpartition("/")[2]
+            assert last in page, route.path
+
+
+def test_every_setting_of_an_agent_is_explained():
+    from search_monkey.server import agent_config
+
+    page = text("agents/settings.md") + text("agents/checks.md")
+    names = {name for keys in agent_config.KEYS.values() for name in keys} - {"remote"}  # only the control plane sets it
+    assert len(names) > 20
+    assert {name for name in names if name not in page} == set()

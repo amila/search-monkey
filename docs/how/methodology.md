@@ -7,7 +7,7 @@ the chunks closest to the question. This project instead lets the model do what 
 with a search box would do: look up words, open pages, try other words, and read on. The
 index is a plain keyword index, so it is small, rebuildable and easy to inspect.
 
-![How a question is answered: the AI chooses a search by words or for exact text, the index finds pages and BM25 ranks them, it reads pages, looks again if needed, then answers with page numbers](how-it-answers.svg)
+![How a question is answered: the AI chooses a search by words or for exact text, the index finds pages and BM25 ranks them, it reads pages, looks again if needed, then answers with page numbers](../media/how-it-answers.svg)
 
 ## Why an index
 
@@ -40,7 +40,7 @@ each other. The second list adds about 14 MB for 12,013 pages.
 
 The case for ranking is reasoning, not a measured result: we have not compared it with a setup that
 only scans. How this index compares with the one used before it is in
-[RESULTS.md](RESULTS.md#search-without-a-model).
+[RESULTS.md](results.md#search-without-a-model).
 
 ## Ingest
 
@@ -144,8 +144,8 @@ server that runs out of context can otherwise drop instructions silently.
 
 ## Running as a service
 
-`search-monkey serve` runs one agent from its folder. [AGENTS.md](AGENTS.md) explains the
-settings; this is how it works.
+`search-monkey serve` runs one agent from its folder. [Settings](../agents/settings.md) explains
+them; this is how it works.
 
 - **Ingestion** runs at startup, on request, and when a regular check finds a difference
   between the folders and the files recorded in the index. The check compares sizes and times, and only
@@ -168,7 +168,7 @@ The optional keyword expansion (`SEARCH_MONKEY_KEYWORDS`) is not available to ag
 
 ## Under a control plane
 
-The [control plane](../deploy/README.md) runs the same agent service, in a container or a Kubernetes pod for each
+The [control plane](../get-started/install.md) runs the same agent service, in a container or a Kubernetes pod for each
 agent. Searching and answering are the same. What differs is what an agent can reach:
 
 ```mermaid
@@ -209,7 +209,7 @@ with fingerprints of the prompt, code, questions and documents. MLflow telemetry
 
 This is the baseline that later versions are compared with. It converted PDFs with Docling, searched
 with SQLite FTS5, and used the command line, not the service. Everything measured since, including
-the present reader, index, exact search and picture reading, is in [RESULTS.md](RESULTS.md).
+the present reader, index, exact search and picture reading, is in [RESULTS.md](results.md).
 
 ### Full baseline: local `qwen3.5:9b-32k`, all 84 filings (12,013 pages)
 
@@ -236,7 +236,7 @@ The 37 wrong answers by cause:
 | Read the right page, still wrong | 10 |
 
 About half of the 37 were the model saying it could not find or calculate something.
-Why the expected pages were missed: [SEARCH_ANALYSIS.md](SEARCH_ANALYSIS.md).
+Why the expected pages were missed: [SEARCH_ANALYSIS.md](search-analysis.md).
 
 The hand review is by an AI coding assistant, and no person has verified it. "Borderline"
 means the main conclusion is right but a detail is missing or wrong.

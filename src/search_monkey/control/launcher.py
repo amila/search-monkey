@@ -262,7 +262,7 @@ class DockerDriver:
 
     def _folder(self, path: str) -> Path:
         if not self._server_folders:
-            raise LaunchError("No place for attached folders is set. See SERVER_FOLDERS in deploy/README.md")
+            raise LaunchError("No place for attached folders is set. See SERVER_FOLDERS in docs/use/documents.md")
         return folder_in(FOLDERS, path)
 
     def folders(self, path: str) -> Names:

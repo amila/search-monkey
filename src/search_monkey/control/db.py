@@ -72,6 +72,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     checked_at REAL NOT NULL,
     expires_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS links (       -- that sign someone in once; see sign_in_link.py
+    hash TEXT PRIMARY KEY,
+    expires_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS usage (       -- tokens, as the model providers count them
     agent TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
     day TEXT NOT NULL,                   -- in UTC
@@ -97,7 +101,7 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -106,6 +110,7 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
         "ALTER TABLE agents ADD COLUMN told TEXT NOT NULL DEFAULT ''",
     ),
     3: (),
+    4: (),
 }
 NEW_SETTINGS = {"folders": {}, "daily_tokens": None, "people": {}}  # that older definitions do not have
 # Columns that set() may change, so that no name ever comes from outside.

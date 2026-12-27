@@ -1,0 +1,22 @@
+# Your first monkey
+
+You have [installed Search Monkey](install.md), opened the link from `./monkey sign-in`, and it can reach a model.
+
+1. **New monkey**: give it a name, and the model it uses. For Ollama, write the name exactly as `./monkey status` shows it.
+   Leave *Start it right away* ticked.
+2. **Documents → Upload PDFs**, or drop them on the box. It reads them at once. A file can have up to 200 MB.
+3. **Ask** a question. The answer says which pages it is from.
+
+A hosted model answers in seconds. A model on your own machine can take minutes.
+
+## Let others ask
+
+Under **Access**, choose a group or a person, and tick what they may ask about. They then see the monkey, and get answers only
+from those datasources. They need an account first: see [Sign-in](../deploy/sign-in.md).
+
+## Ask from Claude Code
+
+Run the command that is on the monkey's *Overview*. It takes a token from **API tokens**, where the role viewer is
+enough for asking. If you [set that up](../deploy/sign-in.md#sign-in-from-tools-and-scripts), it signs in through the browser instead.
+
+Settings that you change apply when the monkey is restarted; the page says so. Access applies at once.

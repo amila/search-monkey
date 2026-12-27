@@ -22,14 +22,14 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, fsGroupChangePolicy: OnRootMismatch, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: registry
           image: registry:3
           env:
             - {name: REGISTRY_STORAGE_DELETE_ENABLED, value: "true"}
             - {name: OTEL_TRACES_EXPORTER, value: none}
-          # The machine fetches images from localhost:5000, which needs no certificate.
+          # The machine that agents run on fetches images from localhost:5000, which needs no certificate.
           ports: [{containerPort: 5000, hostPort: 5000, hostIP: 127.0.0.1}]
           readinessProbe: {httpGet: {path: /v2/, port: 5000}}
           resources: {requests: {memory: 32Mi, cpu: 10m}, limits: {memory: 256Mi}}

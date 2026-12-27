@@ -1,0 +1,70 @@
+# Agent API and web page
+
+```bash
+.venv/bin/search-monkey serve my-agent
+```
+
+It prints its addresses. Without `server.port` it takes a free port above 8000, different each
+time; the current one is in `server.json` in the `agent_workspace`. Set `port` if a client
+needs a fixed address. To run more agents, serve more folders. One agent cannot run twice.
+
+**Ingestion** runs when the agent starts, when you press Re-scan, and when a check every
+`watch_minutes` finds a new, changed or deleted file. Re-scan also retries files that failed.
+Reading happens in a separate process, and questions are answered meanwhile. With a `vision_model`
+set, pictures are read last, when the text can already be searched.
+
+**The web page** at the printed address follows your computer's light or dark theme.
+
+- **Overview** has the agent's addresses, model and folders, its health, the latest questions and files, and ingestion progress.
+- **Runs** and **Check questions** show how well the agent does on questions whose answers you know,
+  asked on a schedule you set, with the model, prompt and documents behind every score. Compare two runs to see what a change did, or use **Try a change** to run them with another model or prompt while the live agent stays as it is. You decide
+  what counts as healthy, deteriorating or poor, and whether the agent tells its users. See
+  [Checks and health](../agents/checks.md).
+- **Users' questions** keeps every question asked, with its answer, and can turn one into a check question.
+- **Files** lists every file, including duplicates and failures, with its summary, and has the
+  ingestion log.
+- **Ask a question**, at the top of every view, puts a question to the agent and shows each search and page read.
+
+With roles, people who do not `manage` the agent get only Ask a question, their own questions and
+the names of their datasources.
+
+Checks and questions are kept in `history.db`, beside `agent.yaml`. The ingestion log is in `logs/`
+in the `agent_workspace`.
+
+| | |
+|---|---|
+| ![An answer with the page cited and each search the agent made](../media/answer.png) | ![The agent's front page, with its addresses, folders and health](../media/overview.png) |
+| Every answer shows its cited pages and steps | The overview, with the agent's health |
+| ![The file list while PDFs are being read](../media/ingesting.png) | ![The file search, with one filing opened to show its summary](../media/file-details.png) |
+| Progress as files are read | Search every file, with its summary and status |
+
+| Address | What it does |
+|---|---|
+| `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. With `?wait=false` it returns an id at once. |
+| `GET /api/questions`, `/api/questions/{id}` | Users' questions, newest first, with their status and tool calls. Takes `q`, `limit` and `offset`. `POST /api/questions` is how the web page asks. |
+| `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
+| `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |
+| `GET /api/checks` | The agent's health and check questions. `PUT /api/checks` changes the questions, `POST /api/checks/run` runs them now. |
+| `GET /api/checks/runs`, `/api/checks/runs/{id}` | Past checks, with `limit` and `offset`, and one with its answers and setup. `PUT /api/checks/runs/{id}` changes its `name` and `note`. |
+| `GET /api/checks/compare`, `/api/checks/questions/{id}` | Two checks, `before` and `after`, on the questions they share, and one question in every check. |
+| `POST /api/checks/try` | `{"model": "...", "meta_prompt": "..."}` starts a trial, `POST /api/checks/try/stop` ends it. `GET /api/checks/runs` takes `trials=only` or `trials=none`. |
+| `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
+| `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |
+
+With [roles](../agents/access.md), every address but `/health` needs `Authorization: Bearer <token>`. Status 401 means that
+the token was not accepted, and 403 that its owner has no role, or may not use that address. `/api/ask`,
+`/api/documents`, `/api/agent`, `/api/questions` and `/mcp` are for every role, each within its own
+datasources and questions. The rest needs `manage`.
+
+```bash
+curl -s http://127.0.0.1:8420/api/ask -H 'Content-Type: application/json' -d '{"question": "What was the FY2018 capital expenditure?"}'
+```
+
+Two settings under `questions` control load. `concurrent` is how many questions are answered
+at the same time: 4 by default, or 1 when the model runs on this machine. `queue_size` is how
+many more may wait (50 by default); beyond that, new ones are refused with status 429.
+
+By default only this machine can connect. Any other `server.host` needs an access token
+(`auth_token_env`), sent as `Authorization: Bearer <token>`, or
+[roles](../agents/access.md), which limit each person to certain datasources. Add `server.tls` for HTTPS;
+without it the token crosses the network unencrypted.

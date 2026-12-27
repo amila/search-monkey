@@ -699,6 +699,20 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                             httponly=True, samesite="lax")
         return response
 
+    def _signed_in(cookie: str) -> Response:
+        response = RedirectResponse("/", 303, API_HEADERS)
+        response.set_cookie(auth.cookie, cookie, max_age=8 * 3600, path="/", secure=settings.secure,
+                            httponly=True, samesite="lax")
+        return response
+
+    async def link(request: Request) -> Response:
+        try:
+            if request.headers.get("host", "").lower() != host:
+                raise SignInError("This link is for another address.")
+            return _signed_in(await run_in_threadpool(auth.follow_link, request.query_params.get("code", "")))
+        except SignInError as exc:
+            return _page(str(exc), 403)
+
     async def callback(request: Request) -> Response:
         query = request.query_params
         try:
@@ -712,9 +726,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         except SignInError as exc:
             response = _page(str(exc), 403)
         else:
-            response = RedirectResponse("/", 303, API_HEADERS)
-            response.set_cookie(auth.cookie, cookie, max_age=8 * 3600, path="/", secure=settings.secure,
-                                httponly=True, samesite="lax")
+            response = _signed_in(cookie)
         response.delete_cookie(auth.sign_in_cookie, path="/", secure=settings.secure, httponly=True, samesite="lax")
         return response
 
@@ -746,6 +758,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         Route("/health", health),
         Route("/auth/sign-in", sign_in),
         Route("/auth/callback", callback),
+        Route("/auth/link", link, methods=["GET"]),
         Route("/auth/sign-out", sign_out, methods=["POST"]),
         api("/api/me", "GET", "viewer", me),
         api("/api/agents", "GET", "viewer", list_agents),

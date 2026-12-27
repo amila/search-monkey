@@ -1,5 +1,5 @@
 """Who may use the control plane: people signed in with OpenID Connect, programs with an access token
-from the same provider, and API tokens.
+from the same provider, API tokens, and links that whoever runs the control plane makes on its machine.
 
 A browser only ever holds a random session cookie. What the provider gave stays here, encrypted.
 """
@@ -25,6 +25,8 @@ from .supervisor import hash_of
 SESSION = 8 * 3600
 CHECK_EVERY = 300  # how soon a blocked account loses its session
 SIGN_IN_TIME = 600
+LINK_TIME = 600
+LOCAL = "local"  # who a link signs in
 TOKEN_PREFIX = "smk_"
 TOKEN_DAYS, MAX_TOKEN_DAYS = 90, 365
 MAX_TOKENS = 100  # for each person
@@ -84,7 +86,7 @@ class Auth:
     def _provider(self) -> dict:
         """Its addresses, which it publishes."""
         if not self._verifier:
-            raise SignInError("Sign-in is not set up yet. See deploy/README.md.")
+            raise SignInError("Sign-in is not set up yet. Whoever runs Search Monkey can make a link to sign in once: ./monkey sign-in")
         if self._about is None:
             try:
                 about = oidc.fetch(self._settings.issuer.rstrip("/") + "/.well-known/openid-configuration")
@@ -203,6 +205,26 @@ class Auth:
         # What only an administrator may do needs a browser, or a token that was made for it.
         role = min(person.role, "operator", key=ROLES.index)
         return Person(person.user, role, person.groups, token=program)
+
+    # --- links, for a start without a sign-in service, and for lock-outs
+
+    def new_link(self) -> str:
+        """An address that signs in one browser, once, as an administrator."""
+        code, now = secrets.token_urlsafe(32), self._clock()
+        self._db.write("DELETE FROM links WHERE expires_at <= ?", now)
+        self._db.write("INSERT INTO links VALUES (?, ?)", hash_of(code), now + LINK_TIME)
+        return f"{self._settings.public_url}/auth/link?code={code}"
+
+    def follow_link(self, code: str) -> str:
+        """The new session's cookie. Deleting the link is what uses it, so that it cannot work twice."""
+        now = self._clock()
+        if not self._db.write("DELETE FROM links WHERE hash = ? AND expires_at > ?", hash_of(code), now):
+            raise SignInError("This link was used already, or is too old. Make a new one: ./monkey sign-in")
+        cookie, ends = secrets.token_urlsafe(32), now + SESSION
+        # Checked when it ends, so never: no provider knows this person.
+        self._db.write("INSERT INTO sessions VALUES (?, ?, 'admin', '[]', NULL, ?, ?)", hash_of(cookie), LOCAL, ends, ends)
+        self._db.log(LOCAL, "sign in", detail="with a link")
+        return cookie
 
     # --- sessions
 

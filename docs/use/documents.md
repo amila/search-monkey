@@ -1,0 +1,58 @@
+# Document stores
+
+Agents can also read documents where they are, without uploading. An administrator adds the place under **Document
+stores**, and an operator then chooses it as a datasource of an agent. **Any operator can give an agent any store**, and
+so read it. Agents cannot change what is there.
+
+| Kind | How agents read it | What you need |
+|---|---|---|
+| S3 bucket | Each PDF is fetched, indexed and deleted again. Only its text stays | Address, bucket, and a key that may only read |
+| SMB share (Samba, Windows) | Where it is; nothing is copied | Server, share, and a user that may only read |
+| NFS share | Where it is; nothing is copied | Server and exported folder. The files must be readable for everyone, or for user 10001 |
+| Folder on this server | Where it is; nothing is copied | `SERVER_FOLDERS`, see below |
+
+If a store cannot be reached, its documents stay in the index, the agent's page says so, and it is tried again at every look.
+
+## S3 buckets
+
+Any storage that speaks S3 will do. For [Garage](https://garagehq.deuxfleurs.fr) on a server of your own, make a key that may only read:
+
+```bash
+garage key create search-monkey
+```
+```bash
+garage bucket allow --read documents --key search-monkey
+```
+
+The address is then like `http://my-server:3900`, and the region is what `s3_region` says in `garage.toml`, usually `garage`.
+Use `https` unless the storage is in your own network, since documents would cross it unencrypted.
+
+- The control plane keeps the key, encrypted, and fetches the files for the agents. Agents never get it.
+- A file is fetched again only when it has changed, for *re-scan*, or to read its pictures.
+- PDFs up to 200 MB, and up to 50,000 files. Choose a folder in the bucket if there are more.
+- A change to the store applies at once.
+
+## SMB and NFS shares
+
+Docker mounts them, read-only, when the agent starts. So this machine must be able to reach the server, not only your own computer.
+
+- A change to the store applies when the agent is restarted. While the server does not answer, a start is tried again until it does.
+- **Whoever can use Docker on this machine can read the password of an SMB share.** Agents cannot. It cannot have a comma or a
+  backslash in it.
+- If a server hangs, it can take some minutes until the agent notices. It goes on answering meanwhile.
+- Some small Linux systems, Colima's among them, cannot read SMB file names in Greek, Cyrillic, Chinese and other scripts
+  beyond Western European. On Ubuntu, installing `linux-modules-extra-$(uname -r)` helps. NFS has no such limit.
+
+## Folders on this server
+
+1. Whoever runs the server sets `SERVER_FOLDERS` in `deploy/.env` to one folder that holds all that may be
+   offered, such as `/srv/documents`, and runs `./monkey up --no-build`.
+2. An administrator adds a folder inside it under **Document stores**.
+
+Agents can read these folders and not change them. Links that lead out of `SERVER_FOLDERS` are refused, and
+this is checked again at every start. Some things to know:
+
+- Whoever can change files in `SERVER_FOLDERS` on the server itself should be someone you trust. They could
+  swap a folder for a link in the moment between the check and the start.
+- Agents run as user 10001, so the files must be readable for everyone.
+- With Colima, the folder must be in your home folder.

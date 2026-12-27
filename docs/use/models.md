@@ -1,0 +1,18 @@
+# Model providers
+
+**Model providers** lists where models are. There is one to begin with, `ollama`, the Ollama
+of the machine that runs the containers. `./monkey up --ollama-url URL` names another at the first start. Administrators add others there: Gemini, OpenAI, Anthropic,
+another Ollama, or any server that speaks OpenAI's language, each with its address and key.
+
+- Keys are stored encrypted and never shown again. Agents do not get them: the control plane adds the key to their calls.
+- After the first start, change the address on the page.
+- **Used by** counts the agents that use a provider. Click the number to see which, with their models, whether
+  these write answers or read pictures, and the agents' states.
+- A provider that agents answer with cannot be deleted.
+
+## On Kubernetes
+
+Without `--ollama-url` or `--with-ollama` at the first start, the provider `ollama` leads nowhere. An administrator changes its address, to an
+Ollama that the cluster can reach, such as `http://192.168.1.60:11434`, or adds a hosted model. For an Ollama in the same cluster, it is
+like `http://ollama.ollama.svc.cluster.local:11434`; the one of `--with-ollama` is at `http://ollama.search-monkey-ollama.svc.cluster.local:11434`,
+and with Docker at `http://ollama:11434`.

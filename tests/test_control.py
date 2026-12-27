@@ -72,7 +72,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
 }
 OPEN = {"/", "/agents/{id}/", "/static/control.js", "/static/control.css", "/static/app.js",
         "/static/style.css", "/static/monkey.png",
-        "/health", "/auth/sign-in", "/auth/callback", "/.well-known/oauth-protected-resource/agents/{id}/mcp"}
+        "/health", "/auth/sign-in", "/auth/callback", "/auth/link", "/.well-known/oauth-protected-resource/agents/{id}/mcp"}
 
 
 def test_every_route_against_every_role(plane):
@@ -281,7 +281,7 @@ def test_who_uses_which_model(plane):
         return {p["name"]: {(u["id"], u["name"], u["model"], u["for"]) for u in p["used_by"]} for p in found}
 
     assert used(admin) == {
-        "ollama": {(usual, "Law", "qwen3.5:9b-32k", "answers"), (own, "HR", "small", "answers"),
+        "ollama": {(usual, "Law", "qwen3.5:9b", "answers"), (own, "HR", "small", "answers"),
                    (own, "HR", "see", "pictures"), (hosted, "Tax", "see", "pictures")},
         "gemini": {(hosted, "Tax", "gemini-3.8-flash", "answers")},
     }

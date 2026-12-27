@@ -1,0 +1,9 @@
+# Limits, alerts and earlier settings
+
+- **Tokens in a day**, in an agent's settings, is the most that its model may read and write. After that it cannot
+  ask its model until 00:00 UTC. A call that is under way is finished, so a day can end a little above it.
+- **Alerts** (administrators) sends a message to a webhook when an agent fails, does not respond or drops in health,
+  and when it is well again. Slack, Mattermost and Discord addresses work as they are. There are at most 12 an
+  hour for each agent, with its name and what happened, and nothing from documents or questions.
+- **Settings → Changes** shows each earlier version of an agent's settings and what it changed. *Bring back* makes a new version
+  with those settings. Who may ask stays as it is now.

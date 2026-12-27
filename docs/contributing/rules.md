@@ -1,0 +1,39 @@
+# Rules
+
+What must stay true. If a change seems to need an exception, ask first.
+
+## Security
+
+- **Agents reach only port 8100 of the control plane.** No new way out: no DNS, no internet, no other agent.
+- **Agents never get a provider's key**, a store's password or anyone's session. The gateway adds keys, and removes them from replies.
+- **Only the launcher starts containers.** Whoever asks it can choose memory and CPU within bounds. Image, mounts, user and rights are its own.
+- **Every API route names the role it needs.** A route without one must be in `OPEN` in `tests/test_control.py`, with a good reason.
+- **What an agent sends is data.** The control plane checks each field, and passes on only JSON and event streams.
+- **Access is decided before the model runs.** Never ask the model to keep something back.
+- **Secrets are encrypted** with the master key, or hashed if they only have to be recognised. They are not in logs, errors, the audit log, process
+  lists or Git.
+- **Model output is not trusted.** Tools return an error text for bad arguments, and the page never shows text as markup.
+
+## People's data
+
+- The index can be deleted and made again. `control.db`, `history.db`, documents and the master key cannot.
+- A change to either database needs a new schema version and a step from the one before, with a test.
+- Scripts never replace `deploy/.env`, a master key, or a secret in a cluster. They delete data only after someone types that they want it.
+- PDFs, extracted text, indexes, databases and keys are never committed.
+
+## Evaluation
+
+- `eval/questions.jsonl` is never edited to improve a result.
+- A claim that something answers better needs numbers from before and after, on the same questions.
+
+## Words
+
+- The web page and the messages it shows say **monkey**. Code, API, commands and docs say **agent**. The product is **Search Monkey**.
+- Messages say what is wrong and what to do about it, in plain words.
+
+## Style
+
+- Python 3.11, standard library first. Ask before adding a dependency. `pyproject.toml` has ranges, `requirements.txt` what was tested; change both.
+- Comments and docstrings say why, not what.
+- Scripts are POSIX `sh`, and must work with the tools of macOS and Linux. [ShellCheck](https://www.shellcheck.net) should be silent.
+- The web pages are plain HTML, CSS and JavaScript, without a build step or anything from other servers.

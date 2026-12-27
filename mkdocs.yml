@@ -1,0 +1,86 @@
+# The documentation site. Zensical reads this file; docs/contributing/docs.md says how to build and publish it.
+site_name: Search Monkey
+site_description: Question answering over your PDFs, with page citations and without embeddings
+site_url: https://amila.github.io/search-monkey/
+repo_url: https://github.com/amila/search-monkey
+repo_name: amila/search-monkey
+edit_uri: edit/main/docs/
+exclude_docs: |
+  AGENTS.md
+  requirements.txt
+  build.py
+theme:
+  name: material
+  font: false  # the system's own
+  logo: media/monkey.png
+  favicon: media/monkey.png
+  features:
+    - navigation.sections
+    - navigation.footer
+    - navigation.top
+    - content.code.copy
+    - content.action.view
+    - content.tabs.link
+    - search.highlight
+    - search.suggest
+    - toc.follow
+  icon: {view: material/language-markdown}
+  palette:
+    - {media: "(prefers-color-scheme: light)", scheme: default, primary: white, accent: brown, toggle: {icon: material/weather-night, name: Dark}}
+    - {media: "(prefers-color-scheme: dark)", scheme: slate, primary: black, accent: amber, toggle: {icon: material/weather-sunny, name: Light}}
+plugins: [search]
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.highlight
+  - pymdownx.tabbed: {alternate_style: true}
+  - pymdownx.superfences:
+      custom_fences: [{name: mermaid, class: mermaid, format: !!python/name:pymdownx.superfences.fence_code_format }]
+validation:
+  links: {anchors: warn}
+nav:
+  - Get started:
+      - Introduction: index.md
+      - Install: get-started/install.md
+      - Your first monkey: get-started/first-monkey.md
+      - One agent, without containers: get-started/one-agent.md
+  - Run it:
+      - With Docker: deploy/docker.md
+      - On Kubernetes: deploy/kubernetes.md
+      - Sign-in: deploy/sign-in.md
+      - Upgrades and backups: deploy/maintenance.md
+      - If something is wrong: deploy/troubleshooting.md
+  - Use it:
+      - Who may ask what: use/access.md
+      - Model providers: use/models.md
+      - Document stores: use/documents.md
+      - Limits and alerts: use/limits.md
+      - Move an agent in: use/import.md
+  - One agent by itself:
+      - What an agent is: agents/overview.md
+      - Settings: agents/settings.md
+      - Who may use what: agents/access.md
+      - Checks and health: agents/checks.md
+      - File formats: agents/formats.md
+      - Tasks and problems: agents/tasks.md
+  - Reference:
+      - monkey command: reference/monkey.md
+      - search-monkey command: reference/cli.md
+      - Control plane settings: reference/environment.md
+      - Control plane API: reference/control-api.md
+      - Agent API and web page: reference/agent-api.md
+  - How it works:
+      - Architecture: how/architecture.md
+      - How agents are kept apart: how/security.md
+      - Methodology: how/methodology.md
+      - Evaluation: how/evaluation.md
+      - Results: how/results.md
+      - Why search misses pages: how/search-analysis.md
+  - For coding agents:
+      - Start here: contributing/index.md
+      - Code map: contributing/code-map.md
+      - Rules: contributing/rules.md
+      - Recipes: contributing/recipes.md
+      - Keep the docs up to date: contributing/docs.md

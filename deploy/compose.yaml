@@ -1,4 +1,5 @@
-# The control plane. Run deploy/setup.sh once, then: docker compose -f deploy/compose.yaml up -d --build
+# The control plane. ./monkey up starts it. By hand: deploy/setup.sh once, then
+#   docker compose -f deploy/compose.yaml up -d --build
 # Agents are not listed here: the launcher makes a container for each.
 name: search-monkey
 
@@ -71,6 +72,18 @@ services:
       - ${SERVER_FOLDERS:-no-folders}:/folders:ro
     tmpfs: ["/tmp:mode=1777"]
 
+  # Only with ./monkey up --with-ollama. One that you run yourself can use your graphics card.
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:latest
+    container_name: monkey-ollama
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: json-file, options: {max-size: 5m, max-file: "3"}}
+    volumes: [ollama:/root/.ollama]
+    networks: [front]
+
 networks:
   front:
 
@@ -79,6 +92,7 @@ volumes:
   control: {name: monkey-control}
   launcher: {name: monkey-launcher}
   caddy: {name: monkey-caddy}
+  ollama: {name: monkey-ollama}
   no-folders: {name: monkey-no-folders}
 
 secrets:
