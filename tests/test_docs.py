@@ -65,9 +65,8 @@ def test_every_option_of_the_script_is_explained():
 def test_every_setting_of_the_control_plane_is_explained():
     source = (ROOT / "src/search_monkey/control/settings.py").read_text()
     page = text("reference/environment.md")
-    # Of these, people never change the first three; the other two are for sign-in services unlike Keycloak.
-    left_out = {"LAUNCHER_SOCKET", "DATA_DIR", "CONTROL_DB", "OIDC_ROLES_CLAIM", "OIDC_GROUPS_CLAIM"}
-    names = set(re.findall(r'"((?:OIDC|OLLAMA|PUBLIC|DATA|CONTROL|LAUNCHER)_[A-Z_]+)"', source)) - {"OIDC_CLIENT_SECRET"}
+    left_out = {"LAUNCHER_SOCKET", "DATA_DIR", "CONTROL_DB"}  # which people never change
+    names = set(re.findall(r'"((?:KEYCLOAK|OLLAMA|PUBLIC|DATA|CONTROL|LAUNCHER)_[A-Z_]+)"', source)) - {"KEYCLOAK_CLIENT_SECRET"}
     assert {name for name in names - left_out if f"`{name}`" not in page} == set()
 
 

@@ -6,6 +6,8 @@ those, each in a container.
 ```mermaid
 flowchart LR
   P[people, scripts, AI tools] -->|sign-in or API token| C[control plane]
+  C -->|sign-in pages, accounts| K[Keycloak]
+  K --> D[(Postgres)]
   C -->|question, user and groups| A[agent]
   A -->|heartbeat, model calls, files| C
   C -->|adds the key| M[model provider]
@@ -18,11 +20,16 @@ flowchart LR
 
 | Part | What it does | What it may reach |
 |---|---|---|
-| **Control plane** | Web page, API, sign-in, agents' settings, model keys, daily limits. Port 8000 is for people, 8100 for agents | Agents, model providers, buckets, the sign-in service |
+| **Control plane** | Web page, API, sign-in, agents' settings, model keys, daily limits. Port 8000 is for people, 8100 for agents | Agents, model providers, buckets, Keycloak |
 | **Launcher** | Starts and stops agents, on a Unix socket that only the control plane shares | Docker, or the Kubernetes API for pods and services of one namespace |
+| **Keycloak** | Accounts, passwords, two-step verification, and sign-in with other services | Its database, and those services |
 | **Agent** | Reads documents, keeps their index, answers questions | Port 8100 of the control plane, and nothing else |
 
 The launcher is separate because the right to start containers is worth the most.
+
+People reach Keycloak only through the control plane, at `/keycloak` of the same address. It passes on the pages for signing in and for one's own
+account, and nothing else: not the administration, and not other realms. So Keycloak needs no address or certificate of its own. The page **People** uses
+Keycloak's API, with a service account that may manage people, groups and sign-in services in this one realm.
 
 ## What happens to a question
 
@@ -45,6 +52,7 @@ agent gets its earlier version and state back.
 | What | Where | Can it be made again? |
 |---|---|---|
 | Agents, settings, access, tokens, the audit log | `/control/control.db`, SQLite | No |
+| Accounts, groups and connected sign-in services | Keycloak's Postgres, in the volume `monkey-accounts` or `accounts` | No |
 | Uploaded documents | `/data/agents/<id>/documents` | No |
 | Questions and checks of an agent | `/data/agents/<id>/state/history.db`, SQLite | No |
 | The search index | `/data/agents/<id>/state/workspace/index` | Yes, from the documents |

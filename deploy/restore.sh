@@ -34,3 +34,20 @@ inside tar -C / -xpf - < "$backup/state.tar"
 inside tar -C / -xpf - < "$backup/documents.tar"
 docker compose -f compose.yaml run --rm --no-deps -T control python -m search_monkey.control.restored
 docker compose -f compose.yaml up -d --no-build
+
+if [ -s "$backup/accounts.dump" ] && grep -q '^KEYCLOAK_URL=.' .env; then
+  prepare() { docker exec -i monkey-control python -m search_monkey.control.set_up_accounts < secrets/keycloak_admin; }
+  in_db() { docker exec -i monkey-keycloak-db "$@"; }
+  stop_keycloak() { docker stop monkey-keycloak > /dev/null; }
+  start_keycloak() { docker start monkey-keycloak > /dev/null; }
+  . ./accounts.sh
+  echo "Putting back the accounts."
+  prepare
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  cp "$backup/accounts.dump" "$work/accounts"
+  restore_accounts "$work/accounts"
+  prepare
+elif [ -s "$backup/accounts.dump" ]; then
+  echo "The backup has accounts, which are not put back: this install is without them. ./monkey up --accounts adds them."
+fi

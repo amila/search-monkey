@@ -17,26 +17,42 @@ minutes, gets its earlier version back, with what it had written until then, and
 
 ## Backups
 
-These scripts are for Docker. On Kubernetes, use what your cluster has for copies of the volumes `data` and `control` in the namespace
-`search-monkey`, and keep the secret `control`.
+The same commands work for Docker and Kubernetes:
 
 ```bash
-deploy/backup.sh /path/to/backups
+./monkey backup /path/to/backups
 ```
 
-It stops everything for a moment while it copies states, and then copies the documents. **Keep `deploy/secrets` and
-`deploy/.env` too, but somewhere else.** Without `secrets/master_key`, provider keys, webhooks, and keys and passwords of document stores must be entered again.
-A backup holds documents, questions and answers, and is not encrypted.
+It makes a new folder there with the agents, their documents and history, all settings, and the accounts. Everything stops for a moment while it copies
+states, and runs again while it copies the documents. A backup holds documents, answers and hashed passwords, and is not encrypted.
+
+**Secrets are not in it. Keep these too, but somewhere else:**
+
+| | What to keep |
+|---|---|
+| With Docker | `deploy/secrets` and `deploy/.env` |
+| On Kubernetes | `deploy/secrets/kubernetes-<cluster>-master_key`, on the computer from which you installed it |
+
+Without the master key, provider keys, webhooks, and keys and passwords of document stores must be entered again.
 
 ```bash
-deploy/restore.sh /path/to/backups/monkeys-2026-01-31-120000
+./monkey restore /path/to/backups/monkeys-2026-01-31-120000
 ```
 
-It asks for `--replace` if there is something here already, and then **deletes all that is here**. On a new machine, put
-`deploy/.env` and `deploy/secrets` back first, and build. API tokens and access that were taken away after the backup are
-back as well, so look through them. What is in document stores is not in a backup.
+It **deletes all that is here now**, after you type that you want this. On a new machine, first put back `deploy/secrets` and `deploy/.env`, and run
+`./monkey up`. On a new cluster, make the namespace and the secret from the key you kept, before `./monkey up kubernetes`:
+
+```bash
+kubectl create namespace search-monkey
+```
+```bash
+kubectl -n search-monkey create secret generic control --from-file=master_key=deploy/secrets/kubernetes-CLUSTER-master_key
+```
+
+People, API tokens and access that were taken away after the backup are back as well, so look through them. Everyone has to sign in again. What is in
+document stores is not in a backup.
 
 ## Stop and delete
 
-`./monkey down` stops everything and keeps it. `./monkey uninstall` deletes all agents, documents, settings and tokens, after asking. Make a
+`./monkey down` stops everything and keeps it. `./monkey uninstall` deletes all agents, documents, settings, accounts and tokens, after asking. Make a
 backup first.

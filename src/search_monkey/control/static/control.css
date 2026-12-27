@@ -35,6 +35,12 @@ legend { padding: 0; color: var(--soft); }
 .group { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 2fr) auto; }
 .ticks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; }
 .pairs select, .group select, .source select { min-height: 43px; }
+#people form .note { margin: 10px 0; }
+.mapped { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 8px 0; }
+.mapped select { min-height: 43px; }
+#people form > .actions:not(:empty) { flex-wrap: wrap; margin-top: 12px; }
+#people-find { width: 200px; }
+#people code { overflow-wrap: anywhere; }
 .grant { padding: 8px 0 0; border-top: 1px solid var(--line); }
 .grant legend { float: left; width: 100%; color: var(--ink); font-weight: 600; }
 .grant .ticks { clear: both; }
@@ -44,7 +50,7 @@ legend { padding: 0; color: var(--soft); }
 .file { display: grid; grid-template-columns: minmax(0, 1fr) 150px 80px 120px auto; gap: 2px 16px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .note + .file { border: 0; }
 .file .why { grid-column: 1 / -1; }
-#logs, #token, #connect dd { font-family: var(--mono); font-size: 12.5px; }
+#logs, #token, #password, #connect dd { font-family: var(--mono); font-size: 12.5px; }
 #connect .copy { font-family: var(--sans); }
 #logs { max-height: 65vh; }
 #entries td:first-child, #versions td:first-child { white-space: nowrap; }

@@ -1,4 +1,4 @@
-"""Signing in with an issuer that runs here, sessions and API tokens."""
+"""Signing in with a Keycloak that is played here, sessions and API tokens."""
 
 import base64
 import hashlib
@@ -15,6 +15,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from search_monkey.control.auth import CHECK_EVERY, SESSION, Person
 
+PROTOCOL = "/keycloak/realms/search-monkey/protocol/openid-connect"
+ISSUER = f"{URL}/keycloak/realms/search-monkey"
 KEY, OTHER = (rsa.generate_private_key(65537, 2048) for _ in range(2))
 
 
@@ -25,12 +27,9 @@ class Issuer(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(data).encode())
 
     def do_GET(self):
-        url = self.server.url
-        if self.path == "/keys":
-            key = jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key(), as_dict=True)
-            return self.reply(200, {"keys": [key | {"kid": "k", "use": "sig"}]})
-        self.reply(200, {"issuer": url, "jwks_uri": f"{url}/keys", "authorization_endpoint": f"{url}/auth",
-                         "token_endpoint": f"{url}/token", "end_session_endpoint": f"{url}/leave"})
+        assert self.path == f"{PROTOCOL}/certs"
+        key = jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key(), as_dict=True)
+        self.reply(200, {"keys": [key | {"kid": "k", "use": "sig"}]})
 
     def do_POST(self):
         server = self.server
@@ -39,11 +38,15 @@ class Issuer(BaseHTTPRequestHandler):
         expected = "Basic " + base64.b64encode(b"search-monkey:hush").decode()
         if server.status != 200 or self.headers["Authorization"] != expected:
             return self.reply(server.status if server.status != 200 else 401, {"error": "invalid_grant"})
+        if self.path == f"{PROTOCOL}/logout":
+            server.left.append(form["refresh_token"])
+            return self.reply(204, {})
+        assert self.path == f"{PROTOCOL}/token"
         if form["grant_type"] == "authorization_code":
             made = base64.urlsafe_b64encode(hashlib.sha256(form["code_verifier"].encode()).digest()).rstrip(b"=")
             if made.decode() != server.challenge:
                 return self.reply(400, {"error": "invalid_grant"})
-        claims = {"iss": server.url, "aud": "search-monkey", "exp": time.time() + 60, "nonce": server.nonce,
+        claims = {"iss": ISSUER, "aud": "search-monkey", "exp": time.time() + 60, "nonce": server.nonce,
                   "preferred_username": "ana", "roles": ["monkey-viewer"], "groups": ["/hr"]} | server.claims
         self.reply(200, {"id_token": jwt.encode(claims, server.key, "RS256", {"kid": "k"}),
                          "refresh_token": f"refresh-token-{len(server.asked)}"})
@@ -56,6 +59,7 @@ class Issuer(BaseHTTPRequestHandler):
 def issuer():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Issuer)
     server.url = f"http://127.0.0.1:{server.server_port}"
+    server.left = []
     server.asked, server.claims, server.status, server.key = [], {}, 200, KEY
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield server
@@ -65,7 +69,7 @@ def issuer():
 
 @pytest.fixture
 def plane(tmp_path, issuer):
-    return Plane(tmp_path, issuer=issuer.url, client_secret="hush")
+    return Plane(tmp_path, keycloak_url=f"{issuer.url}/keycloak", client_secret="hush")
 
 
 def begin(plane, issuer):
@@ -87,12 +91,12 @@ def test_signing_in_and_out(plane, issuer):
     cookie = next(c for c in reply.headers.get_list("set-cookie") if c.startswith("monkey="))
     assert "HttpOnly" in cookie and "SameSite=lax" in cookie
     assert client.get("/api/me").json() == {"user": "ana", "role": "viewer", "groups": ["/hr"], "token": None,
-                                         "tools_client_id": ""}
+                                         "tools_client_id": "search-monkey-tools", "accounts": True}
     stored = plane.db.row("SELECT * FROM sessions")
     assert cookie.split(";")[0].split("=")[1] not in str(stored) and b"refresh-token-1" not in stored["refresh"]
     assert client.post("/auth/sign-out").status_code == 403  # not from our page
-    go = client.post("/auth/sign-out", headers={"Origin": URL}).json()["go"]
-    assert go.startswith(f"{issuer.url}/leave?")
+    assert client.post("/auth/sign-out", headers={"Origin": URL}).json() == {"go": "/"}
+    assert issuer.left == ["refresh-token-1"]  # there too, so that the next one has to say who they are
     assert client.get("/api/me").status_code == 401
 
 
@@ -156,7 +160,7 @@ def test_a_session_ends(plane, issuer):
 
 def test_without_a_sign_in_service(tmp_path):
     reply = Plane(tmp_path).client().get("/auth/sign-in")
-    assert reply.status_code == 503 and "not set up" in reply.text
+    assert reply.status_code == 503 and "./monkey sign-in" in reply.text
 
 
 # --- tokens
@@ -200,7 +204,7 @@ def test_tokens_that_cannot_be_made(plane, change):
 # --- programs that sign in with the provider
 
 def program(plane, issuer, key=KEY, headers=None, **claims):
-    given = {"iss": issuer.url, "aud": ["search-monkey-api", "account"], "exp": time.time() + 60, "azp": "tools",
+    given = {"iss": ISSUER, "aud": ["search-monkey-api", "account"], "exp": time.time() + 60, "azp": "tools",
              "preferred_username": "ana", "roles": ["monkey-viewer"], "groups": ["/hr"]} | claims
     client = plane.client()
     client.headers["Authorization"] = f"Bearer {jwt.encode(given, key, 'RS256', {'kid': 'k'} | (headers or {}))}"
@@ -234,8 +238,18 @@ def test_program_tokens_that_do_not_count(plane, issuer, claims, status):
     assert plane.db.rows("SELECT * FROM audit WHERE action = 'sign in refused'") == []  # programs try again and again
 
 
+def test_tokens_from_before_a_change_do_not_count(plane, issuer):
+    plane.clock.now = time.time()
+    client = program(plane, issuer, iat=int(time.time()) - 60)
+    assert client.get("/api/me").status_code == 200
+    plane.auth.person_changed("ana", "viewer", [])
+    assert client.get("/api/me").status_code == 401
+    assert program(plane, issuer, iat=int(time.time()) + 1).get("/api/me").status_code == 200  # a new one does
+    assert program(plane, issuer, iat=int(time.time()) - 60, preferred_username="bob").get("/api/me").status_code == 200
+
+
 def test_the_provider_is_away(tmp_path, issuer):
-    plane = Plane(tmp_path, issuer=issuer.url, client_secret="hush")
+    plane = Plane(tmp_path, keycloak_url=f"{issuer.url}/keycloak", client_secret="hush")
     client = program(plane, issuer)
     issuer.shutdown()
     issuer.server_close()
@@ -244,15 +258,15 @@ def test_the_provider_is_away(tmp_path, issuer):
 
 def test_tools_learn_where_to_sign_in(tmp_path, issuer):
     path = "/.well-known/oauth-protected-resource/agents/hr-1/mcp"
-    without = Plane(tmp_path, issuer=issuer.url, client_secret="hush").client()
+    without = Plane(tmp_path).client()
     assert without.get(path).status_code == 404
     assert without.post("/agents/hr-1/mcp").headers["www-authenticate"] == "Bearer"
-    client = Plane(tmp_path, issuer=issuer.url, client_secret="hush", tools_client_id="tools").client()
+    client = Plane(tmp_path, keycloak_url=f"{issuer.url}/keycloak", client_secret="hush").client()
     reply = client.post("/agents/hr-1/mcp")
     assert reply.status_code == 401
     assert reply.headers["www-authenticate"] == f'Bearer resource_metadata="{URL}{path}"'
     about = client.get(path).json()
-    assert about["resource"] == f"{URL}/agents/hr-1/mcp" and about["authorization_servers"] == [issuer.url]
+    assert about["resource"] == f"{URL}/agents/hr-1/mcp" and about["authorization_servers"] == [ISSUER]
     assert client.get("/agents/hr-1/api/agent").headers["www-authenticate"] == "Bearer"
     assert client.get(path.replace("hr-1", "HR%22")).status_code == 404
 
@@ -266,8 +280,8 @@ def test_a_link_signs_in_once(tmp_path):
     assert found.status_code == 303 and found.headers["location"] == "/"
     assert "httponly" in found.headers["set-cookie"].lower()
     plane.clock.now += CHECK_EVERY + 1  # when the sign-in service would be asked
-    assert client.get("/api/me").json() | {"tools_client_id": ""} == {
-        "user": "local", "role": "admin", "groups": [], "token": None, "tools_client_id": ""}
+    assert client.get("/api/me").json() == {
+        "user": "local", "role": "admin", "groups": [], "token": None, "tools_client_id": "", "accounts": False}
     again = plane.client()
     assert again.get(link).status_code == 403 and again.get("/api/me").status_code == 401
     plane.clock.now += SESSION

@@ -388,7 +388,7 @@ def test_a_database_from_the_first_version(tmp_path):
     path = tmp_path / "control.db"
     with closing(sqlite3.connect(path)) as old:
         old.executescript(SCHEMA)
-        old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores;")
+        old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores; DROP TABLE changed;")
         for name in ("image", "image_before", "upgrade", "told"):
             old.execute(f"ALTER TABLE agents DROP COLUMN {name}")
         old.execute("INSERT INTO agents (id, version, wanted, created_at, created_by) VALUES ('a-1', 1, 'running', 0, 'x')")
@@ -401,6 +401,7 @@ def test_a_database_from_the_first_version(tmp_path):
         assert db.definition("a-1", 1) == {"name": "A", "folders": {}, "daily_tokens": None, "people": {}}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
+    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 5
 
 
 def test_after_a_backup_is_put_back(plane):

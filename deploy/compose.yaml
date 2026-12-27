@@ -34,22 +34,18 @@ services:
     command: [python, -m, search_monkey.control.app]
     environment:
       PUBLIC_URL:
-      OIDC_ISSUER:
-      OIDC_CLIENT_ID:
-      OIDC_USER_CLAIM:
-      OIDC_TOOLS_CLIENT_ID:
-      OIDC_TOKEN_AUDIENCE:
+      KEYCLOAK_URL:
       OLLAMA_URL:
       MASTER_KEY_FILE: /run/secrets/master_key
-      OIDC_CLIENT_SECRET_FILE: /run/secrets/oidc_client_secret
-    secrets: [master_key, oidc_client_secret]
+      KEYCLOAK_CLIENT_SECRET_FILE: /run/secrets/keycloak_client_secret
+    secrets: [master_key, keycloak_client_secret]
     volumes:
       - data:/data
       - control:/control
       - launcher:/run/launcher
     tmpfs: ["/tmp:mode=1777"]
     extra_hosts: ["host.docker.internal:host-gateway"]
-    networks: [front]  # and the network of each agent, which the launcher adds
+    networks: [front, accounts]  # and the network of each agent, which the launcher adds
     depends_on: [launcher]
 
   launcher:
@@ -72,6 +68,54 @@ services:
       - ${SERVER_FOLDERS:-no-folders}:/folders:ro
     tmpfs: ["/tmp:mode=1777"]
 
+  # Accounts and sign-in. People reach it through the control plane, at /keycloak, and only what they need of it.
+  # ./monkey up prepares it. Not with --no-accounts.
+  keycloak:
+    profiles: [accounts]
+    image: quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
+    container_name: monkey-keycloak
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: {driver: json-file, options: {max-size: 5m, max-file: "3"}}
+    # It reads passwords from its environment alone, so they are put there inside.
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        export KC_DB_PASSWORD="$$(cat /run/secrets/keycloak_db)" KC_BOOTSTRAP_ADMIN_PASSWORD="$$(cat /run/secrets/keycloak_admin)"
+        exec /opt/keycloak/bin/kc.sh start
+    environment:
+      KC_HOSTNAME: ${PUBLIC_URL}/keycloak
+      KC_HTTP_RELATIVE_PATH: /keycloak
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_CACHE: local
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+    secrets: [keycloak_db, keycloak_admin]
+    mem_limit: 1536m
+    volumes: [./keycloak/theme:/opt/keycloak/themes/search-monkey:ro]
+    networks: [accounts, accounts-db]
+    depends_on: {keycloak-db: {condition: service_healthy}}
+
+  keycloak-db:
+    <<: *hardened
+    profiles: [accounts]
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    container_name: monkey-keycloak-db
+    user: "70:70"
+    environment: {POSTGRES_USER: keycloak, POSTGRES_DB: keycloak, POSTGRES_PASSWORD_FILE: /run/secrets/keycloak_db}
+    secrets: [keycloak_db]
+    healthcheck: {test: [CMD, pg_isready, -q, -h, 127.0.0.1, -U, keycloak], interval: 2s, timeout: 3s, retries: 60}
+    mem_limit: 512m
+    shm_size: 128m
+    volumes: [accounts:/var/lib/postgresql]
+    tmpfs: ["/tmp:mode=1777", "/var/run/postgresql:uid=70,gid=70,mode=700"]
+    networks: [accounts-db]
+
   # Only with ./monkey up --with-ollama. One that you run yourself can use your graphics card.
   ollama:
     profiles: [ollama]
@@ -86,15 +130,20 @@ services:
 
 networks:
   front:
+  accounts:
+  accounts-db: {internal: true}
 
 volumes:
   data: {name: monkey-data}
   control: {name: monkey-control}
   launcher: {name: monkey-launcher}
   caddy: {name: monkey-caddy}
+  accounts: {name: monkey-accounts}
   ollama: {name: monkey-ollama}
   no-folders: {name: monkey-no-folders}
 
 secrets:
   master_key: {file: ./secrets/master_key}
-  oidc_client_secret: {file: ./secrets/oidc_client_secret}
+  keycloak_client_secret: {file: ./secrets/keycloak_client_secret}
+  keycloak_admin: {file: ./secrets/keycloak_admin}
+  keycloak_db: {file: ./secrets/keycloak_db}

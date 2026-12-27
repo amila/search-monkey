@@ -1,7 +1,7 @@
-"""Who may use the control plane: people signed in with OpenID Connect, programs with an access token
-from the same provider, API tokens, and links that whoever runs the control plane makes on its machine.
+"""Who may use the control plane: people signed in with Keycloak, programs with an access token
+from it, API tokens, and links that whoever runs the control plane makes on its machine.
 
-A browser only ever holds a random session cookie. What the provider gave stays here, encrypted.
+A browser only ever holds a random session cookie. What Keycloak gave stays here, encrypted.
 """
 
 import base64
@@ -17,9 +17,8 @@ import httpx
 from cryptography.fernet import InvalidToken
 
 from ..server import oidc
-from ..server.access import _claim as claim
 from .db import Database
-from .settings import ROLES, ControlSettings
+from .settings import AUDIENCE, CLIENT, ROLES, ControlSettings
 from .supervisor import hash_of
 
 SESSION = 8 * 3600
@@ -30,6 +29,7 @@ LOCAL = "local"  # who a link signs in
 TOKEN_PREFIX = "smk_"
 TOKEN_DAYS, MAX_TOKEN_DAYS = 90, 365
 MAX_TOKENS = 100  # for each person
+ROLE_NAMES = {f"monkey-{role}": role for role in ROLES}  # as Keycloak has them
 
 
 class SignInError(Exception):
@@ -71,38 +71,20 @@ class Auth:
                  http: httpx.Client | None = None):
         self._settings, self._db, self._clock = settings, db, clock
         self._http = http or httpx.Client(timeout=10, follow_redirects=False)
-        self._verifier = (
-            oidc.Verifier(settings.issuer, [settings.client_id]) if settings.issuer else None
+        keys = f"{settings.realm_url}/protocol/openid-connect/certs"
+        self._verifier, self._programs = (
+            oidc.Verifier(settings.issuer, [audience], keys, trusted=True) if settings.issuer else None
+            for audience in (CLIENT, AUDIENCE)
         )
-        self._programs = (
-            oidc.Verifier(settings.issuer, [settings.token_audience]) if settings.issuer else None
-        )
-        self._about: dict | None = None
         self.cookie = "__Host-monkey" if settings.secure else "monkey"
         self.sign_in_cookie = f"{self.cookie}-sign-in"
 
-    # --- the provider
+    # --- Keycloak
 
-    def _provider(self) -> dict:
-        """Its addresses, which it publishes."""
-        if not self._verifier:
-            raise SignInError("Sign-in is not set up yet. Whoever runs Search Monkey can make a link to sign in once: ./monkey sign-in")
-        if self._about is None:
-            try:
-                about = oidc.fetch(self._settings.issuer.rstrip("/") + "/.well-known/openid-configuration")
-            except (OSError, ValueError) as exc:
-                raise SignInError("The sign-in service cannot be reached. Try again later.") from exc
-            if about.get("issuer") != self._settings.issuer or not all(
-                oidc.is_safe(str(about.get(name))) for name in ("authorization_endpoint", "token_endpoint")
-            ):
-                raise SignInError("OIDC_ISSUER is not exactly the address that the sign-in service gives.")
-            self._about = about
-        return self._about
-
-    def _token_request(self, **form) -> httpx.Response:
+    def _token_request(self, what: str = "token", **form) -> httpx.Response:
         return self._http.post(
-            self._provider()["token_endpoint"], data=form,
-            auth=(self._settings.client_id, self._settings.client_secret),
+            f"{self._settings.realm_url}/protocol/openid-connect/{what}", data=form,
+            auth=(CLIENT, self._settings.client_secret),
         )
 
     @property
@@ -111,21 +93,21 @@ class Auth:
 
     def begin(self) -> tuple[str, str]:
         """Where to send the browser, and what its short-lived cookie holds."""
-        about = self._provider()
+        if not self._settings.issuer:
+            raise SignInError("There are no accounts here. Whoever runs Search Monkey can make a link to sign in once: ./monkey sign-in")
         state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=")
         query = urlencode({
-            "response_type": "code", "client_id": self._settings.client_id,
+            "response_type": "code", "client_id": CLIENT,
             "redirect_uri": self._callback, "scope": "openid profile",
             "state": state, "nonce": nonce,
             "code_challenge": challenge.decode(), "code_challenge_method": "S256",
         })
         held = self._settings.box.encrypt(json.dumps([state, nonce, verifier]).encode()).decode()
-        joint = "&" if "?" in about["authorization_endpoint"] else "?"
-        return f"{about['authorization_endpoint']}{joint}{query}", held
+        return f"{self._settings.issuer}/protocol/openid-connect/auth?{query}", held
 
     def finish(self, held: str, state: str, code: str) -> str:
-        """The new session's cookie, for someone who comes back from the provider."""
+        """The new session's cookie, for someone who comes back from Keycloak."""
         try:
             expected, nonce, verifier = json.loads(
                 self._settings.box.decrypt(held.encode(), ttl=SIGN_IN_TIME)
@@ -177,28 +159,29 @@ class Auth:
             raise
 
     def _described(self, claims: dict) -> Person:
-        user = claim(claims, self._settings.user_claim)
+        user = claims.get("preferred_username")
         if not isinstance(user, str) or not user.strip() or not user.isprintable() or len(user) > 200:
-            raise SignInError(f"The sign-in service gave no usable name ({self._settings.user_claim}).")
+            raise SignInError("The sign-in service gave no usable name.")
 
         def words(name: str) -> list[str]:
-            value = claim(claims, name)
+            value = claims.get(name)
             return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
 
-        named = self._settings.role_names
-        mine = [named[name] for name in words(self._settings.roles_claim) if name in named]
+        mine = [ROLE_NAMES[name] for name in words("roles") if name in ROLE_NAMES]
         if not mine:
             raise NoRole(user.strip())
-        groups = frozenset(g.strip() for g in words(self._settings.groups_claim) if g.strip())
+        groups = frozenset(g.strip() for g in words("groups") if g.strip())
         return Person(user.strip(), max(mine, key=ROLES.index), groups)
 
     def access_token(self, given: str) -> Person | None:
-        """Who a program acts for, by a token that the provider signed for this API. It counts until it
+        """Who a program acts for, by a token that Keycloak signed for this API. It counts until it
         expires, in minutes, so nothing about it is kept. Raises SignInError and oidc.SignInFailed."""
         claims = self._programs.claims(given) if self._programs else None
         if claims is None:
             return None
         person = self._described(claims)
+        if self._db.row("SELECT 1 AS found FROM changed WHERE user = ? AND at >= ?", person.user, claims.get("iat") or 0):
+            raise oidc.SignInFailed("What you may do has changed. Sign in again.")
         program = claims.get("azp") or claims.get("client_id")
         if not isinstance(program, str) or not program.isprintable() or not 0 < len(program) <= 100:
             program = "of the sign-in service"
@@ -206,7 +189,7 @@ class Auth:
         role = min(person.role, "operator", key=ROLES.index)
         return Person(person.user, role, person.groups, token=program)
 
-    # --- links, for a start without a sign-in service, and for lock-outs
+    # --- links, for the first administrator, and for lock-outs
 
     def new_link(self) -> str:
         """An address that signs in one browser, once, as an administrator."""
@@ -221,7 +204,7 @@ class Auth:
         if not self._db.write("DELETE FROM links WHERE hash = ? AND expires_at > ?", hash_of(code), now):
             raise SignInError("This link was used already, or is too old. Make a new one: ./monkey sign-in")
         cookie, ends = secrets.token_urlsafe(32), now + SESSION
-        # Checked when it ends, so never: no provider knows this person.
+        # Checked when it ends, so never: Keycloak does not know this person.
         self._db.write("INSERT INTO sessions VALUES (?, ?, 'admin', '[]', NULL, ?, ?)", hash_of(cookie), LOCAL, ends, ends)
         self._db.log(LOCAL, "sign in", detail="with a link")
         return cookie
@@ -240,7 +223,7 @@ class Auth:
         return Person(row["user"], row["role"], frozenset(json.loads(row["groups"]))) if row else None
 
     def _still_good(self, row: dict, now: float) -> bool:
-        """Asks the provider again, and takes over the person's present role and groups."""
+        """Asks Keycloak again, and takes over the person's present role and groups."""
         # Claimed first, so that of several requests at once only one asks: a refresh token
         # may work only once.
         if not self._db.write(
@@ -271,17 +254,50 @@ class Auth:
         )
         return True
 
-    def end(self, cookie: str) -> str:
-        """Where the browser should go, to sign out at the provider too."""
+    def end(self, cookie: str) -> None:
+        """Here and at Keycloak, so that the next one at this browser has to say who they are."""
+        row = self._db.row("SELECT refresh FROM sessions WHERE hash = ?", hash_of(cookie))
         self._db.write("DELETE FROM sessions WHERE hash = ?", hash_of(cookie))
-        try:
-            leave = self._provider().get("end_session_endpoint")
-        except SignInError:
-            leave = None
-        if not leave or not oidc.is_safe(str(leave)):
-            return "/"
-        query = {"client_id": self._settings.client_id, "post_logout_redirect_uri": f"{self._settings.public_url}/"}
-        return f"{leave}?{urlencode(query)}"
+        if row and row["refresh"] and self._settings.issuer:
+            try:
+                self._token_request("logout", refresh_token=self._settings.box.decrypt(row["refresh"]).decode())
+            except (httpx.HTTPError, InvalidToken):
+                pass  # theirs then ends by itself, and here it is over
+
+    # --- after a change on the People page
+
+    def _changed(self, user: str) -> None:
+        """Access tokens from before no longer count. They would otherwise go on for minutes."""
+        now = self._clock()
+        self._db.write("DELETE FROM changed WHERE at < ?", now - SESSION)
+        self._db.write("INSERT INTO changed VALUES (?, ?) ON CONFLICT (user) DO UPDATE SET at = excluded.at", user, now)
+
+    def person_changed(self, user: str, role: str | None, groups) -> None:
+        """Their sessions ask Keycloak again at the next request, and their API tokens can do no more than they can."""
+        if role is None:
+            self.person_gone(user)
+            return
+        self._changed(user)
+        self._db.write("UPDATE sessions SET checked_at = 0 WHERE user = ? AND refresh IS NOT NULL", user)
+        for row in self._db.rows("SELECT id, role FROM tokens WHERE owner = ?", user):
+            self._db.write("UPDATE tokens SET role = ?, groups = ? WHERE id = ?",
+                           min(row["role"], role, key=ROLES.index), json.dumps(sorted(groups)), row["id"])
+
+    def person_gone(self, user: str) -> int:
+        """Blocked or removed: nothing of theirs works from now on. Gives how many API tokens went."""
+        self._changed(user)
+        self._db.write("DELETE FROM sessions WHERE user = ?", user)
+        return self._db.write("DELETE FROM tokens WHERE owner = ?", user)
+
+    def groups_changed(self, new_name) -> None:
+        """new_name gives a group's name now, or None if it is gone."""
+        def now(groups: str) -> str:
+            return json.dumps(sorted({name for group in json.loads(groups) if (name := new_name(group))}))
+
+        for row in self._db.rows("SELECT hash, groups FROM sessions"):
+            self._db.write("UPDATE sessions SET groups = ? WHERE hash = ?", now(row["groups"]), row["hash"])
+        for row in self._db.rows("SELECT id, groups FROM tokens"):
+            self._db.write("UPDATE tokens SET groups = ? WHERE id = ?", now(row["groups"]), row["id"])
 
     # --- API tokens
 

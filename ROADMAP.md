@@ -1,6 +1,6 @@
 # Roadmap
 
-What comes next for Search Monkey. None of it is built yet. The pages in `docs/` describe only what exists, which is why this file is not among them.
+What comes next for Search Monkey. Phase 1 is built, and the rest is not. The pages in `docs/` describe only what exists, which is why this file is not among them.
 
 ## Where this is going
 
@@ -17,14 +17,14 @@ For phase 1 the test is: *does a person have to open Keycloak to give someone an
 
 | Phase | What people get | Size | Needs |
 |---|---|---|---|
-| [1. Accounts built in](#phase-1-accounts-built-in) | Sign-in that works from the start, and people managed in Search Monkey | L | – |
+| [1. Accounts built in](#phase-1-accounts-built-in) | **Built.** Sign-in that works from the start, and people managed in Search Monkey | L | – |
 | [2. Clean start](#phase-2-clean-start) | A fresh baseline, and the cheap fixes to search | S | – |
 | [3. Questions without the work](#phase-3-questions-without-the-work) | The system drafts the check questions; people approve them | M | 2 |
 | [4. Search by meaning](#phase-4-search-by-meaning) | A second kind of agent, with embeddings and a vector index | L | 2; 3 to judge it |
 | [5. The tuner](#phase-5-the-tuner) | An agent that improves the others, with proof | L | 3, 4 |
 | [6. Collectors](#phase-6-collectors) | Websites and downloads as sources, kept up to date | L | 2 |
 
-Phase 1 comes first: Search Monkey is made for several people, and today each install needs a sign-in service that someone sets up elsewhere.
+Phase 1 came first: Search Monkey is made for several people, and each install needed a sign-in service that someone set up elsewhere.
 
 Phase 3 comes before embeddings because both the embeddings and the tuner need something to be judged by. Today someone has to write the check
 questions by hand, and that is the data scientist's job we want to remove.
@@ -33,47 +33,18 @@ Phase 6 depends on none of 3 to 5, but better answers come first. This order was
 
 ## Phase 1: Accounts built in
 
-`./monkey up` brings its own sign-in service, and administrators look after people in Search Monkey. Keycloak does the security work in the
-background. Its connections to other services let people sign in with their company's Microsoft or Google account.
+**Built in December 2026.** [Accounts and sign-in](docs/deploy/sign-in.md) describes it. `./monkey up` brings Keycloak, with Docker and on Kubernetes, and
+administrators look after people on a page of Search Monkey.
 
-| Step | What people can do |
-|---|---|
-| **1a. Bundled sign-in** | Install on Kubernetes at an https address, and have accounts at once. Keycloak and its Postgres database come along |
-| **1b. Backup and restore** | Save and bring back the accounts, and the control plane's database and key, for which Kubernetes has no script yet |
-| **1c. Move from another Keycloak** | Change from Cloud-IAM or the like, keeping user names, so that access and API tokens stay |
-| **1d. People page** | Manage people and groups in Search Monkey, beside *Access* |
-| **1e. Microsoft, Google and others** | Connect a company's accounts with a short form: ID, secret, and the return address to copy |
-| **1f. The same with Docker** | Get all of this from `./monkey up` on one machine |
+What was decided on the way:
 
-**How it is installed**
+- Keycloak is part of the system, and the only sign-in service. Others, such as Microsoft's or a company's own, connect to it. An outside service in its place, such
+  as Cloud-IAM, is no longer supported.
+- People reach Keycloak through the control plane, at `/keycloak` of the same address. So it works at any address, also through a tunnel to `localhost`, and needs no
+  certificate of its own. The price is that passwords pass through the control plane, though it does not keep them.
+- `--no-accounts` leaves it out, for someone who works alone.
 
-- On by default for a new install with an https `--url`. Without one, the one-time link of `./monkey sign-in` stays the way in: a tunnel to `localhost`
-  is an address that the control plane itself cannot use to reach Keycloak.
-- Opt out with `--oidc-issuer`, for a service that people have, or with a new option for links and API tokens only. An install that exists
-  keeps the sign-in it has until someone asks to change it.
-- Keycloak is at the same address, under `/keycloak`, so it needs no name or certificate of its own. The control plane learns to trust an install's own
-  certificate, for sign-in only.
-- Both run in a namespace of their own. Only Keycloak reaches Postgres, and agents reach neither. The network sees the sign-in pages, not Keycloak's admin console.
-- `up` makes the passwords once and never replaces them. `status`, `down` and `uninstall` cover the new parts too.
-
-**The People page**
-
-- Add someone, with a role, groups, and a temporary password that is shown once. Change these, or reset a password or two-step verification.
-- Block or remove someone with one button, which also ends their sessions and revokes their API tokens. Today the tokens carry on until they expire.
-- Create, rename and delete groups. *Access* follows a new name.
-- Passwords are typed only on Keycloak's page, styled like Search Monkey. Rare settings stay in Keycloak's admin console.
-- With a sign-in service from elsewhere, the page is hidden, and people are managed there.
-
-**Watch out for**
-
-- Search Monkey gets a credential that can manage accounts. It is limited to this one realm, only administrators who signed in with a browser can use it, and every
-  change is in the audit log.
-- Access goes with the user name. With several services, nobody may choose their name, and accounts are never joined just because the email matches.
-- Someone blocked at Microsoft can stay signed in here until their Keycloak session ends, so those sessions must be short.
-- Keycloak and Postgres need about 2.5 GB of memory at most, as well as updates. That is a lot for a small server.
-
-**Done when** someone installs Search Monkey on a cluster, adds a colleague who signs in and asks a question, connects Microsoft sign-in, and
-blocks someone at once, all without opening Keycloak.
+**Still to do:** try Microsoft and Google with real accounts. So far they were tried against a second Keycloak that played a company's service.
 
 ## Phase 2: Clean start
 
@@ -216,7 +187,6 @@ doing anything.
 
 | Decision | Recommendation | Needed before |
 |---|---|---|
-| Bundled sign-in with Docker too? | Yes, after Kubernetes works, so that both installs stay alike | Step 1f |
 | Elasticsearch itself, or keep Tantivy? | Keep Tantivy. It ranks by keyword relevance as Elasticsearch does, without a server to run. Search an existing Elasticsearch later, if a user has one | Phase 4 |
 | Is *Both* a kind of its own? | Yes. It costs little once the other two exist, and suits people who do not know which to choose | Phase 4 |
 | Does the tuner apply changes by itself? | No. It proposes and a person clicks | Phase 5 |

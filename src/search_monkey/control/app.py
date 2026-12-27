@@ -28,13 +28,14 @@ from ..config import PROVIDERS
 from ..extract import READERS
 from ..server import oidc
 from ..server.app import PAGE_HEADERS
-from . import agents, proxy
+from . import agents, keycloak, proxy
 from .alerts import Alerts
-from .auth import Auth, Person, SignInError
+from .auth import LOCAL, Auth, Person, SignInError
 from .db import Database
 from .gateway import KINDS, TooLarge, create_gateway, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
-from .settings import ROLES, ControlSettings, SetupError, is_agent_id, load_settings
+from .people import AccountsError, People
+from .settings import KEYCLOAK_PATH, ROLES, TOOLS_CLIENT, ControlSettings, SetupError, is_agent_id, load_settings
 from .stores import StoreError, Stores, share_of
 from .supervisor import Supervisor
 
@@ -76,11 +77,13 @@ class Call:
 
 def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Auth,
                supervisor: Supervisor, http: httpx.AsyncClient, agent_address=proxy.agent_address,
-               alerts: Alerts | None = None) -> Starlette:
+               alerts: Alerts | None = None, people: People | None = None) -> Starlette:
     host = urlsplit(settings.public_url).netloc
     files = agents.Folders(settings.data_dir)
     alerts = alerts or Alerts(settings, db)
     stores = Stores(settings.box, db, http)
+    if settings.issuer and people is None:
+        people = People(settings)
 
     # --- who is asking
 
@@ -137,6 +140,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                 return JSONResponse({"error": str(exc)}, 400, API_HEADERS)
             except LaunchError as exc:
                 return JSONResponse({"error": str(exc)}, 503, API_HEADERS)
+            except AccountsError as exc:
+                return JSONResponse({"error": str(exc)}, exc.status, API_HEADERS)
 
         return Route(path, endpoint, methods=[method])
 
@@ -253,16 +258,22 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def known_names(call: Call) -> dict:
         """Groups and people that have been here, or have access, to choose from."""
-        groups, people = set(call.person.groups), {call.person.user}
+        groups, names = set(call.person.groups), {call.person.user}
         for row in db.rows("SELECT user, groups FROM sessions UNION ALL SELECT owner, groups FROM tokens"):
             groups.update(json.loads(row["groups"]))
-            people.add(row["user"])
-        people.update(row["actor"] for row in db.rows("SELECT DISTINCT actor FROM audit WHERE action = 'sign in'"))
+            names.add(row["user"])
+        names.update(row["actor"] for row in db.rows("SELECT DISTINCT actor FROM audit WHERE action = 'sign in'"))
         for agent in db.agents():
             definition = db.definition(agent["id"], agent["version"])
             groups.update(definition["access"])
-            people.update(definition["people"])
-        return {"groups": sorted(groups), "people": sorted(people)}
+            names.update(definition["people"])
+        if people is not None:
+            try:
+                groups.update(group["path"] for group in people.groups())
+                names.update(people.names())
+            except AccountsError:
+                pass  # the others are of use without it
+        return {"groups": sorted(groups), "people": sorted(names)}
 
     def versions(call: Call) -> dict:
         agent, _ = _find(call, call.params["id"])
@@ -609,7 +620,141 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def me(call: Call) -> dict:
         p = call.person
         return {"user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
-                "tools_client_id": settings.tools_client_id if settings.issuer else ""}
+                "tools_client_id": TOOLS_CLIENT if settings.issuer else "", "accounts": bool(settings.issuer)}
+
+    def _accounts(call: Call) -> People:
+        """For people at a browser. A token that leaks must not be able to make accounts."""
+        if people is None:
+            raise Problem(404, "This Search Monkey was started without accounts. ./monkey up --accounts adds them.")
+        if call.person.token:
+            raise Problem(403, "Accounts can only be managed in a browser, and not with a token.")
+        return people
+
+    def _with_access() -> list[tuple[dict, dict]]:
+        return [(agent, db.definition(agent["id"], agent["version"])) for agent in db.agents()]
+
+    def _change_all_access(who: str, setting: str, new_name) -> None:
+        """For every monkey: new_name gives a name's new one, or None to take it off."""
+        for agent, definition in _with_access():
+            for _ in range(5):
+                changed: dict[str, list[str]] = {}
+                for name, sources in definition[setting].items():
+                    if (now := new_name(name)) is not None:
+                        changed[now] = sorted({*changed.get(now, ()), *sources})
+                if changed == definition[setting]:
+                    break
+                definition = definition | {setting: changed}
+                if db.change_agent(agent["id"], agent["version"], definition, who) is not None:
+                    db.log(who, "change access", agent["id"], f"version {agent['version'] + 1}")
+                    _apply_access(agent, definition)
+                    break
+                agent = db.agent(agent["id"])  # someone else changed it just now
+                if agent is None:
+                    break
+                definition = db.definition(agent["id"], agent["version"])
+
+    def list_people(call: Call) -> dict:
+        """And the names that have access or tokens here, but no account: after a move, or a typing mistake."""
+        found = _accounts(call).everyone()
+        users, paths = {p["user"] for p in found["people"]}, {g["path"] for g in found["groups"]}
+        named = {token["owner"] for token in auth.tokens()}
+        grouped: set[str] = set()
+        for _, definition in _with_access():
+            named.update(definition["people"])
+            grouped.update(definition["access"])
+        return found | {"missing": {"people": sorted(named - users - {LOCAL}), "groups": sorted(grouped - paths)}}
+
+    def add_person(call: Call) -> dict:
+        account, password = _accounts(call).add(call.data)
+        db.log(call.person.name, "add person", detail=f"{account.user}, {call.data.get('role') or 'no role'}")
+        return {"id": account.id, "user": account.user, "password": password}
+
+    def _not_yourself(call: Call) -> None:
+        if _accounts(call).person(call.params["person"]).user == call.person.user:
+            raise ValueError("You cannot do this to yourself. Ask another administrator.")
+
+    def change_person(call: Call) -> dict:
+        _not_yourself(call)
+        account = _accounts(call).person(call.params["person"])
+        role, groups = _accounts(call).change(account.id, call.data)
+        auth.person_changed(account.user, role, groups)
+        db.log(call.person.name, "change person", detail=f"{account.user}: {role or 'no role'}, {', '.join(groups) or 'no groups'}")
+        return {"user": account.user, "role": role, "groups": groups}
+
+    def new_password(call: Call) -> dict:
+        account, password = _accounts(call).new_password(call.params["person"])
+        db.log(call.person.name, "reset password", detail=account.user)
+        return {"user": account.user, "password": password}
+
+    def forget_two_step(call: Call) -> dict:
+        account = _accounts(call).forget_two_step(call.params["person"])
+        db.log(call.person.name, "reset two-step verification", detail=account.user)
+        return {"user": account.user}
+
+    def block(call: Call) -> dict:
+        _not_yourself(call)
+        account = _accounts(call).block(call.params["person"], True)
+        revoked = auth.person_gone(account.user)
+        db.log(call.person.name, "block person", detail=f"{account.user}, with {revoked} API tokens")
+        return {"user": account.user, "tokens_revoked": revoked}
+
+    def unblock(call: Call) -> dict:
+        account = _accounts(call).block(call.params["person"], False)
+        db.log(call.person.name, "unblock person", detail=account.user)
+        return {"user": account.user}
+
+    def remove_person(call: Call) -> dict:
+        """And their access, since someone new may get the same name."""
+        _not_yourself(call)
+        account = _accounts(call).remove(call.params["person"])
+        revoked = auth.person_gone(account.user)
+        _change_all_access(call.person.name, "people", lambda name: None if name == account.user else name)
+        db.log(call.person.name, "remove person", detail=f"{account.user}, with {revoked} API tokens")
+        return {"user": account.user, "tokens_revoked": revoked}
+
+    def add_group(call: Call) -> dict:
+        path = _accounts(call).add_group(call.data.get("name"))
+        db.log(call.person.name, "add group", detail=path)
+        return {"path": path}
+
+    def _follow_group(call: Call, before: str, now: str | None) -> None:
+        """Access and tokens, for the group and those inside it."""
+        def new_name(path: str) -> str | None:
+            if path != before and not path.startswith(f"{before}/"):
+                return path
+            return None if now is None else now + path[len(before):]
+
+        auth.groups_changed(new_name)
+        _change_all_access(call.person.name, "access", new_name)
+
+    def rename_group(call: Call) -> dict:
+        before, now = _accounts(call).rename_group(call.params["group"], call.data.get("name"))
+        _follow_group(call, before, now)
+        db.log(call.person.name, "rename group", detail=f"{before} to {now}")
+        return {"path": now}
+
+    def remove_group(call: Call) -> dict:
+        path = _accounts(call).remove_group(call.params["group"])
+        _follow_group(call, path, None)
+        db.log(call.person.name, "remove group", detail=path)
+        return {"path": path}
+
+    def list_services(call: Call) -> dict:
+        accounts = _accounts(call)
+        return {"services": accounts.services(), "return_address": accounts.return_address("NAME")}
+
+    def one_service(call: Call) -> dict:
+        return _accounts(call).service(call.params["name"])
+
+    def set_service(call: Call) -> dict:
+        found = _accounts(call).set_service(call.params["name"], call.data)
+        db.log(call.person.name, "set sign-in service", detail=f"{found['name']}, {found['kind']}")
+        return found
+
+    def remove_service(call: Call) -> dict:
+        _accounts(call).remove_service(call.params["name"])
+        db.log(call.person.name, "remove sign-in service", detail=call.params["name"])
+        return {"removed": call.params["name"]}
 
     def list_tokens(call: Call) -> dict:
         return {"tokens": auth.tokens(None if call.person.at_least("admin") else call.person.user)}
@@ -642,20 +787,19 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     # --- asking agents
 
-    tools_sign_in = bool(settings.issuer and settings.tools_client_id)
     about_resource = "/.well-known/oauth-protected-resource"
 
     def _where_to_sign_in(request: Request) -> str:
         """For AI tools: where it says which service signs people in for this agent (RFC 9728)."""
         agent_id = request.path_params["id"]
-        if not tools_sign_in or request.path_params["path"] != "mcp" or not is_agent_id(agent_id):
+        if not settings.issuer or request.path_params["path"] != "mcp" or not is_agent_id(agent_id):
             return "Bearer"
         return f'Bearer resource_metadata="{settings.public_url}{about_resource}/agents/{agent_id}/mcp"'
 
     async def resource(request: Request) -> Response:
         """The same for any name, so that it does not tell which agents there are."""
         agent_id = request.path_params["id"]
-        if not tools_sign_in or not is_agent_id(agent_id):
+        if not settings.issuer or not is_agent_id(agent_id):
             return JSONResponse({"error": "Not found."}, 404, API_HEADERS)
         return JSONResponse({
             "resource": f"{settings.public_url}/agents/{agent_id}/mcp",
@@ -737,11 +881,17 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             return JSONResponse({"error": str(exc)}, exc.status, API_HEADERS)
         if person.token:
             return JSONResponse({"error": "A token does not sign out; revoke it."}, 400, API_HEADERS)
-        go = await run_in_threadpool(auth.end, request.cookies.get(auth.cookie, ""))
+        await run_in_threadpool(auth.end, request.cookies.get(auth.cookie, ""))
         await run_in_threadpool(db.log, person.name, "sign out")
-        response = JSONResponse({"go": go}, headers=API_HEADERS)
+        response = JSONResponse({"go": "/"}, headers=API_HEADERS)
         response.delete_cookie(auth.cookie, path="/", secure=settings.secure, httponly=True, samesite="lax")
         return response
+
+    async def to_keycloak(request: Request) -> Response:
+        if not settings.issuer or request.headers.get("host", "").lower() != host:
+            return Response("Not found.\n", 404, media_type="text/plain")
+        return await keycloak.forward(request, http, settings.keycloak_url, settings.public_url,
+                                      (auth.cookie, auth.sign_in_cookie))
 
     async def health(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok"})
@@ -794,11 +944,25 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/providers", "GET", "operator", list_providers),
         api("/api/providers/{name}", "PUT", "admin", set_provider),
         api("/api/providers/{name}", "DELETE", "admin", delete_provider),
+        api("/api/people", "GET", "admin", list_people),
+        api("/api/people", "POST", "admin", add_person, 201),
+        api("/api/people/{person}", "PUT", "admin", change_person),
+        api("/api/people/{person}", "DELETE", "admin", remove_person),
+        *(api(f"/api/people/{{person}}/{name}", "POST", "admin", work) for name, work in (
+            ("new-password", new_password), ("forget-two-step", forget_two_step), ("block", block), ("unblock", unblock))),
+        api("/api/groups", "POST", "admin", add_group, 201),
+        api("/api/groups/{group}", "PUT", "admin", rename_group),
+        api("/api/groups/{group}", "DELETE", "admin", remove_group),
+        api("/api/sign-in-services", "GET", "admin", list_services),
+        api("/api/sign-in-services/{name}", "GET", "admin", one_service),
+        api("/api/sign-in-services/{name}", "PUT", "admin", set_service),
+        api("/api/sign-in-services/{name}", "DELETE", "admin", remove_service),
         api("/api/tokens", "GET", "viewer", list_tokens),
         api("/api/tokens", "POST", "viewer", new_token, 201),
         api("/api/tokens/{token}", "DELETE", "viewer", revoke_token),
         api("/api/audit", "GET", "admin", audit),
         Route(about_resource + "/agents/{id}/mcp", resource),
+        Route(KEYCLOAK_PATH + "/{path:path}", to_keycloak, methods=keycloak.METHODS),
         Route("/agents/{id}/{path:path}", to_agent, methods=["GET", "POST", "PUT", "DELETE"]),
     ])
 

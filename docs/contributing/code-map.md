@@ -42,6 +42,9 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 |---|---|---|
 | `app.py` | API, pages, and starting it all | `test_control.py` |
 | `auth.py` | Sign-in, sessions, API tokens, one-time links | `test_control_auth.py` |
+| `keycloak.py` | Passes on Keycloak's pages at `/keycloak`, and nothing else of it | `test_people.py` |
+| `people.py` | Accounts, groups and sign-in services, by Keycloak's API | `test_people.py` |
+| `set_up_accounts.py` | Prepares Keycloak: realm, roles, clients, rights. `up` runs it each time | `test_people.py` |
 | `settings.py` | Its environment, and the three roles | `test_control.py` |
 | `db.py` | `control.db`, its schema and the steps between versions | `test_control_daily.py` |
 | `agents.py` | Checks an agent's definition, and writes its files and folders | `test_control.py` |
@@ -61,11 +64,13 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | Path | What it is |
 |---|---|
 | `monkey` | Reads options, then runs a command from one of the next two |
-| `deploy/docker.sh`, `deploy/kubernetes/cluster.sh` | Each defines `up`, `sign_in`, `status`, `logs`, `down` and `uninstall` |
-| `deploy/setup.sh` | Makes `deploy/.env` and the master key |
+| `deploy/docker.sh`, `deploy/kubernetes/cluster.sh` | Each defines `up`, `sign_in`, `status`, `logs`, `down`, `uninstall`, `backup`, `restore` and `keycloak_console` |
+| `deploy/setup.sh` | Makes `deploy/.env` and the secrets |
 | `deploy/compose.yaml`, `deploy/Dockerfile`, `deploy/Caddyfile` | Docker. One image for control plane, launcher and agents |
 | `deploy/kubernetes/*.yaml` | Kubernetes. `cluster.sh` fills in image, storage and address |
-| `deploy/backup.sh`, `deploy/restore.sh` | Docker only |
+| `deploy/backup.sh`, `deploy/restore.sh` | For Docker. `cluster.sh` has the same for Kubernetes |
+| `deploy/accounts.sh` | Puts accounts back, for both |
+| `deploy/keycloak/theme/` | How the sign-in pages look |
 | `tests/test_deploy.py` | The scripts, with pretended `docker` and `kubectl` |
 | `tests/control_fakes.py` | `Plane`, a whole control plane without containers. Use it for new tests |
 | `examples/` | A commented `agent.yaml`, `access.yaml` and `checks.yaml` |

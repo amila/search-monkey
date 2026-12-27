@@ -1,0 +1,18 @@
+/* As in src/search_monkey/server/static/style.css, for the pages of Keycloak. */
+:root {
+  --ground: #e9f0f6; --sheet: #ffffff; --rim: #c3d1de; --ink: #0d1f33; --accent: #006a88; --on-accent: #ffffff;
+  --pf-v5-global--FontFamily--text: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --pf-v5-global--FontFamily--heading: var(--pf-v5-global--FontFamily--text);
+  --keycloak-logo-url: none;
+  --keycloak-bg-logo-url: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --ground: #07111f; --sheet: #0a182a; --rim: #1d3957; --ink: #d9e8f7; --accent: #55d6f5; --on-accent: #04202b; }
+}
+body, .login-pf body { background: var(--ground) !important; color: var(--ink); }
+.pf-v5-c-login__main { border: 1px solid var(--rim); border-top: 3px solid var(--accent); background: var(--sheet); box-shadow: none; }
+.pf-v5-c-login__main-header { border-top: 0; }
+#kc-header-wrapper { color: var(--ink) !important; font-weight: 600; letter-spacing: 0; text-transform: none; }
+#kc-header-wrapper::before { content: ""; display: block; width: 88px; height: 88px; margin: 0 auto 14px; border-radius: 50%; background: url("../img/monkey.png") center / cover; }
+.pf-v5-c-button.pf-m-primary { background: var(--accent); color: var(--on-accent); }
+a { color: var(--accent); }

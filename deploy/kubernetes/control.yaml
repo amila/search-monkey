@@ -91,7 +91,7 @@ spec:
           envFrom: [{configMapRef: {name: control}}]
           env:
             - {name: MASTER_KEY_FILE, value: /run/secrets/monkey/master_key}
-            - {name: OIDC_CLIENT_SECRET_FILE, value: /run/secrets/monkey/oidc_client_secret}
+            - {name: KEYCLOAK_CLIENT_SECRET_FILE, value: /run/secrets/monkey/keycloak_client_secret}
           ports: [{containerPort: 8000}, {containerPort: 8100}]
           startupProbe: {tcpSocket: {port: 8000}, periodSeconds: 2, failureThreshold: 60}
           livenessProbe: {tcpSocket: {port: 8000}, periodSeconds: 20}

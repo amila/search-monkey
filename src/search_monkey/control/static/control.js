@@ -3,8 +3,8 @@
 
 const POLL_MS = 3000;
 const ROLES = ["viewer", "operator", "admin"];
-const VIEWS = ["agents", "agent-view", "form-view", "access", "models", "provider-view", "folders", "tokens", "alerts", "audit"];
-const NEEDS = { "form-view": "operator", access: "operator", models: "operator", "provider-view": "operator", folders: "operator", alerts: "admin", audit: "admin" };
+const VIEWS = ["agents", "agent-view", "form-view", "people", "access", "models", "provider-view", "folders", "tokens", "alerts", "audit"];
+const NEEDS = { "form-view": "operator", people: "admin", access: "operator", models: "operator", "provider-view": "operator", folders: "operator", alerts: "admin", audit: "admin" };
 const TABS = { overview: "Overview", documents: "Documents", access: "Access", settings: "Settings", logs: "Logs" };
 const $ = (id) => document.getElementById(id);
 
@@ -606,6 +606,266 @@ async function refreshAccess(now, arrived) {
   });
 }
 
+// --- people, groups, and services to sign in with
+
+const ROLE_WORDS = { viewer: "Viewer", operator: "Operator", admin: "Administrator" };
+const SERVICES = {
+  microsoft: ["microsoft", "Microsoft", "In the Microsoft Entra admin center, register an application of the kind Web with the return address below, and make a client secret. For groups, add the groups claim to its ID token."],
+  google: ["google", "Google", "In the Google Cloud console, make an OAuth client of the kind Web application with the return address below. Without a domain, anyone with a Google account can knock, but nobody comes in without a role from you."],
+  openid: ["company", "Company account", "Register a confidential client there, for the authorization code flow, with the return address below. User names from there begin with the name you choose here, so that nobody can take the name of someone else."],
+};
+let folk = { people: [], groups: [], missing: { people: [], groups: [] } };
+let editedPerson = null;
+let editedGroup = null;
+let editedService = null;
+
+async function openPeople() {
+  await loadPeople();
+  for (const id of ["person-problem", "person-done", "group-problem", "service-problem", "service-done"]) say($(id), "");
+  editPerson(null);
+  editGroup(null);
+  await listServices();
+  await editService(null);
+}
+
+async function loadPeople() {
+  folk = await api("/api/people");
+  drawPeople();
+  const { people, groups } = folk.missing;
+  $("missing").hidden = !people.length && !groups.length;
+  table($("missing-list"), ["Name", "Kind", ""], [
+    ...groups.map((path) => [path, "Group", actions(...(path.lastIndexOf("/") === 0 ? [button("Add this group", "", () => addGroup(path.slice(1)))] : []))]),
+    ...people.map((user) => [user, "Person", actions(button("Add an account", "", () => {
+      editPerson(null);
+      $("person-user").value = user;
+      $("person-form").scrollIntoView();
+      $("person-name").focus({ preventScroll: true });
+    }))]),
+  ]);
+  table($("group-list"), ["Group", "People", ""], folk.groups.map((group) => [
+    group.path, number(group.members),
+    actions(button("Rename", "", () => { editGroup(group); $("group-name").focus(); }), button("Delete", "", () => removeGroup(group)))]));
+  // Until there is an administrator with an account, only links from the server let one in.
+  const alone = me.user === "local" && !folk.people.some((one) => one.role === "admin" && !one.blocked);
+  say($("first-person"), alone ? "You came in with a link that works once. Add yourself here as an administrator, then sign out and sign in with your new account." : "");
+}
+
+function drawPeople() {
+  const wanted = $("people-find").value.trim().toLowerCase();
+  const shown = folk.people.filter((one) => [one.user, one.name, ...one.groups].join(" ").toLowerCase().includes(wanted));
+  table($("people-list"), ["User name", "Name", "Role", "Groups", "Signs in with", ""], shown.map((one) => [
+    one.blocked ? element("span", "bad", `${one.user} (blocked)`) : one.user, one.name || "–", ROLE_WORDS[one.role] ?? element("span", "warn", "None yet"),
+    one.groups.join(", ") || "–", one.from ?? "Password",
+    actions(button("Change", "", () => {
+      for (const id of ["person-problem", "person-done"]) say($(id), "");
+      editPerson(one);
+      $("person-form").scrollIntoView();
+      $("person-role").focus({ preventScroll: true });
+    }))]));
+  $("no-people").hidden = shown.length > 0;
+  $("no-people").textContent = folk.people.length ? "Nobody like that." : "Nobody has an account yet.";
+}
+$("people-find").oninput = drawPeople;
+
+function editPerson(one) {
+  editedPerson = one;
+  const self = one?.user === me.user;
+  $("person-title").textContent = one ? `Change ${one.user}` : "Add someone";
+  $("person-save").textContent = one ? "Save" : "Add";
+  $("person-save").disabled = self;
+  $("person-cancel").hidden = !one;
+  $("person-user").value = one?.user ?? "";
+  $("person-name").value = one?.name ?? "";
+  $("person-user").disabled = $("person-name").disabled = Boolean(one);
+  $("person-role").value = one ? one.role ?? "" : "viewer";
+  $("person-groups").replaceChildren(folk.groups.length ? sourceTicks(folk.groups.map((group) => group.path), one?.groups ?? []) : element("p", "note", "There are none yet. Add them below."));
+  $("person-actions").replaceChildren(...(!one ? [] : self ? [element("p", "note", "This is you. Another administrator can change your role, or block you.")] : [
+    ...(one.from ? [] : [button("New password", "", () => newPassword(one)), button("Reset two-step verification", "", () => forgetTwoStep(one))]),
+    one.blocked ? button("Unblock", "", () => personOrder(one, "unblock", `${one.user} can sign in again. API tokens stay revoked.`)) : button("Block", "", () => block(one)),
+    button("Remove", "delete", () => removePerson(one)),
+  ]));
+}
+$("person-cancel").onclick = () => { say($("person-problem"), ""); editPerson(null); };
+
+function showPassword(user, password) {
+  $("password-title").textContent = `Temporary password for ${user}`;
+  $("password").textContent = password;
+  $("password-made").hidden = false;
+  $("password-made").scrollIntoView();
+  $("copy-password").focus({ preventScroll: true });
+}
+function forgetPassword() {
+  $("password").textContent = "";
+  $("password-made").hidden = true;
+}
+$("copy-password").onclick = () => copy($("copy-password"), $("password").textContent);
+$("hide-password").onclick = forgetPassword;
+
+$("person-form").onsubmit = (event) => {
+  event.preventDefault();
+  say($("person-done"), "");
+  const one = editedPerson;
+  attempt($("person-problem"), async () => {
+    const given = { role: $("person-role").value || null, groups: ticked($("person-groups")) };
+    if (one) {
+      await api(`/api/people/${one.id}`, "PUT", given);
+      say($("person-done"), `Saved for ${one.user}. It counts from now on.`);
+    } else {
+      const made = await api("/api/people", "POST", { user: $("person-user").value.trim(), name: $("person-name").value.trim(), ...given });
+      showPassword(made.user, made.password);
+    }
+    await loadPeople();
+    editPerson(null);
+  });
+};
+
+/** Something done to one person, with what to say once it is. */
+async function personOrder(one, what, done, method = "POST") {
+  say($("person-done"), "");
+  await attempt($("person-problem"), async () => {
+    await api(`/api/people/${one.id}${what ? `/${what}` : ""}`, method);
+    await loadPeople();
+    editPerson(null);
+    say($("person-done"), done);
+  });
+}
+
+async function newPassword(one) {
+  if (!await confirmed(`Make a new password for ${one.user}?`, "The present one stops working, and they are signed out everywhere.", "Make a new password")) return;
+  await attempt($("person-problem"), async () => showPassword(one.user, (await api(`/api/people/${one.id}/new-password`, "POST")).password));
+}
+async function forgetTwoStep(one) {
+  if (!await confirmed(`Reset two-step verification for ${one.user}?`, "Their password alone lets them in until they set it up again. Be sure that it is really them who asks.", "Reset it")) return;
+  await personOrder(one, "forget-two-step", `${one.user} can set up two-step verification again.`);
+}
+async function block(one) {
+  if (!await confirmed(`Block ${one.user}?`, "They are signed out at once and cannot come back until you unblock them. Their API tokens are revoked for good.", "Block")) return;
+  await personOrder(one, "block", `${one.user} is blocked.`);
+}
+async function removePerson(one) {
+  const again = one.from ? `\n\nWhoever can sign in with ${one.from} can come back as someone new. To keep them out, block them instead.` : "";
+  if (!await confirmed(`Remove ${one.user}?`, `Their account, API tokens and personal access go. This cannot be undone.${again}`, "Remove")) return;
+  await personOrder(one, "", `${one.user} is removed.`, "DELETE");
+}
+
+function editGroup(group) {
+  editedGroup = group;
+  $("group-label").firstChild.textContent = group ? `New name for ${group.path}` : "New group";
+  $("group-name").value = group ? group.path.split("/").at(-1) : "";
+  $("group-save").textContent = group ? "Rename" : "Add group";
+  $("group-cancel").hidden = !group;
+}
+$("group-cancel").onclick = () => editGroup(null);
+
+const groupOrder = (work) => attempt($("group-problem"), async () => {
+  await work();
+  editGroup(null);
+  await loadPeople();
+  // Those ticked so far stay ticked.
+  const chosen = ticked($("person-groups"));
+  $("person-groups").replaceChildren(sourceTicks(folk.groups.map((group) => group.path), chosen));
+});
+const addGroup = (name) => groupOrder(() => api("/api/groups", "POST", { name }));
+$("group-form").onsubmit = (event) => {
+  event.preventDefault();
+  const name = $("group-name").value.trim();
+  if (editedGroup) groupOrder(() => api(`/api/groups/${editedGroup.id}`, "PUT", { name }));
+  else addGroup(name);
+};
+async function removeGroup(group) {
+  if (!await confirmed(`Delete the group ${group.path}?`, `${group.members === 1 ? "One person is" : `${group.members} people are`} in it. They keep their accounts, but lose the access that the group gave them. This cannot be undone.`, "Delete the group")) return;
+  await groupOrder(() => api(`/api/groups/${group.id}`, "DELETE"));
+}
+
+let returnTo = "";
+async function listServices() {
+  const found = await api("/api/sign-in-services");
+  returnTo = found.return_address;
+  table($("service-list"), ["Name", "Kind", ""], found.services.map((one) => [
+    one.label, $("service-kind").querySelector(`[value=${one.kind}]`).textContent,
+    actions(button("Change", "", () => attempt($("service-problem"), async () => {
+      await editService(await api(`/api/sign-in-services/${one.name}`));
+      $("service-form").scrollIntoView();
+    })), button("Remove", "", async () => {
+      if (!await confirmed(`Remove ${one.label}?`, "People can no longer sign in with it. Their accounts stay, and need a password from you to be used.", "Remove the service")) return;
+      await attempt($("service-problem"), async () => {
+        await api(`/api/sign-in-services/${one.name}`, "DELETE");
+        await listServices();
+        await loadPeople();
+        await editService(null);
+      });
+    }))]));
+}
+
+const showReturn = () => { $("service-return").textContent = returnTo.replace("NAME", $("service-name").value.trim() || "…"); };
+
+function suitService() {
+  const kind = $("service-kind").value;
+  for (const node of document.querySelectorAll("#service-form [data-kind]")) {
+    const shown = node.dataset.kind.split(" ").includes(kind);
+    node.hidden = !shown;
+    for (const field of node.querySelectorAll("input, select")) field.disabled = !shown;
+  }
+  $("service-tenant").required = $("service-issuer").required = true;
+  const [name, label, note] = SERVICES[kind];
+  if (!editedService) {
+    $("service-name").value = name;
+    $("service-label").value = label;
+  }
+  $("service-note").textContent = note;
+  showReturn();
+}
+
+async function editService(one) {
+  editedService = one;
+  $("service-form").reset();
+  $("service-title").textContent = one ? `Change ${one.label}` : "Connect a service";
+  $("service-cancel").hidden = !one;
+  $("service-kind").value = one?.kind ?? "microsoft";
+  $("service-kind").disabled = $("service-name").disabled = Boolean(one);
+  $("service-secret").required = !one;
+  $("service-secret").placeholder = one ? "Empty: it stays" : "";
+  if (one) {
+    for (const [id, value] of [["name", one.name], ["label", one.label], ["tenant", one.tenant], ["issuer", one.issuer], ["domain", one.domain], ["id", one.client_id], ["role", one.role ?? ""]]) $(`service-${id}`).value = value;
+  }
+  $("service-groups").replaceChildren(...(one?.groups ?? []).map(drawMapped));
+  suitService();
+}
+$("service-kind").onchange = suitService;
+$("service-name").oninput = showReturn;
+$("service-copy").onclick = () => copy($("service-copy"), $("service-return").textContent);
+$("service-cancel").onclick = () => editService(null);
+
+function drawMapped({ theirs = "", ours = "" }) {
+  const name = element("input");
+  name.value = theirs;
+  name.required = true;
+  const choice = element("select", "", ...folk.groups.map((group) => new Option(group.path)));
+  choice.value = ours;
+  const row = element("li", "mapped", element("label", "", "Group there", name), element("label", "", "Group here", choice), button("Remove", "", () => row.remove()));
+  return row;
+}
+$("service-add-group").onclick = () => {
+  if (!folk.groups.length) return say($("service-problem"), "Add a group here first.");
+  $("service-groups").append(drawMapped({ ours: folk.groups[0].path }));
+  $("service-groups").lastElementChild.querySelector("input").focus();
+};
+$("service-form").onsubmit = (event) => {
+  event.preventDefault();
+  say($("service-done"), "");
+  attempt($("service-problem"), async () => {
+    const kind = $("service-kind").value;
+    const given = { kind, label: $("service-label").value.trim(), client_id: $("service-id").value.trim(), client_secret: $("service-secret").value, role: $("service-role").value || null };
+    const own = { microsoft: "tenant", google: "domain", openid: "issuer" }[kind];
+    given[own] = $(`service-${own}`).value.trim();
+    if (kind !== "google") given.groups = [...$("service-groups").children].map((row) => ({ theirs: row.querySelector("input").value.trim(), ours: row.querySelector("select").value }));
+    const saved = await api(`/api/sign-in-services/${$("service-name").value.trim()}`, "PUT", given);
+    await listServices();
+    await editService(null);
+    say($("service-done"), `Saved. ${saved.label} is on the sign-in page now. Try it in a private window.`);
+  });
+};
+
 // --- settings, earlier versions and logs
 
 const yes = (value) => (value ? "Yes" : "No");
@@ -882,7 +1142,7 @@ function drawStoreFields(settings = {}, kept = false) {
       field.maxLength = 1000;
       field.autocomplete = type === "password" ? "new-password" : "off";
       field.spellcheck = false;
-      field.placeholder = type === "password" && kept ? "Leave empty to keep the present one" : example;
+      field.placeholder = type === "password" && kept ? "Empty: it stays" : example;
       if (kind === "folder") field.setAttribute("list", "folder-choices");
     }
     return element("label", "", label, field);
@@ -1058,7 +1318,7 @@ function view() {
 
 function showView() {
   const now = view();
-  const allowed = !NEEDS[now.name] || atLeast(NEEDS[now.name]);
+  const allowed = (!NEEDS[now.name] || atLeast(NEEDS[now.name])) && (now.name !== "people" || me.accounts);
   if (!allowed) now.name = "agents";
   const arrived = shownAs !== location.hash;
   const first = shownAs === null;
@@ -1074,6 +1334,7 @@ function showView() {
   say($("problem"), "");
   say($("access-saved"), "");
   forgetToken();
+  forgetPassword();
   scrollTo(0, 0);
   const title = $(now.name).querySelector("h1");
   if (!["agent-view", "form-view", "provider-view"].includes(now.name)) document.title = `${title.textContent}, Search Monkey`;
@@ -1081,7 +1342,7 @@ function showView() {
 }
 
 const DRAW = { agents: refreshAgents, access: refreshAccess, "agent-view": refreshAgent, "provider-view": refreshProvider };
-const OPEN = { "form-view": openForm, models: openModels, folders: openFolders, tokens: openTokens, alerts: openAlerts, audit: openAudit };
+const OPEN = { "form-view": openForm, people: openPeople, models: openModels, folders: openFolders, tokens: openTokens, alerts: openAlerts, audit: openAudit };
 
 function signedOut() {
   $("signed-out").hidden = false;
@@ -1098,6 +1359,7 @@ async function refresh() {
   $("user").textContent = me.user;
   $("role").textContent = `Role: ${me.role}`;
   for (const node of document.querySelectorAll("[data-role]")) node.hidden = !atLeast(node.dataset.role);
+  $("people-link").hidden = !me.accounts || !atLeast("admin");
   $("signed-out").hidden = true;
   $("plane").hidden = false;
   const [now, arrived, title] = showView();

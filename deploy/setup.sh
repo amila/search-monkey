@@ -8,16 +8,24 @@ cd "$(dirname "$0")"
 umask 077
 url=${1:-http://localhost:8400}
 
+# Makes a secret, if there is none. None of the containers is you or root, and they must be able to read it. The folder
+# itself stays closed to other users of this machine. It gets its name last, so that no container finds it half done.
+secret() { # name, how to make it
+  name=$1; shift
+  if [ ! -s "secrets/$name" ]; then
+    "$@" > "secrets/.$name"
+    chmod 644 "secrets/.$name"
+    mv "secrets/.$name" "secrets/$name"
+    [ "$name" != master_key ] || echo "Made secrets/master_key. Keep a copy somewhere safe."
+  fi
+  chmod 644 "secrets/$name"
+}
+fernet_key() { openssl rand -base64 32 | tr '+/' '-_'; } # 32 random bytes, written as Fernet wants them
+
 mkdir -p secrets
-if [ ! -s secrets/master_key ]; then
-  # 32 random bytes, as Fernet wants them. Without this file the stored keys cannot be read.
-  openssl rand -base64 32 | tr '+/' '-_' > secrets/master_key
-  echo "Made secrets/master_key. Keep a copy somewhere safe."
-fi
-[ -e secrets/oidc_client_secret ] || : > secrets/oidc_client_secret
-# The control plane is user 10001 in its container, and must be able to read these. The folder
-# itself stays closed to other users of this machine.
-chmod 644 secrets/master_key secrets/oidc_client_secret
+secret master_key fernet_key # without it, the stored keys cannot be read
+# For Keycloak: what the control plane says to it, its own administrator, and its database.
+for each in keycloak_client_secret keycloak_admin keycloak_db; do secret "$each" openssl rand -hex 32; done
 
 case $url in
   https://*) listen=0.0.0.0 http=80 https=443 ;;
@@ -39,11 +47,9 @@ LISTEN_ON=$listen
 HTTP_PORT=$http
 HTTPS_PORT=$https
 
-# From your sign-in service; see docs/deploy/sign-in.md. The client secret goes in secrets/oidc_client_secret.
-OIDC_ISSUER=
-OIDC_CLIENT_ID=search-monkey
-# search-monkey-tools, once that client is there, so that Claude Code and other tools can sign people in.
-OIDC_TOOLS_CLIENT_ID=
+# Keycloak, for accounts. Without accounts, both are empty; ./monkey up --no-accounts does that.
+KEYCLOAK_URL=http://keycloak:8080/keycloak
+COMPOSE_PROFILES=accounts
 
 # Where Ollama is, seen from a container. This is the machine that runs the containers.
 OLLAMA_URL=http://host.docker.internal:11434

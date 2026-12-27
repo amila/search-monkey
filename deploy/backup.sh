@@ -1,8 +1,8 @@
 #!/bin/sh
-# Copies all agents and the control plane's database into a new folder.
+# Copies all agents, the control plane's database and the accounts into a new folder. ./monkey backup runs it.
 #   deploy/backup.sh /path/to/backups
 # Everything stops for a moment while states are copied, so that they fit together. Documents are
-# copied after that. The copy holds documents, questions and answers: keep it as safe as those.
+# copied after that. The copy holds documents, questions, answers and (hashed) passwords: keep it as safe as those.
 # deploy/secrets and deploy/.env are not in it. Keep a copy of them, but somewhere else.
 set -eu
 umask 077
@@ -40,6 +40,10 @@ done
 # Not compressed, to be done sooner.
 inside tar -C / --exclude='data/agents/*/documents' --exclude='data/agents/*/incoming' -cf - data control > "$target/state.tar"
 resume
+if [ "$(docker inspect -f '{{.State.Running}}' monkey-keycloak-db 2> /dev/null)" = true ]; then
+  docker exec monkey-keycloak-db pg_dump -U keycloak -Fc keycloak > "$target/accounts.dump"
+  docker exec -i monkey-keycloak-db pg_restore -l < "$target/accounts.dump" > /dev/null
+fi
 inside sh -c 'cd / && find data/agents -mindepth 2 -maxdepth 2 -name documents -print0 | tar --null -T - -cf -' > "$target/documents.tar"
 for name in state documents; do tar -tf "$target/$name.tar" > /dev/null; done
 trap - EXIT

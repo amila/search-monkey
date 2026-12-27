@@ -8,6 +8,7 @@ with Docker, with a pod instead of a container for each agent. Everything is run
 | Namespace | What is in it |
 |---|---|
 | `search-monkey` | The control plane, its launcher, a pod for each agent, two volumes, and the network policies that keep agents apart |
+| `search-monkey-accounts` | Keycloak and its database, for [accounts](sign-in.md). Not with `--no-accounts` |
 | `registry` | A private image registry. Not with `--push` or `--image` |
 | `search-monkey-build` | The builder, which needs special rights. Deleted after each build |
 | `search-monkey-ollama` | Only with `--with-ollama` |
@@ -72,8 +73,8 @@ serves the address. There is one address at a time.
 `--ingress-namespace` is where the pods of your ingress controller run, since only they may reach the control plane. If it runs
 outside the cluster, as with some cloud load balancers, use `any`.
 
-If you use [sign-in](sign-in.md), add `/auth/callback` at the new address to the client's valid redirect URIs, and the address with `/`
-to those for after signing out.
+Sign-in follows a new address by itself. Only if you connected [Microsoft, Google or another service](sign-in.md#microsoft-google-and-others), give it the
+new return address, which is on the page **People**.
 
 ## Storage
 
@@ -95,5 +96,3 @@ enforces policies, or accept the risk with `--skip-isolation-check`.
 - SMB and NFS shares, and folders of the server, cannot be attached yet. Uploads and S3 buckets work.
 - A stopped agent's logs are kept until the launcher restarts, and may lack its very last lines.
 - There is no limit on processes for each agent, unless k3s is given `--kubelet-arg=pod-max-pids=256`.
-- `backup.sh` and `restore.sh` are for Docker only. There is no backup script for Kubernetes yet, so use what your cluster has
-  for copies of the volumes `data` and `control`.

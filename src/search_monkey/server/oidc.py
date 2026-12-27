@@ -54,8 +54,9 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
         return None  # which makes it an error: the keys come from where the issuer says
 
 
-def fetch(url: str) -> dict:
-    if not is_safe(url):
+def fetch(url: str, trusted: bool = False) -> dict:
+    """trusted: the address is on our own private network, where nobody is on the way."""
+    if not trusted and not is_safe(url):
         raise ValueError(f"{url} is not an https address")
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
     with urllib.request.build_opener(_NoRedirects).open(request, timeout=TIMEOUT) as response:
@@ -71,9 +72,10 @@ class Verifier:
 
     def __init__(
         self, issuer: str, audience: list[str], jwks_url: str = "",
-        clock: Callable[[], float] = time.monotonic,
+        clock: Callable[[], float] = time.monotonic, trusted: bool = False,
     ):
         self.issuer, self._audience, self._jwks_url, self._clock = issuer, audience, jwks_url, clock
+        self._trusted = trusted  # see fetch
         self._keys: dict[str | None, jwt.PyJWK] = {}
         self._fetched: float | None = None  # when the keys were
         self._tried: float | None = None
@@ -133,7 +135,7 @@ class Verifier:
             if about.get("issuer") != self.issuer:
                 raise ValueError("another issuer answered")
             url = str(about.get("jwks_uri"))
-        listed = fetch(url).get("keys")
+        listed = fetch(url, self._trusted).get("keys")
         keys = {}
         for given in listed if isinstance(listed, list) else ():
             if not isinstance(given, dict) or given.get("use", "sig") != "sig":

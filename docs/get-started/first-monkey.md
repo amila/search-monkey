@@ -12,7 +12,7 @@ A hosted model answers in seconds. A model on your own machine can take minutes.
 ## Let others ask
 
 Under **Access**, choose a group or a person, and tick what they may ask about. They then see the monkey, and get answers only
-from those datasources. They need an account first: see [Sign-in](../deploy/sign-in.md).
+from those datasources. They need an account first: add it under [**People**](../deploy/sign-in.md#people).
 
 ## Ask from Claude Code
 
