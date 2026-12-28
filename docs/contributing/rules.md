@@ -7,6 +7,7 @@ What must stay true. If a change seems to need an exception, ask first.
 - **Anyone can build a knowledge agent in a few clicks.** Every change must keep it that simple, for someone who knows their documents and nothing about
   search, models or servers. [AGENTS.md](https://github.com/amila/search-monkey/blob/main/AGENTS.md) says what that asks of a change.
 - A new step, choice or setting needs a good default, so that nobody has to understand it to get a good result.
+- **Setting something up in more than one step is a [guided flow](design.md#guided-flows)**, one question at a time.
 
 ## Security
 

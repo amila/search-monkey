@@ -16,6 +16,7 @@ Claude Code and other AI tools.** This comes before everything below except secu
 - Design for someone who knows their documents and nothing about search, models or servers. They must get a good result without understanding a technical setting.
 - Do not add a step, a choice or a setting to building an agent if a good default can do. If one is needed, put it out of the way and explain it in plain words.
 - Every page, section and form says what it is for.
+- Setting something up that takes more than one step is a guided flow, one question at a time, like New monkey. Follow `docs/contributing/design.md`.
 - If a request would make building an agent harder, say so and suggest a simpler way before you build it.
 - Describe the product as a platform for building knowledge agents, not as a tool for PDFs.
 
@@ -26,6 +27,7 @@ Claude Code and other AI tools.** This comes before everything below except secu
 | The parts, and how a question travels | `docs/how/architecture.md` |
 | Which file does what, and its tests | `docs/contributing/code-map.md` |
 | What must stay true | `docs/contributing/rules.md` |
+| How pages look and behave, before any change to the UI | `docs/contributing/design.md` |
 | Steps for common changes | `docs/contributing/recipes.md` |
 | Which docs to change with which code | `docs/contributing/docs.md` |
 
