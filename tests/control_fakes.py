@@ -154,6 +154,13 @@ class Plane:
         assert made.status_code == 201, made.text
         return made.json()["id"]
 
+    def create_long_ago(self, access=None, people=None, **definition):
+        """One with access for names that need not be groups or accounts any more. It could not be given now."""
+        made = self.create(**definition)
+        self.db.write("UPDATE versions SET definition = ? WHERE agent = ?", json.dumps(
+            self.db.definition(made, 1) | {"access": access or {}, "people": people or {}}), made)
+        return made
+
     def run(self, agent_id):
         """Starts it, and gives its secret."""
         self.supervisor.start(agent_id)

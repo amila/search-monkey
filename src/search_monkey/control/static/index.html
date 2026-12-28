@@ -119,6 +119,7 @@
           <p id="access-problem" class="bad" role="alert"></p>
           <p id="access-saved" class="good" role="status"></p>
           <ol id="groups"></ol>
+          <p id="access-where" class="note"></p>
           <p id="no-groups" class="empty">Nobody was given access to this monkey yet. Only operators and administrators see it.</p>
         </form>
 
@@ -349,7 +350,7 @@
         <p id="group-problem" class="alert bad" role="alert" hidden></p>
         <section id="people-everyone" class="panel" aria-label="Everyone"><table id="people-list" class="list"></table><p id="no-people" class="empty" hidden></p></section>
         <section id="people-groups" class="panel" aria-label="Groups">
-          <p class="note what">A group is a set of people, such as a team. What is given to it under Access counts for everyone in it.</p>
+          <p class="note what">A group is a set of people, such as a team. What it may ask counts for everyone in it. Open one to choose who is in it. Access to monkeys can only be given to groups in this list.</p>
           <table id="group-list" class="list"></table><p id="no-groups-yet" class="empty" hidden>No groups yet. With one, you give access once for several people.</p></section>
         <section id="people-services" class="panel" aria-label="Sign-in services">
           <p class="note">People can use the account that they have at Microsoft, Google or elsewhere. The button for it appears on the sign-in page.</p>
@@ -388,6 +389,32 @@
           <div id="person-view-account">
             <section class="panel" aria-labelledby="signing-title"><div class="head"><h2 id="signing-title">Signing in</h2></div><p class="note what">Help someone who forgot their password or lost their phone.</p><div id="person-signing"></div></section>
             <section id="person-away" class="panel danger-zone" aria-labelledby="away-title"><div class="head"><h2 id="away-title">Take away</h2></div><p class="note what">For someone who leaves, or should not come in for now.</p><div id="person-taking"></div></section>
+          </div>
+        </form>
+      </main>
+
+      <main id="group-view" hidden>
+        <p class="crumb"><a href="#people">People</a> <span class="note">›</span> <a href="#groups">Groups</a> <span id="group-crumb" class="note"></span></p>
+        <form id="group-form">
+          <div class="head"><h1 id="group-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save</button><a class="button cancel" href="#groups">Cancel</a></div></div>
+          <p id="group-view-problem" class="alert bad" role="alert" hidden></p>
+          <nav id="group-view-tabs" class="tabs" aria-label="Parts of this group"></nav>
+          <section id="group-view-people" class="panel" aria-labelledby="members-title">
+            <div class="head"><h2 id="members-title">Who is in it</h2><div class="actions"><input id="group-find" type="search" placeholder="Find" aria-label="Find people"></div></div>
+            <p class="note what">Tick everyone who belongs to this group. They can then ask whatever the group may ask.</p>
+            <p id="group-filled" class="note"></p>
+            <div id="group-members"></div>
+            <p id="group-nobody" class="empty">Nobody has an account yet. <a href="#add-person">Add someone</a> first.</p>
+            <p id="group-self" class="note">You cannot add or take out yourself. Another administrator can.</p>
+          </section>
+          <section id="group-view-access" class="panel" aria-labelledby="group-may-title">
+            <div class="head"><h2 id="group-may-title">May ask</h2><div class="actions"><a id="group-change-access" class="button">Change access</a></div></div>
+            <p class="note what">The monkeys that everyone in this group can put questions to.</p>
+            <div id="group-may"></div>
+          </section>
+          <div id="group-view-manage">
+            <section class="panel" aria-labelledby="group-name-title"><div class="head"><h2 id="group-name-title">Name</h2></div><p class="note what">What the group is called wherever access is given.</p><div id="group-naming"></div></section>
+            <section class="panel danger-zone" aria-labelledby="group-away-title"><div class="head"><h2 id="group-away-title">Delete</h2></div><p class="note what">For a group that nobody needs any more.</p><div id="group-deleting"></div></section>
           </div>
         </form>
       </main>
@@ -450,9 +477,10 @@
             <p class="note what">The group or person that gets access. With a group, you do it once for everyone in it.</p>
             <div class="pairs">
               <label>Kind<select id="grant-kind"><option value="access">Group</option><option value="people">Person</option></select></label>
-              <label>Name<input id="grant-name" required maxlength="200" autocomplete="off" spellcheck="false"></label>
+              <label>Name<select id="grant-name" required></select></label>
             </div>
             <p id="grant-there" class="warn" role="status"></p>
+            <p id="grant-where" class="note"></p>
           </section>
           <section id="grant-monkeys" class="panel"><div class="head"><h2>What may they ask?</h2><div class="actions"><input id="grant-find" type="search" placeholder="Find a monkey" aria-label="Find a monkey"></div></div>
             <p class="note what">Tick what they may ask about. They see only those monkeys.</p>
@@ -533,8 +561,6 @@
     <label><span id="small-label"></span><input id="small-field" required maxlength="100" autocomplete="off"></label>
     <p id="small-note" class="note"></p><p id="small-problem" class="bad" role="alert"></p>
     <div class="actions"><button id="small-yes" class="primary"></button><button id="small-no" type="button">Cancel</button></div></form></dialog>
-  <datalist id="known-groups"></datalist>
-  <datalist id="known-people"></datalist>
   <script src="/static/control.js"></script>
 </body>
 </html>

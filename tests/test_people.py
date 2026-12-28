@@ -242,7 +242,7 @@ def test_blocking(plane, realm):
 
 def test_removing_takes_the_access_along(plane, realm):
     person = add(plane)
-    agent = plane.create(people={"ana": ["documents"], "bob": ["documents"]}, access={"ana": ["documents"]})
+    agent = plane.create_long_ago(people={"ana": ["documents"], "bob": ["documents"]}, access={"ana": ["documents"]})
     assert plane.admin.delete(f"/api/people/{person['id']}").status_code == 200
     kept = plane.db.definition(agent, plane.db.agent(agent)["version"])
     assert (list(kept["people"]), list(kept["access"])) == (["bob"], ["ana"])
@@ -279,7 +279,7 @@ def test_groups_keep_their_access_when_they_are_renamed(plane, realm):
     plane.admin.post("/api/groups", json={"name": "HR"})
     group = plane.admin.get("/api/people").json()["groups"][0]
     realm.add_group({"name": "Payroll"}, inside=group["id"])
-    agent = plane.create(access={"HR": ["documents"], "HR/Payroll": ["documents"], "HRX": ["documents"]})
+    agent = plane.create_long_ago(access={"HR": ["documents"], "HR/Payroll": ["documents"], "HRX": ["documents"]})
     script = plane.client("viewer", ["HR/Payroll"])
     assert plane.admin.put(f"/api/groups/{group['id']}", json={"name": "People"}).json() == {"path": "People"}
 
@@ -296,7 +296,7 @@ def test_groups_keep_their_access_when_they_are_renamed(plane, realm):
 
 def test_names_without_an_account(plane):
     add(plane)
-    plane.create(access={"Old": ["documents"]}, people={"ana": ["documents"], "zoe": ["documents"]})
+    plane.create_long_ago(access={"Old": ["documents"]}, people={"ana": ["documents"], "zoe": ["documents"]})
     plane.auth.new_token(Person("eve", "viewer"), "t", "viewer", None)
     plane.auth.new_token(Person("local", "admin"), "t", "viewer", None)
     missing = plane.admin.get("/api/people").json()["missing"]
@@ -307,12 +307,53 @@ def test_names_without_an_account(plane):
 def test_names_to_choose_from(plane, realm):
     add(plane)
     plane.admin.post("/api/groups", json={"name": "HR"})
-    known = plane.admin.get("/api/known-names").json()
-    assert "HR" in known["groups"] and "ana" in known["people"]
+    plane.create_long_ago(access={"Old": ["documents"]}, people={"zoe": ["documents"]})
+    plane.session("viewer", ["Elsewhere"])  # was here, but nobody keeps an account or group of that name
+    assert plane.admin.get("/api/known-names").json() == {"groups": ["HR"], "people": ["ana"]}
     realm.broken = httpx.ConnectError("away")
-    assert plane.admin.get("/api/known-names").status_code == 200
+    assert plane.admin.get("/api/known-names").status_code == 503
     away = plane.admin.get("/api/people")
     assert away.status_code == 503 and "does not answer" in away.json()["error"]
+
+
+def test_access_is_only_given_to_names_from_the_list(plane, realm):
+    add(plane)
+    plane.admin.post("/api/groups", json={"name": "HR"})
+    agent = plane.create_long_ago(access={"Old": ["documents"]}, people={"zoe": ["documents"]})
+    documents, at = ["documents"], f"/api/agents/{agent}"
+    for path in (at, f"{at}/access"):
+        for change, said in (({"access": {"Law": documents}}, "no group Law"), ({"people": {"bob": documents}}, "user name bob")):
+            reply = plane.admin.put(path, json={"version": 1} | change)
+            assert reply.status_code == 400 and said in reply.json()["error"]
+    assert plane.admin.post("/api/agents", json={"name": "X", "model": "m", "access": {"Law": documents}}).status_code == 400
+    assert plane.db.agent(agent)["version"] == 1 and len(plane.db.agents()) == 1
+    # Who has access already may stay while others are added, but does not come back once gone.
+    given = {"access": {"Old": documents, "HR": documents}, "people": {"zoe": documents, "ana": documents}}
+    assert plane.admin.put(f"{at}/access", json={"version": 1} | given).status_code == 200
+    assert plane.admin.put(f"{at}/access", json={"version": 2, "people": {}}).status_code == 200
+    assert plane.admin.put(f"{at}/access", json={"version": 3, "people": {"zoe": documents}}).status_code == 400
+    # Whoever came with a link has no account.
+    assert plane.admin.put(f"{at}/access", json={"version": 3, "people": {"admin-1": documents}}).status_code == 200
+
+
+def test_putting_people_into_a_group(plane, realm):
+    ana, bob, me = add(plane, "viewer-1"), add(plane, "bob"), add(plane, "admin-1", "admin")
+    plane.admin.post("/api/groups", json={"name": "HR"})
+    group = plane.admin.get("/api/people").json()["groups"][0]["id"]
+    script, at = plane.client("viewer"), f"/api/groups/{group}/members"
+    reply = plane.admin.put(at, json={"add": [ana["id"], bob["id"]]})
+    assert reply.json() == {"path": "HR", "changed": ["bob", "viewer-1"]}
+    assert script.get("/api/me").json()["groups"] == ["HR"]  # at once
+    assert plane.admin.put(at, json={"remove": [ana["id"]]}).status_code == 200
+    assert script.get("/api/me").json()["groups"] == [] and realm.users[bob["id"]]["groups"] == [group]
+    assert plane.db.row("SELECT detail FROM audit WHERE action = 'change person' ORDER BY id")["detail"] == "viewer-1: viewer, HR"
+    yourself = plane.admin.put(at, json={"add": [ana["id"], me["id"]]})
+    assert yourself.status_code == 400 and "yourself" in yourself.json()["error"]
+    for wrong in ({"add": "x"}, {"add": [1]}, {"people": []}, {"add": [ana["id"]], "remove": [ana["id"]]}):
+        assert plane.admin.put(at, json=wrong).status_code == 400
+    assert plane.admin.put(at, json={"add": ["nobody"]}).status_code == 404
+    assert plane.admin.put("/api/groups/none/members", json={"add": [ana["id"]]}).status_code == 404
+    assert realm.users[ana["id"]]["groups"] == [] and realm.users[me["id"]]["groups"] == []
 
 
 # --- services to sign in with

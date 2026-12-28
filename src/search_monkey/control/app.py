@@ -247,6 +247,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         if call.person.agents is not None:
             raise Problem(403, "This token is only for some monkeys, so it cannot create others.")
         definition = agents.check(call.data, _providers(), [*_folders(), *stores.names()])
+        _only_known(call, definition)
         agent_id = agents.new_id(definition["name"])
         db.add_agent(agent_id, definition, call.person.name)
         db.log(call.person.name, "create agent", agent_id, definition["name"])
@@ -254,10 +255,23 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         _tell_of_gain(call.person, definition | {"folders": {}}, call.person, agent_id, definition)
         return _shown(call.person, db.agent(agent_id), definition)
 
+    def _only_known(call: Call, definition: dict, before: dict | None = None) -> None:
+        """Access is given to groups and people that administrators keep, and to no other name: whoever got that name
+        later would have the access too. A name that has access already may stay, so that the rest can be changed."""
+        if people is None:
+            return
+        new = {setting: set(definition[setting]) - set(before[setting] if before else ()) for setting in ("access", "people")}
+        if new["access"] and (gone := new["access"] - {group["path"] for group in people.groups()}):
+            raise ValueError(f"There is no group {', '.join(sorted(gone))}. An administrator can add it under People.")
+        # Whoever came with a link from the server has no account, and can still give themselves access.
+        if gone := [user for user in sorted(new["people"] - {call.person.user}) if not people.has(user)]:
+            raise ValueError(f"Nobody here has the user name {', '.join(gone)}. An administrator can add them under People.")
+
     def _save(call: Call, agent: dict, expected, definition: dict, action: str) -> dict:
         definition = agents.check(definition, _providers(), [*_folders(), *stores.names()])
         if type(expected) is not int:
             raise ValueError("Send the version that you are changing.")
+        _only_known(call, definition, db.definition(agent["id"], agent["version"]))
         if db.change_agent(agent["id"], expected, definition, call.person.name) is None:
             raise Problem(409, "Someone changed this monkey since you opened it. Open it again.")
         db.log(call.person.name, action, agent["id"], f"version {expected + 1}")
@@ -291,7 +305,12 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         supervisor.change_access(agent["id"], {"datasources": known} | agents.access_for(definition, known))
 
     def known_names(call: Call) -> dict:
-        """Groups and people that have been here, or have access, to choose from."""
+        """Groups and people to choose from when giving access: those that administrators keep. Without accounts nobody
+        keeps any, so it is those that have been here, or have access."""
+        if people is not None:
+            # A group whose own name begins with a slash, made in Keycloak, cannot be given access: it would read as another.
+            return {"groups": [group["path"] for group in people.groups() if not group["path"].startswith("/")],
+                    "people": sorted(people.names())}
         groups, names = set(call.person.groups), {call.person.user}
         for row in db.rows("SELECT user, groups FROM sessions UNION ALL SELECT owner, groups FROM tokens"):
             groups.update(json.loads(row["groups"]))
@@ -301,14 +320,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             definition = db.definition(agent["id"], agent["version"])
             groups.update(definition["access"])
             names.update(definition["people"])
-        if people is not None:
-            try:
-                groups.update(group["path"] for group in people.groups())
-                names.update(people.names())
-            except AccountsError:
-                pass  # the others are of use without it
-        # A group whose own name begins with a slash, made in Keycloak, cannot be given access: it would read as another.
-        return {"groups": sorted(g for g in groups if not g.startswith("/")), "people": sorted(names)}
+        return {"groups": sorted(groups), "people": sorted(names)}
 
     def versions(call: Call) -> dict:
         agent, _ = _find(call, call.params["id"])
@@ -891,6 +903,27 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             if agent["id"] in were:
                 _tell_of_gain(call.person, were[agent["id"]], after, agent["id"], definition)
 
+    def change_members(call: Call) -> dict:
+        add, remove = call.data.get("add", []), call.data.get("remove", [])
+        if set(call.data) - {"add", "remove"} or not all(
+                isinstance(some, list) and len(some) <= 1000 and all(isinstance(one, str) for one in some) for some in (add, remove)):
+            raise ValueError("Send add and remove, each a list of the ids of people.")
+        if set(add) & set(remove):
+            raise ValueError("The same person cannot be added and removed at once.")
+        changed = [_accounts(call).person(one) for one in dict.fromkeys([*remove, *add])]
+        if any(account.user == call.person.user for account in changed):
+            raise ValueError("You cannot do this to yourself. Ask another administrator.")
+        ids = {account.id for account in changed}
+        try:
+            path = _accounts(call).change_members(
+                call.params["group"], [i for i in dict.fromkeys(add) if i in ids], [i for i in dict.fromkeys(remove) if i in ids])
+        finally:  # it may have broken off half way
+            for account in changed:
+                role, groups = _accounts(call).standing(account.id)
+                auth.person_changed(account.user, role, groups)
+                db.log(call.person.name, "change person", detail=f"{account.user}: {role or 'no role'}, {', '.join(groups) or 'no groups'}")
+        return {"path": path, "changed": sorted(account.user for account in changed)}
+
     def rename_group(call: Call) -> dict:
         before, now = _accounts(call).rename_group(call.params["group"], call.data.get("name"))
         _follow_group(call, before, now)
@@ -1138,6 +1171,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/groups", "POST", "admin", add_group, 201),
         api("/api/groups/{group}", "PUT", "admin", rename_group),
         api("/api/groups/{group}", "DELETE", "admin", remove_group),
+        api("/api/groups/{group}/members", "PUT", "admin", change_members),
         api("/api/sign-in-services", "GET", "admin", list_services),
         api("/api/sign-in-services/{name}", "GET", "admin", one_service),
         api("/api/sign-in-services/{name}", "PUT", "admin", set_service),

@@ -21,7 +21,6 @@ administrators look after people on the page **People**. Nobody has to open Keyc
 | Help with a lost password or phone | On their tab *Account*: **New password**, or **Reset** beside two-step verification |
 | Keep someone out | **Block**, on the same tab. It ends their sessions and revokes their API tokens at once. Unblocking does not bring the tokens back |
 | Delete an account | **Remove**, on the same tab. Their personal access goes too, so that someone new with the same name does not get it |
-| Rename a group | **Rename**, on the tab *Groups*. **Access** follows. Deleting a group takes its access away |
 
 You cannot change, block or remove yourself. That takes another administrator.
 
@@ -29,6 +28,22 @@ A user name cannot be changed, because access goes with it. The tab *Without an 
 
 People change their password, and set up two-step verification, at `/keycloak/realms/search-monkey/account/` of your address. Passwords have
 at least 12 characters. Everyone is signed out after two hours without use, and after eight in any case.
+
+## Groups
+
+A group is a set of people, such as a team, that gets access all at once. All groups are on the tab *Groups* of **People**, and [access](../use/access.md) can only be given to those.
+
+| To | Do |
+|---|---|
+| Add a group | **Add a group**, and give it a name. Its page opens |
+| Add or take out people | Click the group, tick who belongs to it, and **Save**. It counts at their next request, and **Undo** takes it back. A person's own page has the same, for all their groups |
+| See or change what it may ask | Its tab *May ask* |
+| Rename or delete it | Its tab *Rename or delete*. Access follows a new name. Deleting a group takes its access away |
+
+You cannot add yourself to a group, or take yourself out.
+
+**If a company service such as Entra keeps your groups**, add a group here for each one that should get access, and [connect the two](#microsoft-google-and-others). The
+service then decides at each sign-in who of its people is in the group, and their names cannot be ticked here. People with a password here can still be added by hand.
 
 ## Roles
 
