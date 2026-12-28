@@ -31,4 +31,6 @@ from those datasources. They need an account first: add it under [**People**](..
 For Claude Code, run the command that is on the monkey's *Overview*. Other tools that support MCP over HTTP take the MCP address from there. It takes a token from **API tokens**, where the role viewer is
 enough for asking. If you [set that up](../deploy/sign-in.md#sign-in-from-tools-and-scripts), it signs in through the browser instead.
 
-Settings that you change apply when the monkey is restarted; the page says so. Access applies at once.
+## Change it later
+
+Choose **Edit** beside the monkey, on the list or on its own page. Operators and administrators see it. Settings that you change apply when the monkey is restarted; the page says so. Access applies at once.

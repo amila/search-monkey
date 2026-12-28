@@ -1949,6 +1949,10 @@ $("sort").addEventListener("change", () => {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("sign-in").hidden) poll(); });
 if (BASE) {
   $("all-agents").hidden = false;
+  fetch("/api/me").then((response) => (response.ok ? response.json() : null)).then((me) => { // the control plane knows the role
+    $("edit-agent").href = `/#edit/${BASE.split("/").pop()}`;
+    $("edit-agent").hidden = !["operator", "admin"].includes(me?.role);
+  }).catch(() => {}); // the page works without it
   $("nav").hidden = $("ask").hidden = true; // until it is known what this person may see
   $("no-files").textContent = "Nothing ingested yet. Upload documents on this monkey's page in the control plane.";
   $("keep-how").textContent = "Put these in the monkey's settings in the control plane, and restart the monkey.";

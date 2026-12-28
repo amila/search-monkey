@@ -466,6 +466,7 @@ function orders(agent, all) {
   const ask = mine ? link("Ask", `/agents/${agent.id}/#test`, "ask", "button primary") : button("Give me access", "", () => giveMyself(agent));
   if (agent.state === "running") shown.push(ask);
   if (!atLeast("operator")) return shown;
+  shown.push(link("Edit", `#edit/${agent.id}`, "edit"));
   if (["stopped", "crashed"].includes(agent.state)) shown.push(button("Start", "play", () => order(agent, "start"), "primary"));
   if (all && mine && ["running", "not responding"].includes(agent.state)) shown.push(link("Monkey page", `/agents/${agent.id}/`));
   if (agent.newer && !agent.upgrading) shown.push(button("Upgrade", "newer", () => order(agent, "upgrade")));
