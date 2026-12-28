@@ -119,8 +119,11 @@ An agent that searches by meaning keeps its pages and vectors in LanceDB, in its
 ## Changing it later
 
 It is a setting like the others, under **Settings → Edit**, or [`search`](../agents/settings.md#search-how-it-finds-pages) in `agent.yaml`. After a change to
-search by meaning, to another embedding model or to another way of cutting up pages, the agent goes through all documents again. Until the first are done it answers no questions. After that, it says which
+search by meaning, to another embedding model or to another way of cutting up pages, the agent goes through all documents again at its next restart. Until the first are done it answers no questions. After that, it says which
 documents it could not search yet.
+
+Another embedding model, or another way of cutting, deletes the vectors of before, so going back embeds everything once more. The web page warns you, and changes
+nothing if you cancel. The old vectors go once the new model has made its first ones, so a model that does not work deletes nothing.
 
 An agent made with an earlier version of Search Monkey has to be [upgraded](../deploy/maintenance.md) before it can search by meaning. Otherwise it stops with
 `Unknown key: search`, or `Unknown key under search: rerank`.

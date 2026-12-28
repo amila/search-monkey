@@ -1,8 +1,8 @@
 """Search by meaning: pages cut into pieces, their vectors, and the pages closest to a query.
 
 The vectors are in LanceDB (lance.py), beside the pages. They are kept by the hash of a document, with a table for each
-model. So a renamed file costs no calls, and a change of model keeps the earlier vectors until the new ones are
-complete. Which documents may be searched is always up to the store, which also has the text.
+model. So a renamed file costs no calls. After a change of model the earlier vectors go as soon as the new model has
+made its first ones, so that a model that does not work deletes nothing. Which documents may be searched is always up to the store, which also has the text.
 
 There is no index of the vectors: every search compares all that it may see, which is exact, and takes about
 a tenth of a second for 36,000.
@@ -44,12 +44,16 @@ def _among(documents: list[dict]) -> str:
     return f"document IN ({', '.join(_text(doc['sha256']) for doc in documents)})"
 
 
+def _table_name(settings: Settings) -> str:
+    return "m" + hashlib.sha256(model_id(settings).encode()).hexdigest()[:20]
+
+
 class _Vectors:
     """The table of one model. A row is a piece of a page. A page without text has one row without a vector,
     which says that it was seen."""
 
     def __init__(self, settings: Settings):
-        self._name = "m" + hashlib.sha256(model_id(settings).encode()).hexdigest()[:20]
+        self._name = _table_name(settings)
         self._table = None
         with self._errors():
             self._folder = Folder(Path(settings.index_path.removeprefix(LANCEDB)))
@@ -111,20 +115,25 @@ class _Vectors:
             with self._using():
                 self._table.optimize(cleanup_older_than=timedelta(milliseconds=1), delete_unverified=True)
 
-    def keep(self, documents: list[dict], complete: bool) -> None:
-        """Forgets every other document, for every model. complete: the other models are not needed any more."""
+    def keep(self, documents: list[dict]) -> None:
+        """Forgets every other document, for every model."""
         with self._using():
             for name in self._folder.db.list_tables():
                 if name == LIBRARY:
-                    continue
-                if name != self._name and complete:  # until then, going back to that model costs nothing
-                    self._folder.db.drop_table(name)
                     continue
                 table = self._folder.db.open_table(name)
                 gone = f"NOT ({_among(documents)})" if documents else "true"
                 if table.count_rows(gone):
                     table.delete(gone)
                     table.optimize(cleanup_older_than=timedelta(milliseconds=1), delete_unverified=True)
+
+    def drop_others(self, beside: Settings | None) -> None:
+        """Deletes the vectors of every other model and way of cutting, except those of beside."""
+        kept = {LIBRARY, self._name} | ({_table_name(beside)} if beside else set())
+        with self._using():
+            for name in self._folder.db.list_tables():
+                if name not in kept:
+                    self._folder.db.drop_table(name)
 
     def closest(self, vector: list[float], documents: list[dict], limit: int) -> list[dict]:
         """The best piece of each of the closest pages, best first."""
@@ -197,12 +206,13 @@ def prepare(
     embedder: Embedder,
     progress: Callable[[str], None] = lambda message: None,
     events: Callable[[dict], None] = lambda event: None,
-    adopt: Callable[[], None] = lambda: None,
-    keep_others: bool = False,
+    adopt: Callable[[], None] | None = None,
+    beside: Settings | None = None,
 ) -> dict[str, str]:
     """Make the vectors that are missing, and drop those no longer needed. Returns failures by path.
 
-    adopt is called when all are there, before those of another model or way of cutting go. keep_others: they stay.
+    Those of any other model or way of cutting go once the first new ones are there. beside: the settings of a way
+    whose vectors stay. If adopt is given, it is called when all new ones are there, and those of beside go after it.
     """
     settings = cutting.settled(settings)
     failed, in_a_row, calls = {}, 0, 0
@@ -225,6 +235,8 @@ def prepare(
                 stale = [number for number, *_ in batch if number in done]
                 _embed_pages(vectors, embedder, doc["sha256"], batch, stale, settings.recipe, opening)
                 calls += 1
+                if calls == 1:  # the model works
+                    vectors.drop_others(beside)
                 if calls % TIDY_AFTER == 0:
                     vectors.tidy()
         except LLMError as exc:
@@ -237,8 +249,11 @@ def prepare(
     if calls:
         vectors.tidy()
     if not failed:
-        adopt()
-    vectors.keep(documents, complete=not failed and not keep_others)
+        if adopt:
+            adopt()
+            beside = None
+        vectors.drop_others(beside)
+    vectors.keep(documents)
     return failed
 
 

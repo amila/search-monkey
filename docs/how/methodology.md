@@ -65,7 +65,7 @@ citation check. It has no Tantivy index: an agent uses either Tantivy or LanceDB
 - **Within the memory of an agent.** Searches take turns, and LanceDB's threads and caches are kept small. Without that, four searches at a time took up to 1.6 GB, more than
   the 1 GB that an agent has. With it, the process stayed at about 0.6 GB.
 - **Deleted text** is out of reach at once, and gone from the disk about a day later. Until then, a question or a check that began before still sees what it began with.
-- **Kept by content.** Vectors belong to a file's hash, the model and the way of cutting, so after a change of either, those of before stay until the new ones are complete. A renamed file costs no calls, and a page that gains text
+- **Kept by content.** Vectors belong to a file's hash, the model and the way of cutting, so after a change of either, all documents are embedded again. Those of before are deleted as soon as the first new ones are there. Only a `custom` way keeps those of the way before until it is complete. A renamed file costs no calls, and a page that gains text
   from a picture is embedded again.
 - **Access.** Only the vectors of documents that the person may see are compared.
 - **A second model may re-sort.** With a reranker set, 30 pages are fetched, and the model gets the title and the best piece of each. It reads question and text together, which is
