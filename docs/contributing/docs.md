@@ -22,6 +22,7 @@ A change is finished when the pages that describe it are right. The site is plai
 | `extract.py`, `figures.py` | `agents/formats.md` |
 | `agent.py`, `tools.py`, `store.py`, `meaning.py`, `ingest.py` | `how/methodology.md`, `use/search.md` |
 | A module that is new, renamed or gone | `contributing/code-map.md` |
+| How pages look or behave, in `control/static/` | `contributing/design.md` |
 | An error message that people see | The tables of problems: `deploy/troubleshooting.md`, `agents/tasks.md` |
 
 `tests/test_docs.py` fails if a setting, a route, an option of `./monkey` or a module is missing from its page. It cannot tell whether the text is right.

@@ -8,8 +8,9 @@ that coding agents load by themselves, and leads here.
 1. [Architecture](../how/architecture.md): the parts, and what each may reach.
 2. [Code map](code-map.md): which file does what, and which test covers it.
 3. [Rules](rules.md): what must stay true. Most of them guard security or people's data.
-4. [Recipes](recipes.md): the steps for common changes, so that no place is forgotten.
-5. [Keep the docs up to date](docs.md): which page to change with which code.
+4. [Design system](design.md): how pages look and behave. Read it before you change anything that people see.
+5. [Recipes](recipes.md): the steps for common changes, so that no place is forgotten.
+6. [Keep the docs up to date](docs.md): which page to change with which code.
 
 The whole site is also plain Markdown: [`llms.txt`](https://amila.github.io/search-monkey/llms.txt) lists the pages, and each page is there as `.md` too.
 

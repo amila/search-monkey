@@ -83,5 +83,6 @@ nav:
       - Start here: contributing/index.md
       - Code map: contributing/code-map.md
       - Rules: contributing/rules.md
+      - Design system: contributing/design.md
       - Recipes: contributing/recipes.md
       - Keep the docs up to date: contributing/docs.md
