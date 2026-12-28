@@ -182,7 +182,7 @@
             </section>
             <section id="part-check" class="panel" aria-labelledby="part-check-title"><div class="head"><h2 id="part-check-title">Ready to create</h2></div>
               <p class="note what">Check what you chose. Everything else has a usual value, and can be changed at any time.</p>
-              <div id="form-chosen"></div>
+              <div id="form-chosen" class="chosen"></div>
               <label class="tick"><input id="f-start" type="checkbox" checked> Start it right away</label>
               <p><button id="form-more" type="button" class="plain" aria-controls="part-finer part-model part-limits"></button></p>
             </section>
@@ -231,7 +231,7 @@
               <p class="note">Once the tokens of a day are used up, the monkey cannot ask its model until 00:00 UTC. A new limit applies at once.</p>
             </section>
           </div>
-          <div id="form-moves" class="actions"><button id="form-back" type="button">Back</button><button id="form-next" class="primary"></button></div>
+          <div id="form-moves" class="moves actions"><button id="form-back" type="button">Back</button><button id="form-next" class="primary"></button></div>
         </form>
       </main>
 
@@ -243,13 +243,14 @@
 
       <main id="provider-view" hidden>
         <p class="crumb"><a href="#models">Model providers</a> <span id="provider-crumb" class="note"></span></p>
-        <form id="provider-form">
+        <form id="provider-form" novalidate>
           <div class="head"><h1 id="provider-title" tabindex="-1"></h1><p id="provider-about" class="note"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button id="provider-save" class="primary">Save and test</button><a class="button cancel" href="#models">Cancel</a></div></div>
           <p id="provider-problem" class="alert bad" role="alert" hidden></p>
           <nav id="provider-view-tabs" class="tabs" aria-label="Parts of this provider"></nav>
+          <ol id="provider-steps" class="steps" aria-label="Steps"></ol>
           <div id="provider-view-settings">
-            <section id="provider-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Who runs the models?</h2></div><p class="note what">Ollama runs them on a machine of your own, so your documents stay there. The others are companies, and need a key from them.</p><fieldset><legend class="unseen">Kind</legend><div id="provider-kind" class="kinds"></div></fieldset></section>
-            <section class="panel"><div class="head"><h2><span class="step">2</span>Connection</h2></div>
+            <section id="provider-kinds" class="panel"><div class="head"><h2>Who runs the models?</h2></div><p class="note what">Ollama runs them on a machine of your own, so your documents stay there. The others are companies, and need a key from them.</p><fieldset><legend class="unseen">Kind</legend><div id="provider-kind" class="kinds"></div></fieldset></section>
+            <section id="provider-connection" class="panel"><div class="head"><h2>How do we reach it?</h2></div>
               <p class="note what">How Search Monkey reaches <span id="provider-kind-title"></span>.</p>
               <div class="pairs">
                 <label id="provider-key-label">Key<input id="provider-key" type="password" maxlength="2000" autocomplete="new-password"></label>
@@ -260,7 +261,12 @@
               <p id="provider-reached" role="status"></p>
               <p><button id="provider-other" type="button" class="plain">Use another address</button></p>
             </section>
-            <section class="panel"><div class="head"><h2><span class="step">3</span>Models</h2></div>
+            <section id="provider-check" class="panel" aria-labelledby="provider-check-title"><div class="head"><h2 id="provider-check-title">Ready to add</h2></div>
+              <p class="note what">Check what you chose. When you add it, its first model gets a short question, to see that it answers.</p>
+              <div id="provider-chosen" class="chosen"></div>
+              <p><button id="provider-more" type="button" class="plain" aria-controls="provider-models"></button></p>
+            </section>
+            <section id="provider-models" class="panel"><div class="head"><h2>Which models can people choose?</h2></div>
               <p class="note what">The models that people can choose from when they set up a monkey. A new monkey gets the default, unless they pick another.</p>
               <div id="provider-answer" class="purpose">
                 <h3>Answers questions</h3>
@@ -293,6 +299,7 @@
                 <button id="rerank-known" type="button" class="plain">Put back the usual list</button>
               </div>
             </section>
+            <div id="provider-moves" class="moves actions"><button id="provider-back" type="button">Back</button><button id="provider-next" class="primary"></button><span id="provider-doing" class="note" role="status"></span></div>
             <section id="provider-away" class="panel danger-zone"><div class="line"><span>Delete this provider<br><span class="note">Its key goes too. This cannot be done while monkeys use it.</span></span><button id="provider-delete" type="button" class="danger">Delete</button></div></section>
           </div>
           <section id="provider-view-monkeys" class="panel" aria-label="Monkeys that use it"></section>
@@ -308,20 +315,26 @@
 
       <main id="store-view" hidden>
         <p class="crumb"><a href="#folders">Document stores</a> <span id="store-crumb" class="note"></span></p>
-        <form id="store-form">
+        <form id="store-form" novalidate>
           <div class="head"><h1 id="store-title" tabindex="-1"></h1><p id="store-about" class="note"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button id="store-save" class="primary"></button><a class="button cancel" href="#folders">Cancel</a></div></div>
           <p id="store-problem" class="alert bad" role="alert" hidden></p>
           <nav id="store-view-tabs" class="tabs" aria-label="Parts of this store"></nav>
+          <ol id="store-steps" class="steps" aria-label="Steps"></ol>
           <div id="store-view-settings">
-            <section id="store-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Where the documents are</h2></div><p class="note what">Choose the kind of place that holds them.</p><fieldset><legend class="unseen">Kind</legend><div id="store-kind" class="kinds"></div></fieldset></section>
-            <section class="panel"><div class="head"><h2><span class="step">2</span><span id="store-kind-title"></span></h2><div class="actions"><button id="store-test" type="button">Test now</button></div></div>
-              <p class="note what">What Search Monkey needs to read from it. Test it before you save.</p>
+            <section id="store-kinds" class="panel"><div class="head"><h2>What kind of place holds the documents?</h2></div><p class="note what">Monkeys can then read them there, without anyone uploading them.</p><fieldset><legend class="unseen">Kind</legend><div id="store-kind" class="kinds"></div></fieldset></section>
+            <section id="store-where" class="panel"><div class="head"><h2>Where exactly are they?</h2><div class="actions"><button id="store-test" type="button">Test now</button></div></div>
+              <p class="note what">What Search Monkey needs to find and read them. Kind of place: <span id="store-kind-title"></span>.</p>
               <div id="store-name-row" class="pairs"><label>Name here<input id="store-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="contracts"></label></div>
               <div id="store-fields" class="pairs"></div>
               <datalist id="folder-choices"></datalist>
               <p id="store-note" class="note"></p>
               <p id="store-said" role="status"></p>
             </section>
+            <section id="store-check" class="panel" aria-labelledby="store-check-title"><div class="head"><h2 id="store-check-title">Ready to add</h2></div>
+              <p class="note what">Check what you chose. Once it is added, people can choose this place when they set up a monkey.</p>
+              <div id="store-chosen" class="chosen"></div>
+            </section>
+            <div id="store-moves" class="moves actions"><button id="store-back" type="button">Back</button><button id="store-next" class="primary"></button><span id="store-doing" class="note" role="status"></span></div>
             <section id="store-away" class="panel danger-zone"><div class="line"><span>Stop offering this store<br><span class="note">The documents stay where they are. This cannot be done while monkeys use it.</span></span><button id="store-delete" type="button" class="danger">Stop offering it</button></div></section>
           </div>
           <section id="store-view-monkeys" class="panel" aria-label="Monkeys that use it"></section>
@@ -381,12 +394,13 @@
 
       <main id="service-view" hidden>
         <p class="crumb"><a href="#people">People</a> <span class="note">›</span> <a href="#sign-in-services">Sign-in services</a> <span id="service-crumb" class="note"></span></p>
-        <form id="service-form">
+        <form id="service-form" novalidate>
           <div class="head"><h1 id="service-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save service</button><a class="button cancel" href="#sign-in-services">Cancel</a></div></div>
           <p id="service-problem" class="alert bad" role="alert" hidden></p>
-          <section id="service-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Which service</h2></div><p class="note what">Choose where people already have an account.</p><fieldset><legend class="unseen">Kind</legend><div id="service-kind" class="kinds"></div></fieldset></section>
-          <section class="panel"><div class="head"><h2><span class="step">2</span><span id="service-kind-title"></span></h2></div>
-            <p class="note what">What connects the two. You find these values in the settings of that service.</p>
+          <ol id="service-steps" class="steps" aria-label="Steps"></ol>
+          <section id="service-kinds" class="panel"><div class="head"><h2>Where do people have an account?</h2></div><p class="note what">They can then sign in here with that account, and need no new password.</p><fieldset><legend class="unseen">Kind</legend><div id="service-kind" class="kinds"></div></fieldset></section>
+          <section id="service-connection" class="panel"><div class="head"><h2>How do we connect to it?</h2></div>
+            <p class="note what">You find these values in the settings of <span id="service-kind-title"></span>.</p>
             <p id="service-note" class="note"></p>
             <p class="given">Return address: <code id="service-return"></code> <button id="service-copy" type="button" class="copy">Copy</button></p>
             <div class="pairs">
@@ -399,8 +413,8 @@
               <label>Name on the button<input id="service-label" maxlength="100" autocomplete="off"></label>
             </div>
           </section>
-          <section class="panel"><div class="head"><h2><span class="step">3</span>Who comes from there</h2></div>
-            <p class="note what">What someone may do here the first time they sign in this way.</p>
+          <section id="service-people" class="panel"><div class="head"><h2>What may people from there do?</h2></div>
+            <p class="note what">What someone gets the first time they sign in this way. If you are not sure, keep Without a role. You then decide for each person.</p>
             <div class="pairs"><label>New people begin as<select id="service-role"><option value="">Without a role</option><option value="viewer">Viewer</option></select></label></div>
             <p class="note">Without a role, new people see a page that says to ask an administrator, and appear in the list of people.</p>
             <div data-kind="microsoft openid">
@@ -408,6 +422,11 @@
               <ol id="service-groups"></ol><button id="service-add-group" type="button">Connect a group</button>
             </div>
           </section>
+          <section id="service-check" class="panel" aria-labelledby="service-check-title"><div class="head"><h2 id="service-check-title">Ready to connect</h2></div>
+            <p class="note what">Check what you chose. Once connected, a button for this service is on the sign-in page.</p>
+            <div id="service-chosen" class="chosen"></div>
+          </section>
+          <div id="service-moves" class="moves actions"><button id="service-back" type="button">Back</button><button id="service-next" class="primary"></button></div>
           <section id="service-away" class="panel danger-zone"><div class="line"><span>Remove this service<br><span class="note">People can no longer sign in with it. Their accounts stay.</span></span><button id="service-delete" type="button" class="danger">Remove</button></div></section>
         </form>
       </main>
@@ -422,11 +441,12 @@
       </main>
 
       <main id="access-view" hidden>
-        <p class="crumb"><a id="grant-back">Access</a> <span id="grant-crumb" class="note"></span></p>
-        <form id="access-form">
+        <p class="crumb"><a id="grant-list">Access</a> <span id="grant-crumb" class="note"></span></p>
+        <form id="access-form" novalidate>
           <div class="head"><h1 id="grant-title" tabindex="-1"></h1><p id="grant-about" class="note"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save access</button><a id="grant-cancel" class="button cancel">Cancel</a></div></div>
           <p id="grant-problem" class="alert bad" role="alert" hidden></p>
-          <section id="grant-who" class="panel"><div class="head"><h2>Who</h2></div>
+          <ol id="grant-steps" class="steps" aria-label="Steps"></ol>
+          <section id="grant-who" class="panel"><div class="head"><h2>Who gets access?</h2></div>
             <p class="note what">The group or person that gets access. With a group, you do it once for everyone in it.</p>
             <div class="pairs">
               <label>Kind<select id="grant-kind"><option value="access">Group</option><option value="people">Person</option></select></label>
@@ -434,10 +454,15 @@
             </div>
             <p id="grant-there" class="warn" role="status"></p>
           </section>
-          <section class="panel"><div class="head"><h2>Monkeys</h2><div class="actions"><input id="grant-find" type="search" placeholder="Find a monkey" aria-label="Find a monkey"></div></div>
+          <section id="grant-monkeys" class="panel"><div class="head"><h2>What may they ask?</h2><div class="actions"><input id="grant-find" type="search" placeholder="Find a monkey" aria-label="Find a monkey"></div></div>
             <p class="note what">Tick what they may ask about. They see only those monkeys.</p>
             <div id="grants"></div></section>
-          <section class="panel" aria-labelledby="changes-title"><div class="head"><h2 id="changes-title">What this save changes</h2></div><p class="note what">Check this before you save.</p><div id="grant-changes" aria-live="polite"></div></section>
+          <section id="grant-now" class="panel" aria-labelledby="changes-title"><div class="head"><h2 id="changes-title">What this save changes</h2></div><p class="note what">Check this before you save.</p><div id="grant-changes" aria-live="polite"></div></section>
+          <section id="grant-check" class="panel" aria-labelledby="grant-check-title"><div class="head"><h2 id="grant-check-title">Ready to give access</h2></div>
+            <p class="note what">Check who gets what. It applies at once, and you can change it at any time.</p>
+            <div id="grant-chosen" class="chosen"></div>
+          </section>
+          <div id="grant-moves" class="moves actions"><button id="grant-back" type="button">Back</button><button id="grant-next" class="primary"></button></div>
           <section id="grant-away" class="panel danger-zone"><div class="line"><span id="grant-away-text"></span><button id="grant-delete" type="button" class="danger">Take access away</button></div></section>
         </form>
       </main>

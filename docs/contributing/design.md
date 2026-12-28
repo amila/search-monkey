@@ -29,19 +29,23 @@ First see whether good defaults can take away the extra steps. A flow makes seve
 5. **Only what is needed is asked.** The rest has a usual value, behind "Show the other settings" in the last step.
 6. **The last step sums up the answers**, each with a Change button that leads back to it. Its main button says what happens, such as "Create monkey",
    not "Finish".
-7. **Nothing is saved before that button.** Leaving earlier asks first, and leaves nothing half made. If a connection has to be tested, test it in the
-   step that asks for it.
+7. **Nothing is saved before that button.** Leaving earlier asks first, and leaves nothing half made. If a connection has to be tested, that button
+   saves and tests it. If the test fails, the page of the new thing opens and says why, with everything that was typed still there.
 8. **It ends where people go on**: a new monkey opens at its documents, ready for the first upload.
 
 Aim for two to four steps. If there are more, look for a default that saves one.
 
-### The example to follow
+### How to build one
 
-New monkey, `#agent-form` in `index.html`. In `control.js`, `STEPS` names the steps and their panels, `showPart` and `goToStep` move between them,
-`allRight` checks one step, and `drawChosen` draws the summary. `EDIT_TABS` holds the tabs for changing a monkey later. The class `steps` in
-`control.css` is the row at the top. These functions work for that form only: when a second flow needs them, share them instead of copying them.
+`guided()` in `control.js` does all of this for a form. New monkey, model providers, document stores, sign-in services and access use it, so a change
+there reaches every flow. For a new one:
 
-Adding a model provider, a document store, a sign-in service or access does not follow this yet: all their steps are on one page. Do not copy them.
+1. `index.html`: a form with `novalidate` and a panel for each question, and a last panel for the summary. With `NAME` as a name of your own, it needs
+   `NAME-problem`, `NAME-steps`, `NAME-chosen`, `NAME-moves`, `NAME-back` and `NAME-next`, and `NAME-more` if there are other settings to show.
+   Copy these from `store-form`, the shortest.
+2. `control.js`: call `guided()` with the steps, the lines of the summary and what the last button says. Its comment explains each part.
+3. Call `start(true)` when the form opens for something new, and `start(false)` for a change. When the form is sent, go on only if `done()` says so, and
+   save inside `run()`.
 
 ## On every page
 
