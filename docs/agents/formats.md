@@ -26,7 +26,8 @@ named by page, such as in [check questions](checks.md), the number of the part g
 
 ## Web pages
 
-Menus and footers are left out where the page marks them as such. Scripts are not run, so a page that shows its text only after loading has to be saved
+Menus, sidebars, comments and footers are left out where the page marks or names them as such. Some still get through, since every site is built
+in its own way: [how well this works](../how/results.md#reading-other-kinds-of-file). Scripts are not run, so a page that shows its text only after loading has to be saved
 from a browser.
 
 A citation leads to the original page if the file begins with its address, before anything else but other comments and the doctype. Browsers write such a line

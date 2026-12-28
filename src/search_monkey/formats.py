@@ -63,12 +63,14 @@ def parts(blocks: Iterable[Block]) -> list[str]:
                 begin()
                 if ended:  # with nothing below it, but people may look for it
                     body = [" > ".join(ended)]
-                continue
+                if name == " ".join(text.split()):
+                    continue  # else it is a whole paragraph, and the first line has only its start
             if size >= MIN_PART:
                 end()
                 begin()
-                continue
-            if title:
+                if name == " ".join(text.split()):
+                    continue
+            elif title and body:
                 names.append(name)
         for piece in _pieces(text):
             if body and size + len(piece) > MAX_PART:
@@ -207,7 +209,16 @@ def _plain(heading: str) -> str:
 
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 SKIPPED = frozenset("script style noscript template svg math iframe object button select textarea head title".split())
-AROUND = frozenset(("nav", "footer"))  # the same on every page of a site
+AROUND = frozenset(("nav", "footer", "aside"))  # the same on every page of a site
+AROUND_ROLES = frozenset("navigation complementary contentinfo banner search dialog alertdialog menu menubar".split())
+REMARK = re.compile(r"\b(?:note|tip|info|hint|warning|caution|danger|important|callout|admonition|aside)\b")  # an aside of the text itself
+# Many sites say it only in the class or id of a part. These are whole words of it: "side-bar" and "SideBar" are "side bar".
+AROUND_NAMES = re.compile(
+    r"\b(?:nav|navi|navbar|navigation|menu|menus|submenu|breadcrumbs?|sidebar|side ?bar|widgets?|footer|foot|masthead|"
+    r"site header|page header|global header|top ?bar|cookies?|consent|gdpr|related|recommended|recommendations|more (?:news|posts|articles|stories)|"
+    r"share|sharing|shares|social|socials|newsletter|subscribe|subscription|advert|adverts|advertisement|ads?|promo|"
+    r"popup|modal|overlay|offcanvas|comments?|respond|disqus|pagination|pager|post navigation|author (?:box|bio|info)|"
+    r"tag ?cloud|tags|tag ?list|post ?tags|entry ?footer|meta ?footer|teasers|login|search ?form|skip ?link|screen reader text|sr only|print only|copyright|imprint)\b")
 HEADINGS = {f"h{n}": n for n in range(1, 7)}
 BLOCKS = frozenset(
     "address article aside blockquote body dd details dialog div dl dt fieldset figcaption figure footer form header hr html "
@@ -219,13 +230,21 @@ ENDS = {
     "tbody": ({"tr", "thead", "tbody"}, {"table"}), "tfoot": ({"tr", "thead", "tbody"}, {"table"}),
 }
 MAX_DEPTH = 200
+# A layout can be named after the sidebar that it has. So something with more of the text than this is never left out.
+MOST_LEFT_OUT = 0.35
 
 
 class _Node:
-    __slots__ = ("tag", "attrs", "inside")
+    __slots__ = ("tag", "attrs", "inside", "size")
 
     def __init__(self, tag: str, attrs: dict | None = None):
-        self.tag, self.attrs, self.inside = tag, attrs, []
+        self.tag, self.attrs, self.inside, self.size = tag, attrs, [], 0
+
+    def measure(self) -> int:
+        """How many characters of text it holds."""
+        self.size = 0 if self.tag in SKIPPED else sum(
+            len(" ".join(one.split())) if isinstance(one, str) else one.measure() for one in self.inside)
+        return self.size
 
     def all(self) -> Iterator["_Node"]:
         for one in self.inside:
@@ -253,7 +272,7 @@ class _Tree(HTMLParser):
             self._close(*ENDS[tag])
         elif tag in BLOCKS:
             self._close({"p"}, BLOCKS - {"p"} | {"td", "th"})
-        node = _Node(tag, {k: v or "" for k, v in attrs if k in ("role", "colspan", "rowspan")} or None)
+        node = _Node(tag, {k: v or "" for k, v in attrs if k in ("role", "colspan", "rowspan", "class", "id")} or None)
         self._open[-1].inside.append(node)
         if tag not in VOID and len(self._open) < MAX_DEPTH:
             self._open.append(node)
@@ -275,13 +294,16 @@ def read_html(path: Path) -> list[str]:
     tree.feed(decoded(path))
     tree.close()
     root = tree.root
+    root.measure()
     nodes = list(root.all())
     title = next((_said(node) for node in nodes if node.tag == "title"), "")
     main = next((n for n in nodes if n.tag == "main" or (n.attrs or {}).get("role") == "main"), None)
     blocks: list[Block] = []
     # Menus would be found in every search, so they count only if there is nothing else.
-    for place, skipped in ((main, SKIPPED | {"nav"}), (root, SKIPPED | AROUND), (root, SKIPPED)):
-        blocks = [block for block in _Walk(skipped).blocks(place) if block.text.strip()] if place else []
+    for place, least, left_out in ((main, 0.1, MOST_LEFT_OUT), (_article(nodes), 0.3, MOST_LEFT_OUT), (root, 0, MOST_LEFT_OUT), (root, 0, 0)):
+        if place is None or place.size < root.size * least:  # too little to be all of the text
+            continue
+        blocks = [block for block in _Walk(place.size * left_out).blocks(place) if block.text.strip()]
         if any(not block.level for block in blocks):
             break
     if title.strip() and not any(block.level == 1 for block in blocks):
@@ -289,13 +311,44 @@ def read_html(path: Path) -> list[str]:
     return parts(blocks)
 
 
+def _article(nodes: list[_Node]) -> _Node | None:
+    """If there is one. More are a list of news, or the text with others that go with it."""
+    found = [node for node in nodes if node.tag == "article"]
+    return found[0] if len(found) == 1 else None
+
+
+def _is_around(node: _Node) -> bool:
+    """Whether its role or its name says that it is not a part of the text."""
+    about = node.attrs
+    if node.tag in AROUND and not (node.tag == "aside" and about and (
+            about.get("role") == "note" or REMARK.search(_words(f"{about.get('class', '')} {about.get('id', '')}")))):
+        return True
+    if not about or node.tag in ("body", "html", "main", "article") or node.tag in HEADINGS:
+        return False
+    if about.get("role", "").lower() in AROUND_ROLES:
+        return True
+    if any(AROUND_NAMES.search(_words(name)) for name in about.get("class", "").split()[:12]):
+        return True
+    # The id of a part of the text is often made from its heading, such as "login" or "using-cookies".
+    name = _words(about.get("id", ""))
+    if node.tag == "section" or not AROUND_NAMES.search(name):
+        return False
+    heading = next((_words(_said(one)) for one in node.all() if one.tag in HEADINGS), "")
+    return not heading.strip() or heading.strip() != name.strip()
+
+
+def _words(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).lower())
+
+
 def _said(node: _Node) -> str:
     return "".join(one if isinstance(one, str) else _said(one) for one in node.inside)
 
 
 class _Walk:
-    def __init__(self, skipped: frozenset[str]):
-        self._skipped = skipped
+    def __init__(self, most_left_out: float):
+        """most_left_out: characters. What goes around the text is left out if it is no longer than this."""
+        self._most = most_left_out
         self._found: list[Block] = []
         self._line: list[str] = []
 
@@ -319,7 +372,7 @@ class _Walk:
                 self._line.append(re.sub(r"\s+", " ", one))
                 continue
             tag = one.tag
-            if tag in self._skipped:
+            if tag in SKIPPED or one.size <= self._most and _is_around(one):
                 continue
             if tag == "br":
                 self._line.append("\n")
@@ -358,7 +411,7 @@ class _Walk:
                 wide, high = (_number((cell.attrs or {}).get(name, "")) for name in ("colspan", "rowspan"))
                 for column in range(len(cells), len(cells) + wide):
                     below[column] = high
-                cells += [" ".join(b.text for b in _Walk(self._skipped).blocks(cell)), *[""] * (wide - 1)]
+                cells += [" ".join(b.text for b in _Walk(self._most).blocks(cell)), *[""] * (wide - 1)]
             taken = {c: n - 1 for c, n in taken.items() if n > 1} | {c: n - 1 for c, n in below.items() if n > 1}
             found.append(cells)
         self._found += [Block(caption) for caption in captions if caption]
