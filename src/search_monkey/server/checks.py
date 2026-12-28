@@ -47,6 +47,7 @@ HEADER = """\
 # every: day, a weekday such as monday, an interval such as 6h, or off
 # at: the time on this machine, such as "02:00"; not used with an interval
 # only_after_changes: true to leave out a check if nothing changed since the last one
+# Without every, both are as usual: every day, only after changes.
 # healthy, deteriorating: the lowest % of correct answers for each; below both is poor
 # tell_users: never, when_not_healthy or always; adds the health to REST and MCP answers
 # keep_runs: all, or a number of days such as 365d, after which a run is deleted for good
@@ -67,9 +68,9 @@ class _Interrupted(Exception):
 
 @dataclass(frozen=True)
 class CheckConfig:
-    every: str = "off"
+    every: str = "day"
     at: str = "02:00"
-    only_after_changes: bool = False
+    only_after_changes: bool = True
     healthy: float = 80
     deteriorating: float = 60
     tell_users: str = "when_not_healthy"
@@ -185,9 +186,9 @@ def parse(data) -> CheckConfig:
     if keep_runs != "all" and not re.fullmatch(r"[1-9]\d{0,4}d", keep_runs):
         raise ConfigError("keep_runs must be all, or a number of days such as 365d")
     return CheckConfig(
-        every=_every(data.get("every")),
+        every=_every(data.get("every", CheckConfig.every)),
         at=_clock(data.get("at", CheckConfig.at)),
-        only_after_changes=_flag(data, "only_after_changes", CheckConfig.only_after_changes),
+        only_after_changes=_flag(data, "only_after_changes", "every" not in data and CheckConfig.only_after_changes),
         healthy=healthy,
         deteriorating=deteriorating,
         tell_users=tell_users,

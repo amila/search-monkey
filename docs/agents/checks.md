@@ -10,9 +10,9 @@ right one. What it depends on keeps changing:
 - **The model.** Another model, or a new version from its maker, can read the same page differently.
 - **Settings.** A change that helps one question can spoil others.
 
-A falling score warns you before somebody relies on a wrong answer, and shows which questions went wrong. Test every night, or
-only on nights after something changed, and choose *Run now* when you cannot wait. A new agent is not tested by itself until you choose one of these on
-its page, or set `every`, since each test uses the model.
+A falling score warns you before somebody relies on a wrong answer, and shows which questions went wrong. Once an agent
+has check questions, it is tested at 02:00 on nights after something changed. Its page can change that to every night, every week or off. Choose
+*Run now* when you cannot wait. An agent whose `checks.yaml` says `every: off` stays off.
 
 The questions and the schedule are in `checks.yaml`, beside `agent.yaml`. (An agent file with another name,
 `hr.yaml`, uses `hr.checks.yaml`.) **Changes apply without a restart.**
@@ -35,9 +35,9 @@ questions:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `every` | `off` | `day`, a weekday such as `monday`, an interval such as `30m`, `6h` or `2d`, or `off`. "Run now" on the page works with any of them. |
+| `every` | `day` | `day`, a weekday such as `monday`, an interval such as `30m`, `6h` or `2d`, or `off`. "Run now" on the page works with any of them. |
 | `at` | `"02:00"` | The time of day on this machine. Not used with an interval. |
-| `only_after_changes` | `false` | `true` leaves out a check at its time if the documents, model, prompt, settings, check questions and Search Monkey itself are as in the last finished check. It cannot notice when a provider changes a model without giving it a new name. |
+| `only_after_changes` | `true` without `every`, else `false` | `true` leaves out a check at its time if the documents, model, prompt, settings, check questions and Search Monkey itself are as in the last finished check. It cannot notice when a provider changes a model without giving it a new name. |
 | `healthy` | 80 | This percentage of correct answers or more is healthy. |
 | `deteriorating` | 60 | This percentage or more, up to `healthy`, is deteriorating. Below it, the health is poor. |
 | `tell_users` | `when_not_healthy` | `never`, `when_not_healthy` or `always`. REST answers get a `health` object, and MCP answers also a line of text. The answer itself stays the same. |

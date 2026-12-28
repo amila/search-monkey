@@ -83,8 +83,9 @@ search:
 }
 
 CHECKS = HEADER + """
-every: off
+every: day
 at: "02:00"
+only_after_changes: true
 healthy: 80
 deteriorating: 60
 tell_users: when_not_healthy
