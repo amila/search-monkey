@@ -79,8 +79,13 @@ def source_names(config: AgentConfig) -> dict[str, str]:
     return names
 
 
-def definition(config: AgentConfig, provider: str, names: dict[str, str], folders: dict[str, str]) -> dict:
+def definition(config: AgentConfig, provider: str, names: dict[str, str], folders: dict[str, str],
+               embedding_provider: str = "", rerank_provider: str = "") -> dict:
     settings = config.settings
+    search = {
+        "search": settings.search, "embedding_provider": embedding_provider, "embedding_model": settings.embedding_model,
+        "chunks": settings.chunks, "rerank_provider": rerank_provider, "rerank_model": settings.rerank_model,
+    } if settings.search == "meaning" else {}
     usual_context = PROVIDERS[settings.provider][1]
     return {
         "name": config.name[:100],
@@ -99,11 +104,10 @@ def definition(config: AgentConfig, provider: str, names: dict[str, str], folder
         "watch_minutes": config.watch_minutes,
         "summaries": config.summaries,
         "vision_model": settings.vision_model,
-    }
+    } | search
 
 
-def choose_provider(plane: Plane, config: AgentConfig, wanted: str) -> str:
-    kind = config.settings.provider
+def choose_provider(plane: Plane, kind: str, wanted: str, option: str = "--provider") -> str:
     known = plane.call("GET", "/api/providers")["providers"]
     fitting = [one["name"] for one in known if one["kind"] == kind]
     if wanted:
@@ -111,7 +115,7 @@ def choose_provider(plane: Plane, config: AgentConfig, wanted: str) -> str:
             raise ImportProblem(f"The control plane has no provider {wanted} of the kind {kind}")
         return wanted
     if len(fitting) != 1:
-        which = f"Choose one with --provider: {', '.join(fitting)}" if fitting else (
+        which = f"Choose one with {option}: {', '.join(fitting)}" if fitting else (
             "An administrator must add one first, under Model providers")
         raise ImportProblem(f"The control plane has {len(fitting) or 'no'} providers of the kind {kind}. {which}")
     return fitting[0]
@@ -161,7 +165,8 @@ def state_files(config: AgentConfig, names: dict[str, str], folder: Path) -> dic
 
 
 def bring(config: AgentConfig, plane: Plane, provider: str = "", folders: dict[str, str] | None = None,
-          start: bool = False, say=print) -> tuple[str, list[str]]:
+          start: bool = False, say=print, embedding_provider: str = "",
+          rerank_provider: str = "") -> tuple[str, list[str]]:
     """The new agent's id, and what did not work. With problems, the agent is there but not started."""
     folders = folders or {}
     known = [name for name, _ in config.settings.sources]
@@ -170,11 +175,20 @@ def bring(config: AgentConfig, plane: Plane, provider: str = "", folders: dict[s
     if missing := [str(path) for name, path in config.settings.sources if name not in folders and not path.is_dir()]:
         raise ImportProblem(f"Folder not found: {', '.join(missing)}")
     names = source_names(config)
-    provider = choose_provider(plane, config, provider)
+    settings = config.settings
+    provider = choose_provider(plane, settings.provider, provider)
+    if settings.search == "meaning":
+        if not embedding_provider and settings.embedding_provider == settings.provider:
+            embedding_provider = provider
+        embedding_provider = choose_provider(
+            plane, settings.embedding_provider, embedding_provider, "--embedding-provider")
+        rerank_provider = choose_provider(
+            plane, settings.rerank_provider, rerank_provider, "--rerank-provider") if settings.rerank_provider else ""
     problems: list[str] = []
     with tempfile.TemporaryDirectory() as place:  # only this user can read it
         brought = state_files(config, names, Path(place))
-        made = plane.call("POST", "/api/agents", definition(config, provider, names, folders))
+        made = plane.call("POST", "/api/agents", definition(
+            config, provider, names, folders, embedding_provider, rerank_provider))
         agent = f"/api/agents/{made['id']}"
         say(f"Made the agent {made['id']}")
         for name, path in brought.items():
@@ -198,7 +212,8 @@ def bring(config: AgentConfig, plane: Plane, provider: str = "", folders: dict[s
     return made["id"], problems
 
 
-def run(folder: Path, url: str, provider: str, attached: list[str], start: bool) -> int:
+def run(folder: Path, url: str, provider: str, attached: list[str], start: bool,
+        embedding_provider: str = "", rerank_provider: str = "") -> int:
     try:
         folders = dict(item.split("=", 1) for item in attached)
     except ValueError:
@@ -207,7 +222,8 @@ def run(folder: Path, url: str, provider: str, attached: list[str], start: bool)
     try:
         config = load_agent(folder)
         plane = Plane(url, os.environ.get(TOKEN, ""))
-        made, problems = bring(config, plane, provider, folders, start)
+        made, problems = bring(config, plane, provider, folders, start, embedding_provider=embedding_provider,
+                              rerank_provider=rerank_provider)
     except (ConfigError, ImportProblem) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

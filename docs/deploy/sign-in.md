@@ -35,7 +35,7 @@ at least 12 characters. Everyone is signed out after two hours without use, and 
 | Role | May |
 |---|---|
 | Viewer | See and ask the agents that they or one of their groups [have access to](../use/access.md) |
-| Operator | Also create, change, start, stop, force to stop, restart and upgrade any agent, upload and delete documents, and give access |
+| Operator | Also create, change, start, stop, force to stop, restart and upgrade any agent, upload and delete documents, and give access. Asking an agent takes [access](../use/access.md), as for anyone |
 | Administrator | Also manage people, delete agents, upgrade all of them, set provider keys, add document stores, set webhooks, revoke anyone's tokens and read the audit log |
 
 Keycloak calls them `monkey-viewer`, `monkey-operator` and `monkey-admin`.
@@ -90,7 +90,7 @@ with `NODE_EXTRA_CA_CERTS=/path/to/the.crt`, since it does not use those that th
 
 1. Open [Keycloak itself](#keycloak-itself), and choose the realm `search-monkey`.
 2. **Clients → Import client**: choose [keycloak-script-client.json](https://github.com/amila/search-monkey/blob/main/deploy/keycloak-script-client.json), give it a *Client ID* of its own, and save.
-3. On its **Service accounts roles** tab, assign the realm role `monkey-viewer`, or `monkey-operator` if it manages agents.
+3. On its **Service accounts roles** tab, assign the realm role `monkey-viewer`, or `monkey-operator` if it manages agents. To ask them, it needs access too, by its user name.
 4. **Credentials** has its secret. Under **Access**, it is the person `service-account-` and its client ID.
 
 ```bash

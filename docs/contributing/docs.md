@@ -20,7 +20,7 @@ A change is finished when the pages that describe it are right. The site is plai
 | A route in `server/app.py` | `reference/agent-api.md` |
 | `cli.py`, `config.py` | `reference/cli.md` |
 | `extract.py`, `figures.py` | `agents/formats.md` |
-| `agent.py`, `tools.py`, `store.py`, `ingest.py` | `how/methodology.md` |
+| `agent.py`, `tools.py`, `store.py`, `meaning.py`, `ingest.py` | `how/methodology.md`, `use/search.md` |
 | A module that is new, renamed or gone | `contributing/code-map.md` |
 | An error message that people see | The tables of problems: `deploy/troubleshooting.md`, `agents/tasks.md` |
 

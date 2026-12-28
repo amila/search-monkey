@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from .config import Settings
+from .config import EMBEDDING_MODELS, KNOWN_RERANK_MODELS, Settings
 
 
 class LLMError(RuntimeError):
@@ -53,6 +53,14 @@ class LLM(Protocol):
     def chat(
         self, messages: list[dict], tools: list[dict] | None = None, schema: dict | None = None
     ) -> Reply: ...
+
+
+class Embedder(Protocol):
+    model: str
+
+    def embed(self, texts: list[str], query: bool = False) -> list[list[float]]:
+        """A vector for each text. Many models tell what is asked from what is searched."""
+        ...
 
 
 def _to_ollama(message: dict) -> dict:
@@ -178,6 +186,7 @@ class _HostedLLM:
     RETRY_WAITS = (5, 15, 30)
     RETRY_CODES = (429, 500, 502, 503, 529)
     TIMEOUT = 120
+    RETRY_WHEN_SLOW = True
 
     def __init__(self, model: str, api_key: str, sleep=time.sleep, report=None, rpm: int = 0):
         self.model = model
@@ -215,6 +224,8 @@ class _HostedLLM:
                     wait = max(wait, float(asked[1]) + 1)
             except (OSError, ValueError) as exc:
                 problem, retry, cause = f"Cannot reach {self.NAME}: {exc}", True, exc
+                if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+                    retry = self.RETRY_WHEN_SLOW
             if not retry or wait is None:
                 raise _StatusError(problem, getattr(cause, "code", None)) from cause
             self._report(f"{problem}\n  trying again in {wait} s")
@@ -463,6 +474,166 @@ class AnthropicLLM(_HostedLLM):
         )
         raw = {"content": content, "tools": body.get("tools")}
         return Reply(text, calls, read, usage.get("output_tokens") or 0, raw)
+
+
+def _worded(model: str, texts: list[str], query: bool) -> list[str]:
+    """The texts as the makers of the model say to write them. Without this it finds less."""
+    name = model.rsplit("/", 1)[-1]
+    if name.startswith(("embeddinggemma", "gemini-embedding-2")):
+        before = "task: search result | query: " if query else "title: none | text: "
+    elif name.startswith("nomic-embed-text"):
+        before = "search_query: " if query else "search_document: "
+    elif name.startswith("qwen3-embedding") and query:
+        before = "Instruct: Given a question, retrieve passages that answer it\nQuery: "
+    else:
+        before = ""
+    return [before + text for text in texts]
+
+
+def _vectors(found, count: int) -> list[list[float]]:
+    """As many as were asked for, all of numbers and of one length. Raises LLMError."""
+    good = (
+        isinstance(found, list) and len(found) == count
+        and all(isinstance(v, list) and v and len(v) == len(found[0]) for v in found)
+        and all(type(n) in (int, float) for v in found for n in v)
+    )
+    if not good:
+        raise LLMError("Unexpected reply from the embedding model")
+    return found
+
+
+class OllamaEmbedder:
+    def __init__(self, model: str, url: str = "", secret: str = ""):
+        self.model = model
+        self._headers = {"Content-Type": "application/json"}
+        if secret:
+            self._headers["Authorization"] = f"Bearer {secret}"
+        self._url = (url or OllamaLLM.URL).rstrip("/") + "/api/embed"
+
+    def embed(self, texts: list[str], query: bool = False) -> list[list[float]]:
+        body = {"model": self.model, "input": _worded(self.model, texts, query)}
+        request = urllib.request.Request(self._url, json.dumps(body).encode(), self._headers)
+        try:
+            with urllib.request.urlopen(request, timeout=900) as response:
+                found = json.load(response)["embeddings"]
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="replace")[:300]
+            raise LLMError(f"Embedding model error {exc.code}: {detail}") from exc
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise LLMError(f"Cannot use the embedding model at {self._url}: {exc}") from exc
+        return _vectors(found, len(texts))
+
+
+class GeminiEmbedder(_HostedLLM):
+    """Google's Gemini API. Document text is sent to Google."""
+
+    NAME = "Gemini"
+    DIMENSIONS = 768  # a quarter of the usual, for little loss
+
+    def __init__(self, model: str, api_key: str, url: str = "", **options):
+        super().__init__(model, api_key, **options)
+        self._url = f"{(url or GeminiLLM.URL).rstrip('/')}/v1beta/models/{model}:batchEmbedContents"
+
+    def embed(self, texts: list[str], query: bool = False) -> list[list[float]]:
+        about = {"model": f"models/{self.model}", "outputDimensionality": self.DIMENSIONS}
+        if self.model.startswith("gemini-embedding-001"):  # later ones are told in the text
+            about["taskType"] = "RETRIEVAL_QUERY" if query else "RETRIEVAL_DOCUMENT"
+        body = {"requests": [
+            about | {"content": {"parts": [{"text": text}]}} for text in _worded(self.model, texts, query)
+        ]}
+        data = self._post(self._url, {"x-goog-api-key": self._key}, body)
+        try:
+            found = [one["values"] for one in data["embeddings"]]
+        except (KeyError, TypeError) as exc:
+            raise LLMError("Unexpected reply from the embedding model") from exc
+        return _vectors(found, len(texts))
+
+
+class OpenAIEmbedder(_HostedLLM):
+    """OpenAI, or any server with the same embeddings API."""
+
+    def __init__(self, model: str, api_key: str, url: str = "", **options):
+        super().__init__(model, api_key, **options)
+        self._url = (url or OpenAILLM.URL).rstrip("/") + "/embeddings"
+
+    def embed(self, texts: list[str], query: bool = False) -> list[list[float]]:
+        headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
+        data = self._post(self._url, headers, {"model": self.model, "input": _worded(self.model, texts, query)})
+        try:
+            found = [one["embedding"] for one in sorted(data["data"], key=lambda one: one["index"])]
+        except (KeyError, TypeError) as exc:
+            raise LLMError("Unexpected reply from the embedding model") from exc
+        return _vectors(found, len(texts))
+
+
+def build_embedder(settings: Settings) -> Embedder:
+    """The model behind search by meaning, which is a choice of its own."""
+    provider, model = settings.embedding_provider, settings.embedding_model
+    url, key = settings.embedding_url, settings.embedding_key
+    if provider not in EMBEDDING_MODELS:
+        raise LLMError(f"The provider {provider} has no embedding models")
+    if not model:
+        raise LLMError(f"Name an embedding model for the {provider} provider")
+    if settings.gateway:
+        url, key = f"{settings.gateway}/embedding", settings.gateway_secret
+    if provider == "ollama":
+        return OllamaEmbedder(model, url, key)
+    if not key and not (provider == "openai" and url):
+        raise LLMError(f"No API key for the embedding provider {provider}")
+    if provider == "gemini":
+        return GeminiEmbedder(model, key, url)
+    return OpenAIEmbedder(model, key, url)
+
+
+class Reranker(_HostedLLM):
+    """A model that reads the question and a text together, and says how well they fit.
+
+    Cohere's API, which vLLM, llama.cpp and OpenRouter speak too.
+    """
+
+    NAME = "The reranking model"
+    # Someone waits, and there is an answer without it: see meaning.Search.
+    RETRY_WAITS = (2,)
+    TIMEOUT = 60
+    RETRY_WHEN_SLOW = False  # a machine that is too slow would only have to do the same twice
+
+    def __init__(self, model: str, api_key: str, url: str, sleep=time.sleep, report=None):
+        super().__init__(model, api_key, sleep, report)
+        self._url = url
+
+    def best(self, query: str, texts: list[str], limit: int) -> list[int]:
+        """The places in texts of those that fit the query best, best first."""
+        body = {"model": self.model, "query": query, "documents": texts, "top_n": min(limit, len(texts))}
+        headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
+        data = self._post(self._url, headers, body)
+        try:
+            scores = {one["index"]: float(one["relevance_score"]) for one in data["results"]}
+            if not scores or not all(type(place) is int and 0 <= place < len(texts) for place in scores):
+                raise ValueError("no such text")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise LLMError(f"Unexpected reply from the reranking model: {self._hide_key(str(data))[:300]}") from exc
+        return sorted(scores, key=lambda place: (-scores[place], place))[:limit]
+
+
+def build_reranker(settings: Settings) -> Reranker | None:
+    """None for an agent that reads the results in the order they were found."""
+    provider, model = settings.rerank_provider, settings.rerank_model
+    url, key = settings.rerank_url, settings.rerank_key
+    if not provider:
+        return None
+    if provider not in KNOWN_RERANK_MODELS:
+        raise LLMError(f"The provider {provider} has no reranking models")
+    if not model:
+        raise LLMError(f"Name a reranking model for the {provider} provider")
+    if settings.gateway:
+        url, key = f"{settings.gateway}/rerank", settings.gateway_secret
+    elif provider == "cohere":
+        url = url or "https://api.cohere.com"
+        if not key:
+            raise LLMError("No API key for the reranking provider cohere")
+    elif not url:
+        raise LLMError("OpenAI has no reranking models. Give the address of a server that has them")
+    return Reranker(model, key, f"{url.rstrip('/')}/{'v2/' if provider == 'cohere' else ''}rerank")
 
 
 VISION_NUM_CTX = 8192  # one picture and what is written about it

@@ -92,13 +92,18 @@ here, not from the original files, which are only read when they are new or chan
 
 ```
 finance-data/
-  index/          the Tantivy index that questions are answered from
+  index/          by words: the Tantivy index that questions are answered from
+  lancedb/        by meaning: the pages and their vectors, in place of index/
+  chunking.json   with chunks: custom, the way of cutting that was worked out, and how it did
   catalogue.json  titles and summaries written by the model
   figures.json    what a vision model read from pictures
   logs/           ingest.jsonl, worker.log, and questions.jsonl from the command line
   server.json     the agent's address, while it is running
   lock            stops a second process from using the folder
 ```
+
+After a change of `search.by`, the folder of the other kind stays, so that changing back is quick. It holds the text of your
+documents, so delete it if you will not. Do that while the agent is stopped.
 
 One file is kept outside the workspace, beside `agent.yaml`: `history.db`, a SQLite database with
 this agent's checks and its users' questions and answers. (`hr.yaml` uses `hr.history.db`.) Unlike the
@@ -112,6 +117,37 @@ longer fit.
 
 **To start over,** stop it and delete only the workspace folder, not the agent's folder, which may
 hold your documents and keys. Every document is then read and summarised again, and its pictures too.
+
+### `search`: how it finds pages
+
+[By words or by meaning](../use/search.md) says which suits what. Without this section, it is by words.
+
+```yaml
+search:
+  by: meaning
+  provider: ollama
+  model: embeddinggemma
+  chunks: passages
+  rerank:
+    provider: cohere
+    model: rerank-v5.0-fast
+```
+
+| Setting | Default | What it connects to |
+|---|---|---|
+| `by` | `words` | `words` or `meaning`. The settings below are only for `meaning`. |
+| `provider` | `ollama` | Who runs the embedding model: `ollama`, `gemini` or `openai`. It can be another than `llm.provider`. With a hosted one, the text of all pages is sent to it. |
+| `model` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) | The embedding model. After a change, all documents are embedded again. |
+| `api_key_env`, `api_key` | as for `llm` | The key. If the provider is that of `llm`, its key is used. |
+| `base_url` | that of `llm` if the provider is the same, or else the provider's own | Another server. The key of `llm` is not sent to an address given here. |
+| `chunks` | `passages` | How pages are cut up before they are embedded: `passages`, `sentences`, `pages` or `custom`, which a model works out for these documents. [Which to choose](../use/search.md#how-pages-are-cut-up). After a change, all documents are embedded again. |
+| `rerank` | none | A second model that [re-sorts the results](../use/search.md#re-sorting-the-results). Without it, they stay in the order they were found. |
+| `rerank.provider` | none | `cohere`, or `openai` for any server with a path `/rerank`, such as vLLM, llama.cpp or OpenRouter. The question and the pieces of text it sorts are sent to it. |
+| `rerank.model` | `rerank-v5.0-fast` (Cohere) | The reranking model. For `openai` it is required. |
+| `rerank.api_key_env`, `rerank.api_key` | `COHERE_API_KEY` or `OPENAI_API_KEY` | The key, if it needs one. |
+| `rerank.base_url` | Cohere's own | The address, such as `http://gpu.lan:8081/v1`. For `openai` it is required. |
+
+`requests_per_minute` does not count these calls.
 
 ### `llm`: the model
 

@@ -322,6 +322,7 @@ CONDITIONS = {
     "prompt": ("prompt", "instructions"),
     "documents": ("documents",),
     "picture reading": ("pictures",),
+    "search": ("search",),
     "search-monkey itself": ("code_sha",),
 }
 
@@ -803,7 +804,7 @@ class Checks:
             )
             setup = self._history.setup(
                 {k: v for k, v in params.items() if k not in NOT_SETTINGS},
-                agent.SYSTEM_PROMPT, settings.instructions,
+                agent.system_prompt(settings.search), settings.instructions,
                 [{"path": doc["path"], "sha256": doc["sha256"]} for doc in documents],
             )
             self._change_current(run_id, setup=setup)

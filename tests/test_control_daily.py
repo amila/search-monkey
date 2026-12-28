@@ -342,6 +342,36 @@ def test_an_agent_moves_in(plane, folder):
     assert [d["name"] for d in listed[0]["documents"]] == ["deep/a#1.pdf"]
 
 
+def test_search_by_meaning_moves_in_too(plane, folder):
+    file = folder / "agent.yaml"
+    file.write_text(file.read_text() + "search: {by: meaning, provider: gemini, model: finder, chunks: sentences}\n")
+    admin = plane.client("admin")
+    admin.put("/api/providers/hosted", json={"kind": "openai", "key": "k"})
+    here = Here(plane.client("operator"))
+    with pytest.raises(import_agent.ImportProblem, match="no providers of the kind gemini"):
+        import_agent.bring(load_agent(folder), here, say=lambda text: None)
+    for name in ("one", "two"):
+        admin.put(f"/api/providers/{name}", json={"kind": "gemini", "key": "k"})
+    with pytest.raises(import_agent.ImportProblem, match="--embedding-provider: one, two"):
+        import_agent.bring(load_agent(folder), here, say=lambda text: None)
+    with pytest.raises(import_agent.ImportProblem, match="does not offer the embedding model finder"):
+        import_agent.bring(load_agent(folder), here, say=lambda text: None, embedding_provider="two")
+    admin.put("/api/providers/two", json={"embedding_models": ["gemini-embedding-2", "finder"]})
+    made, _ = import_agent.bring(load_agent(folder), here, say=lambda text: None, embedding_provider="two")
+    found = plane.db.definition(made, 1)
+    assert (found["search"], found["embedding_provider"], found["embedding_model"], found["chunks"]) == (
+        "meaning", "two", "finder", "sentences")
+    assert found["rerank_provider"] == ""
+
+    file.write_text(file.read_text().replace("chunks: sentences", "rerank: {provider: cohere, model: rerank-v3.5}"))
+    with pytest.raises(import_agent.ImportProblem, match="no providers of the kind cohere"):
+        import_agent.bring(load_agent(folder), here, say=lambda text: None, embedding_provider="two")
+    admin.put("/api/providers/sorter", json={"kind": "cohere", "key": "k"})
+    made, _ = import_agent.bring(load_agent(folder), here, say=lambda text: None, embedding_provider="two")
+    found = plane.db.definition(made, 1)
+    assert (found["rerank_provider"], found["rerank_model"]) == ("sorter", "rerank-v3.5")
+
+
 def test_moving_in_needs_a_provider(plane, folder):
     with pytest.raises(import_agent.ImportProblem, match="no providers of the kind openai"):
         import_agent.bring(load_agent(folder), Here(plane.client("operator")), say=lambda text: None)
@@ -388,9 +418,12 @@ def test_a_database_from_the_first_version(tmp_path):
     path = tmp_path / "control.db"
     with closing(sqlite3.connect(path)) as old:
         old.executescript(SCHEMA)
-        old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores; DROP TABLE changed;")
+        old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores; DROP TABLE changed; DROP TABLE seen;")
         for name in ("image", "image_before", "upgrade", "told"):
             old.execute(f"ALTER TABLE agents DROP COLUMN {name}")
+        for name in ("embedding_models", "rerank_models"):
+            old.execute(f"ALTER TABLE providers DROP COLUMN {name}")
+        old.execute("INSERT INTO providers (name, kind) VALUES ('gemini', 'gemini')")
         old.execute("INSERT INTO agents (id, version, wanted, created_at, created_by) VALUES ('a-1', 1, 'running', 0, 'x')")
         old.execute("INSERT INTO versions VALUES ('a-1', 1, '{\"name\": \"A\"}', 0, 'x')")
         old.execute("PRAGMA user_version = 1")
@@ -398,10 +431,15 @@ def test_a_database_from_the_first_version(tmp_path):
     for _ in range(2):  # and once more, with nothing left to change
         db = Database(path)
         assert db.agent("a-1")["image"] == ""
-        assert db.definition("a-1", 1) == {"name": "A", "folders": {}, "daily_tokens": None, "people": {}}
+        assert db.definition("a-1", 1) == {
+                "name": "A", "folders": {}, "daily_tokens": None, "people": {},
+                "search": "words", "embedding_provider": "ollama", "embedding_model": "", "chunks": "passages",
+                "rerank_provider": "", "rerank_model": ""}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
-    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 5
+    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 8
+    provider = db.row("SELECT * FROM providers")
+    assert (provider["embedding_models"], provider["rerank_models"]) == ("", "")
 
 
 def test_after_a_backup_is_put_back(plane):

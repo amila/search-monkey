@@ -9,11 +9,11 @@ from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 
-from . import agent, evaluate, store, tools, tracking
-from .config import KEY_VARIABLES, PROVIDERS, Settings, load_settings
+from . import agent, evaluate, meaning, store, tools, tracking
+from .config import CHUNKS, EMBEDDING_MODELS, KEY_VARIABLES, PROVIDERS, SEARCHES, Settings, load_settings
 from .extract import extract
 from .ingest import format_report, ingest, read_pictures, summarise
-from .llm import LLMError, build_llm, build_vision_llm
+from .llm import LLMError, build_embedder, build_llm, build_vision_llm
 from .server import locks
 from .server.agent_config import AgentConfig, ConfigError, load_agent
 from .server.new_agent import DOCUMENTS, MODELS, create_agent
@@ -63,6 +63,18 @@ def main(argv: list[str] | None = None) -> int:
         help="who runs the model: ollama is this machine, the others are hosted and need "
         "an API key (default: ollama)"
     )
+    new_parser.add_argument(
+        "--search", choices=SEARCHES,
+        help="how it finds pages: by the words on them, good for names, codes and exact terms, or by "
+        "meaning, good for questions in everyday language, which needs an embedding model too "
+        "(default: it asks, or words in a script)"
+    )
+    new_parser.add_argument(
+        "--chunks", choices=CHUNKS, default="passages",
+        help="for search by meaning, how pages are cut up: in passages of about 1,200 characters, in whole "
+        "sentences up to that size, not at all, or in a way that a model works out for your documents "
+        "(default: passages)"
+    )
     ingest_parser = commands.add_parser("ingest", help="read and index new or changed PDFs")
     ingest_parser.add_argument("--force", action="store_true", help="read every file again")
     ingest_parser.add_argument(
@@ -98,6 +110,10 @@ def main(argv: list[str] | None = None) -> int:
     import_parser.add_argument("--to", required=True, metavar="URL", help="like https://monkeys.example.com")
     import_parser.add_argument("--provider", default="", help="the control plane's provider, if several fit")
     import_parser.add_argument(
+        "--embedding-provider", default="", help="the same for search by meaning, if several fit")
+    import_parser.add_argument(
+        "--rerank-provider", default="", help="the same for a model that re-sorts the results, if several fit")
+    import_parser.add_argument(
         "--server-folder", action="append", default=[], metavar="DATASOURCE=NAME",
         help="use this server folder for a datasource, instead of uploading its documents",
     )
@@ -115,7 +131,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "import":
         from .control import import_agent
 
-        return import_agent.run(args.agent, args.to, args.provider, args.server_folder, args.start)
+        return import_agent.run(args.agent, args.to, args.provider, args.server_folder, args.start,
+                                args.embedding_provider, args.rerank_provider)
 
     agent_file = getattr(args, "agent", None)
     try:
@@ -144,8 +161,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "docs":
             print(tools.run_tool(conn, "list_docs", {}).text)
             return 0
-        hits = tools.search(conn, args.query, args.doc, args.limit, args.exact)
+        if by_meaning := meaning.build_search(settings):
+            if args.exact:
+                raise tools.ToolError("--exact is for search by words, and this one searches by meaning")
+            hits, remark = tools.search_meaning(conn, by_meaning, args.query, args.doc, args.limit)
+        else:
+            hits, remark = tools.search(conn, args.query, args.doc, args.limit, args.exact), ""
         print(tools.format_hits(hits) or "no matches")
+        if remark:
+            print(remark, file=sys.stderr)
         return 0
     except (FileNotFoundError, tools.ToolError, LLMError, locks.Busy, store.IndexBusy,
             store.IndexUnusable) as exc:
@@ -155,9 +179,29 @@ def main(argv: list[str] | None = None) -> int:
         conn.close()
 
 
+def _ask_search() -> str:
+    """How the new agent finds pages. Only a person at a terminal is asked."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return "words"
+    print("How should it search your documents?\n"
+          "  1. By words: names, codes, figures and exact terms\n"
+          "  2. By meaning: questions in everyday language, also when the documents use other words.\n"
+          "     It needs an embedding model, and reading the documents takes longer")
+    while True:
+        try:
+            given = input("1 or 2 [1]: ").strip().lower()
+        except EOFError:
+            return "words"
+        if given in ("", "1", "words"):
+            return "words"
+        if given in ("2", "meaning"):
+            return "meaning"
+
+
 def _new(args: argparse.Namespace) -> int:
     try:
-        path = create_agent(args.name, args.folder, args.provider, args.documents)
+        search = args.search or _ask_search()
+        path = create_agent(args.name, args.folder, args.provider, args.documents, search, args.chunks)
     except ConfigError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -172,6 +216,8 @@ def _new(args: argparse.Namespace) -> int:
         steps.append(f"Put your key after {variable}= in {folder / '.env'}")
     else:
         steps.append(f"Get the model: ollama pull {MODELS[args.provider]}")
+    if search == "meaning":
+        steps.append(f"Get the embedding model: ollama pull {EMBEDDING_MODELS['ollama']}")
     edit = "the model, description and meta_prompt" if args.provider == "openai" else (
         "the description and meta_prompt")
     steps.append(f"Edit {edit} in {path}")
@@ -262,6 +308,7 @@ def _ingest(
 ) -> int:
     report = ingest(conn, settings, extract, force=force, progress=_progress)
     print(format_report(report))
+    unprepared = _prepare(conn, settings)
     if summaries:
         for path, reason in summarise(conn, settings, build_llm(settings), _progress).items():
             print(f"no summary for {path}: {reason}", file=sys.stderr)
@@ -269,7 +316,16 @@ def _ingest(
         llm = build_vision_llm(settings)
         for place, reason in read_pictures(conn, settings, llm, _progress).items():
             print(f"pictures not read in {place}: {reason}", file=sys.stderr)
-    return 1 if report.failed else 0
+        unprepared = _prepare(conn, settings)  # for the text that was added
+    for path, reason in unprepared.items():
+        print(f"not ready for search by meaning: {path}: {reason}", file=sys.stderr)
+    return 1 if report.failed or unprepared else 0
+
+
+def _prepare(conn: store.Store, settings: Settings) -> dict[str, str]:
+    if settings.search != "meaning":
+        return {}
+    return meaning.prepare(conn, settings, build_embedder(settings), _progress)
 
 
 if __name__ == "__main__":

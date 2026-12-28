@@ -8,7 +8,8 @@ returns text, never an exception.
 import re
 from dataclasses import dataclass
 
-from . import store
+from . import meaning, store
+from .llm import LLMError
 
 MAX_READ_PAGES = 10
 MAX_RESULTS = 50
@@ -51,6 +52,24 @@ TOOL_SPECS = [
         end="integer",
     ),
 ]
+
+
+MEANING_SPECS = [
+    _spec(
+        "search",
+        "Search by meaning: the pages closest to what the query says, best first, also when they use "
+        "other words. Some pages always come back, even if none fits. Give doc_id to search one document.",
+        ["query"],
+        query="string",
+        doc_id="integer",
+        limit="integer",
+    ) if tool["name"] == "search" else tool
+    for tool in TOOL_SPECS
+]
+
+
+def specs(search: str) -> list[dict]:
+    return MEANING_SPECS if search == "meaning" else TOOL_SPECS
 
 
 class ToolError(Exception):
@@ -144,6 +163,22 @@ def search(
     except ValueError as exc:
         raise ToolError(f"Search failed: {exc}") from exc
     return [Hit(r["doc_id"], r["title"], r["page"], _one_line(r["snippet"])) for r in rows]
+
+
+def search_meaning(
+    conn: store.Store, by_meaning: meaning.Search, query: str, doc_id: int | None = None, limit: int = 10
+) -> tuple[list[Hit], str]:
+    """The pages, and a remark if some documents could not be searched yet."""
+    if not query.strip():
+        raise ToolError("The search query is empty.")
+    if doc_id is not None:
+        _require_document(conn, doc_id)
+    rows, waiting = by_meaning.pages(conn, query, doc_id, _clamp(limit))
+    remark = ""
+    if waiting:
+        some = ", ".join(f"doc {number}" for number in waiting[:10]) + (" and others" if len(waiting) > 10 else "")
+        remark = f"(Not searched in full, because they are still being prepared: {some}. Say so if it matters.)"
+    return [Hit(r["doc_id"], r["title"], r["page"], _one_line(r["snippet"])) for r in rows], remark
 
 
 def read_pages(conn: store.Store, doc_id: int, start: int, end: int) -> list[Page]:
@@ -256,10 +291,17 @@ def _format_pages(pages: list[Page], max_chars: int | None) -> ToolResult:
 
 
 def _dispatch(
-    conn: store.Store, name: str, args: dict, max_read_chars: int | None
+    conn: store.Store, name: str, args: dict, max_read_chars: int | None, by_meaning: meaning.Search | None
 ) -> ToolResult:
     if name == "list_docs":
         return ToolResult(_format_catalogue(list_docs(conn)))
+
+    if name == "search" and by_meaning:
+        hits, remark = search_meaning(
+            conn, by_meaning, _text(args, "query"), _integer(args, "doc_id"), _integer(args, "limit", 10)
+        )
+        text = format_hits(hits) or "No pages to search."
+        return ToolResult(f"{text}\n{remark}".rstrip(), found=tuple((h.doc_id, h.page) for h in hits))
 
     if name == "search":
         exact = _flag(args, "exact")
@@ -302,10 +344,20 @@ def _dispatch(
 
 
 def run_tool(
-    conn: store.Store, name: str, args: dict, max_read_chars: int | None = None
+    conn: store.Store,
+    name: str,
+    args: dict,
+    max_read_chars: int | None = None,
+    by_meaning: meaning.Search | None = None,
 ) -> ToolResult:
+    """by_meaning replaces the search by words. Raises LLMError if its model, or what was read, cannot be used: the
+    answer would be a "Not found" that is not true."""
     try:
-        return _dispatch(conn, name, args, max_read_chars)
+        return _dispatch(conn, name, args, max_read_chars, by_meaning)
+    except LLMError:
+        raise
+    except store.IndexUnusable as exc:
+        raise LLMError(str(exc)) from exc
     except ToolError as exc:
         return ToolResult(f"Error: {exc}")
     except Exception as exc:  # the question loop must survive any tool failure

@@ -313,7 +313,7 @@ async function copy(node, text) {
 
 const STATE = { running: "good", starting: "warn", stopping: "warn", crashed: "bad", "not responding": "bad", stopped: "off" };
 const HEALTH = { healthy: ["good", "Healthy"], deteriorating: ["warn", "Deteriorating"], poor: ["bad", "Poor"], unknown: ["", "Not checked"] };
-const WORK = { checking: "Looking for changes", converting: "Reading", summarising: "Describing", picturing: "Reading pictures in" };
+const WORK = { checking: "Looking for changes", converting: "Reading", embedding: "Learning the meaning of", summarising: "Describing", picturing: "Reading pictures in", designing: "Working out how to cut up the pages:" };
 
 async function order(agent, action) {
   await attempt($("problem"), async () => {
@@ -324,11 +324,12 @@ async function order(agent, action) {
 
 function orders(agent, all) {
   const shown = [];
-  const ask = link("Ask", `/agents/${agent.id}/#test`, "ask", "button primary");
+  const mine = !agent.may_ask || agent.may_ask.length > 0;
+  const ask = mine ? link("Ask", `/agents/${agent.id}/#test`, "ask", "button primary") : button("Give me access", "", () => giveMyself(agent));
   if (agent.state === "running") shown.push(ask);
   if (!atLeast("operator")) return shown;
   if (["stopped", "crashed"].includes(agent.state)) shown.push(button("Start", "play", () => order(agent, "start"), "primary"));
-  if (all && ["running", "not responding"].includes(agent.state)) shown.push(link("Monkey page", `/agents/${agent.id}/`));
+  if (all && mine && ["running", "not responding"].includes(agent.state)) shown.push(link("Monkey page", `/agents/${agent.id}/`));
   if (agent.newer && !agent.upgrading) shown.push(button("Upgrade", "newer", () => order(agent, "upgrade")));
   if (["running", "not responding"].includes(agent.state)) shown.push(button("Restart", "refresh", () => order(agent, "restart")));
   if (["running", "not responding", "starting"].includes(agent.state)) shown.push(button("Stop", "stop", () => order(agent, "stop")));
@@ -337,6 +338,32 @@ function orders(agent, all) {
   }
   if (all && atLeast("admin") && ["stopped", "crashed"].includes(agent.state)) shown.push(button("Delete", "delete", () => remove(agent)));
   return shown;
+}
+
+/** For those who run monkeys. Their role alone does not let them ask. */
+async function giveMyself(agent) {
+  const text = "You can then ask it about all its documents, and read what others asked. This is logged, and the administrators are told.";
+  if (!await confirmed(`Give yourself access to ${agent.name}?`, text, "Give me access")) return;
+  await attempt($("problem"), async () => {
+    const people = { ...agent.definition.people, [me.user]: agent.definition.datasources };
+    await api(`/api/agents/${agent.id}/access`, "PUT", { version: agent.version, people });
+    await refresh();
+  });
+}
+
+const DID = {
+  "give themselves access": (one) => [" gave themselves access to ", one.name ? link(one.name, `#agent/${one.agent}/access`, "", "") : one.agent, `: ${one.detail}`],
+  "reset password": (one) => [` reset the password of ${one.detail}`],
+  "reset two-step verification": (one) => [` reset the two-step verification of ${one.detail}`],
+};
+/** What others did to get at documents. Each administrator sees it until they say so. */
+function drawNotices(notices = []) {
+  $("notices").hidden = !notices.length;
+  paint($("notices"), notices, () => [
+    ...notices.map((one) => element("p", "", element("strong", "", one.actor), ...DID[one.action](one), ` on ${date(one.time)}.`)),
+    element("div", "actions", button("Seen", "", () => attempt($("problem"), async () => {
+      drawNotices((await api("/api/notices", "PUT", { upto: notices[0].id })).notices);
+    })), link("Audit log", "#audit", "", "button"))]);
 }
 
 async function remove(agent) {
@@ -457,7 +484,7 @@ async function refreshAgent({ id, tab }, arrived) {
   $("agent-name").textContent = agent.name;
   $("agent-description").textContent = agent.description;
   paint($("agent-state"), agent.state, () => [stateText(agent)]);
-  paint($("agent-actions"), [agent.state, id, agent.newer, agent.upgrading], () => orders(agent, true));
+  paint($("agent-actions"), [agent.state, id, agent.newer, agent.upgrading, agent.may_ask, agent.version], () => orders(agent, true));
   drawConnect(agent);
   const operator = atLeast("operator");
   $("agent-tabs").hidden = !operator;
@@ -517,8 +544,9 @@ function drawSource(agent, source, about, all) {
   panel.append(head);
   if (source.folder) {
     head.append(element("p", "note", `From the document store ${source.folder}`));
-    head.append(element("div", "actions", link("See its files", `/agents/${agent.id}/#files`)));
-    panel.append(element("p", "note", "The monkey reads these documents where they are kept. They are listed on the monkey's page while it runs."));
+    const all = agent.may_ask.length === agent.definition.datasources.length;
+    if (all) head.append(element("div", "actions", link("See its files", `/agents/${agent.id}/#files`)));
+    panel.append(element("p", "note", `The monkey reads these documents where they are kept. ${all ? "They are listed on the monkey's page while it runs." : "Those with access to all its documents see the list on the monkey's page."}`));
     return panel;
   }
   const chooser = element("input");
@@ -854,8 +882,8 @@ const ROLE_WORDS = { viewer: "Viewer", operator: "Operator", admin: "Administrat
 const A_ROLE = { viewer: "is now a Viewer", operator: "is now an Operator", admin: "is now an Administrator" };
 const ROLE_NOTES = {
   viewer: "Viewers ask the monkeys that they or their groups were given.",
-  operator: "Operators also create and manage monkeys, and can ask all of them.",
-  admin: "Administrators can do everything, also look after people.",
+  operator: "Operators also create and manage monkeys. To ask one, they need access like anyone else.",
+  admin: "Administrators also look after people, models and document stores. To ask a monkey, they need access like anyone else.",
   "": "Without a role, someone cannot come in.",
 };
 const SERVICES = {
@@ -969,7 +997,7 @@ function drawMayAsk() {
   ].filter(([sources]) => sources.length).map(([sources, way]) => ({ id: agent.id, name: agent.name, way, what: sources.length === agent.definition.datasources.length ? "everything" : sources.join(", ") })));
   partCounts.access = new Set(ways.map((one) => one.id)).size;
   $("person-change-access").href = accessAddress("people", user);
-  $("person-all").textContent = role === "admin" || role === "operator" ? `As an ${ROLE_WORDS[role].toLowerCase()}, ${user} can ask every monkey. As a viewer it would be these:` : "";
+  $("person-all").textContent = role === "admin" || role === "operator" ? `As an ${ROLE_WORDS[role].toLowerCase()}, ${user} runs every monkey, and can ask these:` : "";
   paint($("person-may"), [user, ways], () => (ways.length ? ways.map(({ id, name, what, way }) => element("div", "line",
     element("span", "", link(name, `#agent/${id}/access`, "", ""), element("br"), element("span", "note", what)), element("span", "note", way)))
     : [element("p", "empty", "Nothing yet, neither by themselves nor through a group.")]));
@@ -1192,6 +1220,9 @@ async function refreshSettings(agent, arrived) {
   $("settings-version").textContent = `Version ${agent.version}${agent.running_version ? `, running version ${agent.running_version}` : ""}`;
   facts($("settings"), [
     ["Name in addresses", agent.id],
+    ["Searches", d.search === "meaning" ? `By meaning, with ${d.embedding_model || "the usual model"} of ${d.embedding_provider}` : "By words"],
+    ...(d.search === "meaning" ? [["Cuts pages into", CHUNKS[d.chunks][0]],
+      ["Re-sorts results", d.rerank_provider ? `With ${d.rerank_model} of ${d.rerank_provider}` : "No"]] : []),
     ["Provider", d.provider], ["Model", d.model || "The provider's usual one"], ["Thinking", yes(d.think)],
     ["Reads scans with", d.vision_model || "No model"],
     ["Datasources", d.datasources.map((name) => (d.folders[name] ? `${name} (from ${d.folders[name]})` : name)).join(", ")],
@@ -1201,6 +1232,8 @@ async function refreshSettings(agent, arrived) {
     ["Search Monkey built", agent.built ? date(Date.parse(agent.built) / 1000) : "Chosen at its first start"],
     ["Created", `${date(agent.created_at)} by ${agent.created_by}`],
   ]);
+  if (arrived) $("chunking-panel").hidden = true;
+  await refreshChunking(agent);
   if (!arrived && $("versions").dataset.of === `${agent.id} ${agent.version}`) return;
   const { versions } = await api(`/api/agents/${agent.id}/versions`);
   $("versions").dataset.of = `${agent.id} ${agent.version}`;
@@ -1208,6 +1241,50 @@ async function refreshSettings(agent, arrived) {
     date(one.created_at), one.version, one.created_by, one.version === 1 ? "Created" : changed(versions[i + 1]?.definition, one.definition),
     one.version === agent.version ? "" : actions(button("Bring back", "", () => bringBack(agent, one)))]));
 }
+
+const RANK = (rank) => (rank ? `${rank}.` : "Not in 10");
+
+/** What the monkey worked out for its documents. All of it comes from the monkey, and is shown as text. */
+async function refreshChunking(agent) {
+  const d = agent.definition;
+  const shown = d.search === "meaning" && d.chunks === "custom" && agent.state === "running" && agent.may_ask.length === d.datasources.length; // it shows questions about the documents
+  const found = shown && await api(`/agents/${agent.id}/api/chunking`).catch(() => null);
+  $("chunking-panel").hidden = !found || found.chunks !== "custom";
+  if ($("chunking-panel").hidden || view().id !== agent.id) return;
+  const { design, requested, error } = found;
+  const working = agent.report?.ingest?.status === "designing";
+  $("design-again").disabled = working || requested;
+  say($("chunking-problem"), error || "");
+  paint($("chunking"), [design, working, requested], () => drawDesign(design, working || requested));
+}
+
+function drawDesign(design, working) {
+  const lines = [];
+  if (working) lines.push(element("p", "note", "It is being worked out now. Questions are answered meanwhile."));
+  if (!design) return [...lines, element("p", "note", "Not worked out yet. It starts once documents have been read. Until then, pages are cut into passages.")];
+  if (design.next) lines.push(element("p", "note", "The new way was chosen. It is used once all documents have been cut up that way."));
+  const way = design.next || design.use;
+  if (design.note) return [...lines, element("p", "", design.note), element("p", "note", `In use: ${way.recipe ? "the way from before" : CHUNKS[way.chunks][0].toLowerCase()}.`)];
+  const { usual, custom, held_back: total } = design;
+  lines.push(element("p", "", way.recipe ? custom.description : `${CHUNKS[way.chunks][0]}. No way of its own did better.`));
+  if (way.recipe && custom.reason) lines.push(element("p", "note", `The model's reason: ${custom.reason}`));
+  if (design.verdict === "maybe") lines.push(element("p", "note", "It did a little better, but that could be chance."));
+  const scores = element("table");
+  table(scores, [`Of ${total} questions it had not seen`, "Right page first", "In the first 5", "Pieces"],
+    [["Its best own way", custom], [usual.name, usual]].map(([name, one]) => [name, one.first, one.in_five, number(one.pieces)]));
+  const asked = element("table");
+  table(asked, ["Question", "Its page", "Own way", usual.name], design.questions.filter((one) => one.held_back)
+    .map((one) => [one.question, `${one.path}, p. ${one.page}`, RANK(one.custom_rank), RANK(one.usual_rank)]));
+  return [...lines, scores,
+    element("p", "note", `Worked out ${date(Date.parse(design.finished_at) / 1000)} from ${plural(design.pages, "page")} of ${plural(design.documents.length, "document")}. The model wrote the questions, so real ones may go differently.`),
+    element("details", "", element("summary", "", "The questions"), asked)];
+}
+
+$("design-again").onclick = async () => {
+  const { id } = view();
+  if (!await confirmed("Work it out again?", "The model reads samples of the documents of now. If it finds another way, all documents are embedded again.", "Work it out")) return;
+  await attempt($("chunking-problem"), async () => { await api(`/agents/${id}/api/chunking`, "POST"); await refresh(); });
+};
 
 async function bringBack(agent, { version, definition }) {
   const lines = differences(agent.definition, definition).filter(([name]) => !["access", "people"].includes(name));
@@ -1257,12 +1334,23 @@ $("refresh-logs").onclick = refreshLogs;
 // --- the form for a new agent, and for changing one
 
 const NUMBERS = ["context_tokens", "requests_per_minute", "concurrent_questions", "queue_size", "watch_minutes", "memory_mb", "cpus", "daily_tokens"];
-const TEXTS = ["name", "description", "meta_prompt", "provider", "model", "vision_model"];
+const TEXTS = ["name", "description", "meta_prompt", "provider", "model", "vision_model", "embedding_provider", "embedding_model", "rerank_provider", "rerank_model"];
 const NEW = {
   name: "", description: "", meta_prompt: "", datasources: ["documents"], folders: {}, provider: "ollama", model: "",
   context_tokens: null, requests_per_minute: null, think: false, protocols: ["mcp", "rest"], concurrent_questions: null,
   queue_size: 50, watch_minutes: 5, summaries: true, vision_model: "", access: {}, memory_mb: 1024, cpus: 2,
-  daily_tokens: null,
+  daily_tokens: null, search: "words", embedding_provider: "ollama", embedding_model: "", chunks: "passages",
+  rerank_provider: "", rerank_model: "",
+};
+const SEARCHES = {
+  words: ["By words", "Finds the words you use. For names, codes, figures and exact terms."],
+  meaning: ["By meaning", "Finds pages that say the same in other words. For everyday questions, policies and manuals. Needs an embedding model."],
+};
+const CHUNKS = {
+  passages: ["Passages", "About 1,200 characters each, a little of it shared with the next. A good start for most documents."],
+  sentences: ["Whole sentences", "As long as passages, but never cut within a sentence. For policies, manuals and other running text."],
+  pages: ["Whole pages", "One piece for each page, so the fewest calls to the embedding model. For slides and short pages. Can miss a detail on a full page."],
+  custom: ["Made for your documents", "A model reads some of them, tries ways of its own and uses what finds the most. Until then, passages. Takes many calls to both models."],
 };
 let editing = null; // the agent as it was when the form was opened, or null for a new one
 let providers = [];
@@ -1281,8 +1369,17 @@ async function openForm({ id }) {
   $("start-now").hidden = Boolean(editing);
   $("cancel").href = editing ? `#agent/${id}/settings` : "#";
   say($("form-problem"), "");
-  $("f-provider").replaceChildren(...providers.map((one) => new Option(one.name)));
+  $("f-provider").replaceChildren(...providers.filter((one) => PROVIDER_KINDS[one.kind][2] !== "ranks").map((one) => new Option(one.name)));
+  const finders = providers.filter((one) => one.embedding_models.length);
+  $("f-embedding_provider").replaceChildren(...finders.map((one) => new Option(one.name)));
+  $("f-rerank_provider").replaceChildren(new Option("None", ""), ...providers.filter((one) => one.rerank_models.length).map((one) => new Option(one.name)));
   for (const name of [...TEXTS, ...NUMBERS]) $(`f-${name}`).value = d[name] ?? "";
+  if (!$("f-embedding_provider").value) $("f-embedding_provider").selectedIndex = 0;
+  drawFinders("embedding", d.embedding_model);
+  drawFinders("rerank", d.rerank_model);
+  drawKinds("f-search", SEARCHES, d.search, suitSearch);
+  drawKinds("f-chunks", CHUNKS, d.chunks);
+  suitSearch();
   if (!editing && !$("f-provider").value) $("f-provider").selectedIndex = 0;
   $("f-think").checked = d.think;
   $("f-summaries").checked = d.summaries;
@@ -1303,6 +1400,31 @@ function showUsualModel() {
   $("f-model").required = !usual;
 }
 $("f-provider").onchange = showUsualModel;
+
+function suitSearch() {
+  const byMeaning = chosenKind("f-search") === "meaning";
+  $("f-embedding").hidden = !byMeaning;
+  $("f-embedding_provider").required = byMeaning; // empty if no provider has such models
+  const finder = providers.find((one) => one.name === $("f-embedding_provider").value);
+  const model = $("f-embedding_model").value;
+  $("f-embedding-note").textContent = !finder ? "No provider here has embedding models. An administrator can add some under Model providers."
+    : finder.kind === "ollama" ? `Ollama needs the model first: ollama pull ${model}. Your documents stay on that machine.`
+      : `The text of your documents is sent to ${finder.name}.`;
+  $("f-search-change").hidden = !editing || !byMeaning;
+  const sorter = $("f-rerank_provider").value;
+  $("f-rerank_model-label").hidden = !sorter;
+  $("f-rerank-note").textContent = sorter ? `The question and the text of the pages it found are sent to ${sorter}.`
+    : $("f-rerank_provider").options.length > 1 ? ""
+      : "No provider here has reranking models. An administrator can add Cohere, or a server of your own, under Model providers. Ollama has none.";
+}
+/** The models of the chosen provider; what is embedding or rerank. */
+function drawFinders(what, chosen = "") {
+  const models = providers.find((one) => one.name === $(`f-${what}_provider`).value)?.[`${what}_models`] ?? [];
+  $(`f-${what}_model`).replaceChildren(...models.map((name) => new Option(name)));
+  if (models.includes(chosen)) $(`f-${what}_model`).value = chosen;
+}
+for (const what of ["embedding", "rerank"]) $(`f-${what}_provider`).onchange = () => { drawFinders(what); suitSearch(); };
+$("f-embedding_model").onchange = suitSearch;
 
 function drawSourceRow(name, folder) {
   const row = element("li", "source");
@@ -1327,6 +1449,9 @@ function formData() {
   const data = {};
   for (const name of TEXTS) data[name] = $(`f-${name}`).value.trim();
   for (const name of NUMBERS) data[name] = $(`f-${name}`).value === "" ? null : Number($(`f-${name}`).value);
+  data.search = chosenKind("f-search");
+  data.chunks = chosenKind("f-chunks");
+  data.embedding_provider ||= "ollama"; // it is not used by words, and none may be there to choose
   data.think = $("f-think").checked;
   data.summaries = $("f-summaries").checked;
   data.protocols = [["mcp", $("f-mcp")], ["rest", $("f-rest")]].filter(([, box]) => box.checked).map(([name]) => name);
@@ -1393,24 +1518,32 @@ const PROVIDER_KINDS = {
   gemini: ["Google Gemini", "Hosted. Needs a key."],
   openai: ["OpenAI", "Or anything that speaks its API."],
   anthropic: ["Anthropic", "Hosted. Needs a key."],
+  cohere: ["Cohere", "Only re-sorts search results. Hosted. Needs a key.", "ranks"], // it answers nothing
 };
 let provider = null; // whose page is open; null for a new one
 let allProviders = [];
 
 async function openModels() {
   const found = (await api("/api/providers")).providers;
-  drawRows($("providers"), ["Name", "Kind", "Used by", "Address", "Key"], found.map((one) => ({
+  drawRows($("providers"), ["Name", "Kind", "Embedding models", "Reranking models", "Used by", "Address", "Key"], found.map((one) => ({
     key: one.name, href: `#models/${one.name}`,
-    cells: [one.name, PROVIDER_KINDS[one.kind][0], monkeys(new Set(one.used_by.map((use) => use.id)).size), one.base_url || "The usual one", one.has_key ? "Kept" : "None"] })));
+    cells: [one.name, PROVIDER_KINDS[one.kind][0], String(one.embedding_models.length || "None"), String(one.rerank_models.length || "None"), monkeys(new Set(one.used_by.map((use) => use.id)).size), one.base_url || "The usual one", one.has_key ? "Kept" : "None"] })));
 }
 
 function suitProvider() {
   const kind = chosenKind("provider-kind");
   const [title] = PROVIDER_KINDS[kind];
   $("provider-kind-title").textContent = title;
+  $("provider-embedding").hidden = !MODELS.embedding.known[kind];
+  $("provider-rerank").hidden = !MODELS.rerank.known[kind];
+  $("provider-rerank-step").textContent = MODELS.embedding.known[kind] ? "5" : "4";
+  $("provider-rerank-known").hidden = !MODELS.rerank.known[kind]?.length;
+  $("provider-rerank-note").textContent = kind === "openai"
+    ? "For a server of your own, or OpenRouter: it needs an address with a path /rerank, as vLLM and llama.cpp have. OpenAI itself has no such models."
+    : "What people can choose to re-sort the results of a monkey that searches by meaning. The first is chosen unless they pick another.";
   $("provider-key-label").hidden = $("provider-key-note").hidden = kind === "ollama";
   $("provider-key").disabled = kind === "ollama";
-  $("provider-key").required = !provider && ["gemini", "anthropic"].includes(kind);
+  $("provider-key").required = !provider && ["gemini", "anthropic", "cohere"].includes(kind);
   $("provider-key").placeholder = provider?.has_key ? "Empty: it stays" : "";
   if (!provider) {
     const taken = allProviders.map((one) => one.name);
@@ -1423,12 +1556,59 @@ function suitProvider() {
   showAddress(kind === "ollama" || Boolean($("provider-url").value));
   $("provider-url").required = kind === "ollama";
   $("provider-url").placeholder = kind === "ollama" ? "http://192.168.1.60:11434" : "The provider's usual one";
-  const usual = USUAL[kind];
+  const usual = usualOf(kind);
   $("provider-model").placeholder = usual ? `Usual: ${usual}` : "";
   $("provider-model-note").textContent = usual ? "" : "This kind has no usual model. Without a name, the provider is saved and not tested.";
 }
 
-const USUAL = {}; // the usual model of each kind, as far as one is known
+// The two lists on the page. known: the usual models of each kind that has any; test: what to ask one for.
+const MODELS = {
+  embedding: { known: {}, rows: "provider-models", title: "embedding", test: "search" },
+  rerank: { known: {}, rows: "provider-rerank-models", title: "reranking", test: "rerank" },
+};
+function drawModelRow(what, name) {
+  const row = element("li", "source model");
+  const field = element("input");
+  Object.assign(field, { value: name, required: true, maxLength: 200, spellcheck: false, autocomplete: "off" });
+  field.setAttribute("aria-label", `Name of the ${MODELS[what].title} model`);
+  row.append(field, element("div", "actions",
+    ...(provider ? [button("Test", "", () => testModel(what, field.value.trim()))] : []), button("Remove", "", () => row.remove())));
+  return row;
+}
+const drawModelRows = (what, names = MODELS[what].known[chosenKind("provider-kind")] ?? []) => {
+  const { rows } = MODELS[what];
+  $(rows).replaceChildren(...names.map((name) => drawModelRow(what, name)));
+  say($(`${rows}-said`), "");
+};
+const modelRows = (what, kind) => (MODELS[what].known[kind] ? [...$(MODELS[what].rows).querySelectorAll("input")].map((field) => field.value.trim()) : []);
+for (const [what, known, add] of [["embedding", "provider-known", "provider-add-model"], ["rerank", "provider-rerank-known", "provider-add-rerank"]]) {
+  $(known).onclick = () => drawModelRows(what);
+  $(add).onclick = () => {
+    $(MODELS[what].rows).append(drawModelRow(what, ""));
+    $(MODELS[what].rows).lastElementChild.querySelector("input").focus();
+  };
+}
+
+/** The list need not be saved for this, but the key and address must be. */
+async function testModel(what, model) {
+  const said = $(`${MODELS[what].rows}-said`);
+  if (!model) return;
+  if ($("provider-key").value || $("provider-url").value.trim() !== provider.base_url) return say($("provider-problem"), "Save the key and address first.");
+  said.className = "";
+  say(said, `Asking ${model}. A model on your own machine may have to be loaded first…`);
+  try {
+    const found = await api(`/api/providers/${encodeURIComponent(provider.name)}/test`, "POST", { model, for: MODELS[what].test });
+    said.className = "good";
+    say(said, found.said);
+  } catch (error) {
+    said.className = "bad";
+    say(said, `${model}: ${error.message}`);
+  }
+}
+
+const USUAL = {}; // the usual model of each kind that answers, as far as one is known
+const ranksOnly = (kind) => PROVIDER_KINDS[kind][2] === "ranks";
+const usualOf = (kind) => (ranksOnly(kind) ? MODELS.rerank.known[kind]?.[0] : USUAL[kind]);
 function showAddress(shown) {
   $("provider-url-label").hidden = !shown;
   $("provider-other").hidden = shown;
@@ -1437,10 +1617,12 @@ $("provider-other").onclick = () => { showAddress(true); $("provider-url").focus
 
 async function openProvider({ id }) {
   const here = shownPlace;
-  const { providers: found, usual_models: usual } = await api("/api/providers");
+  const { providers: found, usual_models: usual, known_embedding_models: embedding, known_rerank_models: rerank } = await api("/api/providers");
   if (here !== shownPlace) return false;
   allProviders = found;
   Object.assign(USUAL, usual);
+  Object.assign(MODELS.embedding.known, embedding);
+  Object.assign(MODELS.rerank.known, rerank);
   const one = id === undefined ? null : found.find((some) => some.name === id);
   if (one === undefined) return say($("problem"), `There is no provider called ${id}. It may have been deleted.`), false;
   provider = one;
@@ -1454,13 +1636,15 @@ async function openProvider({ id }) {
   $("provider-away").hidden = $("provider-test").hidden = !one;
   $("provider-url").value = one?.base_url ?? "";
   $("provider-name").value = "";
-  $("provider-model").value = tested || (one?.used_by.find((use) => use.for === "answers")?.model ?? "");
+  $("provider-model").value = tested || (one?.used_by.find((use) => use.for === (ranksOnly(one.kind) ? "rerank" : "answers"))?.model ?? "");
   tested = "";
   drawKinds("provider-kind", PROVIDER_KINDS, one?.kind ?? "gemini", () => {
     $("provider-url").value = ""; // it was for the other kind
     suitProvider();
+    for (const what of Object.keys(MODELS)) drawModelRows(what);
   });
   suitProvider();
+  for (const what of Object.keys(MODELS)) drawModelRows(what, one?.[`${what}_models`]);
   say($("provider-problem"), "");
   say($("provider-said"), "");
   drawProviderUsers();
@@ -1468,15 +1652,15 @@ async function openProvider({ id }) {
 }
 
 const drawProviderUsers = () => drawUsers($("provider-view-monkeys"), ["Model", "Used for"], (provider?.used_by ?? []).map((use) => ({
-  id: use.id, name: use.name, cells: [use.model || "None set", use.for === "pictures" ? "Reading pictures" : "Answering"] })));
+  id: use.id, name: use.name, cells: [use.model || "None set", { pictures: "Reading pictures", search: "Search by meaning", rerank: "Re-sorting results" }[use.for] ?? "Answering"] })));
 
 let tested = ""; // the model that was asked, for the page that a new provider then gets
 
-async function testProvider(name) {
+async function testProvider(name, kind) {
   $("provider-said").className = "";
   say($("provider-said"), `Asking ${name}. A model on your own machine may have to be loaded first…`);
   try {
-    return (await api(`/api/providers/${encodeURIComponent(name)}/test`, "POST", { model: $("provider-model").value.trim() })).said;
+    return (await api(`/api/providers/${encodeURIComponent(name)}/test`, "POST", { model: $("provider-model").value.trim(), ...(ranksOnly(kind) && { for: "rerank" }) })).said;
   } finally {
     say($("provider-said"), "");
   }
@@ -1485,7 +1669,7 @@ $("provider-test").onclick = async () => {
   if (!savedFirst($("provider-problem"))) return;
   $("provider-test").disabled = $("provider-save").disabled = true;
   await attempt($("provider-problem"), async () => {
-    const said = await testProvider(provider.name);
+    const said = await testProvider(provider.name, provider.kind);
     $("provider-said").className = "good";
     say($("provider-said"), said);
   });
@@ -1503,11 +1687,11 @@ $("provider-form").onsubmit = async (event) => {
     const [key, url] = [$("provider-key").value.trim(), $("provider-url").value.trim()];
     if (!one && allProviders.some((other) => other.name === name)) throw new Error(`There is a provider called ${name} already. Choose another name.`);
     if (one?.has_key && !key && kind !== "ollama" && url.replace(/\/+$/, "") !== one.base_url) throw new Error("With another address, enter the key again too, so that it only goes where you mean it to.");
-    await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, ...(key && { key }) });
+    await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, embedding_models: modelRows("embedding", kind), rerank_models: modelRows("rerank", kind), ...(key && { key }) });
     const model = $("provider-model").value.trim();
-    if (!model && !USUAL[kind]) return go("#models", { text: `${name} is saved. It was not tested, since no model was named.`, key: name });
+    if (!model && !usualOf(kind)) return go("#models", { text: `${name} is saved. It was not tested, since no model was named.`, key: name });
     try {
-      const said = await testProvider(name);
+      const said = await testProvider(name, kind);
       if (here === shownPlace) go("#models", { text: `${name} is saved. ${said}`, key: name });
     } catch (error) {
       if (error.status === 401) throw error;
@@ -1921,6 +2105,8 @@ async function refresh() {
   $("role").textContent = `Role: ${me.role}`;
   for (const node of document.querySelectorAll("[data-role]")) node.hidden = !atLeast(node.dataset.role);
   $("people-link").hidden = !me.accounts || !atLeast("admin");
+  for (const node of document.querySelectorAll(".with-accounts")) node.hidden = !me.accounts;
+  drawNotices(me.notices);
   $("signed-out").hidden = true;
   $("plane").hidden = false;
   const shown = showView();

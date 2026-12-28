@@ -1,6 +1,6 @@
 # The documentation site. Zensical reads this file; docs/contributing/docs.md says how to build and publish it.
 site_name: Search Monkey
-site_description: Question answering over your PDFs, with page citations and without embeddings
+site_description: Question answering over your PDFs, with page citations
 site_url: https://amila.github.io/search-monkey/
 repo_url: https://github.com/amila/search-monkey
 repo_name: amila/search-monkey
@@ -55,6 +55,7 @@ nav:
   - Use it:
       - Who may ask what: use/access.md
       - Model providers: use/models.md
+      - By words or by meaning: use/search.md
       - Document stores: use/documents.md
       - Limits and alerts: use/limits.md
       - Move an agent in: use/import.md

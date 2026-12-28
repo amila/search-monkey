@@ -9,6 +9,7 @@ What must stay true. If a change seems to need an exception, ask first.
 - **Only the launcher starts containers.** Whoever asks it can choose memory and CPU within bounds. Image, mounts, user and rights are its own.
 - **Every API route names the role it needs.** A route without one must be in `OPEN` in `tests/test_control.py`, with a good reason.
 - **What an agent sends is data.** The control plane checks each field, and passes on only JSON and event streams.
+- **A role does not open documents.** Operators and administrators need access like anyone else. A new route or path that shows text from documents, or questions about them, must not be in `UPKEEP` in `control/proxy.py`.
 - **Access is decided before the model runs.** Never ask the model to keep something back.
 - **Secrets are encrypted** with the master key, or hashed if they only have to be recognised. They are not in logs, errors, the audit log, process
   lists or Git.

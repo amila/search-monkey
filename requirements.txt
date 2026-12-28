@@ -5,6 +5,7 @@
 pypdfium2==5.16.0
 pillow==13.0.0
 tantivy==0.27.0
+lancedb==0.42.1; sys_platform != 'darwin' or platform_machine == 'arm64'
 pytest==9.2.0
 mlflow==3.19.0
 mcp==2.4.0
@@ -16,4 +17,4 @@ docker==7.2.0
 httpx==0.29.0
 
 # search-monkey itself, editable
--e .[dev,track,serve,control]
+-e .[dev,track,serve,meaning,control]

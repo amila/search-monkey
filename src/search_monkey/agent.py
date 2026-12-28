@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import figures, keywords, store, tools
+from . import figures, keywords, meaning, store, tools
 from .config import Settings
 from .llm import LLM, LLMError, Reply
 
@@ -43,6 +43,20 @@ Rules for the answer:
 Catalogue of documents:
 {catalogue}
 """
+
+HOW_BY_WORDS = SYSTEM_PROMPT[SYSTEM_PROMPT.index("- search needs"):SYSTEM_PROMPT.index("- Always read a page")]
+HOW_BY_MEANING = """\
+- search finds pages by what they mean, not by their words. Describe in a full sentence or phrase what
+  the page would say, with the company, period or subject if you know it. One query for each thing you
+  need. Try at least three different descriptions before concluding that something is not there.
+- search always returns some pages, best first, so a result does not mean that the page fits. It does
+  not look for exact figures, codes or section numbers: describe what they are about, then read.
+"""
+
+
+def system_prompt(search: str) -> str:
+    return SYSTEM_PROMPT.replace(HOW_BY_WORDS, HOW_BY_MEANING) if search == "meaning" else SYSTEM_PROMPT
+
 
 AGENT_INSTRUCTIONS = (
     "\nInstructions for this agent, from the person who set it up. Follow them, but the "
@@ -192,7 +206,9 @@ class _Conversation:
     def __init__(self, conn, llm: LLM, settings: Settings, answer: Answer):
         self.conn, self.llm, self.settings, self.answer = conn, llm, settings, answer
         catalogue = tools.run_tool(conn, "list_docs", {}).text
-        system = SYSTEM_PROMPT.format(catalogue=catalogue)
+        self._by_meaning = meaning.build_search(settings)
+        self._specs = tools.specs(settings.search)
+        system = system_prompt(settings.search).format(catalogue=catalogue)
         # Added after formatting, so braces in it are left alone.
         if settings.instructions:
             system += AGENT_INSTRUCTIONS + settings.instructions.strip()
@@ -206,7 +222,7 @@ class _Conversation:
 
     def _step(self, allow_tools: bool) -> Reply:
         fit_context(self.messages, self.settings.num_ctx)
-        reply = self.llm.chat(self.messages, tools=tools.TOOL_SPECS if allow_tools else None)
+        reply = self.llm.chat(self.messages, tools=self._specs if allow_tools else None)
         self.answer.prompt_tokens += reply.prompt_tokens
         self.answer.completion_tokens += reply.completion_tokens
         self.messages.append(
@@ -224,7 +240,7 @@ class _Conversation:
             return "Error: no tool calls left."
         at = time.monotonic() - self._started
         result = tools.run_tool(
-            self.conn, name, args, max_read_chars=self.settings.max_read_chars
+            self.conn, name, args, max_read_chars=self.settings.max_read_chars, by_meaning=self._by_meaning
         )
         self.answer.tool_calls.append(
             {
@@ -233,7 +249,7 @@ class _Conversation:
             }
         )
         self.answer.pages_read += [p for p in result.pages_read if p not in self.answer.pages_read]
-        if name == "search" and self.settings.keywords:
+        if name == "search" and self.settings.keywords and not self._by_meaning:
             return self._with_related(args, result.text)
         return result.text
 

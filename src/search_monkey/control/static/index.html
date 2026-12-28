@@ -70,6 +70,8 @@
         <pre id="token" class="kept"></pre>
       </section>
 
+      <section id="notices" class="alert" aria-label="Access to documents" hidden></section>
+
       <main id="agents" hidden>
         <div class="head"><h1 tabindex="-1">Monkeys</h1><p id="summary" class="note"></p><div id="all-actions" class="actions"></div></div>
         <div id="cards"></div>
@@ -104,17 +106,22 @@
 
         <form id="tab-access" class="panel">
           <div class="head"><h2>Who may ask</h2><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group or person</span></button><button class="primary">Save access</button></div></div>
-          <p class="note">These groups and people see this monkey, and get answers only from the datasources ticked for them. Operators and administrators can use every monkey. A change applies at once.</p>
+          <p class="note">These groups and people see this monkey, and get answers only from the datasources ticked for them. <span class="with-accounts">Operators and administrators run every monkey, but need access like anyone else to ask it. </span>A change applies at once.</p>
           <p id="access-problem" class="bad" role="alert"></p>
           <p id="access-saved" class="good" role="status"></p>
           <ol id="groups"></ol>
-          <p id="no-groups" class="empty">Nobody was given access to this monkey yet, so only operators and administrators see it.</p>
+          <p id="no-groups" class="empty">Nobody was given access to this monkey yet. Only operators and administrators see it.</p>
         </form>
 
         <div id="tab-settings">
           <section class="panel" aria-labelledby="settings-title">
             <div class="head"><h2 id="settings-title">Settings</h2><p id="settings-version" class="note"></p><div class="actions"><a id="edit-link" class="button primary"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span></a></div></div>
             <dl id="settings" class="facts"></dl>
+          </section>
+          <section id="chunking-panel" class="panel" aria-labelledby="chunking-title" hidden>
+            <div class="head"><h2 id="chunking-title">How it cuts up the pages</h2><div class="actions"><button id="design-again" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Work it out again</span></button></div></div>
+            <p id="chunking-problem" class="bad" role="alert"></p>
+            <div id="chunking"></div>
           </section>
           <section class="panel" aria-labelledby="versions-title">
             <div class="head"><h2 id="versions-title">Changes</h2></div>
@@ -136,6 +143,27 @@
           <div class="head"><h1 id="form-title" tabindex="-1"></h1><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="save" class="primary"></button><button id="save-restart" type="button">Save and restart</button><a id="cancel" class="button cancel">Cancel</a></div></div>
           <p id="form-problem" class="alert bad" role="alert" hidden></p>
           <label id="start-now" class="tick"><input id="f-start" type="checkbox" checked> Start it right away</label>
+          <section class="panel form"><div class="head"><h2 id="f-search-title">How should it search?</h2></div>
+            <div id="f-search" class="kinds" role="radiogroup" aria-labelledby="f-search-title"></div>
+            <div id="f-embedding" hidden>
+              <div class="pairs">
+                <label>Provider of the embedding model<select id="f-embedding_provider"></select></label>
+                <label>Embedding model<select id="f-embedding_model"></select></label>
+              </div>
+              <p id="f-embedding-note" class="note"></p>
+              <h3 id="f-chunks-title">How should it cut up the pages?</h3>
+              <p class="note">Each piece is compared with the question. The monkey then reads the whole page the best ones are on.</p>
+              <div id="f-chunks" class="kinds" role="radiogroup" aria-labelledby="f-chunks-title"></div>
+              <p id="f-search-change" class="note">After a change here, the monkey goes through all its documents again before it can answer.</p>
+              <h3>Should a second model re-sort the results?</h3>
+              <p class="note">A reranking model reads the question beside each of the 30 best pages and puts the best ones first. It often helps, and makes each search a bit slower.</p>
+              <div class="pairs">
+                <label>Provider of the reranking model<select id="f-rerank_provider"></select></label>
+                <label id="f-rerank_model-label">Reranking model<select id="f-rerank_model"></select></label>
+              </div>
+              <p id="f-rerank-note" class="note"></p>
+            </div>
+          </section>
           <div class="columns">
             <section class="panel form"><div class="head"><h2>About</h2></div>
               <label>Name<input id="f-name" maxlength="100" required autocomplete="off"></label>
@@ -205,7 +233,17 @@
               <p id="provider-model-note" class="note"></p>
               <p id="provider-said" role="status"></p>
             </section>
-            <section id="provider-away" class="panel danger-zone"><div class="line"><span>Delete this provider<br><span class="note">Its key goes too. This cannot be done while monkeys answer with it.</span></span><button id="provider-delete" type="button" class="danger">Delete</button></div></section>
+            <section id="provider-embedding" class="panel"><div class="head"><h2><span class="step">4</span>Embedding models</h2><div class="actions"><button id="provider-known" type="button">Restore the usual list</button><button id="provider-add-model" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a model</span></button></div></div>
+              <p class="note">What people can choose for a monkey that searches by meaning. The first is chosen unless they pick another.</p>
+              <ol id="provider-models"></ol>
+              <p id="provider-models-said" role="status"></p>
+            </section>
+            <section id="provider-rerank" class="panel"><div class="head"><h2><span id="provider-rerank-step" class="step">5</span>Reranking models</h2><div class="actions"><button id="provider-rerank-known" type="button">Restore the usual list</button><button id="provider-add-rerank" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a model</span></button></div></div>
+              <p id="provider-rerank-note" class="note"></p>
+              <ol id="provider-rerank-models"></ol>
+              <p id="provider-rerank-models-said" role="status"></p>
+            </section>
+            <section id="provider-away" class="panel danger-zone"><div class="line"><span>Delete this provider<br><span class="note">Its key goes too. This cannot be done while monkeys use it.</span></span><button id="provider-delete" type="button" class="danger">Delete</button></div></section>
           </div>
           <section id="provider-view-monkeys" class="panel" aria-label="Monkeys that use it"></section>
         </form>
@@ -323,7 +361,7 @@
         <nav id="access-tabs" class="tabs" aria-label="Who has access"></nav>
         <section class="panel" aria-label="Who has access"><div id="access-list"></div>
           <p id="no-access" class="empty" hidden></p>
-          <p class="note">Operators and administrators can ask every monkey, so they need no entry here.</p></section>
+          <p class="note with-accounts">Operators and administrators need an entry too. If one gives themselves access, it is logged and the administrators are told.</p></section>
       </main>
 
       <main id="access-view" hidden>

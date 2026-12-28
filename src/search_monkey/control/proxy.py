@@ -2,6 +2,10 @@
 
 Nothing that an agent sends back can act as a page of the control plane: only JSON and event
 streams come through, whatever the agent calls them.
+
+Operators and administrators run agents, but that alone does not let them see what is in the documents. The
+agent has one role for those who manage it, which sees everything. So it is only claimed for someone who was given
+all datasources, and for the few paths in UPKEEP. This works with agents of earlier versions too.
 """
 
 from urllib.parse import quote
@@ -17,6 +21,9 @@ from .gateway import TooLarge, read_body
 from .launcher import AGENT_PORT, container_name
 
 MAX_BODY = 1024 * 1024
+# What looking after an agent takes: whether files were read, and why not.
+UPKEEP = ("api/ingest", "api/ingest/log", "api/files")
+FILE_FIELDS = ("path", "status", "error", "pages", "page_count", "duplicate_of", "updated_at", "doc_id")
 TIMEOUT = 900  # an answer from a slow model
 SENT = ("accept", "content-type", "mcp-protocol-version", "mcp-session-id", "last-event-id")
 RETURNED = ("mcp-session-id", "mcp-protocol-version", "location", "allow")
@@ -40,32 +47,52 @@ def clean_path(path: str) -> str | None:
     return "/".join(quote(part, safe="") for part in parts)
 
 
-def _signed(secret: str, person: Person) -> list[tuple]:
+def _signed(secret: str, person: Person, manager: bool) -> list[tuple]:
     return [
         ("authorization", f"Bearer {secret}".encode()),
         (USER_HEADER, person.user.encode()),
-        (GROUPS_HEADER, group_names(person.at_least("operator"), person.groups, [person.user]).encode()),
+        (GROUPS_HEADER, group_names(manager, person.groups, [person.user]).encode()),
     ]
 
 
 async def rescan(http: httpx.AsyncClient, agent_id: str, secret: str, person: Person, address=agent_address) -> None:
     """Has the agent look at its documents now. If it cannot, it finds changes by itself, later."""
     try:
-        await http.post(f"{address(agent_id)}/api/ingest", headers=_signed(secret, person), timeout=5)
+        await http.post(f"{address(agent_id)}/api/ingest", headers=_signed(secret, person, True), timeout=5)
     except httpx.HTTPError:
         pass
 
 
+async def files(request: Request, http: httpx.AsyncClient, agent_id: str, secret: str, person: Person,
+                address=agent_address) -> Response:
+    """The state of the files, without their titles and summaries, for someone who may not ask about them all.
+
+    Nor can they search, since that looks at the summaries too."""
+    query = {name: value for name, value in request.query_params.items() if name in ("limit", "offset", "status", "sort")}
+    try:
+        reply = await http.get(f"{address(agent_id)}/api/files", params=query, timeout=30,
+                               headers=_signed(secret, person, True))
+        data = reply.json()
+        if reply.is_success:
+            data = {"files": [{name: file[name] for name in FILE_FIELDS if name in file} for file in data["files"]],
+                    "total": data["total"], "counts": data["counts"]}
+        return JSONResponse(data, reply.status_code, SAFE)
+    except httpx.HTTPError:
+        return JSONResponse({"error": "The monkey does not answer. It may be starting, or have stopped."}, 503)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return JSONResponse({"error": "The monkey gave no usable reply."}, 502)
+
+
 async def forward(
     request: Request, http: httpx.AsyncClient, agent_id: str, secret: str, person: Person, path: str,
-    address=agent_address,
+    manager: bool, address=agent_address,
 ) -> Response:
     target = clean_path(path)
     if target is None:
         return JSONResponse({"error": "Not found."}, 404)
     # Made anew. Whatever the caller sent as a token, a cookie or these names is left behind.
     headers = [(name, request.headers[name].encode("latin-1")) for name in SENT if name in request.headers]
-    headers += _signed(secret, person)
+    headers += _signed(secret, person, manager)
     query = f"?{request.url.query}" if request.url.query else ""
     try:
         body = await read_body(request, MAX_BODY)

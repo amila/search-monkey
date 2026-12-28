@@ -15,4 +15,6 @@ RUN pip install --no-cache-dir --disable-pip-version-check '.[control]' \
 
 WORKDIR /
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# Search by meaning uses many threads. Without this, each keeps memory of its own, of the 1 GB that an agent has.
+ENV MALLOC_ARENA_MAX=2
 USER 10001:10001

@@ -268,6 +268,27 @@ def test_a_copy_goes_by_the_name_that_may_be_seen(index):
     assert "legal/secret3.pdf" in store.document_hashes(whole)
 
 
+def test_every_kind_of_agent_keeps_the_rest_hidden(index_path):
+    conn = store.connect(index_path)
+    store.replace_document(conn, store.Document("legal/secret.pdf", "s", "secret"), ["Zanzibar"])
+    store.replace_document(conn, store.Document("hr/pay.pdf", "1", "pay"), ["Salary.", "More."])
+    store.record_file(conn, "handbook/public name.pdf", "s", 1, 1, "duplicate", "legal/secret.pdf")
+    conn.close()
+    view = store.snapshot(index_path, {"hr"})
+    assert store.document_hashes(view) == {"hr/pay.pdf": "1"}
+    assert [page["content"] for page in store.iter_pages(view, None)] == ["Salary.", "More."]
+    assert store.page_range(view, 1, 1, 1) == [] == list(store.iter_pages(view, 1))
+    assert store.get_document(view, 1) is None
+    for listing in (store.file_records, store.find_files):
+        with pytest.raises(RuntimeError):
+            listing(view)
+    copy = store.snapshot(index_path, {"handbook"})
+    assert [(doc["path"], doc["title"]) for doc in tools.list_docs(copy)] == [("handbook/public name.pdf", "public name")]
+    assert tools.read_pages(copy, 1, 1, 1)[0].title == "public name"
+    nobody = store.snapshot(index_path, set())
+    assert tools.list_docs(nobody) == [] == list(store.iter_pages(nobody, None))
+
+
 def test_names_that_begin_alike_are_not_mixed_up(tmp_path):
     path = str(tmp_path / "index")
     conn = store.connect(path)

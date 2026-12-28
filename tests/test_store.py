@@ -1,11 +1,11 @@
-"""The Tantivy index: query syntax, snapshots, several handles, and failed writes."""
+"""What was read, in Tantivy and in LanceDB: snapshots, several handles and failed writes. And Tantivy's query syntax."""
 
 from pathlib import Path
 
 import pytest
 import tantivy
 
-from search_monkey import store, tools
+from search_monkey import lance, store, tools
 from search_monkey.store import Document
 
 PAGES = [
@@ -20,12 +20,9 @@ def add(conn, path="a.pdf", pages=PAGES, sha256="1"):
 
 
 def found(conn, query, **options):
+    if not isinstance(conn, store.WordIndex):
+        return sorted(page["page"] for page in store.iter_pages(conn, None) if query in page["content"])
     return sorted(hit.page for hit in tools.search(conn, query, **options))
-
-
-@pytest.fixture
-def index_path(tmp_path):
-    return str(tmp_path / "index")
 
 
 @pytest.mark.parametrize(
@@ -107,7 +104,8 @@ def test_exact_search_with_too_wide_a_pattern_is_an_error_not_a_crash(conn):
     assert result.text.startswith(("Error: Search failed", "doc "))
 
 
-def test_index_from_before_exact_search_says_what_to_do(index_path):
+def test_index_from_before_exact_search_says_what_to_do(tmp_path):
+    index_path = str(tmp_path / "index")
     old = tantivy.SchemaBuilder().add_text_field("content", stored=True).build()
     Path(index_path).mkdir()
     tantivy.Index(old, path=index_path)
@@ -140,7 +138,8 @@ def test_the_index_is_kept_on_disk(index_path):
     ]
 
 
-def test_a_snapshot_does_not_change_but_other_handles_do(index_path):
+def test_a_snapshot_does_not_change_but_other_handles_do(index_path, monkeypatch):
+    monkeypatch.setattr(lance, "TIDY_AFTER", 5)
     writer, other = store.connect(index_path), store.connect(index_path)
     add(writer, pages=["old text"])
     assert found(other, "old") == [1]
@@ -160,7 +159,8 @@ def test_a_snapshot_does_not_change_but_other_handles_do(index_path):
         add(reader)
 
 
-def test_a_failed_write_changes_nothing(conn):
+def test_a_failed_write_changes_nothing(index_path):
+    conn = store.connect(index_path)
     add(conn, pages=["old text"])
     with pytest.raises(TypeError):
         add(conn, pages=["new text", None])
@@ -189,7 +189,23 @@ def test_an_index_of_another_shape_is_explained(tmp_path):
         store.connect(str(tmp_path))
 
 
-def test_catalogue_and_file_records(conn):
+def test_one_page_and_one_path_are_replaced_and_no_others(index_path):
+    conn = store.connect(index_path)
+    for path in ("it's.pdf", "its.pdf", "ITS.pdf"):
+        add(conn, path)
+        store.record_file(conn, path, "1", 10, 5, "ingested")
+    ids = {doc["path"]: doc["doc_id"] for doc in store.list_documents(conn)}
+    store.set_page(conn, ids["it's.pdf"], 2, "Read from a picture.")
+    add(conn, "its.pdf", ["Only one."])
+    store.delete_document(conn, "ITS.pdf")
+    ids = {doc["path"]: doc["doc_id"] for doc in store.list_documents(conn)}
+    assert list(ids) == ["it's.pdf", "its.pdf"] and len(store.file_records(conn)) == 3
+    texts = [[page["content"] for page in store.iter_pages(conn, number)] for number in ids.values()]
+    assert texts == [[PAGES[0], "Read from a picture.", PAGES[2]], ["Only one."]]
+
+
+def test_catalogue_and_file_records(index_path):
+    conn = store.connect(index_path)
     add(conn)
     store.set_catalogue(conn, Document("a.pdf", "1", "Leave", "note", "2024", "About 100% leave"))
     store.set_catalogue(conn, Document("gone.pdf", "1", "Gone"))

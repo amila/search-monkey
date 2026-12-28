@@ -99,6 +99,9 @@ def test_key_comes_from_the_env_file_beside_the_agent(tmp_path, monkeypatch):
         ("server: {protocols: [soap]}\n", "[a]", "protocols"),
         ("llm: {provider: openai}\n", "[a]", "llm.model"),
         ("llm: {provider: cohere}\n", "[a]", "llm.provider"),
+        ("search: {by: guess}\n", "[a]", "search.by"),
+        ("search: {model: m}\n", "[a]", "only for by: meaning"),
+        ("search: {by: meaning, provider: anthropic}\n", "[a]", "search.provider"),
         ("ingest: {ocr: true}\n", "[a]", "vision_model: qwen3.5:9b"),
         ("", "[]", "datasources"),
         ("", "[a, {name: a, path: b}]", "Two datasources"),
@@ -124,6 +127,32 @@ def test_bad_files_are_refused(tmp_path, extra, sources, message):
 def test_question_limits(tmp_path, extra, expected):
     agent = load_agent(agent_file(tmp_path, extra))
     assert (agent.concurrent_questions, agent.queue_size) == expected
+
+
+def test_search_by_meaning(tmp_path, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "from-env")
+
+    def found(extra):
+        s = load_agent(agent_file(tmp_path, extra)).settings
+        return s.search, s.embedding_provider, s.embedding_model, s.embedding_url, s.embedding_key
+
+    assert found("")[0] == found("search: {by: words}\n")[0] == "words"
+    assert found("search: {by: meaning}\nllm: {provider: anthropic, api_key: k}\n") == (
+        "meaning", "ollama", "embeddinggemma", "", "")
+    assert found("search: {by: meaning, provider: gemini}\n")[1:] == ("gemini", "gemini-embedding-2", "", "from-env")
+    # The same server as for answers, unless another is named.
+    llm = "llm: {provider: openai, model: m, api_key: k, base_url: 'http://a/v1'}\n"
+    assert found("search: {by: meaning, provider: openai, model: e}\n" + llm)[1:] == ("openai", "e", "http://a/v1", "k")
+    assert found("search: {by: meaning, provider: openai, base_url: 'http://b/v1'}\n" + llm)[3:] == ("http://b/v1", "")
+
+
+def test_chunks(tmp_path):
+    def found(extra):
+        return load_agent(agent_file(tmp_path, f"search: {{by: meaning{extra}}}\n")).settings.chunks
+
+    assert (found(""), found(", chunks: pages")) == ("passages", "pages")
+    with pytest.raises(ConfigError, match="passages, sentences, pages"):
+        found(", chunks: chapters")
 
 
 def test_settings_of_earlier_versions_are_accepted(tmp_path):

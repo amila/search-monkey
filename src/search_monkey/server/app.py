@@ -237,6 +237,16 @@ def create_app(
         ingestion.rescan()
         return JSONResponse(ingestion.state(), 202)
 
+    def chunking(request: Request) -> JSONResponse:
+        return JSONResponse(ingestion.design())
+
+    def design_chunking(request: Request) -> JSONResponse:
+        try:
+            ingestion.redesign()
+        except ValueError as exc:
+            return _error(409, str(exc))
+        return JSONResponse(ingestion.design(), 202)
+
     def check_state(request: Request) -> JSONResponse:
         return JSONResponse(checks.state())
 
@@ -328,6 +338,8 @@ def create_app(
         route("/api/ingest", rescan, methods=["POST"]),
         route("/api/ingest/log", ingest_log),
         route("/api/files", files),
+        route("/api/chunking", chunking, methods=["GET"]),
+        route("/api/chunking", design_chunking, methods=["POST"]),
         route("/api/checks", check_state, methods=["GET"]),
         route("/api/checks", change_checks, methods=["PUT"]),
         route("/api/checks/run", run_checks, methods=["POST"]),

@@ -1,6 +1,6 @@
 # Roadmap
 
-What comes next for Search Monkey. Phases 1 and 7 are built, and the rest is not. The pages in `docs/` describe only what exists, which is why this file is not among them.
+What comes next for Search Monkey. Phases 1 and 7 are built, phase 4 in part, and the rest is not. The pages in `docs/` describe only what exists, which is why this file is not among them.
 
 ## Where this is going
 
@@ -77,6 +77,10 @@ rank two known setups the same way as the hand-written ones do.
 
 ## Phase 4: Search by meaning
 
+**Built in part, in December 2026:** the choice between *By words* and *By meaning* for a new monkey, and search by meaning itself, which
+[its page](docs/use/search.md) describes. Such an agent keeps its pages and vectors in LanceDB and has no Tantivy index: about 0.2 seconds a search for 36,000 vectors, within 1 GB. **Still to do:**
+*Both*, the measurements (also of the three ways to cut up pages: passages, whole sentences, whole pages, and one that a model works out), and answering from the old vectors while those of another model are made.
+
 When creating a monkey, people choose how it searches:
 
 | Kind | Finds | Good for |
@@ -93,19 +97,18 @@ aim at those 10. Another 9 were the wrong filing, where near-identical reports m
 
 **What to build**
 
-- A search interface with three implementations. Tantivy stays in every agent, because it also holds the page text, the catalogue and the file records.
+- A search interface with three implementations. An agent by words has only Tantivy, and one by meaning only LanceDB. Each also holds the page text, the documents and the file records.
 - Pages cut into overlapping pieces for embedding. A match leads back to its page, so citations do not change.
 - Embedding calls in `llm.py`, and in the gateway, which today lets agents call chat paths only. They count towards the daily limit.
 - The embedding model as a choice of its own. Anthropic offers none, so an agent that answers with Claude needs a second provider. Ollama is the default, to keep
   documents on the machine.
+- A reranker as a choice of its own: a second model that re-sorts what was found. Ollama has none, so it is off unless someone chooses it.
 - Vectors in the agent's own workspace, which can be deleted and made again like the index. Changing the embedding model builds a new set beside
   the old one, then swaps.
 - Access applied **before** ranking, as now. Someone's result must never depend on documents they may not see.
 
 **Which vector database.** One that runs inside the agent, not a server. Agents reach only the control plane, and a shared server would put
-every agent's documents in one place. Try `sqlite-vec` first (one file, exact search) and LanceDB second. The FinanceBench set would be about 36,000 vectors
-at three pieces a page, which should not need more. Test speed, and memory within the 1 GB that an agent gets by default. Either is a new dependency, so it
-needs a yes first.
+every agent's documents in one place. The choice was LanceDB. The FinanceBench set would be about 36,000 vectors at three pieces a page.
 
 **Done when** all three kinds have run on FinanceBench and on a new invented set, the results are published whichever way they go, and the access tests pass for
 each kind. Words stays the default unless the numbers say otherwise. The README and docs, which now say "without embeddings", are changed to match.

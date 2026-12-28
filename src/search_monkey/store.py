@@ -1,7 +1,8 @@
-"""The search index: a Tantivy folder holding pages, documents and file records.
+"""What was read from the files: pages, documents and file records, with who may see them.
 
-The three kinds of record share one index so that a single commit replaces a document and
-its pages together. The index can always be rebuilt from the original files.
+An agent that searches by words keeps them in a Tantivy index, which is below. One that searches by meaning keeps
+them in LanceDB, which is in lance.py, and has no Tantivy index. In both, the three kinds of record are together, so
+that a single commit replaces a document and its pages. Both can always be rebuilt from the original files.
 """
 
 import json
@@ -16,7 +17,7 @@ from pathlib import Path, PurePosixPath
 import tantivy
 from tantivy import Filter, Occur, Query
 
-from .config import MEMORY_INDEX
+from .config import LANCEDB, MEMORY_INDEX
 
 WRITER_BYTES = 50_000_000
 SNIPPET_CHARS = 200
@@ -93,9 +94,59 @@ class Document:
 
 
 class Store:
-    """One handle on an index. It sees every commit, unless it is a snapshot.
+    """One handle on what was read. It sees every commit, unless it is a snapshot."""
 
-    Tantivy allows one writer at a time, across processes. The writer is opened at the first
+    def __init__(self, snapshot: bool, sources: Collection[str] | None):
+        self._fixed = self._latest() if snapshot else None
+        self._snapshot = snapshot
+        # With sources, the documents of only those datasources, as they are to be shown. This
+        # is what keeps the rest from whoever asks, so every read below has to go by it.
+        self.shown: dict[int, dict] | None = None
+        if sources is not None:
+            assert snapshot, "only a snapshot can be limited"
+            self.shown = _shown(self, self._fixed, sources)
+
+    @property
+    def view(self):
+        """All there is at one moment."""
+        return self._fixed if self._snapshot else self._latest()
+
+    def _latest(self):
+        raise NotImplementedError
+
+    def records(self, view, kind: str, path: str | None = None) -> list[dict]:
+        """The documents or the files, by path, whoever may see them."""
+        raise NotImplementedError
+
+    def pages(self, view, doc_id: int | None, start: int | None = None, end: int | None = None) -> Iterator[tuple]:
+        """doc_id, page and text of the pages that may be seen, in this order."""
+        raise NotImplementedError
+
+    def put(
+        self,
+        path: str,
+        kinds: Collection[str],
+        page: int | None = None,
+        pages: Sequence[tuple[int, int, str]] = (),
+        records: Sequence[tuple[str, dict]] = (),
+    ) -> None:
+        """Replace what there is of these kinds for a path, or only one page, in one commit or not at all."""
+        if self._snapshot:
+            raise RuntimeError("A snapshot is read-only.")
+        self._put(path, kinds, page, pages, records)
+
+    def _put(self, path, kinds, page, pages, records) -> None:
+        raise NotImplementedError
+
+    def tidy(self) -> None:
+        """Called now and then, for what is no longer needed on the disk."""
+
+    def close(self) -> None:
+        raise NotImplementedError
+
+
+class WordIndex(Store):
+    """Tantivy. It allows one writer at a time, across processes. The writer is opened at the first
     write and let go by close().
     """
 
@@ -112,18 +163,9 @@ class Store:
         self._index.register_tokenizer(ANALYZER, _analyzer())
         self._index.register_tokenizer(EXACT_ANALYZER, EXACT)
         self._writer: tantivy.IndexWriter | None = None
-        self._fixed = self._index.searcher() if snapshot else None
-        # With sources, the documents of only those datasources, as they are to be shown. This
-        # is what keeps the rest from whoever asks, so every read below has to go by it.
-        self.shown: dict[int, dict] | None = None
-        if sources is not None:
-            assert snapshot, "only a snapshot can be limited"
-            self.shown = _shown(self._fixed, sources)
+        super().__init__(snapshot, sources)
 
-    @property
-    def searcher(self) -> tantivy.Searcher:
-        if self._fixed is not None:
-            return self._fixed
+    def _latest(self) -> tantivy.Searcher:
         self._index.reload()
         return self._index.searcher()
 
@@ -133,17 +175,44 @@ class Store:
         except ValueError as exc:
             raise BadQuery(str(exc)) from exc
 
-    def write(self, change: Callable[[tantivy.IndexWriter], None]) -> None:
-        """Apply a change as one commit, or not at all."""
-        if self._fixed is not None:
-            raise RuntimeError("A snapshot is read-only.")
+    def records(self, view: tantivy.Searcher, kind: str, path: str | None = None) -> list[dict]:
+        query = _term("kind", kind)
+        if path is not None:
+            query = _all(query, _term("path", path))
+        found = view.search(query, limit=max(1, view.num_docs), count=False)
+        records = [json.loads(view.doc(address).get_first("data")) for _, address in found.hits]
+        return sorted(records, key=lambda record: record["path"])
+
+    def pages(
+        self, view: tantivy.Searcher, doc_id: int | None, start: int | None = None, end: int | None = None
+    ) -> Iterator[tuple]:
+        queries = _pages(self, doc_id)
+        if start is not None:
+            queries.append(Query.range_query(SCHEMA, "page", tantivy.FieldType.Integer, start, end))
+        found = view.search(_all(*queries), limit=max(1, view.num_docs), count=False)
+        addresses = [address for _, address in found.hits]
+        places = zip(
+            view.fast_field_values("doc_id", addresses),
+            view.fast_field_values("page", addresses),
+            addresses,
+        )
+        for number, page, address in sorted(places, key=lambda place: place[:2]):
+            yield number, page, view.doc(address).get_first("content")
+
+    def _put(self, path, kinds, page, pages, records) -> None:
         if self._writer is None:
             try:
                 self._writer = self._index.writer(WRITER_BYTES, num_threads=1)
             except ValueError as exc:
                 raise IndexBusy("Another process is writing to the index; try again later.") from exc
         try:
-            change(self._writer)
+            only = [] if page is None else [_term("page", page)]
+            for kind in kinds:
+                self._writer.delete_documents_by_query(_all(_term("kind", kind), _term("path", path), *only))
+            for doc_id, number, content in pages:
+                _add_page(self._writer, path, doc_id, number, content)
+            for kind, record in records:
+                _add_record(self._writer, kind, record)
             self._writer.commit()
         except BaseException:
             self._writer.rollback()
@@ -155,8 +224,16 @@ class Store:
             writer.wait_merging_threads()  # this also releases the lock
 
 
+def _open(index_path: str, **options) -> Store:
+    if index_path.startswith(LANCEDB):
+        from . import lance  # large, and only needed here
+
+        return lance.Library(index_path.removeprefix(LANCEDB), **options)
+    return WordIndex(index_path, **options)
+
+
 def connect(index_path: str) -> Store:
-    return Store(index_path)
+    return _open(index_path)
 
 
 def snapshot(index_path: str, sources: Collection[str] | None = None) -> Store:
@@ -165,7 +242,7 @@ def snapshot(index_path: str, sources: Collection[str] | None = None) -> Store:
     Ingestion can replace documents, and so their ids, while a question is being answered.
     With sources, everything outside those datasources might as well not exist.
     """
-    return Store(index_path, snapshot=True, sources=sources)
+    return _open(index_path, snapshot=True, sources=sources)
 
 
 def _term(field: str, value: str | int) -> Query:
@@ -176,37 +253,23 @@ def _all(*queries: Query) -> Query:
     return Query.boolean_query([(Occur.Must, query) for query in queries])
 
 
-def _fetch(searcher: tantivy.Searcher, query: Query) -> Iterator[tantivy.Document]:
-    """Every match, in no particular order."""
-    found = searcher.search(query, limit=max(1, searcher.num_docs), count=False)
-    return (searcher.doc(address) for _, address in found.hits)
-
-
-def _records(searcher: tantivy.Searcher, kind: str, path: str | None = None) -> list[dict]:
-    query = _term("kind", kind)
-    if path is not None:
-        query = _all(query, _term("path", path))
-    records = [json.loads(found.get_first("data")) for found in _fetch(searcher, query)]
-    return sorted(records, key=lambda record: record["path"])
-
-
 def _source(path: str) -> str:
     """The datasource of a document, which its path starts with."""
     return path.split("/", 1)[0] if "/" in path else ""
 
 
-def _shown(searcher: tantivy.Searcher, sources: Collection[str]) -> dict[int, dict]:
+def _shown(store: Store, view, sources: Collection[str]) -> dict[int, dict]:
     """The documents with a copy in one of the datasources, by id.
 
     Files with the same content are indexed once, under the path of one of them. If that one is
     out of bounds, the document goes by a copy that is not.
     """
     copies: dict[str, str] = {}
-    for record in _records(searcher, "file"):  # by path, so the first is always the same one
+    for record in store.records(view, "file"):  # by path, so the first is always the same one
         if record["status"] == "duplicate" and _source(record["path"]) in sources:
             copies.setdefault(record["duplicate_of"], record["path"])
     shown = {}
-    for doc in _records(searcher, "document"):
+    for doc in store.records(view, "document"):
         if _source(doc["path"]) not in sources:
             if doc["path"] not in copies:
                 continue
@@ -218,20 +281,20 @@ def _shown(searcher: tantivy.Searcher, sources: Collection[str]) -> dict[int, di
     return shown
 
 
-def _documents(store: Store, searcher: tantivy.Searcher, path: str | None = None) -> list[dict]:
+def _documents(store: Store, view, path: str | None = None) -> list[dict]:
     if store.shown is None:
-        return _records(searcher, "document", path)
+        return store.records(view, "document", path)
     documents = [dict(doc) for doc in store.shown.values() if path in (None, doc["path"])]
     return sorted(documents, key=lambda doc: doc["path"])
 
 
-def _files(store: Store, searcher: tantivy.Searcher, path: str | None = None) -> list[dict]:
+def _files(store: Store, view, path: str | None = None) -> list[dict]:
     if store.shown is not None:  # these name the copies elsewhere
         raise RuntimeError("Files cannot be listed for only some datasources.")
-    return _records(searcher, "file", path)
+    return store.records(view, "file", path)
 
 
-def _pages(store: Store, doc_id: int | None = None) -> list[Query]:
+def _pages(store: WordIndex, doc_id: int | None = None) -> list[Query]:
     """What every search for pages must include: only pages, and only those that may be seen."""
     queries = [_term("kind", "page")]
     if doc_id is not None:
@@ -254,13 +317,8 @@ def _add_record(writer: tantivy.IndexWriter, kind: str, record: dict) -> None:
     writer.add_document(entry)
 
 
-def _delete(writer: tantivy.IndexWriter, path: str, *kinds: str) -> None:
-    for kind in kinds:
-        writer.delete_documents_by_query(_all(_term("kind", kind), _term("path", path)))
-
-
 def list_documents(store: Store) -> list[dict]:
-    return sorted(_documents(store, store.searcher), key=lambda record: record["doc_id"])
+    return sorted(_documents(store, store.view), key=lambda record: record["doc_id"])
 
 
 def get_document(store: Store, doc_id: int) -> dict | None:
@@ -268,14 +326,14 @@ def get_document(store: Store, doc_id: int) -> dict | None:
 
 
 def _ranked(
-    store: Store, query: Query, doc_id: int | None, limit: int
+    store: WordIndex, query: Query, doc_id: int | None, limit: int
 ) -> Iterator[tuple[float, dict, tantivy.Document]]:
     """Score, result and stored page of the best matches."""
     # Which pages may match must not change how they are ranked, so these score nothing.
     filters = _pages(store, doc_id)
     matching = _all(query, *(Query.const_score_query(f, 0.0) for f in filters))
 
-    searcher = store.searcher
+    searcher = store.view
     titles = {doc["doc_id"]: doc["title"] for doc in _documents(store, searcher)}
     for score, address in searcher.search(matching, limit=limit, count=False).hits:
         page = searcher.doc(address)
@@ -290,10 +348,10 @@ def _in_order(rows: list[tuple[float, dict]]) -> list[dict]:
     return [row for _, row in rows]
 
 
-def search_pages(store: Store, text: str, doc_id: int | None, limit: int) -> list[dict]:
+def search_pages(store: WordIndex, text: str, doc_id: int | None, limit: int) -> list[dict]:
     """BM25-ranked pages. Raises BadQuery if the query syntax cannot be parsed."""
     query = store.parse(text)
-    snippets = tantivy.SnippetGenerator.create(store.searcher, query, SCHEMA, "content")
+    snippets = tantivy.SnippetGenerator.create(store.view, query, SCHEMA, "content")
     snippets.set_max_num_chars(SNIPPET_CHARS)
     rows = []
     for score, row, page in _ranked(store, query, doc_id, limit):
@@ -302,7 +360,7 @@ def search_pages(store: Store, text: str, doc_id: int | None, limit: int) -> lis
     return _in_order(rows)
 
 
-def search_exact(store: Store, text: str, doc_id: int | None, limit: int) -> list[dict]:
+def search_exact(store: WordIndex, text: str, doc_id: int | None, limit: int) -> list[dict]:
     """Pages with this text as written, best first. In a word, * stands for any letters.
 
     Spaces and line breaks do not count. Raises BadQuery if there is nothing to look for, or
@@ -385,52 +443,31 @@ def _mark(snippet: tantivy.Snippet) -> str:
 
 def iter_pages(store: Store, doc_id: int | None) -> Iterator[dict]:
     """Pages with their text, in document and page order."""
-    searcher = store.searcher
-    titles = {doc["doc_id"]: doc["title"] for doc in _documents(store, searcher)}
-    found = searcher.search(_all(*_pages(store, doc_id)), limit=max(1, searcher.num_docs), count=False)
-    addresses = [address for _, address in found.hits]
-    places = zip(
-        searcher.fast_field_values("doc_id", addresses),
-        searcher.fast_field_values("page", addresses),
-        addresses,
-    )
-    for number, page, address in sorted(places, key=lambda place: place[:2]):
-        yield {
-            "doc_id": number,
-            "title": titles[number],
-            "page": page,
-            "content": searcher.doc(address).get_first("content"),
-        }
+    view = store.view
+    titles = {doc["doc_id"]: doc["title"] for doc in _documents(store, view)}
+    for number, page, content in store.pages(view, doc_id):
+        yield {"doc_id": number, "title": titles[number], "page": page, "content": content}
 
 
 def page_range(store: Store, doc_id: int, start: int, end: int) -> list[dict]:
-    within = Query.range_query(SCHEMA, "page", tantivy.FieldType.Integer, start, end)
-    pages = [
-        {"page": page.get_first("page"), "content": page.get_first("content")}
-        for page in _fetch(store.searcher, _all(*_pages(store, doc_id), within))
-    ]
-    return sorted(pages, key=lambda page: page["page"])
+    found = store.pages(store.view, doc_id, start, end)
+    return [{"page": page, "content": content} for _, page, content in found]
 
 
 def set_catalogue(store: Store, doc: Document) -> None:
-    old = _documents(store, store.searcher, doc.path)
+    old = _documents(store, store.view, doc.path)
     if not old:
         return
     entry = {name: getattr(doc, name) for name in ("title", "doc_type", "doc_date", "summary")}
-
-    def change(writer: tantivy.IndexWriter) -> None:
-        _delete(writer, doc.path, "document")
-        _add_record(writer, "document", old[0] | entry)
-
-    store.write(change)
+    store.put(doc.path, ["document"], records=[("document", old[0] | entry)])
 
 
 def document_hashes(store: Store) -> dict[str, str]:
-    return {doc["path"]: doc["sha256"] for doc in _documents(store, store.searcher)}
+    return {doc["path"]: doc["sha256"] for doc in _documents(store, store.view)}
 
 
 def file_records(store: Store) -> dict[str, dict]:
-    return {record["path"]: record for record in _files(store, store.searcher)}
+    return {record["path"]: record for record in _files(store, store.view)}
 
 
 # Applied after sorting by path, so files that tie stay in path order.
@@ -456,7 +493,7 @@ def find_files(
 
     Every word of text must appear in the path, title, type, date or summary.
     """
-    searcher = store.searcher
+    searcher = store.view
     documents = {doc["path"]: doc for doc in _documents(store, searcher)}
     words = text.casefold().split()
     files = []
@@ -497,22 +534,17 @@ def record_file(
         "duplicate_of": duplicate_of,
         "error": error,
     }
-    found = _files(store, store.searcher, path)
+    found = _files(store, store.view, path)
     old = found[0] if found else {}
     if old and old | values == old:
         return
     now = _now()
     record = values | {"first_seen": old.get("first_seen", now), "updated_at": now}
-
-    def change(writer: tantivy.IndexWriter) -> None:
-        _delete(writer, path, "file")
-        _add_record(writer, "file", record)
-
-    store.write(change)
+    store.put(path, ["file"], records=[("file", record)])
 
 
 def forget_file(store: Store, path: str) -> None:
-    store.write(lambda writer: _delete(writer, path, "file"))
+    store.put(path, ["file"])
 
 
 def _add_page(writer: tantivy.IndexWriter, path: str, doc_id: int, number: int, content: str) -> None:
@@ -529,31 +561,17 @@ def _add_page(writer: tantivy.IndexWriter, path: str, doc_id: int, number: int, 
 def set_page(store: Store, doc_id: int, number: int, content: str) -> None:
     """Replace the text of one page. The document keeps its id."""
     document = get_document(store, doc_id)
-    if document is None:
-        return
-
-    def change(writer: tantivy.IndexWriter) -> None:
-        writer.delete_documents_by_query(
-            _all(_term("kind", "page"), _term("doc_id", doc_id), _term("page", number))
-        )
-        _add_page(writer, document["path"], doc_id, number, content)
-
-    store.write(change)
+    if document is not None:
+        store.put(document["path"], ["page"], page=number, pages=[(doc_id, number, content)])
 
 
 def replace_document(store: Store, doc: Document, pages: Sequence[str]) -> None:
     """Insert a document and one entry per page, replacing any earlier version atomically."""
     doc_id = max((old["doc_id"] for old in list_documents(store)), default=0) + 1
     record = asdict(doc) | {"doc_id": doc_id, "page_count": len(pages), "ingested_at": _now()}
-
-    def change(writer: tantivy.IndexWriter) -> None:
-        _delete(writer, doc.path, "page", "document")
-        for number, content in enumerate(pages, start=1):
-            _add_page(writer, doc.path, doc_id, number, content)
-        _add_record(writer, "document", record)
-
-    store.write(change)
+    numbered = [(doc_id, number, content) for number, content in enumerate(pages, start=1)]
+    store.put(doc.path, ["page", "document"], pages=numbered, records=[("document", record)])
 
 
 def delete_document(store: Store, path: str) -> None:
-    store.write(lambda writer: _delete(writer, path, "page", "document"))
+    store.put(path, ["page", "document"])

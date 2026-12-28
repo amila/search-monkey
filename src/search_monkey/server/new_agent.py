@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from ..config import KEY_VARIABLES
+from ..config import EMBEDDING_MODELS, KEY_VARIABLES, KNOWN_RERANK_MODELS
 from .agent_config import AGENT_FILE, ConfigError
 from .checks import HEADER
 
@@ -41,6 +41,7 @@ datasources:
 # and the logs. It is created on the first start.
 agent_workspace: workspace
 
+{search}
 llm:
   provider: {provider}   # ollama | gemini | openai | anthropic
   model: {model}
@@ -59,6 +60,27 @@ ingest:
   summaries: true           # one model call per document, to help pick the right one
   # vision_model: qwen3.5:9b   # an Ollama model that reads scans and charts; slow, once per page
 """
+
+SEARCHES = {
+    "words": """\
+# How it finds pages. By words suits names, codes, figures and exact terms. By meaning suits
+# questions in everyday language, and needs an embedding model.
+search:
+  by: words   # words | meaning
+""",
+    "meaning": f"""\
+# How it finds pages. By meaning suits questions in everyday language. By words suits names,
+# codes, figures and exact terms, and needs no embedding model.
+search:
+  by: meaning   # words | meaning; for words, remove the lines below
+  provider: ollama   # ollama | gemini | openai; it can be another than the one that answers
+  model: {EMBEDDING_MODELS["ollama"]}
+  chunks: CHUNKS   # passages | sentences | pages | custom: what is compared with a question
+  # rerank:                   # a second model that re-sorts the results; without it, nothing is re-sorted
+  #   provider: cohere        # cohere, or openai for a server of your own with a path /rerank
+  #   model: {KNOWN_RERANK_MODELS["cohere"][0]}
+""",
+}
 
 CHECKS = HEADER + """
 every: off
@@ -86,7 +108,8 @@ def _keys(provider: str) -> str:
 
 
 def create_agent(
-    name: str, folder: Path | None = None, provider: str = "ollama", documents: Path | None = None
+    name: str, folder: Path | None = None, provider: str = "ollama", documents: Path | None = None,
+    search: str = "words", chunks: str = "passages",
 ) -> Path:
     """Returns the new agent file. Raises ConfigError rather than touch a folder in use."""
     name = name.strip()
@@ -119,6 +142,7 @@ def create_agent(
         config = CONFIG.format(
             name=json.dumps(name, ensure_ascii=False),
             documents=json.dumps(str(documents), ensure_ascii=False) if documents else DOCUMENTS,
+            search=SEARCHES[search].replace("CHUNKS", chunks),
             provider=provider,
             model=MODELS[provider],
         )

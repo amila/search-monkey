@@ -4,8 +4,9 @@
 
 Most document question answering splits text into chunks, embeds them, and hands the model
 the chunks closest to the question. This project instead lets the model do what a person
-with a search box would do: look up words, open pages, try other words, and read on. The
-index is a plain keyword index, so it is small, rebuildable and easy to inspect.
+with a search box would do: look something up, open pages, try other words, and read on. By
+default the index is a plain keyword index, so it is small, rebuildable and easy to inspect. An agent
+can also [search by meaning](#search-by-meaning), and works the same way otherwise.
 
 ![How a question is answered: the AI chooses a search by words or for exact text, the index finds pages and BM25 ranks them, it reads pages, looks again if needed, then answers with page numbers](../media/how-it-answers.svg)
 
@@ -42,6 +43,38 @@ The case for ranking is reasoning, not a measured result: we have not compared i
 only scans. How this index compares with the one used before it is in
 [RESULTS.md](results.md#search-without-a-model).
 
+## Search by meaning
+
+An agent with `search.by: meaning` has another `search` tool. The rest is the same: the catalogue, reading whole pages, and the
+citation check. It has no Tantivy index: an agent uses either Tantivy or LanceDB, never both.
+
+- **Pieces.** Each page is cut into pieces, and a model turns each into a vector. A piece never crosses a page, so a match leads to the page that is read and
+  cited. `search.chunks` says how to cut. The spaces that line up columns do not count.
+    - `passages`: about 1,200 characters, of which 200 are also in the next piece.
+    - `sentences`: whole sentences up to that size. The next piece begins with the last one again, unless it is long. A table row counts as a sentence, and
+      a sentence longer than a piece is cut like a passage.
+    - `pages`: the whole page. If it has more than about 1,800 tokens it is cut with an overlap, because small embedding models leave out what is over 2,048.
+    - `custom`: by a recipe that a model proposes for these documents, and that is only used if it finds more. [How it is worked out](../use/search.md#made-for-your-documents). A recipe
+      is data: size, overlap, what is never cut, how the lines begin that begin a piece, and what goes before each piece. Vectors of the way before are used until the new ones are complete.
+- **Ranking.** The query becomes a vector too, and is compared with every piece (cosine similarity). A page ranks by its best piece. Some pages always come
+  back, so the model is told that a result need not fit.
+- **LanceDB, inside the agent.** [LanceDB](https://github.com/lancedb/lancedb) is a library that keeps its tables in the folder `lancedb`, so there is no server to run or to protect.
+  One table has the pages, the documents and the file records, so a changed document is replaced in one commit, as with Tantivy. Another has the vectors.
+  They have no index: each search compares all that it may see, so it misses nothing.
+  With 36,000 vectors of 768 numbers, about what 12,000 pages give, that took about 0.2 seconds, with reading the pages it found.
+- **Within the memory of an agent.** Searches take turns, and LanceDB's threads and caches are kept small. Without that, four searches at a time took up to 1.6 GB, more than
+  the 1 GB that an agent has. With it, the process stayed at about 0.6 GB.
+- **Deleted text** is out of reach at once, and gone from the disk about a day later. Until then, a question or a check that began before still sees what it began with.
+- **Kept by content.** Vectors belong to a file's hash, the model and the way of cutting, so after a change of either, those of before stay until the new ones are complete. A renamed file costs no calls, and a page that gains text
+  from a picture is embedded again.
+- **Access.** Only the vectors of documents that the person may see are compared.
+- **A second model may re-sort.** With a reranker set, 30 pages are fetched, and the model gets the title and the best piece of each. It reads question and text together, which is
+  more exact than comparing two vectors made apart, and too slow for all pages. Its failure never ends a question: the order stays as it was, for the rest of that question.
+- **Failures are not "Not found".** If the embedding model does not answer, or nothing is ready yet, the question ends with an error. If only some documents
+  are not ready, the model is told which. What failed is tried again at the next check of the folders.
+
+There is no search for exact text here, and the [results](results.md) are all for search by words: this has not been measured.
+
 ## Ingest
 
 - **Reading.** PDFium takes the text of each page from the PDF, one table row to a line,
@@ -71,8 +104,9 @@ A question is answered from the text in the index, never by opening the original
 | What | Where (`.env` setup / agent) | Used for |
 |---|---|---|
 | Original files | `pdfs/` / the `datasources` | Finding new, changed and deleted files, and reading them. |
-| Index | `data/index/` / `index/` in the `agent_workspace` | What `search` and `read_pages` read. It holds the full text of every page. |
+| Index, by words | `data/index/` / `index/` in the `agent_workspace` | What `search` and `read_pages` read. It holds the full text of every page. |
 | Catalogue | `data/catalogue.json` / `catalogue.json` in the `agent_workspace` | The model's title, type, date and summary for each file, by its hash. |
+| Pages and vectors, by meaning | `data/lancedb/` / `lancedb/` in the `agent_workspace` | The same, in place of the index. |
 | Pictures | `data/figures.json` / `figures.json` in the `agent_workspace` | What the vision model read on each page, by file hash, model and prompt version. |
 
 ```mermaid
@@ -93,7 +127,7 @@ flowchart TD
 
 What follows from this:
 
-- Losing the index costs about a minute for 12,000 pages, and no model calls.
+- Losing the index costs about a minute for 12,000 pages, and no model calls. By meaning, all pages are embedded again.
 - A deleted file goes from the index, and its summary and picture readings are dropped too. If a whole document
   folder cannot be read, such as an unplugged drive or a share that does not answer, its documents are kept.
 - A renamed, moved or copied file is read again, but keeps its summary and picture
@@ -113,7 +147,7 @@ the file's hash, so it lasts until the content changes.
 | Tool | Returns | Notes |
 |---|---|---|
 | `list_docs` | the catalogue | Each document's id, title, type, date, page count and summary. |
-| `search` | BM25-ranked pages with snippets | English stemming. Every word must be on the page. If the query has punctuation (`147(5)`, `R&D`), any of its words will do. With `exact`, the query is looked for as written. |
+| `search` | BM25-ranked pages with snippets | For [search by meaning](#search-by-meaning), see above. English stemming. Every word must be on the page. If the query has punctuation (`147(5)`, `R&D`), any of its words will do. With `exact`, the query is looked for as written. |
 | `read_pages` | full text, at most 10 pages | A longer range returns the first 10 with a note. |
 
 A bad call returns a short message to the model instead of raising.

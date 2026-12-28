@@ -9,12 +9,15 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `config.py` | Settings from `.env`, and the default model of each provider | `test_llm.py` |
 | `extract.py` | A PDF to text, page by page. `READERS` chooses by file extension | `test_extract.py` |
 | `figures.py` | Scans, charts and diagrams to text, with a vision model | `test_figures.py` |
-| `store.py` | The Tantivy index: search, snapshots, file records | `test_store.py` |
+| `store.py` | What was read: pages, documents, file records, snapshots, who may see what. And the Tantivy index, for search by words | `test_store.py` |
+| `lance.py` | The same in LanceDB, for search by meaning, and the limits on its memory | `test_store.py`, `test_meaning.py` |
+| `meaning.py` | Search by meaning: pieces of pages, their vectors, the closest ones | `test_meaning.py` |
+| `chunks.py` | How pages are cut into pieces, also by a recipe | `test_meaning.py`, `test_designer.py` |
 | `ingest.py` | Finds changed files, reads them, writes the catalogue | `test_ingest.py` |
 | `tools.py` | What the model can call: `list_docs`, `search`, `read_pages` | `test_tools.py` |
 | `agent.py` | The system prompt, the question loop, the citation check | `test_agent.py` |
 | `keywords.py` | Extra search terms. Off by default | `test_keywords.py` |
-| `llm.py` | The only code that talks to a model | `test_llm.py`, `test_providers.py` |
+| `llm.py` | The only code that talks to a model, for answers, embeddings or re-sorting results | `test_llm.py`, `test_providers.py`, `test_meaning.py` |
 | `remote.py` | Documents that the control plane fetches | `test_stores.py`, `test_managed_agent.py` |
 | `evaluate.py`, `tracking.py` | Scoring, and MLflow | `test_evaluate.py` |
 | `cli.py` | The `search-monkey` command | in most of them |
@@ -24,6 +27,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | File | What it does | Tests |
 |---|---|---|
 | `agent_config.py` | Reads and checks `agent.yaml` | `test_agent_files.py` |
+| `designer.py` | Has a model propose recipes for the documents, and judges them | `test_designer.py` |
 | `new_agent.py` | `search-monkey new` | `test_new_agent.py` |
 | `app.py`, `mcp_server.py` | REST, MCP, `serve` | `test_serve.py` |
 | `security.py` | Token, `Host` and `Origin`, for every request | `test_serve.py` |
@@ -54,7 +58,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `gateway.py` | What agents reach: heartbeat, model, files | `test_control.py`, `test_stores.py` |
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |
 | `stores.py` | S3 buckets, SMB and NFS shares | `test_stores.py` |
-| `alerts.py` | Webhooks | `test_control_daily.py` |
+| `alerts.py` | Webhooks, also when someone who runs agents gives themselves access | `test_control_daily.py` |
 | `import_agent.py` | `search-monkey import` | `test_control_daily.py` |
 | `make_token.py`, `sign_in_link.py`, `reachable.py`, `restored.py` | Small commands that scripts run inside the container | `test_control_auth.py`, `test_deploy.py` |
 | `static/` | The control plane's web page | by hand |

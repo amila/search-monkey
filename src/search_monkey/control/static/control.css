@@ -34,6 +34,7 @@ legend { padding: 0; color: var(--soft); }
 .source, .group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--line); }
 .group { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 2fr) auto; }
 .ticks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; }
+.source.model { grid-template-columns: minmax(0, 1fr) auto; }
 .pairs select, .group select, .source select { min-height: 43px; }
 .mapped { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 8px 0; }
 .mapped select { min-height: 43px; }
@@ -65,6 +66,7 @@ button.plain { padding: 0; border: 0; }
 button.plain:hover:not(:disabled) { background: none; text-decoration: underline; }
 .step { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 13px; }
 .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; }
+.kinds ~ h3 { margin-top: 24px; }
 .kind { position: relative; display: block; min-width: 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 4px; color: var(--ink); cursor: pointer; }
 .kind input { position: absolute; opacity: 0; }
 .kind .note { display: block; }
@@ -127,3 +129,4 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 #versions summary { cursor: pointer; }
 .change { margin: 0.4rem 0; }
 #confirm-text { white-space: pre-line; max-height: 50vh; overflow: auto; }
+#agent-form > .form { max-width: none; }

@@ -4,6 +4,7 @@ import json
 
 import httpx
 import pytest
+import yaml
 from control_fakes import URL, Plane
 from starlette.applications import Starlette
 from starlette.responses import HTMLResponse, JSONResponse, Response
@@ -12,7 +13,7 @@ from starlette.testclient import TestClient
 
 from search_monkey.control import agents
 from search_monkey.control import app as control
-from search_monkey.control.gateway import create_gateway, tidy
+from search_monkey.control.gateway import create_gateway, tidy, today
 from search_monkey.control.launcher import LaunchError, folder_in
 from search_monkey.control.launcher import create_app as create_launcher
 from search_monkey.control.settings import ROLES, SetupError, load_settings
@@ -62,6 +63,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("PUT", "/api/stores/{name}"): "admin",
     ("DELETE", "/api/stores/{name}"): "admin",
     ("POST", "/api/stores/{name}/test"): "admin",
+    ("PUT", "/api/notices"): "admin",
     ("GET", "/api/providers"): "operator",
     ("PUT", "/api/providers/{name}"): "admin",
     ("DELETE", "/api/providers/{name}"): "admin",
@@ -272,7 +274,9 @@ def test_keys_are_kept_secret(plane):
     admin = plane.client("admin")
     reply = admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "AIza-secret"})
     assert reply.json() == {"name": "gemini", "kind": "gemini", "base_url": "", "has_key": True,
-                            "usual_model": "gemini-3.8-flash", "used_by": []}
+                            "usual_model": "gemini-3.8-flash",
+                            "embedding_models": ["gemini-embedding-2", "gemini-embedding-001"], "rerank_models": [],
+                            "used_by": []}
     stored = plane.db.row("SELECT * FROM providers WHERE name = 'gemini'")
     assert b"AIza" not in stored["key"]
     assert "AIza" not in json.dumps(admin.get("/api/audit").json())
@@ -332,6 +336,73 @@ def test_trying_a_provider_that_is_away_or_wrongly_asked(tmp_path):
     for wrong in ({"model": "../x"}, {"model": 5}, {"other": "m"}):
         assert admin.post("/api/providers/gemini/test", json=wrong).status_code == 400
     assert admin.post("/api/providers/none/test").status_code == 404
+
+
+def test_trying_an_embedding_model(tmp_path):
+    asked, answer = [], {"embeddings": [[1.0]], "data": [{"embedding": [1.0]}]}
+
+    def upstream(request):
+        asked.append((str(request.url), json.loads(request.content)["model"] if b'"model"' in request.content[:12] else ""))
+        return httpx.Response(200, json=answer)
+
+    plane = Plane(tmp_path, upstream=upstream)
+    admin = plane.client("admin")
+    for kind in ("gemini", "openai", "anthropic"):
+        admin.put(f"/api/providers/{kind}", json={"kind": kind, "key": "k"})
+    assert admin.post("/api/providers/ollama/test", json={"for": "search"}).json() == {"said": "embeddinggemma answered."}
+    admin.post("/api/providers/gemini/test", json={"for": "search", "model": "g"})
+    admin.post("/api/providers/openai/test", json={"for": "search", "model": "o"})
+    assert [url.split("//")[1].split("/", 1)[1] for url, _ in asked] == [
+        "api/embed", "v1beta/models/g:batchEmbedContents", "v1/embeddings"]
+    assert asked[0][1] == "embeddinggemma" and asked[2][1] == "o"
+    answer.clear()
+    assert admin.post("/api/providers/openai/test", json={"for": "search", "model": "o"}).status_code == 502
+    for name, wrong in (("anthropic", {"for": "search"}), ("ollama", {"for": "fun"}), ("gemini", {"for": "search", "model": "../x"})):
+        assert admin.post(f"/api/providers/{name}/test", json=wrong).status_code == 400
+
+
+def test_the_embedding_models_people_may_choose(plane):
+    admin, path = plane.client("admin"), "/api/providers/ollama"
+
+    def offered(name="ollama"):
+        found = admin.get("/api/providers").json()
+        return next(p["embedding_models"] for p in found["providers"] if p["name"] == name)
+
+    def stored():
+        return plane.db.row("SELECT embedding_models FROM providers WHERE name = 'ollama'")["embedding_models"]
+
+    known = offered()
+    assert known[0] == "embeddinggemma" and len(known) > 1
+    usual = plane.create(search="meaning")
+    other = plane.create(search="meaning", embedding_model="bge-m3")
+    assert plane.db.definition(usual, 1)["embedding_model"] == "embeddinggemma"  # by name
+    refused = plane.client("operator").post("/api/agents", json={"name": "A", "search": "meaning", "embedding_model": "mine"})
+    assert refused.status_code == 400 and "does not offer" in refused.json()["error"]
+
+    # One that is in use stays, and the order does not change what an agent has.
+    assert admin.put(path, json={"embedding_models": ["embeddinggemma"]}).status_code == 409
+    assert offered() == known
+    assert admin.put(path, json={"embedding_models": ["mine", "bge-m3", "embeddinggemma"]}).json()["embedding_models"][0] == "mine"
+    assert plane.db.definition(usual, 1)["embedding_model"] == "embeddinggemma"
+    assert plane.db.definition(plane.create(search="meaning"), 1)["embedding_model"] == "mine"
+    assert plane.client("operator").put(f"/api/agents/{other}", json={"version": 1, "embedding_model": "mine"}).status_code == 200
+    assert admin.put(path, json={"embedding_models": ["mine", "embeddinggemma"]}).status_code == 200
+    assert admin.put(path, json={"base_url": "http://other.example"}).json()["embedding_models"] == ["mine", "embeddinggemma"]
+    for wrong in ("mine", [1], [""], ["a b"], ["a", "a"], ["x" * 201], [f"m{n}" for n in range(51)]):
+        assert admin.put(path, json={"embedding_models": wrong}).status_code == 400, wrong
+
+    # The usual list is not kept, so that it grows with later versions. A server may also have none.
+    admin.put(path, json={"embedding_models": [*known, "mine"]})
+    assert stored()
+    admin.put("/api/providers/open", json={"kind": "openai", "key": "k", "embedding_models": []})
+    assert offered("open") == []
+    assert plane.client("operator").post("/api/agents", json={
+        "name": "A", "model": "m", "search": "meaning", "embedding_provider": "open"}).status_code == 400
+    admin.put("/api/providers/open", json={"embedding_models": ["text-embedding-3-small", "text-embedding-3-large"]})
+    assert plane.db.row("SELECT embedding_models AS m FROM providers WHERE name = 'open'")["m"] == ""
+    admin.put("/api/providers/claude", json={"kind": "anthropic", "key": "k", "embedding_models": []})
+    assert offered("claude") == []
+    assert admin.put("/api/providers/claude", json={"embedding_models": ["m"]}).status_code == 400
 
 
 def test_who_uses_which_model(plane):
@@ -437,6 +508,113 @@ def test_the_gateway_adds_the_key_and_allows_only_the_model(tmp_path):
     plane.supervisor.restart(agent_id)
     plane.supervisor.tick(wait=True)
     assert gateway.post(path, headers=mine).status_code == 401
+
+
+def test_search_by_meaning_has_a_provider_of_its_own(tmp_path):
+    asked = []
+
+    def upstream(request):
+        asked.append(request)
+        return httpx.Response(200, json={"embeddings": [{"values": [0.123456789] * 768}]})
+
+    plane = Plane(tmp_path, upstream=upstream)
+    admin = plane.client("admin")
+    for name in ("gemini", "anthropic"):
+        admin.put(f"/api/providers/{name}", json={"kind": name, "key": f"{name}-secret"})
+    operator = plane.client("operator")
+    for wrong in ({"search": "guess"}, {"search": "meaning", "embedding_provider": "anthropic"},
+                  {"search": "meaning", "embedding_provider": "none"}, {"search": "meaning", "chunks": "chapters"}):
+        assert operator.post("/api/agents", json={"name": "A", "model": "m"} | wrong).status_code == 400, wrong
+    words = plane.create(provider="anthropic")
+    agent_id = plane.create(provider="anthropic", search="meaning", embedding_provider="gemini", chunks="pages")
+    assert plane.create(search="meaning")  # with Ollama, as usual
+    by_words, secret = plane.run(words), plane.run(agent_id)
+
+    # What the two are told. Agents of earlier versions do not know the setting, so words is not mentioned.
+    files = {one: yaml.safe_load((tmp_path / "agents" / one / "config/agent.yaml").read_text()) for one in (words, agent_id)}
+    assert "search" not in files[words]
+    assert files[agent_id]["search"] == {"by": "meaning", "provider": "gemini", "model": "gemini-embedding-2",
+                                         "chunks": "pages"}
+
+    gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
+    path = "/llm/embedding/v1beta/models/gemini-embedding-2:batchEmbedContents"
+    assert gateway.post(path, json={}, headers={"x-goog-api-key": by_words}).status_code == 403
+    mine = {"x-goog-api-key": secret}
+    body = {"requests": ["x" * 4000]}
+    assert gateway.post(path, json=body, headers=mine).status_code == 200
+    assert str(asked[0].url).endswith("/v1beta/models/gemini-embedding-2:batchEmbedContents")
+    assert asked[0].headers["x-goog-api-key"] == "gemini-secret"
+    # Neither way leads to what the other is for.
+    for bad in ("embedding/v1beta/models/m:generateContent", "main/v1beta/models/m:batchEmbedContents", "embedding/v1/messages"):
+        assert gateway.post(f"/llm/{bad}", headers=mine).status_code == 403, bad
+    # It counts towards the limit of the day, without the vectors.
+    assert 1000 <= plane.db.tokens_on(agent_id, today()) < 1100
+    operator.put(f"/api/agents/{agent_id}", json={"version": 1, "daily_tokens": 1000})
+    assert "used its" in gateway.post(path, json=body, headers=mine).json()["error"]
+
+    shown = {p["name"]: p["used_by"] for p in admin.get("/api/providers").json()["providers"]}
+    assert shown["gemini"] == [{"id": agent_id, "name": "HR", "model": "gemini-embedding-2", "for": "search"}]
+    assert admin.delete("/api/providers/gemini").status_code == 409
+
+
+def test_a_second_model_that_re_sorts(tmp_path):
+    asked, answer = [], {"results": [{"index": 0, "relevance_score": 0.9}]}
+
+    def upstream(request):
+        asked.append(request)
+        return httpx.Response(200, json=answer)
+
+    plane = Plane(tmp_path, upstream=upstream)
+    admin, operator = plane.client("admin"), plane.client("operator")
+    admin.put("/api/providers/cohere", json={"kind": "cohere", "key": "cohere-secret"})
+    own = {"kind": "openai", "base_url": "http://gpu.lan/v1", "rerank_models": ["bge"]}
+    assert admin.put("/api/providers/open", json=own | {"base_url": ""}).status_code == 400  # OpenAI has none
+    assert admin.put("/api/providers/open", json=own).json()["rerank_models"] == ["bge"]
+    assert admin.put("/api/providers/open", json={"base_url": ""}).status_code == 400
+    assert admin.put("/api/providers/ollama", json={"rerank_models": ["bge"]}).status_code == 400
+    for wrong in ({"rerank_provider": "ollama"}, {"rerank_provider": "none"}, {"rerank_model": "x", "rerank_provider": "cohere"},
+                  {"embedding_provider": "cohere"}, {"provider": "cohere"}):
+        assert operator.post("/api/agents", json={"name": "A", "search": "meaning"} | wrong).status_code == 400, wrong
+
+    # The buttons that test.
+    assert admin.post("/api/providers/cohere/test", json={"for": "rerank"}).json() == {"said": "rerank-v5.0-fast answered."}
+    assert admin.post("/api/providers/open/test", json={"for": "rerank"}).status_code == 200
+    assert [str(one.url) for one in asked] == ["https://api.cohere.com/v2/rerank", "http://gpu.lan/v1/rerank"]
+    for name, what in (("cohere", "answers"), ("cohere", "search"), ("ollama", "rerank")):
+        assert admin.post(f"/api/providers/{name}/test", json={"for": what, "model": "m"}).status_code == 400
+    answer.clear()
+    answer["message"] = "invalid api token cohere-secret"
+    refused = admin.post("/api/providers/cohere/test", json={"for": "rerank"}).json()["error"]
+    assert "invalid api token ***" in refused
+
+    # What the agents are told, and may call.
+    plain, words = plane.create(search="meaning"), plane.create(rerank_provider="cohere")
+    sorting = plane.create(search="meaning", rerank_provider="cohere")
+    other = plane.create(search="meaning", rerank_provider="open")
+    secrets = {one: plane.run(one) for one in (plain, words, sorting, other)}
+    told = {one: yaml.safe_load((tmp_path / "agents" / one / "config/agent.yaml").read_text()).get("search", {}) for one in secrets}
+    assert "rerank" not in told[plain] and not told[words]
+    assert told[sorting]["rerank"] == {"provider": "cohere", "model": "rerank-v5.0-fast", "base_url": ""}
+    assert told[other]["rerank"]["base_url"] == "http://gpu.lan/v1"
+    gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
+
+    def call(agent, path, body=None):
+        return gateway.post(f"/llm/{path}", json=body or {}, headers={"Authorization": f"Bearer {secrets[agent]}"})
+
+    asked.clear()
+    assert call(sorting, "rerank/v2/rerank", {"documents": ["x" * 4000]}).status_code == 200
+    assert asked[0].headers["authorization"] == "Bearer cohere-secret"
+    assert 1000 <= plane.db.tokens_on(sorting, today()) < 1100
+    assert call(other, "rerank/rerank").status_code == 200
+    for agent, path in ((plain, "rerank/v2/rerank"), (words, "rerank/v2/rerank"), (sorting, "rerank/v2/chat"),
+                        (sorting, "main/v2/rerank"), (other, "main/rerank")):
+        assert call(agent, path).status_code == 403, path
+
+    # What is in use stays.
+    shown = {p["name"]: p["used_by"] for p in admin.get("/api/providers").json()["providers"]}
+    assert shown["cohere"] == [{"id": sorting, "name": "HR", "model": "rerank-v5.0-fast", "for": "rerank"}]
+    assert admin.delete("/api/providers/cohere").status_code == 409
+    assert admin.put("/api/providers/cohere", json={"rerank_models": ["rerank-v3.5"]}).status_code == 409
 
 
 def test_heartbeats(plane):

@@ -9,6 +9,7 @@
 ```
 
 **Rebuild the index.** Stop the agent, delete `index/` from the `agent_workspace`, and start it.
+For an agent that searches by meaning it is `lancedb/`, and all pages are embedded again, which costs calls.
 It reads the documents again, and takes the summaries from `catalogue.json` and the readings of
 pictures from `figures.json`. To have the pictures read again, delete `figures.json` too.
 
@@ -55,6 +56,7 @@ See [Agents that you have already](../use/import.md).
 | "Another process is using ..." | The agent is already running, or an `ingest --agent` is. |
 | "No API key for ..." or "GEMINI_API_KEY is empty" | The `.env` is not beside the YAML file, or the variable has another name. |
 | "agent_workspace ... and a datasource ... must not contain each other" | Move `agent_workspace` outside the document folder. |
+| "Cannot use .../lancedb" | What is kept for search by meaning is damaged. If it stays, stop the agent, delete that folder and start again. All pages are embedded again. |
 | "No documents are indexed yet" (status 503) | The first files are still being read. Watch the web page. |
 | "Cannot open the index in ..." | Another version made it. Delete that `index/` folder and start again; the summaries and picture readings are kept. |
 | "Not read, because only PDF files are" | Other formats are not supported yet. Save the file as a PDF. |

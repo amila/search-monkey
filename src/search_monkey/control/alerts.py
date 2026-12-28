@@ -2,6 +2,8 @@
 
 What was told last is kept with the agent, so that a restart of the control plane says nothing twice.
 Only the agent's name and what happened are sent: errors can hold text from documents.
+
+It also tells when someone who runs the agents gets at what is in them; see announce().
 """
 
 import json
@@ -83,10 +85,16 @@ class Alerts:
         if len(recent) == MOST and now - recent[0] < 3600:
             return
         recent.append(now)
-        text = f"{name} {sentence}."
-        link = f"{self._settings.public_url}/#agent/{agent_id}"
+        self._put(event, f"{name} {sentence}.", f"#agent/{agent_id}", agent_id, name)
+
+    def announce(self, event: str, text: str, place: str, agent_id: str = "", name: str = "") -> None:
+        """Without a limit, or someone could use it up first so that nobody hears of what they do next."""
+        self._put(event, text, place, agent_id, name)
+
+    def _put(self, event: str, text: str, place: str, agent_id: str, name: str) -> None:
+        link = f"{self._settings.public_url}/{place}"
         message = {
-            "event": event, "agent": agent_id, "name": name, "message": text, "link": link, "time": int(now),
+            "event": event, "agent": agent_id, "name": name, "message": text, "link": link, "time": int(time.time()),
             # As chat services want it: Slack and Mattermost read text, Discord content.
             "text": f"{text} {link}", "content": f"{text} {link}",
         }
