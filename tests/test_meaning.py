@@ -343,6 +343,25 @@ def test_openai(monkeypatch):
     assert json.loads(sent[0].data) == {"model": "m", "input": ["a", "b"]}
 
 
+def test_cohere(monkeypatch, settings):
+    good = {"embeddings": {"float": [[1, 2]]}}
+    sent = fake_server(monkeypatch, good, good, {"embeddings": [[1, 2]]})
+    cohere = replace(settings, embedding_provider="cohere", embedding_model="embed-v5.0-fast")
+    with pytest.raises(LLMError, match="No API key"):
+        llm.build_embedder(cohere)
+    model = llm.build_embedder(replace(cohere, embedding_key="SECRET"))
+    assert model.embed(["a"]) == [[1, 2]]
+    llm.CohereEmbedder("embed-multilingual-v3.0", "SECRET").embed(["a"], query=True)
+    assert sent[0].full_url == "https://api.cohere.com/v2/embed"
+    assert sent[0].get_header("Authorization") == "Bearer SECRET"
+    asked = {"texts": ["a"], "embedding_types": ["float"]}
+    assert json.loads(sent[0].data) == asked | {
+        "model": "embed-v5.0-fast", "input_type": "search_document", "output_dimension": 1024}
+    assert json.loads(sent[1].data) == asked | {"model": "embed-multilingual-v3.0", "input_type": "search_query"}
+    with pytest.raises(LLMError, match="Unexpected reply"):
+        model.embed(["a"])
+
+
 def test_which_model(settings):
     hosted = replace(settings, embedding_provider="openai", embedding_model="m")
     with pytest.raises(LLMError, match="No API key"):

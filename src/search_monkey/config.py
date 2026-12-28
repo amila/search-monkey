@@ -28,6 +28,7 @@ KNOWN_EMBEDDING_MODELS = {
     "ollama": ("embeddinggemma", "embeddinggemma-2", "qwen3-embedding:0.6b", "bge-m3", "nomic-embed-text"),
     "gemini": ("gemini-embedding-2", "gemini-embedding-001"),
     "openai": ("text-embedding-3-small", "text-embedding-3-large"),
+    "cohere": ("embed-v5.0-fast", "embed-v5.0-pro", "embed-v4.0"),  # those of v3 read only 512 tokens
 }
 EMBEDDING_MODELS = {kind: names[0] for kind, names in KNOWN_EMBEDDING_MODELS.items()}
 # Who can re-sort what search by meaning found, and with which models. "openai" is any server with a path /rerank, such

@@ -557,6 +557,30 @@ def test_search_by_meaning_has_a_provider_of_its_own(tmp_path):
     assert admin.delete("/api/providers/gemini").status_code == 409
 
 
+def test_searches_with_cohere(tmp_path):
+    asked = []
+
+    def upstream(request):
+        asked.append(request)
+        return httpx.Response(200, json={"embeddings": {"float": [[0.1] * 1024]}, "meta": {"billed_units": {"input_tokens": 7}}})
+
+    plane = Plane(tmp_path, upstream=upstream)
+    admin = plane.client("admin")
+    saved = admin.put("/api/providers/cohere", json={"kind": "cohere", "key": "cohere-secret"}).json()
+    assert saved["embedding_models"] == ["embed-v5.0-fast", "embed-v5.0-pro", "embed-v4.0"]
+    assert admin.post("/api/providers/cohere/test", json={"for": "search"}).json() == {"said": "embed-v5.0-fast answered."}
+    assert str(asked[0].url) == "https://api.cohere.com/v2/embed"
+
+    agent_id = plane.create(search="meaning", embedding_provider="cohere")
+    mine = {"Authorization": f"Bearer {plane.run(agent_id)}"}
+    gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
+    assert gateway.post("/llm/embedding/v2/embed", json={"texts": ["x" * 4000]}, headers=mine).status_code == 200
+    assert asked[1].headers["authorization"] == "Bearer cohere-secret"
+    assert plane.db.tokens_on(agent_id, today()) == 7  # as Cohere counts them
+    for bad in ("embedding/v2/rerank", "embedding/v2/chat", "main/v2/embed", "rerank/v2/embed"):
+        assert gateway.post(f"/llm/{bad}", json={}, headers=mine).status_code == 403, bad
+
+
 def test_a_second_model_that_re_sorts(tmp_path):
     asked, answer = [], {"results": [{"index": 0, "relevance_score": 0.9}]}
 
@@ -573,14 +597,14 @@ def test_a_second_model_that_re_sorts(tmp_path):
     assert admin.put("/api/providers/open", json={"base_url": ""}).status_code == 400
     assert admin.put("/api/providers/ollama", json={"rerank_models": ["bge"]}).status_code == 400
     for wrong in ({"rerank_provider": "ollama"}, {"rerank_provider": "none"}, {"rerank_model": "x", "rerank_provider": "cohere"},
-                  {"embedding_provider": "cohere"}, {"provider": "cohere"}):
+                  {"embedding_provider": "cohere", "embedding_model": "rerank-v5.0-fast"}, {"provider": "cohere"}):
         assert operator.post("/api/agents", json={"name": "A", "search": "meaning"} | wrong).status_code == 400, wrong
 
     # The buttons that test.
     assert admin.post("/api/providers/cohere/test", json={"for": "rerank"}).json() == {"said": "rerank-v5.0-fast answered."}
     assert admin.post("/api/providers/open/test", json={"for": "rerank"}).status_code == 200
     assert [str(one.url) for one in asked] == ["https://api.cohere.com/v2/rerank", "http://gpu.lan/v1/rerank"]
-    for name, what in (("cohere", "answers"), ("cohere", "search"), ("ollama", "rerank")):
+    for name, what in (("cohere", "answers"), ("ollama", "rerank")):
         assert admin.post(f"/api/providers/{name}/test", json={"for": what, "model": "m"}).status_code == 400
     answer.clear()
     answer["message"] = "invalid api token cohere-secret"

@@ -33,13 +33,14 @@ KINDS = {
                re.compile(r"v1beta/models/[A-Za-z0-9._-]+:generateContent"), "x-goog-api-key"),
     "openai": ("https://api.openai.com/v1", re.compile(r"chat/completions"), "authorization"),
     "anthropic": ("https://api.anthropic.com", re.compile(r"v1/messages"), "x-api-key"),
-    "cohere": ("https://api.cohere.com", None, "authorization"),  # only re-sorts what was found
+    "cohere": ("https://api.cohere.com", None, "authorization"),  # finds and re-sorts, and never answers
 }
 # The same for the model behind search by meaning. Anthropic has none.
 EMBEDDING_PATHS = {
     "ollama": re.compile(r"api/embed"),
     "gemini": re.compile(r"v1beta/models/[A-Za-z0-9._-]+:batchEmbedContents"),
     "openai": re.compile(r"embeddings"),
+    "cohere": re.compile(r"v2/embed"),
 }
 # And for the one that re-sorts what was found.
 RERANK_PATHS = {"cohere": re.compile(r"v2/rerank"), "openai": re.compile(r"rerank")}
@@ -110,6 +111,8 @@ async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str
             "gemini": (f"v1beta/models/{model}:batchEmbedContents", {"requests": [
                 {"model": f"models/{model}", "content": {"parts": [{"text": words}]}}]}, "embeddings"),
             "openai": ("embeddings", {"model": model, "input": [words]}, "data"),
+            "cohere": ("v2/embed", {"model": model, "input_type": "search_query", "texts": [words],
+                                    "embedding_types": ["float"]}, "embeddings"),
         }[kind]
     if not allowed or not allowed.fullmatch(path):
         raise ValueError("That is not the name of a model.")
@@ -158,6 +161,8 @@ def tokens_of(kind: str, sent: bytes, received: bytes, writes: bool = True) -> t
             data = data["usageMetadata"]
             found = (count(data, "promptTokenCount", "toolUsePromptTokenCount"),
                      count(data, "candidatesTokenCount", "thoughtsTokenCount"))
+        elif kind == "cohere" and "usage" not in data:  # a server like Cohere may have usage instead
+            found = count(data["meta"]["billed_units"], "input_tokens"), 0
         elif kind in ("openai", "cohere"):
             found = count(data["usage"], "prompt_tokens"), count(data["usage"], "completion_tokens")
         else:

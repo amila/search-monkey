@@ -22,6 +22,7 @@ that answers with Claude needs another provider for this.
 | Ollama | `embeddinggemma` | `embeddinggemma-2`, `qwen3-embedding:0.6b`, `bge-m3`, `nomic-embed-text` | Nowhere, if Ollama is on your machine |
 | Gemini | `gemini-embedding-2` | `gemini-embedding-001` | To Google |
 | OpenAI, or a server like it | `text-embedding-3-small` | `text-embedding-3-large` | To OpenAI, or that server |
+| Cohere | `embed-v5.0-fast` | `embed-v5.0-pro`, `embed-v4.0` | To Cohere |
 
 A new agent gets Ollama, or else the first provider that has such models. To choose another, use *Show the other settings* in the last step of **New monkey**, or the *Search* tab when you edit it. Administrators change the list of each provider under [Model providers](models.md). For documents in other languages than
 English, take one that was made for many, such as any of the first four of Ollama.

@@ -566,6 +566,30 @@ class OpenAIEmbedder(_HostedLLM):
         return _vectors(found, len(texts))
 
 
+class CohereEmbedder(_HostedLLM):
+    """Cohere's API. Document text is sent to Cohere."""
+
+    NAME = "Cohere"
+    URL = "https://api.cohere.com"
+    DIMENSIONS = 1024  # half of the usual or less, for little loss
+
+    def __init__(self, model: str, api_key: str, url: str = "", **options):
+        super().__init__(model, api_key, **options)
+        self._url = (url or self.URL).rstrip("/") + "/v2/embed"
+
+    def embed(self, texts: list[str], query: bool = False) -> list[list[float]]:
+        body = {"model": self.model, "input_type": "search_query" if query else "search_document",
+                "texts": texts, "embedding_types": ["float"]}
+        if not re.search(r"-v[1-3]\.", self.model):  # the early ones have one length, and refuse to be told
+            body["output_dimension"] = self.DIMENSIONS
+        data = self._post(self._url, {"Authorization": f"Bearer {self._key}"}, body)
+        try:
+            found = data["embeddings"]["float"]
+        except (KeyError, TypeError) as exc:
+            raise LLMError("Unexpected reply from the embedding model") from exc
+        return _vectors(found, len(texts))
+
+
 def build_embedder(settings: Settings) -> Embedder:
     """The model behind search by meaning, which is a choice of its own."""
     provider, model = settings.embedding_provider, settings.embedding_model
@@ -582,6 +606,8 @@ def build_embedder(settings: Settings) -> Embedder:
         raise LLMError(f"No API key for the embedding provider {provider}")
     if provider == "gemini":
         return GeminiEmbedder(model, key, url)
+    if provider == "cohere":
+        return CohereEmbedder(model, key, url)
     return OpenAIEmbedder(model, key, url)
 
 
@@ -628,7 +654,7 @@ def build_reranker(settings: Settings) -> Reranker | None:
     if settings.gateway:
         url, key = f"{settings.gateway}/rerank", settings.gateway_secret
     elif provider == "cohere":
-        url = url or "https://api.cohere.com"
+        url = url or CohereEmbedder.URL
         if not key:
             raise LLMError("No API key for the reranking provider cohere")
     elif not url:

@@ -73,7 +73,7 @@ search:
 # codes, figures and exact terms, and needs no embedding model.
 search:
   by: meaning   # words | meaning; for words, remove the lines below
-  provider: ollama   # ollama | gemini | openai; it can be another than the one that answers
+  provider: ollama   # ollama | gemini | openai | cohere; it can be another than the one that answers
   model: {EMBEDDING_MODELS["ollama"]}
   chunks: CHUNKS   # passages | sentences | pages | custom: what is compared with a question
   # rerank:                   # a second model that re-sorts the results; without it, nothing is re-sorted
