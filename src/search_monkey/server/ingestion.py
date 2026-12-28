@@ -39,13 +39,14 @@ class Ingestion:
         self._stopping = False
         self._checked = False  # whether the folders have been gone through since the start
         self._process: subprocess.Popen | None = None
+        self._summaries_due = True
         self._pictures_due = True
         self._by_meaning = config.settings.search == "meaning"
         self._vectors_due = self._by_meaning
         self._redesign = False  # asked for by a person
         self._design_error: str | None = None
         self._picture_error: str | None = None  # stays until they are tried again
-        self._broken_off = False  # pictures were left for new files, so go round again at once
+        self._broken_off = False  # summaries or pictures were left for new files, so go round again at once
         self._log_path = config.workspace / "logs" / "ingest.jsonl"
         self._log: deque[dict] = deque(self._read_log(), KEEP)
         self._state: dict = {
@@ -140,16 +141,17 @@ class Ingestion:
             with self._lock:
                 rescan, self._rescan = self._rescan, False
             try:
-                self._once(rescan, retry_summaries=first or rescan)
+                self._once(rescan, retry=first or rescan)
             except Exception as exc:  # the watcher must survive anything
                 self._fail(f"{type(exc).__name__}: {exc}")
             first = False
             self._checked = True
+            again, self._broken_off = self._broken_off, False
+            if again:
+                continue  # without a moment of idle, in which a check would begin
             next_check = _stamp(_now() + timedelta(seconds=interval)) if interval else None
             self._set(status="idle", current=None, position=0, total=0, next_check_at=next_check)
-            again, self._broken_off = self._broken_off, False
-            if not again:
-                self._wake.wait(interval)
+            self._wake.wait(interval)
 
     def _fail(self, error: str) -> None:
         with self._lock:
@@ -158,8 +160,10 @@ class Ingestion:
         if not repeated:  # a missing folder is found missing at every check
             self._record({"event": "stopped", "error": error})
 
-    def _once(self, rescan: bool, retry_summaries: bool) -> None:
+    def _once(self, rescan: bool, retry: bool) -> None:
         settings = self._config.settings
+        self._summaries_due |= retry
+        self._pictures_due |= retry
         self._set(status="checking", next_check_at=None)
         conn = store.connect(settings.index_path)
         try:
@@ -179,15 +183,18 @@ class Ingestion:
                     return
             self._set(error=self._picture_error)
             self._vectors_due |= changed and self._by_meaning
+            self._summaries_due |= changed
+            self._pictures_due |= changed
             if self._vectors_due and not self._stopping:
                 self._embed(conn)  # before the summaries, since nothing is found without it
-            if self._config.summaries and (changed or retry_summaries) and not self._stopping:
+            if self._config.summaries and self._summaries_due and not self._stopping:
                 self._summarise(conn)
             if not self._stopping:
                 conn.tidy()
         finally:
             conn.close()
-        self._pictures_due |= changed or retry_summaries
+        if self._broken_off:
+            return  # the new files come before the pictures
         if settings.vision_model and self._pictures_due and not self._stopping:
             self._picture_error = None
             self._set(error=None)
@@ -203,7 +210,7 @@ class Ingestion:
             self._design()
 
     def _new_files(self, since: float) -> bool:
-        """Whether files are waiting. Reading pictures can take hours, and is broken off for them."""
+        """Whether files are waiting. Summaries and pictures can take hours, and are broken off for them."""
         with self._lock:
             if self._rescan:
                 return True
@@ -377,5 +384,17 @@ class Ingestion:
             self._set(status="summarising", current=event["path"],
                       position=event["position"], total=event["total"])
 
-        for path, error in summarise(conn, self._config.settings, self._llm, events=follow).items():
+        checked = time.monotonic()
+
+        def enough() -> bool:
+            nonlocal checked
+            if not self._stopping and self._new_files(checked):  # nothing can be found in them until they are read
+                self._broken_off = True
+            elif time.monotonic() - checked >= self._config.watch_minutes * 60:
+                checked = time.monotonic()
+            return self._stopping or self._broken_off
+
+        failed = summarise(conn, self._config.settings, self._llm, events=follow, enough=enough)
+        self._summaries_due = self._broken_off
+        for path, error in failed.items():
             self._set(error=f"No summary for {path}: {error}")

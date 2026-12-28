@@ -424,14 +424,20 @@ def summarise(
     llm: LLM,
     progress: Callable[[str], None] = lambda message: None,
     events: Callable[[dict], None] = lambda event: None,
+    enough: Callable[[], bool] = lambda: False,
 ) -> dict[str, str]:
-    """Write catalogue entries for documents that lack one. Returns failures by path."""
+    """Write catalogue entries for documents that lack one. Returns failures by path.
+
+    Each entry is saved at once, so when enough() breaks it off, a later call carries on.
+    """
     failed: dict[str, str] = {}
     todo = sorted(
         (doc for doc in store.list_documents(conn) if not doc["summary"]),
         key=lambda doc: doc["path"],
     )
     for position, row in enumerate(todo, start=1):
+        if enough():
+            break
         rel_path = row["path"]
         doc = store.Document(rel_path, row["sha256"], row["title"])
         opening = store.page_range(conn, row["doc_id"], 1, CATALOGUE_PAGES)
