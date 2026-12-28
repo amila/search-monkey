@@ -50,4 +50,6 @@ there reaches every flow. For a new one:
 ## On every page
 
 - Each page, section and form [says what it is for](rules.md#words).
+- What people come to do with a thing, such as **Edit**, is a button beside its name, on the list and on its page. Do not leave it only inside a tab.
+  Show it only to those whose role allows it. A name that opens something looks like a link.
 - A list is only a list. [Adding a screen](recipes.md#add-a-screen-to-the-control-plane) has the parts that a list and a page are made of.
