@@ -366,8 +366,23 @@ function drawNotices(notices = []) {
     })), link("Audit log", "#audit", "", "button"))]);
 }
 
+/** Everything that goes with a monkey, and what does not. */
+function whatGoes({ datasources, folders: from, search }) {
+  const stores = [...new Set(Object.values(from))];
+  return [
+    "You are about to delete everything this monkey has:",
+    ...(datasources.some((name) => !from[name]) ? ["• The documents that were uploaded to it"] : []),
+    `• What it made from its documents to search them: ${search === "meaning" ? "the text of the pages and all embeddings" : "the text of the pages and the index"}`,
+    "• All questions people asked it, with the answers",
+    "• Its check questions and their results",
+    "• Its settings, the earlier versions of them, and who may ask it",
+    "",
+    `This cannot be undone.${stores.length ? ` The files in ${stores.join(", ")} are not deleted.` : ""}`,
+  ].join("\n");
+}
+
 async function remove(agent) {
-  if (!await confirmed(`Delete ${agent.name}?`, "Its settings, uploaded documents, check questions and history go too. This cannot be undone. Files in document stores stay.", "Delete the monkey")) return;
+  if (!await confirmed(`Delete ${agent.name} and all it has?`, whatGoes(agent.definition), "Delete everything")) return;
   await attempt($("problem"), async () => {
     if (agent.state === "crashed") await api(`/api/agents/${agent.id}/stop`, "POST");
     await api(`/api/agents/${agent.id}`, "DELETE");

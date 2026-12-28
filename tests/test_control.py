@@ -259,6 +259,9 @@ def test_delete(plane):
     outside.mkdir()
     (outside / "keep").write_text("x")
     (folder / "state" / "trap").symlink_to(outside)
+    vectors = folder / "state" / "workspace" / "lancedb" / "m1.lance"
+    vectors.mkdir(parents=True)
+    (vectors / "data").write_text("x")
     assert admin.delete(f"/api/agents/{agent_id}").status_code == 409  # it is running
     plane.supervisor.stop(agent_id)
     plane.supervisor.tick(wait=True)
