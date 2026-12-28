@@ -80,6 +80,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("POST", "/api/groups"): "admin",
     ("PUT", "/api/groups/{group}"): "admin",
     ("DELETE", "/api/groups/{group}"): "admin",
+    ("PUT", "/api/groups/{group}/members"): "admin",
     ("GET", "/api/sign-in-services"): "admin",
     ("GET", "/api/sign-in-services/{name}"): "admin",
     ("PUT", "/api/sign-in-services/{name}"): "admin",

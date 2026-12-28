@@ -60,6 +60,8 @@ legend { padding: 0; color: var(--soft); }
 .source, .group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--line); }
 .group { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 2fr) auto; }
 .ticks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; }
+#group-members { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 0 18px; padding: 8px 0; }
+#group-members .tick { padding: 5px 0; overflow-wrap: anywhere; }
 /* The models of a provider, by what they do */
 .purpose { padding: 18px 0; border-top: 1px solid var(--line); }
 .what + .purpose { padding-top: 6px; border: 0; }

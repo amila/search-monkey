@@ -215,8 +215,8 @@ def test_programs_sign_in(plane, issuer):
     client = program(plane, issuer)
     about = client.get("/api/me").json()
     assert (about["user"], about["role"], about["groups"], about["token"]) == ("ana", "viewer", ["hr"], "tools")
-    mine = plane.create(access={"hr": ["documents"]})
-    plane.create(access={"law": ["documents"]})
+    mine = plane.create_long_ago(access={"hr": ["documents"]})
+    plane.create_long_ago(access={"law": ["documents"]})
     assert [a["id"] for a in client.get("/api/agents").json()["agents"]] == [mine]
     # It cannot turn its few minutes into months, nor do what only an administrator may.
     assert client.post("/api/tokens", json={"name": "t", "role": "viewer"}).status_code == 400

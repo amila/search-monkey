@@ -7,11 +7,13 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from test_people import KEYCLOAK, add, plane, realm  # noqa: F401 (fixtures)
 
+from search_monkey.control.people import People
+
 FILE = {"path": "documents/a.pdf", "status": "failed", "error": "No text", "page_count": 3, "title": "Dismissals", "summary": "Who goes"}
 
 
 @pytest.fixture
-def shown(tmp_path):
+def shown(tmp_path, monkeypatch):
     """A control plane with accounts, whose agents show who they think is asking."""
     seen = []
 
@@ -22,6 +24,8 @@ def shown(tmp_path):
             return JSONResponse({"files": [FILE], "total": 1, "counts": {"failed": 1}, "more": "x"})
         return JSONResponse({"groups": groups})
 
+    monkeypatch.setattr(People, "groups", lambda self: [{"id": "1", "path": "staff"}])
+    monkeypatch.setattr(People, "has", lambda self, user: True)
     made = Plane(tmp_path, Starlette(routes=[Route("/{path:path}", agent, methods=["GET", "POST", "PUT"])]), keycloak_url=KEYCLOAK)
     made.seen = seen
     return made
@@ -153,7 +157,7 @@ def test_a_reset_password_and_a_renamed_group_are_told(plane, realm):  # noqa: F
     plane.admin.post(f"/api/people/{person['id']}/forget-two-step")
     assert plane.told() == ["sign_in_reset"] * 2
     # A group gets the name of one that has access, but is not there.
-    agent = plane.create(access={"Gone": ["documents"]})
+    agent = plane.create_long_ago(access={"Gone": ["documents"]})
     plane.db.write("UPDATE sessions SET groups = '[\"Mine\"]' WHERE user = 'admin-1'")
     plane.admin.post("/api/groups", json={"name": "Mine"})
     group = next(one for one in plane.admin.get("/api/people").json()["groups"] if one["path"] == "Mine")

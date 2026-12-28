@@ -162,6 +162,15 @@ class People:
         self._ask("DELETE", f"/groups/{group['id']}")
         return from_keycloak(group["path"])
 
+    def change_members(self, group_id: str, add: list[str], remove: list[str]) -> str:
+        """The group's path. Only who is named changes, so that two administrators do not undo each other's work."""
+        group = self._group(group_id)
+        for person_id in remove:  # first, so that if this breaks off, someone has too little and not too much
+            self._ask("DELETE", f"/users/{person_id}/groups/{group['id']}")
+        for person_id in add:
+            self._ask("PUT", f"/users/{person_id}/groups/{group['id']}")
+        return from_keycloak(group["path"])
+
     # --- people
 
     def everyone(self) -> dict:
@@ -192,6 +201,9 @@ class People:
 
     def names(self) -> list[str]:
         return [user["username"] for user in self._all("/users", briefRepresentation="true")]
+
+    def has(self, user: str) -> bool:
+        return any(found["username"] == user for found in self._ask("GET", "/users", username=user, exact="true"))
 
     @staticmethod
     def _account(user: dict) -> Account:

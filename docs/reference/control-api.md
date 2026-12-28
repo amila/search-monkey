@@ -7,8 +7,8 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/agents`, `GET /api/agents/{id}` | The agents and their state. `report.ingest` says how far a running one is with its documents, and `learning` how far one was that was stopped before it was done |
 | `POST /api/agents` | Create one; it needs only a `name` |
 | `PUT /api/agents/{id}` | Change settings. Send the `version` you are changing. Applies at the next restart |
-| `PUT /api/agents/{id}/access` | Who may use which datasource: `access` for groups, `people` for single people. What you leave out stays. Applies at once. `may_ask` in an agent says which datasources you were given: an operator or administrator needs access too, to ask it |
-| `GET /api/known-names` | Groups and people that have signed in or have access |
+| `PUT /api/agents/{id}/access` | Who may use which datasource: `access` for groups, `people` for single people. What you leave out stays. A new name must be a group or account that is there. Applies at once. `may_ask` in an agent says which datasources you were given: an operator or administrator needs access too, to ask it |
+| `GET /api/known-names` | The groups and people that access can be given to: those kept under **People**. Without accounts, those that have signed in or have access |
 | `POST /api/agents/{id}/start`, `stop`, `restart`, `kill` | `stop` lets it finish cleanly, `kill` does not (*Force stop* on the page) |
 | `POST /api/agents/{id}/upgrade`, `POST /api/upgrade` | Use the newest search-monkey, for one agent or all |
 | `GET /api/agents/{id}/logs?lines=200`, `/versions`, `/usage` | Its output, its earlier settings, and its tokens by day |
@@ -26,6 +26,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/webhooks`, `PUT` and `DELETE /api/webhooks/{name}`, `POST .../test` | Where alerts go; `PUT` needs a `url` |
 | `GET`, `POST /api/people`, `PUT` and `DELETE /api/people/{id}` | Accounts: `user`, `name`, `role` and `groups`. `POST` gives a temporary password |
 | `POST /api/people/{id}/new-password`, `forget-two-step`, `block`, `unblock` | As on the page **People** |
+| `PUT /api/groups/{id}/members` | Who is in a group: `add` and `remove`, each a list of the ids of people. Not yourself |
 | `POST /api/groups`, `PUT` and `DELETE /api/groups/{id}` | Groups, by `name`. Access follows a new name. A group is written without a slash in front, as `HR` or `Staff/Night shift`; with one, it is taken off |
 | `GET /api/sign-in-services`, `PUT` and `DELETE /api/sign-in-services/{name}` | Microsoft, Google and other services to sign in with |
 | `GET`, `POST /api/tokens`, `DELETE /api/tokens/{id}` | API tokens |
