@@ -187,13 +187,149 @@ function drawKinds(id, kinds, chosen, changed) {
 }
 const chosenKind = (id) => $(id).querySelector("input:checked").value;
 
-/** The numbered steps are for adding. A change has no first step, since the kind stays. */
-function drawSteps(what, adding) {
-  $(`${what}-kinds`).hidden = !adding;
-  for (const step of $(`${what}-form`).querySelectorAll(".step")) step.hidden = !adding;
-}
-
 const inARow = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join(""));
+
+// --- guided flows: setting up something new, one question at a time
+
+/** Leads through a form step by step, and sums up in the last one. docs/contributing/design.md says when to use it, and how it behaves.
+    name: what the ids of its parts in the page begin with: -steps, -chosen, -more, -moves, -back, -next and -problem.
+    steps: for each, its short name and the panels with its question.
+    tabs: the same for changing the thing later. Without them, a change shows the panels in change, all at once.
+    finer: panels with usual values, in the last step once someone asks for them. opens: whether to show them unasked.
+    hides: the panels that make no sense with what was chosen.
+    checks: for a step, what the browser cannot tell: [the field, what is wrong with it, or ""].
+    lines: the summary: [what, its value, the step that asks for it, or what to do to change it].
+    yes: what the last button says. */
+function guided(form, name, { steps, tabs, change = [], finer = [], opens = () => false, hides = () => [], checks = {}, lines, yes }) {
+  const at = (part) => $(`${name}-${part}`);
+  const panels = new Set([...Object.values({ ...steps }), ...Object.values({ ...tabs })].flatMap((one) => one.slice(1)).concat(change, finer));
+  const moving = form.querySelectorAll(".head button, .moves button");
+  let adding = true;
+  let shown = Object.keys(steps)[0];
+  let more = false;
+  let busy = false;
+  let faulted = null; // the field that a check found wrong
+  const parts = () => (adding ? steps : tabs ?? {});
+  const isLast = (step) => adding && step === Object.keys(steps).at(-1);
+  const inStep = (step) => [...parts()[step].slice(1), ...(isLast(step) ? finer : [])];
+
+  function show(step) {
+    shown = step;
+    const names = Object.keys(parts());
+    const place = names.indexOf(step);
+    const here = parts()[step].slice(1).concat(isLast(step) && more ? finer : []);
+    const without = hides();
+    for (const id of panels) $(id).hidden = !here.includes(id) || without.includes(id);
+    at("steps").replaceChildren(...names.map((one, i) => {
+      const mark = button(adding ? `${i + 1}. ${parts()[one][0]}` : parts()[one][0], "", () => { show(one); at("steps").querySelector("[aria-current]").focus(); });
+      mark.disabled = adding && i > place; // the steps before can be gone back to
+      if (i === place) mark.setAttribute("aria-current", "step");
+      return element("li", adding && i <= place ? "done" : "", mark);
+    }));
+    at("back").hidden = place === 0;
+    at("next").textContent = isLast(step) ? yes() : "Next";
+    if (finer.length) {
+      at("more").textContent = more ? "Hide the other settings" : "Show the other settings";
+      at("more").setAttribute("aria-expanded", String(more));
+    }
+    if (isLast(step)) drawChosen();
+  }
+
+  function drawChosen() {
+    at("chosen").replaceChildren(...lines().map(([what, value, how]) => {
+      const node = button("Change", "", typeof how === "string" ? () => goTo(how) : how);
+      node.setAttribute("aria-label", `Change: ${what}`);
+      return element("div", "line", element("span", "", element("span", "note", what), element("br"), value), node);
+    }));
+  }
+
+  /** Another step, with the focus on what it asks. */
+  function goTo(step) {
+    say(at("problem"), "");
+    if (isLast(step)) more ||= opens();
+    show(step);
+    scrollTo(0, 0);
+    const first = inStep(step).flatMap((id) => [...$(id).querySelectorAll("input:checked, input:not([type=radio]), select, textarea, button")])
+      .find((node) => node.offsetParent && !node.disabled);
+    (first ?? at("next")).focus();
+  }
+
+  /** Goes to the first thing that is not right in these steps, or in all, and says what is wrong. */
+  function right(names = Object.keys(parts())) {
+    faulted?.setCustomValidity("");
+    faulted = null;
+    say(at("problem"), "");
+    const wrongIn = (fields) => fields.find((field) => field.willValidate && !field.checkValidity());
+    if (!names.length) { // a change with everything in sight
+      const wrong = wrongIn([...form.elements]);
+      wrong?.reportValidity();
+      return !wrong;
+    }
+    for (const step of names) {
+      let wrong = wrongIn([...form.elements].filter((field) => inStep(step).some((id) => $(id).contains(field))));
+      const [field, why] = (!wrong && checks[step]?.()) || [];
+      if (!wrong && !why) continue;
+      if (wrong && finer.some((id) => $(id).contains(wrong))) more = true;
+      if (step !== shown || wrong?.offsetParent === null) show(step);
+      if (field?.offsetParent) {
+        field.setCustomValidity(why);
+        faulted = wrong = field;
+      }
+      if (wrong) wrong.reportValidity();
+      else {
+        say(at("problem"), why);
+        scrollTo(0, 0);
+      }
+      return false;
+    }
+    return true;
+  }
+
+  at("back").onclick = () => goTo(Object.keys(steps)[Object.keys(steps).indexOf(shown) - 1]);
+  if (finer.length) at("more").onclick = () => { more = !more; show(shown); };
+
+  return {
+    right,
+    /** When the form is opened. For a change there are tabs, or no steps at all. */
+    start(isNew) {
+      adding = isNew;
+      more = false;
+      form.classList.toggle("guided", adding);
+      for (const node of form.querySelectorAll(".save button")) node.hidden = adding;
+      at("moves").hidden = !adding;
+      at("steps").hidden = !adding && !tabs;
+      if (adding || tabs) show(Object.keys(parts())[0]);
+      else for (const id of panels) $(id).hidden = !change.includes(id);
+    },
+    /** After a choice that changes what is shown, or what the summary says. While the form is being filled in, that can wait. */
+    redraw() {
+      if (form.offsetParent && (adding || tabs)) show(shown);
+    },
+    /** Shows the finer settings, with the focus on one of them. */
+    openMore(id) {
+      more = true;
+      show(shown);
+      $(id).scrollIntoView({ block: "center" });
+      $(id).focus({ preventScroll: true });
+    },
+    /** When the form is sent: goes on to the next step, or says that there is none left and all is right. */
+    done() {
+      if (!adding || isLast(shown)) return right();
+      if (right([shown])) goTo(Object.keys(steps)[Object.keys(steps).indexOf(shown) + 1]);
+      return false;
+    },
+    /** Saves, once at a time. */
+    async run(work) {
+      if (busy) return;
+      busy = true;
+      for (const node of moving) node.disabled = true;
+      const good = await attempt(at("problem"), work);
+      for (const node of moving) node.disabled = false;
+      busy = false;
+      if (!good) scrollTo(0, 0);
+    },
+  };
+}
 
 // --- what is not saved yet
 
@@ -812,6 +948,21 @@ function refreshAccess({ tab: setting }) {
 
 let grant = null; // whose access is being changed, and what it was when the page was opened
 
+const accessFlow = guided($("access-form"), "grant", {
+  steps: { who: ["Who", "grant-who"], what: ["Monkeys", "grant-monkeys"], check: ["Give access", "grant-check"] },
+  change: ["grant-monkeys", "grant-now"],
+  checks: {
+    who: () => [$("grant-name"), grantNamed() ? `${$("grant-name").value} has access already. Open their page to change it.` : ""],
+    what: () => [null, grantChanges().length ? "" : "Tick at least one datasource."],
+  },
+  lines: () => [[KINDS_OF_WHO[$("grant-kind").value], $("grant-name").value, "who"],
+    ["May ask", grantChanges().map(({ id, will }) => {
+      const { name, definition } = agents.find((agent) => agent.id === id);
+      return `${name} (${will.length === definition.datasources.length ? "everything" : will.join(", ")})`;
+    }).join(", "), "what"]],
+  yes: () => "Give access",
+});
+
 function openGrant({ setting, id }) {
   if (id !== undefined && setting === "access") id = groupName(id); // a link from when they had a slash
   const adding = id === undefined;
@@ -821,8 +972,7 @@ function openGrant({ setting, id }) {
   $("grant-title").textContent = adding ? "Give access" : `What ${id} may ask`;
   $("grant-crumb").textContent = adding ? "› Give access" : `› ${KINDS_OF_WHO[setting]} › ${id}`;
   $("grant-about").textContent = adding ? "" : KINDS_OF_WHO[setting];
-  $("grant-back").href = $("grant-cancel").href = accessList(grant.setting);
-  $("grant-who").hidden = !adding;
+  $("grant-list").href = $("grant-cancel").href = accessList(grant.setting);
   $("grant-kind").value = grant.setting;
   $("grant-name").value = grant.who;
   $("grant-there").replaceChildren();
@@ -839,6 +989,7 @@ function openGrant({ setting, id }) {
     return row;
   }) : [element("p", "empty", "There are no monkeys yet.")]));
   drawChanges();
+  accessFlow.start(adding);
   watch($("access-form"));
   if (adding) attempt($("grant-problem"), offerNames);
   else if (setting === "access" && me.accounts && atLeast("admin")) countMembers(id);
@@ -898,7 +1049,7 @@ function grantNamed() {
   const setting = $("grant-kind").value;
   const who = $("grant-name").value = nameTyped($("grant-name"), setting);
   suitName($("grant-name"), setting);
-  $("grant-back").href = $("grant-cancel").href = accessList(setting);
+  $("grant-list").href = $("grant-cancel").href = accessList(setting);
   const there = who && agents.some((agent) => mayAsk(agent, setting, who).length);
   $("grant-there").replaceChildren(...(there ? [`${who} has access already. `, link("Change it", accessAddress(setting, who), "", ""), " instead."] : []));
   return there;
@@ -935,11 +1086,11 @@ const undoGrants = (setting, who, before) => ["Undo", async () => {
 
 $("access-form").onsubmit = (event) => {
   event.preventDefault();
-  attempt($("grant-problem"), async () => {
+  if (!accessFlow.done()) return;
+  accessFlow.run(async () => {
     const { adding, before } = grant;
     const setting = adding ? $("grant-kind").value : grant.setting;
     const who = adding ? nameTyped($("grant-name"), setting) : grant.who;
-    if (adding && grantNamed()) throw new Error(`${who} has access already. Open their page to change it.`);
     if (!Object.values(wantedNow()).some((sources) => sources.length)) {
       throw new Error($("grant-away").hidden ? "Tick at least one datasource." : "Nothing is ticked. To take everything away, use Take access away below.");
     }
@@ -1210,6 +1361,26 @@ async function removeGroup(group) {
 
 // Services
 
+const serviceFlow = guided($("service-form"), "service", {
+  steps: { kind: ["Service", "service-kinds"], connection: ["Connection", "service-connection"], people: ["People", "service-people"], check: ["Connect", "service-check"] },
+  change: ["service-connection", "service-people"],
+  checks: { connection() {
+    const name = $("service-name").value.trim();
+    return [$("service-name"), folk.services.some((one) => one.name === name) ? `There is a service called ${name} already. Choose another name in addresses.` : ""];
+  } },
+  lines() {
+    const kind = chosenKind("service-kind");
+    const own = { microsoft: ["Tenant ID", "tenant"], google: ["Only this domain", "domain"], openid: ["Issuer", "issuer"] }[kind];
+    return [["Service", SERVICES[kind][0], "kind"],
+      [own[0], $(`service-${own[1]}`).value.trim() || "Any", "connection"],
+      ["Client ID", $("service-id").value.trim(), "connection"],
+      ["Name on the button", $("service-label").value.trim() || $("service-name").value.trim(), "connection"],
+      ["New people begin as", $("service-role").selectedOptions[0].textContent, "people"],
+      ...(kind === "google" ? [] : [["Connected groups", $("service-groups").children.length || "None", "people"]])];
+  },
+  yes: () => "Connect service",
+});
+
 const showReturn = () => { $("service-return").textContent = folk.returnAddress.replace("NAME", $("service-name").value.trim() || "…"); };
 
 function suitService() {
@@ -1242,7 +1413,6 @@ async function openService({ id }) {
   $("service-form").reset();
   $("service-title").textContent = one ? `Change ${one.label}` : "Connect a service";
   $("service-crumb").textContent = `› ${one ? one.label : "Connect"}`;
-  drawSteps("service", !one);
   drawKinds("service-kind", SERVICES, one?.kind ?? "microsoft", suitService);
   $("service-name-label").hidden = Boolean(one);
   $("service-away").hidden = !one;
@@ -1255,6 +1425,7 @@ async function openService({ id }) {
   }
   $("service-groups").replaceChildren(...(one?.groups ?? []).map(drawMapped));
   say($("service-problem"), "");
+  serviceFlow.start(!one);
   watch($("service-form"));
 }
 $("service-name").oninput = showReturn;
@@ -1276,10 +1447,10 @@ $("service-add-group").onclick = () => {
 };
 $("service-form").onsubmit = (event) => {
   event.preventDefault();
-  attempt($("service-problem"), async () => {
+  if (!serviceFlow.done()) return;
+  serviceFlow.run(async () => {
     const kind = chosenKind("service-kind");
     const name = $("service-name").value.trim();
-    if (!service && folk.services.some((one) => one.name === name)) throw new Error(`There is a service called ${name} already. Choose another name in addresses.`);
     const given = { kind, label: $("service-label").value.trim(), client_id: $("service-id").value.trim(), client_secret: $("service-secret").value, role: $("service-role").value || null };
     const own = { microsoft: "tenant", google: "domain", openid: "issuer" }[kind];
     given[own] = $(`service-${own}`).value.trim();
@@ -1460,13 +1631,24 @@ const WHERE = {
   upload: ["I will upload them", "You add them right after these steps. PDF files for now."],
   store: ["They are in a shared place", "The monkey reads a folder, bucket or share that an administrator set up."],
 };
-/** A new monkey is made one question at a time, with the panels for each. A change has them as tabs, all open to go to. */
-const STEPS = { name: ["Name", "part-name"], where: ["Documents", "part-where"], search: ["Search", "part-search"], check: ["Create", "part-check"] };
-const EDIT_TABS = { name: ["Name", "part-name"], sources: ["Documents", "part-sources"], search: ["Search", "part-search", "part-finer"],
-  model: ["Model", "part-model"], limits: ["Limits", "part-limits"] };
-const FINER = ["part-finer", "part-model", "part-limits"]; // in the last step, once someone asks for them
-let shownPart = "name"; // which step or tab is shown
-let more = false;
+const agentFlow = guided($("agent-form"), "form", {
+  steps: { name: ["Name", "part-name"], where: ["Documents", "part-where"], search: ["Search", "part-search"], check: ["Create", "part-check"] },
+  tabs: { name: ["Name", "part-name"], sources: ["Documents", "part-sources"], search: ["Search", "part-search", "part-finer"],
+    model: ["Model", "part-model"], limits: ["Limits", "part-limits"] },
+  finer: ["part-finer", "part-model", "part-limits"],
+  hides: () => (chosenKind("f-search") === "meaning" ? [] : ["part-finer"]),
+  checks: { search: () => [null, chosenKind("f-search") === "meaning" && !$("f-embedding_provider").options.length
+    ? "Search by meaning needs an embedding model, and no provider here has one. Choose By words, or have an administrator add one under Model providers." : ""] },
+  lines() {
+    const from = chosenKind("f-where") === "store" && folders.find((one) => one.name === $("f-store").value);
+    const model = $("f-model").value;
+    return [["Name", $("f-name").value.trim(), "name"],
+      ["Documents", from ? `${KINDS[from.kind]}: ${from.name}` : "You upload them next", "where"],
+      ["Search", SEARCHES[chosenKind("f-search")][0], "search"],
+      ["Model that answers", model ? `${model}, from ${$("f-provider").value}` : "Not chosen yet", () => agentFlow.openMore("f-provider")]];
+  },
+  yes: () => "Create monkey",
+});
 let editing = null; // the agent as it was when the form was opened, or null for a new one
 let providers = [];
 let folders = [];
@@ -1483,7 +1665,6 @@ async function openForm({ id }) {
     : "Build a knowledge agent from your own documents, for others to ask. Four short steps, and it is ready.";
   $("save").hidden = !editing;
   $("save-restart").hidden = editing?.wanted !== "running";
-  $("form-moves").hidden = Boolean(editing);
   $("f-start").checked = true;
   $("cancel").href = editing ? `#agent/${id}/settings` : "#";
   say($("form-problem"), "");
@@ -1512,81 +1693,10 @@ async function openForm({ id }) {
     ...(atLeast("admin") ? ["To use one, add it under ", link("Document stores", "#add-store", "", ""), " first."] : ["An administrator can add one under Document stores."]));
   if (!editing) suitWhere();
   drawAnswerers(d.model);
-  more = false;
-  showPart("name");
+  agentFlow.start(!editing);
   watch($("agent-form"));
   return editing ? undefined : $("f-name");
 }
-
-/** Shows one step or tab, and nothing of the others. */
-function showPart(name) {
-  shownPart = name;
-  const parts = editing ? EDIT_TABS : STEPS;
-  const names = Object.keys(parts);
-  const at = names.indexOf(name);
-  const shown = [...parts[name].slice(1), ...(name === "check" && more ? FINER : [])]
-    .filter((id) => id !== "part-finer" || chosenKind("f-search") === "meaning");
-  for (const panel of $("form-parts").children) panel.hidden = !shown.includes(panel.id);
-  $("form-steps").replaceChildren(...names.map((one, i) => {
-    const mark = button(editing ? parts[one][0] : `${i + 1}. ${parts[one][0]}`, "", () => { showPart(one); $("form-steps").querySelector("[aria-current]").focus(); });
-    mark.disabled = !editing && i > at; // the steps before can be gone back to
-    if (i === at) mark.setAttribute("aria-current", "step");
-    return element("li", !editing && i <= at ? "done" : "", mark);
-  }));
-  $("form-back").hidden = at === 0;
-  $("form-next").textContent = name === "check" ? "Create monkey" : "Next";
-  $("form-more").textContent = more ? "Hide the other settings" : "Show the other settings";
-  $("form-more").setAttribute("aria-expanded", String(more));
-  if (name === "check") drawChosen();
-}
-
-/** Another step, with the focus on what it asks. */
-function goToStep(name) {
-  say($("form-problem"), "");
-  showPart(name);
-  scrollTo(0, 0);
-  ($("form-parts").querySelector(":scope > :not([hidden])").querySelector("input:checked, input:not([type=radio]), button") ?? $("form-next")).focus();
-}
-
-function drawChosen() {
-  const store = chosenKind("f-where") === "store" && folders.find((one) => one.name === $("f-store").value);
-  const model = $("f-model").value;
-  const change = (name, work) => {
-    const node = button("Change", "", work);
-    node.setAttribute("aria-label", `Change: ${name}`);
-    return node;
-  };
-  $("form-chosen").replaceChildren(...[
-    ["Name", $("f-name").value.trim(), () => goToStep("name")],
-    ["Documents", store ? `${KINDS[store.kind]}: ${store.name}` : "You upload them next", () => goToStep("where")],
-    ["Search", SEARCHES[chosenKind("f-search")][0], () => goToStep("search")],
-    ["Model that answers", model ? `${model}, from ${$("f-provider").value}` : "Not chosen yet", () => { more = true; showPart("check"); $("f-provider").focus(); }],
-  ].map(([name, value, work]) => element("div", "line", element("span", "", element("span", "note", name), element("br"), value), change(name, work))));
-}
-
-/** Goes to the first field that is not right and says what is wrong. ids: the panels to look in, or all. */
-function allRight(ids) {
-  const wrong = [...$("agent-form").elements].find((field) => field.willValidate && !field.checkValidity()
-    && (!ids || ids.includes(field.closest("#form-parts > *").id)));
-  if (!wrong) return true;
-  const panel = wrong.closest("#form-parts > *").id;
-  if (panel === "part-finer" && !wrong.options?.length) {
-    if (shownPart !== "search") showPart("search");
-    say($("form-problem"), "Search by meaning needs an embedding model, and no provider here has one. Choose By words, or have an administrator add one under Model providers.");
-    return false;
-  }
-  if ($(panel).hidden) {
-    const parts = editing ? EDIT_TABS : STEPS;
-    if (!editing && FINER.includes(panel)) more = true;
-    showPart(Object.keys(parts).find((name) => parts[name].includes(panel)) ?? "check");
-  }
-  wrong.reportValidity();
-  return false;
-}
-
-const stepFromHere = (by) => goToStep(Object.keys(STEPS)[Object.keys(STEPS).indexOf(shownPart) + by]);
-$("form-back").onclick = () => stepFromHere(-1);
-$("form-more").onclick = () => { more = !more; showPart("check"); };
 
 function suitWhere() {
   const store = chosenKind("f-where") === "store" ? $("f-store").value : "";
@@ -1604,7 +1714,7 @@ function drawAnswerers(chosen = "") {
   if (chosen) $("f-model").value = chosen;
   $("f-model-note").textContent = models.length ? `Another one can be added by an administrator, under Model providers › ${from}.`
     : `${from} has no answering models in its list yet. An administrator can add some under Model providers › ${from}.`;
-  if (shownPart === "check") drawChosen();
+  agentFlow.redraw();
 }
 $("f-provider").onchange = () => drawAnswerers();
 
@@ -1618,7 +1728,7 @@ function suitSearch() {
     : finder.kind === "ollama" ? `Ollama needs the model first: ollama pull ${model}. Your documents stay on that machine.`
       : `The text of your documents is sent to ${finder.name}.`;
   $("f-search-change").hidden = !editing || !byMeaning;
-  if (editing) $("part-finer").hidden = shownPart !== "search" || !byMeaning;
+  agentFlow.redraw();
   const sorter = $("f-rerank_provider").value;
   $("f-rerank_model-label").hidden = !sorter;
   $("f-rerank-note").textContent = sorter ? `The question and the text of the pages it found are sent to ${sorter}.`
@@ -1682,11 +1792,9 @@ function formData() {
 }
 
 async function save(restart) {
-  if (!allRight()) return;
   const warning = editing && embedsAgain(editing.definition, formData(), restart ? "This begins at once." : beginsLater(editing));
   if (warning && !await confirmed(...warning, restart ? "Delete, save and restart" : "Delete and save")) return;
-  for (const id of ["save", "save-restart", "form-next"]) $(id).disabled = true;
-  const good = await attempt($("form-problem"), async () => {
+  await agentFlow.run(async () => {
     if (editing) {
       await api(`/api/agents/${editing.id}`, "PUT", { ...formData(), version: editing.version });
       if (restart) await api(`/api/agents/${editing.id}/restart`, "POST");
@@ -1698,17 +1806,14 @@ async function save(restart) {
       if (start) await api(`/api/agents/${made.id}/start`, "POST").catch((error) => say($("problem"), error.message));
     }
   });
-  for (const id of ["save", "save-restart", "form-next"]) $(id).disabled = false;
-  if (!good) scrollTo(0, 0);
 }
 $("agent-form").onsubmit = (event) => {
   event.preventDefault();
-  if (editing || shownPart === "check") return save(false);
-  if (allRight([STEPS[shownPart][1], ...(shownPart === "search" ? ["part-finer"] : [])])) stepFromHere(1);
+  if (agentFlow.done()) save(false);
 };
-$("save").onclick = () => save(false);
-$("f-model").addEventListener("change", () => { if (shownPart === "check") drawChosen(); });
-$("save-restart").onclick = () => save(true);
+$("save").onclick = () => { if (agentFlow.right()) save(false); };
+$("save-restart").onclick = () => { if (agentFlow.right()) save(true); };
+$("f-model").onchange = agentFlow.redraw;
 
 // --- providers and document stores
 
@@ -1739,13 +1844,35 @@ const PROVIDER_KINDS = {
 let provider = null; // whose page is open; null for a new one
 let allProviders = [];
 
+const inShort = (models) => (models.length > 1 ? `${models[0]} and ${models.length - 1} more` : models[0] ?? element("span", "note", "None"));
+
 async function openModels() {
   const found = (await api("/api/providers")).providers;
-  const first = (models) => (models.length > 1 ? `${models[0]} and ${models.length - 1} more` : models[0] ?? element("span", "note", "None"));
   drawRows($("providers"), ["Name", "Kind", "Answers questions", "Finds pages by meaning", "Used by"], found.map((one) => ({
     key: one.name, href: `#models/${one.name}`,
-    cells: [one.name, PROVIDER_KINDS[one.kind][0], first(one.answer_models), first(one.embedding_models), monkeys(new Set(one.used_by.map((use) => use.id)).size)] })));
+    cells: [one.name, PROVIDER_KINDS[one.kind][0], inShort(one.answer_models), inShort(one.embedding_models), monkeys(new Set(one.used_by.map((use) => use.id)).size)] })));
 }
+
+const providerFlow = guided($("provider-form"), "provider", {
+  steps: { kind: ["Provider", "provider-kinds"], connection: ["Connection", "provider-connection"], check: ["Add", "provider-check"] },
+  change: ["provider-connection", "provider-models"],
+  finer: ["provider-models"],
+  opens: () => chosenKind("provider-kind") === "openai" && Boolean($("provider-url").value.trim()), // another server has other models than the usual
+  checks: { connection() {
+    const name = $("provider-name").value.trim();
+    return [$("provider-name"), allProviders.some((one) => one.name === name) ? `There is a provider called ${name} already. Choose another name.` : ""];
+  } },
+  lines() {
+    const kind = chosenKind("provider-kind");
+    const url = $("provider-url").value.trim();
+    return [["Provider", PROVIDER_KINDS[kind][0], "kind"],
+      ["Name here", $("provider-name").value.trim(), "connection"],
+      ...(url ? [["Address", url, "connection"]] : []),
+      ...Object.keys(MODELS).filter((what) => MODELS[what].known[kind]).map((what) => [$(`provider-${what}`).querySelector("h3").textContent, inShort(modelsOf(what)),
+        () => providerFlow.openMore(`${what}-new`)])];
+  },
+  yes: () => "Add and test",
+});
 
 function suitProvider() {
   const kind = chosenKind("provider-kind");
@@ -1814,6 +1941,7 @@ function drawModels(what, names) {
     element("p", "note", "A model has to be installed before a monkey can use it. On the machine of this Ollama, run: ", element("code", "", `ollama pull ${absent[0]}`)),
     ...(only.length && JSON.stringify(only) !== JSON.stringify(names) ? [button("List only what is installed", "", () => change(only))] : [])] : []));
   $(`${what}-known`).hidden = !usual.length || JSON.stringify(usual) === JSON.stringify(names);
+  providerFlow.redraw();
 }
 /** Adds what was typed, also if someone saves without pressing Add. */
 function addTyped(what) {
@@ -1889,7 +2017,6 @@ async function openProvider({ id }) {
   $("provider-title").textContent = one ? one.name : "Add a model provider";
   $("provider-crumb").textContent = `› ${one ? one.name : "Add"}`;
   $("provider-about").textContent = one ? PROVIDER_KINDS[one.kind][0] : "";
-  drawSteps("provider", !one);
   $("provider-name-label").hidden = Boolean(one);
   $("provider-name").disabled = Boolean(one);
   $("provider-away").hidden = !one;
@@ -1906,7 +2033,9 @@ async function openProvider({ id }) {
   drawAll();
   say($("provider-problem"), "");
   say($("provider-reached"), "");
+  say($("provider-doing"), "");
   drawProviderUsers();
+  providerFlow.start(!one);
   watch($("provider-form"));
   if (one?.kind === "ollama" && atLeast("admin")) askInstalled();
 }
@@ -1916,15 +2045,13 @@ const drawProviderUsers = () => drawUsers($("provider-view-monkeys"), ["Model", 
 
 $("provider-form").onsubmit = async (event) => {
   event.preventDefault();
-  if ($("provider-save").disabled) return;
-  $("provider-save").disabled = true;
-  await attempt($("provider-problem"), async () => {
+  if (!providerFlow.done()) return;
+  await providerFlow.run(async () => {
     const here = shownPlace;
     const one = provider;
     const name = one ? one.name : $("provider-name").value.trim();
     const kind = one ? one.kind : chosenKind("provider-kind");
     const [key, url] = [$("provider-key").value.trim(), $("provider-url").value.trim()];
-    if (!one && allProviders.some((other) => other.name === name)) throw new Error(`There is a provider called ${name} already. Choose another name.`);
     if (one?.has_key && !key && kind !== "ollama" && url.replace(/\/+$/, "") !== one.base_url) throw new Error("With another address, enter the key again too, so that it only goes where you mean it to.");
     const lists = {};
     for (const what of Object.keys(MODELS)) {
@@ -1935,7 +2062,7 @@ $("provider-form").onsubmit = async (event) => {
     const what = Object.keys(MODELS).find((some) => lists[`${some}_models`].length);
     if (!what) return go("#models", { text: `${name} is saved. It has no models yet, so monkeys cannot use it. Open it to add some.`, key: name });
     try {
-      say($("provider-reached"), `Saved. Asking ${lists[`${what}_models`][0]}. A model on your own machine may have to be loaded first…`);
+      say($(one ? "provider-reached" : "provider-doing"), `Saved. Asking ${lists[`${what}_models`][0]}. A model on your own machine may have to be loaded first…`);
       const said = await askModel(name, what, lists[`${what}_models`][0]);
       if (here === shownPlace) go("#models", { text: `${name} is saved. ${said}`, key: name });
     } catch (error) {
@@ -1945,7 +2072,7 @@ $("provider-form").onsubmit = async (event) => {
       go(`#models/${name}`, { text: `${name} is saved, but its default model, ${lists[`${what}_models`][0]}, did not answer. ${error.message}`, bad: true }, true);
     }
   });
-  $("provider-save").disabled = false;
+  say($("provider-doing"), "");
 };
 $("provider-delete").onclick = async () => {
   const { name } = provider;
@@ -1982,6 +2109,22 @@ const STORE_KINDS = {
 let place = ""; // what to say of folders on this server
 let store = null; // whose page is open; null for a new one
 let allTheStores = [];
+
+const storeFlow = guided($("store-form"), "store", {
+  steps: { kind: ["Place", "store-kinds"], where: ["Connection", "store-where"], check: ["Add", "store-check"] },
+  change: ["store-where"],
+  checks: { where() {
+    const name = $("store-name").value.trim();
+    return [$("store-name"), allTheStores.some((one) => one.name === name) ? `There is a store called ${name} already. Choose another name.` : ""];
+  } },
+  lines() {
+    const kind = chosenKind("store-kind");
+    return [["Place", KINDS[kind], "kind"], ["Name here", $("store-name").value.trim(), "where"],
+      ...STORE_FIELDS[kind].map(([name, label, , , type]) => [label, type === "password" ? $(`store-${name}`).value && "Entered" : $(`store-${name}`).value.trim(), "where"])
+        .filter(([, value]) => value)];
+  },
+  yes: () => (chosenKind("store-kind") === "folder" ? "Add store" : "Add and test"),
+});
 
 function drawStoreFields() {
   const kind = store ? store.kind : chosenKind("store-kind");
@@ -2040,7 +2183,6 @@ async function openStore({ id }) {
   $("store-title").textContent = one ? one.name : "Add a document store";
   $("store-crumb").textContent = `› ${one ? one.name : "Add"}`;
   $("store-about").textContent = one ? `${KINDS[one.kind]}, ${one.where}` : "";
-  drawSteps("store", !one);
   $("store-name-row").hidden = Boolean(one);
   $("store-name").disabled = Boolean(one);
   $("store-name").value = "";
@@ -2049,19 +2191,22 @@ async function openStore({ id }) {
   if (atLeast("admin")) drawStoreFields();
   say($("store-problem"), "");
   say($("store-said"), "");
+  say($("store-doing"), "");
   drawStoreUsers();
+  storeFlow.start(!one);
   watch($("store-form"));
 }
 
 const drawStoreUsers = () => drawUsers($("store-view-monkeys"), ["As datasource"], store ? usersOfStore(store.name) : []);
 
 async function testStore(one) {
-  $("store-said").className = "";
-  say($("store-said"), `Testing ${one.name}…`);
+  const said = $(store ? "store-said" : "store-doing");
+  said.className = store ? "" : "note";
+  say(said, `Testing ${one.name}…`);
   try {
     return (await api(`${storeAt(one)}/test`, "POST")).said;
   } finally {
-    say($("store-said"), "");
+    say(said, "");
   }
 }
 $("store-test").onclick = async () => {
@@ -2076,13 +2221,11 @@ $("store-test").onclick = async () => {
 };
 $("store-form").onsubmit = async (event) => {
   event.preventDefault();
-  if ($("store-save").disabled) return;
-  $("store-save").disabled = $("store-test").disabled = true;
-  await attempt($("store-problem"), async () => {
+  if (!storeFlow.done()) return;
+  await storeFlow.run(async () => {
     const here = shownPlace;
     const kind = store ? store.kind : chosenKind("store-kind");
     const one = { kind, name: store ? store.name : $("store-name").value.trim() };
-    if (!store && allTheStores.some((other) => other.name === one.name)) throw new Error(`There is a store called ${one.name} already. Choose another name.`);
     const data = kind === "folder" ? {} : { kind };
     for (const [name, , , , type] of STORE_FIELDS[kind]) {
       const value = type === "password" ? $(`store-${name}`).value : $(`store-${name}`).value.trim();
@@ -2098,7 +2241,6 @@ $("store-form").onsubmit = async (event) => {
       if (here === shownPlace) go(`#folders/${one.name}`, { text: `${one.name} is saved, but it cannot be read yet. ${error.message}`, bad: true }, true);
     }
   });
-  $("store-save").disabled = $("store-test").disabled = false;
 };
 $("store-delete").onclick = async () => {
   const one = store;

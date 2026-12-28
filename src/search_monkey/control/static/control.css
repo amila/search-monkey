@@ -43,15 +43,15 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 legend { padding: 0; color: var(--soft); }
 .tick { display: block; color: var(--ink); }
 .pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px 14px; align-items: end; margin: 10px 0; }
-#agent-form { max-width: 820px; }
+#agent-form, .guided { max-width: 820px; }
 #form-parts > .panel { margin-top: 12px; }
 #form-parts .what { margin: 0 0 4px; }
-#form-chosen { margin-bottom: 12px; }
+.chosen { margin-bottom: 12px; overflow-wrap: anywhere; }
 #form-parts #form-more { margin-top: 10px; }
 #f-search, #f-where { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
 .kind:has(:disabled) { opacity: .6; cursor: default; }
-#form-moves { margin-top: 16px; }
-#form-moves button { min-height: 44px; padding: 9px 20px; }
+.moves { align-items: center; margin-top: 16px; }
+.moves button { min-height: 44px; padding: 9px 20px; }
 .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; margin-top: 16px; }
 .steps button { width: 100%; padding: 8px 0; border: 0; border-top: 4px solid var(--line); border-radius: 0; color: var(--soft); }
 .steps button:disabled { opacity: 1; }
@@ -105,7 +105,6 @@ main form > .panel, main form > div > .panel { margin-top: 12px; }
 .grant strong { overflow-wrap: anywhere; }
 button.plain { padding: 0; border: 0; }
 button.plain:hover:not(:disabled) { background: none; text-decoration: underline; }
-.step { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 13px; }
 .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; }
 .kinds ~ h3 { margin-top: 24px; }
 .kind { position: relative; display: block; min-width: 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 4px; color: var(--ink); cursor: pointer; }
