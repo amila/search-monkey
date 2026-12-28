@@ -57,10 +57,12 @@
       <h1 class="unseen" tabindex="-1">Overview</h1>
       <section class="panel" id="about" aria-labelledby="about-title">
         <div class="head"><h2 id="about-title">Monkey</h2><p id="description" class="note"></p></div>
+        <p class="note what">What this monkey reads, and the addresses where programs can ask it.</p>
         <dl id="facts"></dl>
       </section>
       <section class="panel" id="health" aria-labelledby="health-title">
         <div class="head"><h2 id="health-title">Health</h2><p id="next-check" class="note" aria-live="polite"></p><div class="actions"><button type="button" class="run-now primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button></div></div>
+        <p class="note what">How well the monkey answers questions whose answers you already know. A falling score means that something should be looked at.</p>
         <p class="run-problem bad" role="alert"></p>
         <div id="health-parts">
           <div id="score">
@@ -86,6 +88,7 @@
             <a id="all-pairs" class="button" href="#checks"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span></span></a>
           </div>
         </div>
+        <p class="note what">Questions with known answers. They are asked again and again, to test the monkey.</p>
         <div id="pair-heads" class="row heads" aria-hidden="true"><span>Question</span><span>Expected</span><span>Answered</span><span>Result</span></div>
         <ol id="top-pairs"></ol>
         <p id="no-top-pairs" class="empty" hidden>Add questions whose answers you know. The monkey is asked them on a schedule and scored, and that score is its health.</p>
@@ -94,6 +97,7 @@
         <div class="head"><h2 id="recent-questions-title">Users' questions</h2><p id="load" class="note"></p>
           <div class="actions"><a class="button" href="#questions"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span>See all</span></a></div>
         </div>
+        <p class="note what">What people asked lately, and what the monkey answered.</p>
         <ol id="recent-questions" class="entries"></ol>
         <p id="no-questions" class="empty" hidden>None yet. Send one to the REST or MCP address above, or use Ask a question.</p>
       </section>
@@ -101,6 +105,7 @@
         <div class="head"><h2 id="recent-files-title">Files</h2><p id="counts" class="note"></p>
           <div class="actions"><button type="button" class="rescan"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Re-scan folders</span></button><a class="button" href="#files"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span>See all</span></a></div>
         </div>
+        <p class="note what">The documents that the monkey has read, newest first.</p>
         <p class="ingest-status note"></p>
         <progress class="ingest-progress" max="1" aria-label="Reading files" hidden></progress>
         <ol id="recent"></ol>
@@ -111,6 +116,7 @@
     <main id="runs" hidden>
       <div id="run-list">
         <div class="head"><h1 tabindex="-1">Runs</h1><div class="actions"><a id="compare-link" class="button" href="#compare" hidden><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg><span>Compare runs</span></a><button type="button" class="run-now primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button></div></div>
+        <p class="note what">A run asks the monkey all its check questions once and scores the answers. Compare runs to see whether a change helped.</p>
         <p class="run-problem bad" role="alert"></p>
         <p id="run-progress" class="note" aria-live="polite"></p>
         <section class="panel" id="history" aria-label="Score by check" hidden><div id="chart" class="chart"></div></section>
@@ -125,11 +131,13 @@
       <div id="run-page" hidden>
         <p><a href="#runs">All runs</a></p>
         <h1 id="run-title" tabindex="-1"></h1>
+        <p class="note what">One test of the monkey: its score, what had changed since the run before, and each answer.</p>
         <p id="run-verdict" class="verdict"></p>
         <p id="run-note" class="answer"></p>
         <p id="run-error" class="alert" hidden></p>
         <details id="describe" class="panel">
           <summary>Name this run</summary>
+          <p class="note what">A name and a note help you to find this run again, and to remember what you were testing.</p>
           <form id="describe-form" class="form">
             <label for="describe-name">Name</label>
             <input id="describe-name" maxlength="100" placeholder="Shorter prompt">
@@ -155,12 +163,13 @@
 
     <main id="try" hidden>
       <h1 tabindex="-1">Try a change</h1>
-      <p class="note">Asks your check questions with another model or prompt. The live monkey, its health and its schedule stay as they are.</p>
+      <p class="note what">See whether another model or prompt would answer better, before you change the real monkey. Asks your check questions with another model or prompt. The live monkey, its health and its schedule stay as they are.</p>
       <p id="try-closed" class="empty" hidden></p>
       <form id="try-form" class="panel">
         <div class="head"><h2>New trial</h2>
           <div class="actions"><button id="start-trial" class="primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Start trial</span></button><button id="reset-trial" type="button">Reset to live</button></div>
         </div>
+        <p class="note what">Change the model or the prompt here, and see how the score would be.</p>
         <div class="form">
           <label for="try-model">Model</label>
           <input id="try-model" maxlength="200" autocomplete="off" spellcheck="false" required aria-describedby="try-provider">
@@ -173,11 +182,13 @@
       </form>
       <section id="try-running" class="panel" aria-labelledby="try-running-title" hidden>
         <div class="head"><h2 id="try-running-title">Trial running</h2><div class="actions"><button id="stop-trial" type="button"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg><span>Stop trial</span></button></div></div>
+        <p class="note what">The check questions are being asked with your change.</p>
         <p id="try-progress" aria-live="polite"></p>
         <progress id="try-bar" max="1" aria-label="Questions asked"></progress>
       </section>
       <section class="panel" aria-labelledby="trials-title">
         <div class="head"><h2 id="trials-title">Trials</h2></div>
+        <p class="note what">Changes that were tried before, and how each did.</p>
         <div class="run heads" aria-hidden="true"><span>Started</span><span>Score</span><span>Model</span><span>Each question</span><span>Tokens each</span></div>
         <ol id="trials" class="run-rows"></ol>
         <p id="no-trials" class="empty" hidden>No trials yet. Open a finished one to compare it with the live monkey.</p>
@@ -188,6 +199,7 @@
     <main id="compare" hidden>
       <p><a href="#runs">All runs</a></p>
       <h1 tabindex="-1">Compare runs</h1>
+      <p class="note what">Puts two runs side by side, to show whether answers got better or worse, and what was different.</p>
       <div class="tools">
         <label class="search">Before<select id="compare-before"></select></label>
         <label class="search">After<select id="compare-after"></select></label>
@@ -200,6 +212,7 @@
         <div class="columns">
           <section class="panel" aria-labelledby="totals-title">
             <div class="head"><h2 id="totals-title">On the questions they share</h2></div>
+            <p class="note what">Only questions that were asked in both runs are counted.</p>
             <table id="totals"></table>
             <div id="left-out"></div>
           </section>
@@ -218,6 +231,7 @@
       <div class="head"><h1 tabindex="-1">Check questions</h1>
         <div class="actions"><button type="button" class="run-now"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button><a id="add-pair" class="button primary" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a></div>
       </div>
+      <p class="note what">Questions whose right answers you know. The monkey is asked them on a schedule, and its score tells you whether it can be trusted.</p>
       <p class="run-problem bad" role="alert"></p>
       <nav id="checks-tabs" class="tabs" aria-label="Parts of check questions"></nav>
       <p id="saved" role="status" hidden></p>
@@ -227,6 +241,7 @@
         <p id="no-pairs" class="empty" hidden>No check questions yet. Add some whose answers you know, and the monkey is scored on them.</p>
       </section>
       <section id="checks-schedule" class="panel" aria-label="When and how" hidden>
+        <p class="note what">When the monkey is tested, and whether people who ask it from other programs are told how it did.</p>
         <dl id="check-facts" class="facts"></dl>
         <label for="tell-users">Tell users of REST and MCP
           <select id="tell-users">
@@ -245,6 +260,7 @@
       <p id="pair-closed" class="empty" hidden></p>
       <form id="pair-form" hidden>
         <div class="head"><h1 id="pair-title" tabindex="-1"></h1><div class="actions"><span id="pair-unsaved" class="unsaved" hidden>Not saved yet</span><button id="save-pair" class="primary">Save</button><a id="cancel-pair" class="button" href="#checks">Cancel</a></div></div>
+        <p class="note what">Write a question that people really ask, and the answer that the documents give. The monkey's own answer is compared with it.</p>
         <p id="pair-problem" class="bad" role="alert"></p>
         <nav id="pair-tabs" class="tabs" aria-label="Parts of this question"></nav>
         <section class="panel form" aria-label="Question and answer">
@@ -267,6 +283,7 @@
     <main id="question" hidden>
       <p class="crumb"><a href="#checks">Check questions</a> <span class="note">› How it went</span></p>
       <h1 id="question-title" tabindex="-1"></h1>
+      <p class="note what">How the monkey answered this check question each time it was asked.</p>
       <nav id="question-tabs" class="tabs" aria-label="Parts of this question"></nav>
       <p id="question-verdict" class="verdict"></p>
       <ol id="question-cells" class="cells" aria-label="Each check, oldest first"></ol>
@@ -277,6 +294,7 @@
 
     <main id="questions" hidden>
       <h1 tabindex="-1">Users' questions</h1>
+      <p id="questions-what" class="note what"></p>
       <div class="tools"><label class="search">Search questions
         <input id="question-search" type="search" autocomplete="off" spellcheck="false"></label></div>
       <p id="questions-shown" class="note" aria-live="polite"></p>
@@ -286,6 +304,7 @@
 
     <main id="files" hidden>
       <div class="head"><h1 tabindex="-1">Files</h1><div class="actions"><button type="button" class="rescan"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Re-scan folders</span></button></div></div>
+      <p class="note what">The documents that this monkey has read and can answer from. Look here if an answer misses something that you expected.</p>
       <p class="ingest-status note"></p>
       <progress class="ingest-progress" max="1" aria-label="Reading files" hidden></progress>
       <nav id="tabs" class="tabs" aria-label="Which files to show"></nav>
@@ -312,6 +331,7 @@
 
     <main id="test" hidden>
       <h1 tabindex="-1">Ask a question</h1>
+      <p class="note what">Ask about anything in the monkey's documents. The answer names the pages it came from, so that you can check it.</p>
       <p id="who" class="note"></p>
       <p id="health-note" class="note" hidden></p>
       <form id="prompt-form" class="form panel">

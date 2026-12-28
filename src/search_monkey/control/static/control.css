@@ -30,7 +30,20 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 legend { padding: 0; color: var(--soft); }
 .tick { display: block; color: var(--ink); }
 .pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px 14px; align-items: end; margin: 10px 0; }
-#agent-form .columns { grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); }
+#agent-form { max-width: 820px; }
+#form-parts > .panel { margin-top: 12px; }
+#form-parts .what { margin: 0 0 4px; }
+#form-chosen { margin-bottom: 12px; }
+#form-parts #form-more { margin-top: 10px; }
+#f-search, #f-where { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+.kind:has(:disabled) { opacity: .6; cursor: default; }
+#form-moves { margin-top: 16px; }
+#form-moves button { min-height: 44px; padding: 9px 20px; }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; margin-top: 16px; }
+.steps button { width: 100%; padding: 8px 0; border: 0; border-top: 4px solid var(--line); border-radius: 0; color: var(--soft); }
+.steps button:disabled { opacity: 1; }
+.steps .done button, .steps [aria-current] { border-color: var(--accent); }
+.steps [aria-current] { color: var(--ink); font-weight: 600; }
 .source, .group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--line); }
 .group { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 2fr) auto; }
 .ticks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; }
@@ -105,6 +118,7 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
   #who button { margin-left: auto; }
 }
 @media (max-width: 640px) {
+  .steps button { font-size: 12.5px; }
   /* Each row of a list becomes a box, with the heads beside their values. */
   .list thead { display: none; }
   .list, .list tbody, .list tr, .list td { display: block; }
@@ -129,4 +143,3 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 #versions summary { cursor: pointer; }
 .change { margin: 0.4rem 0; }
 #confirm-text { white-space: pre-line; max-height: 50vh; overflow: auto; }
-#agent-form > .form { max-width: none; }

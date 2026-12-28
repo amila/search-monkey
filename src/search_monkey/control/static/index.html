@@ -74,6 +74,7 @@
 
       <main id="agents" hidden>
         <div class="head"><h1 tabindex="-1">Monkeys</h1><p id="summary" class="note"></p><div id="all-actions" class="actions"></div></div>
+        <p class="note what">A monkey reads a set of documents and answers questions about them. Each answer names the page it came from. Open one to see how it is doing, or ask it something.</p>
         <div id="cards"></div>
         <p id="no-agents" class="empty" hidden></p>
       </main>
@@ -88,25 +89,28 @@
         <div id="tab-overview">
           <section class="panel" aria-labelledby="status-title" data-role="operator">
             <div class="head"><h2 id="status-title">Status</h2></div>
+            <p class="note what">How this monkey is doing now, and what it runs with.</p>
             <dl id="agent-facts" class="strip"></dl>
           </section>
           <section class="panel" aria-labelledby="usage-title" data-role="operator">
             <div class="head"><h2 id="usage-title">Tokens used</h2><p id="usage-limit" class="note"></p></div>
+            <p class="note what">Tokens are the small pieces of text that a model reads and writes. Many providers charge for them, so this shows what the monkey costs.</p>
             <table id="usage"></table>
             <p id="no-usage" class="empty" hidden>None yet. Its model has not been asked anything.</p>
           </section>
           <section class="panel" aria-labelledby="connect-title">
             <div class="head"><h2 id="connect-title">Ask it from other programs</h2><div class="actions"><a class="button" href="#tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>Make an API token</span></a></div></div>
+            <p class="note what">Use these addresses to put questions to this monkey from a script, or from an AI tool such as Claude Code. To ask it yourself, you do not need them.</p>
             <dl id="connect" class="facts"></dl>
             <p class="note">Programs need an API token, in place of YOUR_TOKEN, unless they sign in.</p>
           </section>
         </div>
 
-        <div id="tab-documents"><div id="sources"></div></div>
+        <div id="tab-documents"><p class="note what">What this monkey reads. It answers only from these documents. A new one can be used once it has been read.</p><div id="sources"></div></div>
 
         <form id="tab-access" class="panel">
           <div class="head"><h2>Who may ask</h2><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group or person</span></button><button class="primary">Save access</button></div></div>
-          <p class="note">These groups and people see this monkey, and get answers only from the datasources ticked for them. <span class="with-accounts">Operators and administrators run every monkey, but need access like anyone else to ask it. </span>A change applies at once.</p>
+          <p class="note what">These groups and people see this monkey, and get answers only from the datasources ticked for them. <span class="with-accounts">Operators and administrators run every monkey, but need access like anyone else to ask it. </span>A change applies at once.</p>
           <p id="access-problem" class="bad" role="alert"></p>
           <p id="access-saved" class="good" role="status"></p>
           <ol id="groups"></ol>
@@ -116,16 +120,18 @@
         <div id="tab-settings">
           <section class="panel" aria-labelledby="settings-title">
             <div class="head"><h2 id="settings-title">Settings</h2><p id="settings-version" class="note"></p><div class="actions"><a id="edit-link" class="button primary"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span></a></div></div>
+            <p class="note what">How this monkey was set up. Choose Edit to change it.</p>
             <dl id="settings" class="facts"></dl>
           </section>
           <section id="chunking-panel" class="panel" aria-labelledby="chunking-title" hidden>
             <div class="head"><h2 id="chunking-title">How it cuts up the pages</h2><div class="actions"><button id="design-again" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Work it out again</span></button></div></div>
+            <p class="note what">To search by meaning, the monkey compares pieces of pages with the question. This is the way of cutting that it worked out for these documents.</p>
             <p id="chunking-problem" class="bad" role="alert"></p>
             <div id="chunking"></div>
           </section>
           <section class="panel" aria-labelledby="versions-title">
             <div class="head"><h2 id="versions-title">Changes</h2></div>
-            <p class="note">Bringing back a version makes a new one with its settings. Who may ask stays as it is now.</p>
+            <p class="note what">Every change to the settings of this monkey. If one made things worse, bring back the version before it. That makes a new version with the old settings. Who may ask stays as it is now.</p>
             <p id="versions-problem" class="bad" role="alert"></p>
             <table id="versions"></table>
           </section>
@@ -133,28 +139,57 @@
 
         <section id="tab-logs" class="panel" aria-labelledby="logs-title">
           <div class="head"><h2 id="logs-title">Output of its container</h2><div class="actions"><button id="refresh-logs" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Refresh</span></button></div></div>
+          <p class="note what">Technical messages from the program that runs this monkey. They help to find out why it does not start or answer.</p>
           <p id="logs-problem" class="bad" role="alert"></p>
           <pre id="logs" class="kept" tabindex="0" aria-label="The last 300 lines"></pre>
         </section>
       </main>
 
       <main id="form-view" hidden>
-        <form id="agent-form">
-          <div class="head"><h1 id="form-title" tabindex="-1"></h1><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="save" class="primary"></button><button id="save-restart" type="button">Save and restart</button><a id="cancel" class="button cancel">Cancel</a></div></div>
+        <form id="agent-form" novalidate>
+          <div class="head"><h1 id="form-title" tabindex="-1"></h1><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="save" type="button" class="primary">Save</button><button id="save-restart" type="button">Save and restart</button><a id="cancel" class="button cancel">Cancel</a></div></div>
+          <p id="form-what" class="note what"></p>
           <p id="form-problem" class="alert bad" role="alert" hidden></p>
-          <label id="start-now" class="tick"><input id="f-start" type="checkbox" checked> Start it right away</label>
-          <section class="panel form"><div class="head"><h2 id="f-search-title">How should it search?</h2></div>
-            <div id="f-search" class="kinds" role="radiogroup" aria-labelledby="f-search-title"></div>
-            <div id="f-embedding" hidden>
+          <ol id="form-steps" class="steps" aria-label="Parts of this form"></ol>
+          <div id="form-parts">
+            <section id="part-name" class="panel form" aria-labelledby="part-name-title"><div class="head"><h2 id="part-name-title">What should it be called?</h2></div>
+              <p class="note what">The name is what people see when they choose whom to ask.</p>
+              <label>Name<input id="f-name" maxlength="100" required autocomplete="off" placeholder="HR policies"></label>
+              <label>What are its documents about? (optional)<textarea id="f-description" rows="2" maxlength="20000" placeholder="Leave, pay and working from home"></textarea></label>
+              <p class="note">People see this below the name. AI tools read it to decide when to ask this monkey.</p>
+            </section>
+            <section id="part-where" class="panel form" aria-labelledby="f-where-title"><div class="head"><h2 id="f-where-title">Where are its documents?</h2></div>
+              <p class="note what">What the monkey reads. It answers from these and nothing else. You can add more places later, in its settings.</p>
+              <div id="f-where" class="kinds" role="radiogroup" aria-labelledby="f-where-title"></div>
+              <label id="f-store-label">Document store<select id="f-store"></select></label>
+              <p id="f-no-stores" class="note" hidden></p>
+            </section>
+            <section id="part-sources" class="panel"><div class="head"><h2>Datasources</h2><div class="actions"><button id="add-source" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add</span></button></div></div>
+              <p class="note what">The sets of documents that the monkey answers from. One is enough for most. Access is given for each datasource. To keep some documents to some people, put them in one of their own.</p>
+              <ol id="f-sources"></ol>
+              <p class="note">Removing a datasource leaves its uploaded files on the server. Delete them first if they should go.</p>
+            </section>
+            <section id="part-search" class="panel form" aria-labelledby="f-search-title"><div class="head"><h2 id="f-search-title">What will people ask it?</h2></div>
+              <p class="note what">This decides how the monkey finds the right pages. If you are not sure, keep By words. You can change it later.</p>
+              <div id="f-search" class="kinds" role="radiogroup" aria-labelledby="f-search-title"></div>
+              <p id="f-embedding-note" class="note"></p>
+              <p id="f-search-change" class="note">After a change here, the monkey goes through all its documents again before it can answer.</p>
+            </section>
+            <section id="part-check" class="panel" aria-labelledby="part-check-title"><div class="head"><h2 id="part-check-title">Ready to create</h2></div>
+              <p class="note what">Check what you chose. Everything else has a usual value, and can be changed at any time.</p>
+              <div id="form-chosen"></div>
+              <label class="tick"><input id="f-start" type="checkbox" checked> Start it right away</label>
+              <p><button id="form-more" type="button" class="plain" aria-controls="part-finer part-model part-limits"></button></p>
+            </section>
+            <section id="part-finer" class="panel form" aria-labelledby="part-finer-title"><div class="head"><h2 id="part-finer-title">Finer search settings</h2></div>
+              <p class="note what">How search by meaning works inside. The usual values suit most documents.</p>
               <div class="pairs">
                 <label>Provider of the embedding model<select id="f-embedding_provider"></select></label>
                 <label>Embedding model<select id="f-embedding_model"></select></label>
               </div>
-              <p id="f-embedding-note" class="note"></p>
               <h3 id="f-chunks-title">How should it cut up the pages?</h3>
               <p class="note">Each piece is compared with the question. The monkey then reads the whole page the best ones are on.</p>
               <div id="f-chunks" class="kinds" role="radiogroup" aria-labelledby="f-chunks-title"></div>
-              <p id="f-search-change" class="note">After a change here, the monkey goes through all its documents again before it can answer.</p>
               <h3>Should a second model re-sort the results?</h3>
               <p class="note">A reranking model reads the question beside each of the 30 best pages and puts the best ones first. It often helps, and makes each search a bit slower.</p>
               <div class="pairs">
@@ -162,30 +197,19 @@
                 <label id="f-rerank_model-label">Reranking model<select id="f-rerank_model"></select></label>
               </div>
               <p id="f-rerank-note" class="note"></p>
-            </div>
-          </section>
-          <div class="columns">
-            <section class="panel form"><div class="head"><h2>About</h2></div>
-              <label>Name<input id="f-name" maxlength="100" required autocomplete="off"></label>
-              <label>What its documents cover<textarea id="f-description" rows="2" maxlength="20000"></textarea></label>
-              <p class="note">Other AI tools read this to decide when to ask this monkey.</p>
-              <label>How it should answer<textarea id="f-meta_prompt" rows="5" maxlength="20000" placeholder="Answer briefly and in plain language."></textarea></label>
             </section>
-            <section class="panel form"><div class="head"><h2>Model</h2></div>
+            <section id="part-model" class="panel form"><div class="head"><h2>Model</h2></div>
+              <p class="note what">The AI model that reads the pages and writes the answers, and how it should write them. If you are not sure, keep the usual values.</p>
               <label>Provider<select id="f-provider"></select></label>
               <label>Model<input id="f-model" autocomplete="off" spellcheck="false"></label>
               <label>Context, in tokens<input id="f-context_tokens" type="number" min="1" placeholder="Usual for the provider"></label>
               <label>Most requests in a minute<input id="f-requests_per_minute" type="number" min="1" placeholder="No limit"></label>
               <label class="tick"><input id="f-think" type="checkbox"> Let the model think before it answers. Slower</label>
               <label>Model that reads scans and charts<input id="f-vision_model" autocomplete="off" spellcheck="false" placeholder="None"></label>
+              <label>How it should answer<textarea id="f-meta_prompt" rows="5" maxlength="20000" placeholder="Answer briefly and in plain language."></textarea></label>
             </section>
-            <section class="panel"><div class="head"><h2>Datasources</h2><div class="actions"><button id="add-source" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add</span></button></div></div>
-              <p class="note">Access is given for each datasource. To keep some documents to some people, put them in one of their own.</p>
-              <ol id="f-sources"></ol>
-              <p id="f-no-stores" class="note" hidden></p>
-              <p class="note">Removing a datasource leaves its uploaded files on the server. Delete them first if they should go.</p>
-            </section>
-            <section class="panel form"><div class="head"><h2>Work and limits</h2></div>
+            <section id="part-limits" class="panel form"><div class="head"><h2>Work and limits</h2></div>
+              <p class="note what">Who else may send questions, and how much the monkey may use. The usual values suit most monkeys.</p>
               <fieldset><legend>Other programs may ask by</legend>
                 <label class="tick"><input id="f-rest" type="checkbox"> REST</label>
                 <label class="tick"><input id="f-mcp" type="checkbox"> MCP, for AI tools such as Claude Code</label></fieldset>
@@ -201,12 +225,13 @@
               <p class="note">Once the tokens of a day are used up, the monkey cannot ask its model until 00:00 UTC. A new limit applies at once.</p>
             </section>
           </div>
+          <div id="form-moves" class="actions"><button id="form-back" type="button">Back</button><button id="form-next" class="primary"></button></div>
         </form>
       </main>
 
       <main id="models" hidden>
         <div class="head"><h1 tabindex="-1">Model providers</h1><div class="actions"><a class="button primary" href="#add-provider" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a provider</span></a></div></div>
-        <p class="note">Where the models are. Monkeys ask them through this control plane, which adds the key.</p>
+        <p class="note what">The companies or programs that run the AI models your monkeys use to read and answer. You need at least one. Its key stays here, and monkeys never get it.</p>
         <section class="panel" aria-label="All providers"><table id="providers" class="list"></table></section>
       </main>
 
@@ -217,8 +242,9 @@
           <p id="provider-problem" class="alert bad" role="alert" hidden></p>
           <nav id="provider-view-tabs" class="tabs" aria-label="Parts of this provider"></nav>
           <div id="provider-view-settings">
-            <section id="provider-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Where the model runs</h2></div><fieldset><legend class="unseen">Kind</legend><div id="provider-kind" class="kinds"></div></fieldset></section>
+            <section id="provider-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Where the model runs</h2></div><p class="note what">Choose the company or program that runs your AI models. Ollama runs them on a machine of your own.</p><fieldset><legend class="unseen">Kind</legend><div id="provider-kind" class="kinds"></div></fieldset></section>
             <section class="panel"><div class="head"><h2><span class="step">2</span><span id="provider-kind-title"></span></h2></div>
+              <p class="note what">What Search Monkey needs to reach it.</p>
               <div class="pairs">
                 <label id="provider-key-label">Key<input id="provider-key" type="password" maxlength="2000" autocomplete="new-password"></label>
                 <label id="provider-name-label">Name here<input id="provider-name" required maxlength="48" autocomplete="off" spellcheck="false"></label>
@@ -228,17 +254,18 @@
               <p><button id="provider-other" type="button" class="plain">Use another address</button></p>
             </section>
             <section class="panel"><div class="head"><h2><span class="step">3</span>Test</h2><div class="actions"><button id="provider-test" type="button">Test now</button></div></div>
-              <p class="note">Asks the provider one short question, and says whether it answered. If not, you stay here and can put it right.</p>
+              <p class="note what">Asks the provider one short question, and says whether it answered. If not, you stay here and can put it right.</p>
               <div class="pairs"><label>Model to ask<input id="provider-model" maxlength="200" autocomplete="off" spellcheck="false"></label></div>
               <p id="provider-model-note" class="note"></p>
               <p id="provider-said" role="status"></p>
             </section>
             <section id="provider-embedding" class="panel"><div class="head"><h2><span class="step">4</span>Embedding models</h2><div class="actions"><button id="provider-known" type="button">Restore the usual list</button><button id="provider-add-model" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a model</span></button></div></div>
-              <p class="note">What people can choose for a monkey that searches by meaning. The first is chosen unless they pick another.</p>
+              <p class="note what">An embedding model lets a monkey search by meaning, by turning text into numbers that can be compared. People choose from this list when they set up a monkey. The first is chosen unless they pick another.</p>
               <ol id="provider-models"></ol>
               <p id="provider-models-said" role="status"></p>
             </section>
             <section id="provider-rerank" class="panel"><div class="head"><h2><span id="provider-rerank-step" class="step">5</span>Reranking models</h2><div class="actions"><button id="provider-rerank-known" type="button">Restore the usual list</button><button id="provider-add-rerank" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a model</span></button></div></div>
+              <p class="note what">A reranking model looks at the pages that a search by meaning found, and puts the best ones first. Monkeys work without one.</p>
               <p id="provider-rerank-note" class="note"></p>
               <ol id="provider-rerank-models"></ol>
               <p id="provider-rerank-models-said" role="status"></p>
@@ -251,7 +278,7 @@
 
       <main id="folders" hidden>
         <div class="head"><h1 tabindex="-1">Document stores</h1><div class="actions"><a class="button primary" href="#add-store" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a store</span></a></div></div>
-        <p class="note">Places that monkeys can read documents from, besides uploads. Administrators add them here, and operators then choose one as a datasource of a monkey. Monkeys read them and cannot change them.</p>
+        <p class="note what">Shared places, such as a folder or a bucket, that monkeys can read documents from. You do not need one to upload files. Administrators add them here, and operators then choose one as a datasource of a monkey. Monkeys read them and cannot change them.</p>
         <section class="panel" aria-label="All document stores"><table id="store-list" class="list"></table>
           <p id="no-stores" class="empty" hidden>None yet. Documents can always be uploaded to a monkey instead.</p></section>
       </main>
@@ -263,8 +290,9 @@
           <p id="store-problem" class="alert bad" role="alert" hidden></p>
           <nav id="store-view-tabs" class="tabs" aria-label="Parts of this store"></nav>
           <div id="store-view-settings">
-            <section id="store-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Where the documents are</h2></div><fieldset><legend class="unseen">Kind</legend><div id="store-kind" class="kinds"></div></fieldset></section>
+            <section id="store-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Where the documents are</h2></div><p class="note what">Choose the kind of place that holds them.</p><fieldset><legend class="unseen">Kind</legend><div id="store-kind" class="kinds"></div></fieldset></section>
             <section class="panel"><div class="head"><h2><span class="step">2</span><span id="store-kind-title"></span></h2><div class="actions"><button id="store-test" type="button">Test now</button></div></div>
+              <p class="note what">What Search Monkey needs to read from it. Test it before you save.</p>
               <div id="store-name-row" class="pairs"><label>Name here<input id="store-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="contracts"></label></div>
               <div id="store-fields" class="pairs"></div>
               <datalist id="folder-choices"></datalist>
@@ -279,12 +307,13 @@
 
       <main id="people" hidden>
         <div class="head"><h1 tabindex="-1">People</h1><div class="actions"><input id="people-find" type="search" placeholder="Find" aria-label="Find people"><div id="people-actions"></div></div></div>
+        <p class="note what">Everyone who can sign in here. Add people, choose what each may do, and put them into groups.</p>
         <nav id="people-tabs" class="tabs" aria-label="Parts of People"></nav>
         <p id="first-person" class="alert" hidden></p>
         <p id="group-problem" class="alert bad" role="alert" hidden></p>
         <section id="people-everyone" class="panel" aria-label="Everyone"><table id="people-list" class="list"></table><p id="no-people" class="empty" hidden></p></section>
         <section id="people-groups" class="panel" aria-label="Groups">
-          <p class="note">What is given to a group under Access counts for everyone in it.</p>
+          <p class="note what">A group is a set of people, such as a team. What is given to it under Access counts for everyone in it.</p>
           <table id="group-list" class="list"></table><p id="no-groups-yet" class="empty" hidden>No groups yet. With one, you give access once for several people.</p></section>
         <section id="people-services" class="panel" aria-label="Sign-in services">
           <p class="note">People can use the account that they have at Microsoft, Google or elsewhere. The button for it appears on the sign-in page.</p>
@@ -308,6 +337,7 @@
             <p id="person-names-note" class="note">The user name cannot be changed later, because access goes with it.</p>
             <p id="person-self" class="note">This is you. Another administrator can change your role, or block you.</p>
             <fieldset id="person-given">
+              <p class="note what">The role says what they may do on this site. Groups give them monkeys to ask.</p>
               <div class="pairs"><label>Role<select id="person-role"><option value="viewer">Viewer</option><option value="operator">Operator</option><option value="admin">Administrator</option><option value="">None yet</option></select></label></div>
               <p id="person-role-note" class="note"></p>
               <fieldset><legend>Groups</legend><div id="person-groups"></div></fieldset>
@@ -315,12 +345,13 @@
           </section>
           <section id="person-view-access" class="panel" aria-label="May ask">
             <div class="head"><h2>May ask</h2><div class="actions"><a id="person-change-access" class="button">Change access</a></div></div>
+            <p class="note what">The monkeys that this person can put questions to.</p>
             <p id="person-all" class="note"></p>
             <div id="person-may"></div>
           </section>
           <div id="person-view-account">
-            <section class="panel" aria-labelledby="signing-title"><div class="head"><h2 id="signing-title">Signing in</h2></div><div id="person-signing"></div></section>
-            <section id="person-away" class="panel danger-zone" aria-labelledby="away-title"><div class="head"><h2 id="away-title">Take away</h2></div><div id="person-taking"></div></section>
+            <section class="panel" aria-labelledby="signing-title"><div class="head"><h2 id="signing-title">Signing in</h2></div><p class="note what">Help someone who forgot their password or lost their phone.</p><div id="person-signing"></div></section>
+            <section id="person-away" class="panel danger-zone" aria-labelledby="away-title"><div class="head"><h2 id="away-title">Take away</h2></div><p class="note what">For someone who leaves, or should not come in for now.</p><div id="person-taking"></div></section>
           </div>
         </form>
       </main>
@@ -330,8 +361,9 @@
         <form id="service-form">
           <div class="head"><h1 id="service-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save service</button><a class="button cancel" href="#sign-in-services">Cancel</a></div></div>
           <p id="service-problem" class="alert bad" role="alert" hidden></p>
-          <section id="service-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Which service</h2></div><fieldset><legend class="unseen">Kind</legend><div id="service-kind" class="kinds"></div></fieldset></section>
+          <section id="service-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Which service</h2></div><p class="note what">Choose where people already have an account.</p><fieldset><legend class="unseen">Kind</legend><div id="service-kind" class="kinds"></div></fieldset></section>
           <section class="panel"><div class="head"><h2><span class="step">2</span><span id="service-kind-title"></span></h2></div>
+            <p class="note what">What connects the two. You find these values in the settings of that service.</p>
             <p id="service-note" class="note"></p>
             <p class="given">Return address: <code id="service-return"></code> <button id="service-copy" type="button" class="copy">Copy</button></p>
             <div class="pairs">
@@ -345,6 +377,7 @@
             </div>
           </section>
           <section class="panel"><div class="head"><h2><span class="step">3</span>Who comes from there</h2></div>
+            <p class="note what">What someone may do here the first time they sign in this way.</p>
             <div class="pairs"><label>New people begin as<select id="service-role"><option value="">Without a role</option><option value="viewer">Viewer</option></select></label></div>
             <p class="note">Without a role, new people see a page that says to ask an administrator, and appear in the list of people.</p>
             <div data-kind="microsoft openid">
@@ -358,6 +391,7 @@
 
       <main id="access" hidden>
         <div class="head"><h1 tabindex="-1">Access</h1><div class="actions"><a class="button primary" href="#add-access"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Give access</span></a></div></div>
+        <p class="note what">Who may ask which monkey. Without access, people do not see a monkey and get nothing from its documents.</p>
         <nav id="access-tabs" class="tabs" aria-label="Who has access"></nav>
         <section class="panel" aria-label="Who has access"><div id="access-list"></div>
           <p id="no-access" class="empty" hidden></p>
@@ -370,6 +404,7 @@
           <div class="head"><h1 id="grant-title" tabindex="-1"></h1><p id="grant-about" class="note"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save access</button><a id="grant-cancel" class="button cancel">Cancel</a></div></div>
           <p id="grant-problem" class="alert bad" role="alert" hidden></p>
           <section id="grant-who" class="panel"><div class="head"><h2>Who</h2></div>
+            <p class="note what">The group or person that gets access. With a group, you do it once for everyone in it.</p>
             <div class="pairs">
               <label>Kind<select id="grant-kind"><option value="access">Group</option><option value="people">Person</option></select></label>
               <label>Name<input id="grant-name" required maxlength="200" autocomplete="off" spellcheck="false"></label>
@@ -377,16 +412,16 @@
             <p id="grant-there" class="warn" role="status"></p>
           </section>
           <section class="panel"><div class="head"><h2>Monkeys</h2><div class="actions"><input id="grant-find" type="search" placeholder="Find a monkey" aria-label="Find a monkey"></div></div>
-            <p class="note">Tick what they may ask about. They see only those monkeys.</p>
+            <p class="note what">Tick what they may ask about. They see only those monkeys.</p>
             <div id="grants"></div></section>
-          <section class="panel" aria-labelledby="changes-title"><div class="head"><h2 id="changes-title">What this save changes</h2></div><div id="grant-changes" aria-live="polite"></div></section>
+          <section class="panel" aria-labelledby="changes-title"><div class="head"><h2 id="changes-title">What this save changes</h2></div><p class="note what">Check this before you save.</p><div id="grant-changes" aria-live="polite"></div></section>
           <section id="grant-away" class="panel danger-zone"><div class="line"><span id="grant-away-text"></span><button id="grant-delete" type="button" class="danger">Take access away</button></div></section>
         </form>
       </main>
 
       <main id="tokens" hidden>
         <div class="head"><h1 tabindex="-1">API tokens</h1><div class="actions"><a class="button primary" href="#add-token"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New token</span></a></div></div>
-        <p class="note">For scripts and AI tools. A token acts for you, until it expires or is revoked.</p>
+        <p class="note what">A token is a password for a program. It lets a script or an AI tool ask monkeys in your name, until it expires or you revoke it. You do not need one to use this page.</p>
         <p id="token-list-problem" class="alert bad" role="alert" hidden></p>
         <section class="panel" aria-label="Tokens"><table id="token-list" class="list"></table><p id="no-tokens" class="empty" hidden>No tokens yet.</p></section>
       </main>
@@ -397,7 +432,7 @@
           <div class="head"><h1 tabindex="-1">New API token</h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Create token</button><a class="button cancel" href="#tokens">Cancel</a></div></div>
           <p id="token-problem" class="alert bad" role="alert" hidden></p>
           <section class="panel">
-            <p class="note">It acts for you, with the role chosen here and the groups you are in today.</p>
+            <p class="note what">Give this token to one script or AI tool, so that it can ask monkeys for you. It has the role chosen here and the groups you are in today.</p>
             <div class="pairs">
               <label>Name<input id="token-name" required maxlength="100" autocomplete="off" placeholder="Claude Code on my laptop"></label>
               <label>Role<select id="token-role"></select></label>
@@ -410,7 +445,7 @@
 
       <main id="alerts" hidden>
         <div class="head"><h1 tabindex="-1">Alerts</h1><div class="actions"><a class="button primary" href="#add-webhook"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a webhook</span></a></div></div>
-        <p class="note">A webhook is told when a monkey fails, does not respond or drops in health, and when it is well again. The message has the monkey's name and what happened, and nothing from documents or questions.</p>
+        <p class="note what">Get a message in your team chat when a monkey needs attention. The address it goes to is called a webhook. It is told when a monkey fails, does not respond or drops in health, and when it is well again. The message has the monkey's name and what happened, and nothing from documents or questions.</p>
         <section class="panel" aria-label="Webhooks"><table id="webhooks" class="list"></table>
           <p id="no-webhooks" class="empty" hidden>No webhooks yet, so nobody is told.</p></section>
       </main>
@@ -421,9 +456,11 @@
           <div class="head"><h1 id="webhook-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save webhook</button><a class="button cancel" href="#alerts">Cancel</a></div></div>
           <p id="webhook-problem" class="alert bad" role="alert" hidden></p>
           <section id="webhook-now" class="panel"><div class="head"><h2>Now</h2><div class="actions"><button id="webhook-test" type="button">Send a test</button></div></div>
+            <p class="note what">Where alerts go, and whether anything went wrong with the last one.</p>
             <dl id="webhook-facts" class="facts"></dl>
             <p id="webhook-said" role="status"></p></section>
           <section class="panel"><div class="head"><h2 id="webhook-where"></h2></div>
+            <p class="note what">Search Monkey sends a message to this address when a monkey needs attention. You get the address from your chat or other program, which calls it a webhook.</p>
             <div class="pairs">
               <label id="webhook-name-label">Name here<input id="webhook-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="team-chat"></label>
               <label>Address<input id="webhook-url" type="url" required maxlength="2000" autocomplete="off" spellcheck="false" placeholder="https://"></label>
@@ -435,6 +472,7 @@
 
       <main id="audit" hidden>
         <h1 tabindex="-1">Audit log</h1>
+        <p class="note what">Who changed what here, and when. Use it to find out how a setting, an account or someone's access came to be as it is.</p>
         <section class="panel" aria-label="Entries"><table id="entries"></table></section>
         <div class="pager"><button id="older" type="button">Older</button></div>
       </main>
