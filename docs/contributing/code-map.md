@@ -35,7 +35,9 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `jobs.py` | The queue of questions | `test_serve.py` |
 | `ingestion.py`, `ingest_worker.py` | When files are read, and the process that does it | `test_ingestion.py` |
 | `checks.py` | Check questions, schedule, health, trials | `test_checks.py` |
-| `history.py` | `history.db`: checks and users' questions | `test_history.py` |
+| `drafts.py` | Drafts of check questions: the prompts, what is let through, what a person decides | `test_drafts.py` |
+| `search_score.py` | How high the page with the answer came in the searches of a check | `test_drafts.py` |
+| `history.py` | `history.db`: checks, drafts and users' questions | `test_history.py` |
 | `heartbeat.py` | Tells the control plane how the agent is | `test_managed_agent.py` |
 | `locks.py` | One process for each workspace | `test_agent_files.py` |
 | `static/` | The agent's web page. The control plane serves the same files | by hand |

@@ -45,6 +45,9 @@ in the `agent_workspace`.
 | `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
 | `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |
 | `GET /api/checks` | The agent's health and check questions. `PUT /api/checks` changes the questions, `POST /api/checks/run` runs them now. |
+| `GET /api/checks/drafts`, `/api/checks/drafts/{id}` | Drafts of check questions to decide on, and one with the text of its pages. |
+| `POST /api/checks/drafts` | `{"count": 40}` has the model write drafts, 100 at most. `POST /api/checks/drafts/stop` ends it. |
+| `POST /api/checks/drafts/{id}` | `{"decision": "good"}` or `"drop"`. With `good`, also what to change: `question`, `expected`, `not_in_documents`, `sources`. |
 | `GET /api/checks/runs`, `/api/checks/runs/{id}` | Past checks, with `limit` and `offset`, and one with its answers and setup. `PUT /api/checks/runs/{id}` changes its `name` and `note`. |
 | `GET /api/checks/compare`, `/api/checks/questions/{id}` | Two checks, `before` and `after`, on the questions they share, and one question in every check. |
 | `POST /api/checks/try` | `{"model": "...", "meta_prompt": "..."}` starts a trial, `POST /api/checks/try/stop` ends it. `GET /api/checks/runs` takes `trials=only` or `trials=none`. |

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .agent_config import ConfigError
 
-VERSION = 3
+VERSION = 4
 TABLES = """
 CREATE TABLE facts (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE texts (id TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID;
@@ -72,10 +72,21 @@ CREATE TABLE questions (
 );
 CREATE INDEX questions_by_time ON questions (asked_at);
 """
+DRAFTS = """
+CREATE TABLE drafts (
+    number INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    question TEXT NOT NULL,
+    draft TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open'
+);
+"""
+TABLES += DRAFTS
 UPDATES = {  # by version
     2: "ALTER TABLE runs ADD COLUMN trial INTEGER NOT NULL DEFAULT 0;",
     # Who asked, and a JSON list of the datasources they could use then. Null: not known.
     3: "ALTER TABLE questions ADD COLUMN owner TEXT; ALTER TABLE questions ADD COLUMN datasources TEXT;",
+    4: DRAFTS,
 }
 # A question is for its owner, while they may still use all that it was answered from.
 MINE = (
@@ -246,6 +257,35 @@ class History:
                 "DELETE FROM texts WHERE id NOT IN (SELECT prompt FROM setups "
                 "UNION SELECT instructions FROM setups UNION SELECT documents FROM setups)"
             )
+
+    # --- drafts of check questions. Those decided on are kept, so that they are not offered again.
+
+    def add_draft(self, draft: dict) -> None:
+        self._write("INSERT INTO drafts (id, question, draft) VALUES (?, ?, ?)",
+                    draft["id"], draft["question"], json.dumps(draft, ensure_ascii=False))
+
+    def drafts(self, status: str) -> list[dict]:
+        """Oldest first."""
+        rows = self._rows("SELECT draft, status FROM drafts WHERE status = ? ORDER BY number", status)
+        return [json.loads(row["draft"]) | {"status": row["status"]} for row in rows]
+
+    def draft(self, draft_id: str) -> dict | None:
+        rows = self._rows("SELECT draft, status FROM drafts WHERE id = ?", draft_id)
+        return json.loads(rows[0]["draft"]) | {"status": rows[0]["status"]} if rows else None
+
+    def draft_questions(self) -> list[str]:
+        return [row["question"] for row in self._rows("SELECT question FROM drafts")]
+
+    def draft_counts(self) -> dict:
+        found = {row["status"]: row["n"] for row in self._rows("SELECT status, count(*) AS n FROM drafts GROUP BY status")}
+        return {status: found.get(status, 0) for status in ("open", "good", "dropped")}
+
+    def decide_draft(self, draft_id: str, status: str) -> bool:
+        """False if there is no such draft, or it was decided on before."""
+        with self._lock, self._db:
+            changed = self._db.execute(
+                "UPDATE drafts SET status = ? WHERE id = ? AND status = 'open'", (status, draft_id))
+            return changed.rowcount == 1
 
     # --- users' questions
 

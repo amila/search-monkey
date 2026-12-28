@@ -112,10 +112,11 @@ def test_a_history_from_before_trials_is_brought_up_to_date(tmp_path):
     history.add_run({"id": "r1", "started_at": "1", "outcome": "finished", "provider": "p", "model": "m", "total": 0}, [])
     history._db.executescript(
         "ALTER TABLE runs DROP COLUMN trial; ALTER TABLE questions DROP COLUMN owner; "
-        "ALTER TABLE questions DROP COLUMN datasources; PRAGMA user_version = 1;"
+        "ALTER TABLE questions DROP COLUMN datasources; DROP TABLE drafts; PRAGMA user_version = 1;"
     )
     history.close()
     for _ in range(2):
         history = History(tmp_path / "h.db")
         assert [(r["id"], r["trial"]) for r in history.runs()] == [("r1", False)]
+        assert history.drafts("open") == [] and history.draft_counts() == {"open": 0, "good": 0, "dropped": 0}
         history.close()
