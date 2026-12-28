@@ -146,7 +146,7 @@
             <div id="f-embedding" hidden>
               <div class="pairs">
                 <label>Provider of the embedding model<select id="f-embedding_provider"></select></label>
-                <label>Embedding model<input id="f-embedding_model" autocomplete="off" spellcheck="false"></label>
+                <label>Embedding model<select id="f-embedding_model"></select></label>
               </div>
               <p id="f-embedding-note" class="note"></p>
               <h3 id="f-chunks-title">How should it cut up the pages?</h3>
@@ -223,6 +223,11 @@
               <div class="pairs"><label>Model to ask<input id="provider-model" maxlength="200" autocomplete="off" spellcheck="false"></label></div>
               <p id="provider-model-note" class="note"></p>
               <p id="provider-said" role="status"></p>
+            </section>
+            <section id="provider-embedding" class="panel"><div class="head"><h2><span class="step">4</span>Embedding models</h2><div class="actions"><button id="provider-known" type="button">Restore the usual list</button><button id="provider-add-model" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a model</span></button></div></div>
+              <p class="note">What people can choose for a monkey that searches by meaning. The first is chosen unless they pick another.</p>
+              <ol id="provider-models"></ol>
+              <p id="provider-models-said" role="status"></p>
             </section>
             <section id="provider-away" class="panel danger-zone"><div class="line"><span>Delete this provider<br><span class="note">Its key goes too. This cannot be done while monkeys answer with it.</span></span><button id="provider-delete" type="button" class="danger">Delete</button></div></section>
           </div>

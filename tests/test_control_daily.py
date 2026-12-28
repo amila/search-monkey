@@ -354,6 +354,9 @@ def test_search_by_meaning_moves_in_too(plane, folder):
         admin.put(f"/api/providers/{name}", json={"kind": "gemini", "key": "k"})
     with pytest.raises(import_agent.ImportProblem, match="--embedding-provider: one, two"):
         import_agent.bring(load_agent(folder), here, say=lambda text: None)
+    with pytest.raises(import_agent.ImportProblem, match="does not offer the embedding model finder"):
+        import_agent.bring(load_agent(folder), here, say=lambda text: None, embedding_provider="two")
+    admin.put("/api/providers/two", json={"embedding_models": ["gemini-embedding-2", "finder"]})
     made, _ = import_agent.bring(load_agent(folder), here, say=lambda text: None, embedding_provider="two")
     found = plane.db.definition(made, 1)
     assert (found["search"], found["embedding_provider"], found["embedding_model"], found["chunks"]) == (
@@ -409,6 +412,8 @@ def test_a_database_from_the_first_version(tmp_path):
         old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores; DROP TABLE changed;")
         for name in ("image", "image_before", "upgrade", "told"):
             old.execute(f"ALTER TABLE agents DROP COLUMN {name}")
+        old.execute("ALTER TABLE providers DROP COLUMN embedding_models")
+        old.execute("INSERT INTO providers (name, kind) VALUES ('gemini', 'gemini')")
         old.execute("INSERT INTO agents (id, version, wanted, created_at, created_by) VALUES ('a-1', 1, 'running', 0, 'x')")
         old.execute("INSERT INTO versions VALUES ('a-1', 1, '{\"name\": \"A\"}', 0, 'x')")
         old.execute("PRAGMA user_version = 1")
@@ -421,7 +426,8 @@ def test_a_database_from_the_first_version(tmp_path):
                 "search": "words", "embedding_provider": "ollama", "embedding_model": "", "chunks": "passages"}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
-    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 5
+    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 6
+    assert db.row("SELECT * FROM providers")["embedding_models"] == ""
 
 
 def test_after_a_backup_is_put_back(plane):

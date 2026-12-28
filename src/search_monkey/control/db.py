@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS providers (
     name TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
     base_url TEXT NOT NULL DEFAULT '',
-    key BLOB                             -- encrypted
+    key BLOB,                            -- encrypted
+    embedding_models TEXT NOT NULL DEFAULT ''  -- JSON, a list of names; empty: those known for its kind
 );
 CREATE TABLE IF NOT EXISTS folders (     -- of the server, that agents may be given
     name TEXT PRIMARY KEY,
@@ -105,7 +106,7 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -116,6 +117,7 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
     3: (),
     4: (),
     5: (),
+    6: ("ALTER TABLE providers ADD COLUMN embedding_models TEXT NOT NULL DEFAULT ''",),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},

@@ -17,11 +17,14 @@ each citation is checked.
 It turns text into numbers that can be compared, and is a choice of its own, beside the model that answers. Anthropic offers none, so an agent
 that answers with Claude needs another provider for this.
 
-| Provider | Usual model | Where the text of your documents goes |
-|---|---|---|
-| Ollama | `embeddinggemma` | Nowhere, if Ollama is on your machine |
-| Gemini | `gemini-embedding-2` | To Google |
-| OpenAI, or a server like it | `text-embedding-3-small` | To OpenAI, or that server |
+| Provider | Usual model | Also in the list | Where the text of your documents goes |
+|---|---|---|---|
+| Ollama | `embeddinggemma` | `embeddinggemma-2`, `qwen3-embedding:0.6b`, `bge-m3`, `nomic-embed-text` | Nowhere, if Ollama is on your machine |
+| Gemini | `gemini-embedding-2` | `gemini-embedding-001` | To Google |
+| OpenAI, or a server like it | `text-embedding-3-small` | `text-embedding-3-large` | To OpenAI, or that server |
+
+You choose the provider and one of its models when you create an agent. Administrators change the list of each provider under [Model providers](models.md). For documents in other languages than
+English, take one that was made for many, such as any of the first four of Ollama.
 
 Ollama needs the model first:
 

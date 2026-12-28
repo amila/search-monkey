@@ -273,7 +273,8 @@ def test_keys_are_kept_secret(plane):
     admin = plane.client("admin")
     reply = admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "AIza-secret"})
     assert reply.json() == {"name": "gemini", "kind": "gemini", "base_url": "", "has_key": True,
-                            "usual_model": "gemini-3.8-flash", "usual_embedding_model": "gemini-embedding-2",
+                            "usual_model": "gemini-3.8-flash",
+                            "embedding_models": ["gemini-embedding-2", "gemini-embedding-001"],
                             "used_by": []}
     stored = plane.db.row("SELECT * FROM providers WHERE name = 'gemini'")
     assert b"AIza" not in stored["key"]
@@ -334,6 +335,73 @@ def test_trying_a_provider_that_is_away_or_wrongly_asked(tmp_path):
     for wrong in ({"model": "../x"}, {"model": 5}, {"other": "m"}):
         assert admin.post("/api/providers/gemini/test", json=wrong).status_code == 400
     assert admin.post("/api/providers/none/test").status_code == 404
+
+
+def test_trying_an_embedding_model(tmp_path):
+    asked, answer = [], {"embeddings": [[1.0]], "data": [{"embedding": [1.0]}]}
+
+    def upstream(request):
+        asked.append((str(request.url), json.loads(request.content)["model"] if b'"model"' in request.content[:12] else ""))
+        return httpx.Response(200, json=answer)
+
+    plane = Plane(tmp_path, upstream=upstream)
+    admin = plane.client("admin")
+    for kind in ("gemini", "openai", "anthropic"):
+        admin.put(f"/api/providers/{kind}", json={"kind": kind, "key": "k"})
+    assert admin.post("/api/providers/ollama/test", json={"for": "search"}).json() == {"said": "embeddinggemma answered."}
+    admin.post("/api/providers/gemini/test", json={"for": "search", "model": "g"})
+    admin.post("/api/providers/openai/test", json={"for": "search", "model": "o"})
+    assert [url.split("//")[1].split("/", 1)[1] for url, _ in asked] == [
+        "api/embed", "v1beta/models/g:batchEmbedContents", "v1/embeddings"]
+    assert asked[0][1] == "embeddinggemma" and asked[2][1] == "o"
+    answer.clear()
+    assert admin.post("/api/providers/openai/test", json={"for": "search", "model": "o"}).status_code == 502
+    for name, wrong in (("anthropic", {"for": "search"}), ("ollama", {"for": "fun"}), ("gemini", {"for": "search", "model": "../x"})):
+        assert admin.post(f"/api/providers/{name}/test", json=wrong).status_code == 400
+
+
+def test_the_embedding_models_people_may_choose(plane):
+    admin, path = plane.client("admin"), "/api/providers/ollama"
+
+    def offered(name="ollama"):
+        found = admin.get("/api/providers").json()
+        return next(p["embedding_models"] for p in found["providers"] if p["name"] == name)
+
+    def stored():
+        return plane.db.row("SELECT embedding_models FROM providers WHERE name = 'ollama'")["embedding_models"]
+
+    known = offered()
+    assert known[0] == "embeddinggemma" and len(known) > 1
+    usual = plane.create(search="meaning")
+    other = plane.create(search="meaning", embedding_model="bge-m3")
+    assert plane.db.definition(usual, 1)["embedding_model"] == "embeddinggemma"  # by name
+    refused = plane.client("operator").post("/api/agents", json={"name": "A", "search": "meaning", "embedding_model": "mine"})
+    assert refused.status_code == 400 and "does not offer" in refused.json()["error"]
+
+    # One that is in use stays, and the order does not change what an agent has.
+    assert admin.put(path, json={"embedding_models": ["embeddinggemma"]}).status_code == 409
+    assert offered() == known
+    assert admin.put(path, json={"embedding_models": ["mine", "bge-m3", "embeddinggemma"]}).json()["embedding_models"][0] == "mine"
+    assert plane.db.definition(usual, 1)["embedding_model"] == "embeddinggemma"
+    assert plane.db.definition(plane.create(search="meaning"), 1)["embedding_model"] == "mine"
+    assert plane.client("operator").put(f"/api/agents/{other}", json={"version": 1, "embedding_model": "mine"}).status_code == 200
+    assert admin.put(path, json={"embedding_models": ["mine", "embeddinggemma"]}).status_code == 200
+    assert admin.put(path, json={"base_url": "http://other.example"}).json()["embedding_models"] == ["mine", "embeddinggemma"]
+    for wrong in ("mine", [1], [""], ["a b"], ["a", "a"], ["x" * 201], [f"m{n}" for n in range(51)]):
+        assert admin.put(path, json={"embedding_models": wrong}).status_code == 400, wrong
+
+    # The usual list is not kept, so that it grows with later versions. A server may also have none.
+    admin.put(path, json={"embedding_models": [*known, "mine"]})
+    assert stored()
+    admin.put("/api/providers/open", json={"kind": "openai", "key": "k", "embedding_models": []})
+    assert offered("open") == []
+    assert plane.client("operator").post("/api/agents", json={
+        "name": "A", "model": "m", "search": "meaning", "embedding_provider": "open"}).status_code == 400
+    admin.put("/api/providers/open", json={"embedding_models": ["text-embedding-3-small", "text-embedding-3-large"]})
+    assert plane.db.row("SELECT embedding_models AS m FROM providers WHERE name = 'open'")["m"] == ""
+    admin.put("/api/providers/claude", json={"kind": "anthropic", "key": "k", "embedding_models": []})
+    assert offered("claude") == []
+    assert admin.put("/api/providers/claude", json={"embedding_models": ["m"]}).status_code == 400
 
 
 def test_who_uses_which_model(plane):

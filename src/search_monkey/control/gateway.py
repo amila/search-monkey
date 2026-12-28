@@ -83,8 +83,8 @@ def _with_key(kind: str, key: str) -> dict[str, str]:
     return {header: f"Bearer {key}" if header == "authorization" else key}
 
 
-async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str) -> None:
-    """One short question, as an agent would ask it. Raises NoReply, never with the key in it."""
+async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str, search: bool = False) -> None:
+    """One short question, or one text for a vector, as an agent would ask it. Raises NoReply, never with the key in it."""
     kind, words = provider["kind"], "Reply with the word OK."
     said = [{"role": "user", "content": words}]
     path, body, holds = {
@@ -95,6 +95,14 @@ async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str
         "anthropic": ("v1/messages", {"model": model, "max_tokens": 16, "messages": said}, "content"),
     }[kind]
     usual, allowed, _ = KINDS[kind]
+    if search:
+        allowed = EMBEDDING_PATHS[kind]
+        path, body, holds = {
+            "ollama": ("api/embed", {"model": model, "input": [words]}, "embeddings"),
+            "gemini": (f"v1beta/models/{model}:batchEmbedContents", {"requests": [
+                {"model": f"models/{model}", "content": {"parts": [{"text": words}]}}]}, "embeddings"),
+            "openai": ("embeddings", {"model": model, "input": [words]}, "data"),
+        }[kind]
     if not allowed.fullmatch(path):
         raise ValueError("That is not the name of a model.")
     headers = _with_key(kind, key) | ({"anthropic-version": "2023-06-01"} if kind == "anthropic" else {})

@@ -1340,10 +1340,11 @@ async function openForm({ id }) {
   $("cancel").href = editing ? `#agent/${id}/settings` : "#";
   say($("form-problem"), "");
   $("f-provider").replaceChildren(...providers.map((one) => new Option(one.name)));
-  const finders = providers.filter((one) => one.usual_embedding_model);
+  const finders = providers.filter((one) => one.embedding_models.length);
   $("f-embedding_provider").replaceChildren(...finders.map((one) => new Option(one.name)));
   for (const name of [...TEXTS, ...NUMBERS]) $(`f-${name}`).value = d[name] ?? "";
   if (!$("f-embedding_provider").value) $("f-embedding_provider").selectedIndex = 0;
+  drawEmbeddingModels(d.embedding_model);
   drawKinds("f-search", SEARCHES, d.search, suitSearch);
   drawKinds("f-chunks", CHUNKS, d.chunks);
   suitSearch();
@@ -1373,14 +1374,19 @@ function suitSearch() {
   $("f-embedding").hidden = !byMeaning;
   $("f-embedding_provider").required = byMeaning; // empty if no provider has such models
   const finder = providers.find((one) => one.name === $("f-embedding_provider").value);
-  $("f-embedding_model").placeholder = finder ? `Usual: ${finder.usual_embedding_model}` : "";
-  const model = $("f-embedding_model").value.trim() || finder?.usual_embedding_model;
-  $("f-embedding-note").textContent = !finder ? "No provider here has embedding models. An administrator can add Ollama, Gemini or OpenAI under Model providers."
+  const model = $("f-embedding_model").value;
+  $("f-embedding-note").textContent = !finder ? "No provider here has embedding models. An administrator can add some under Model providers."
     : finder.kind === "ollama" ? `Ollama needs the model first: ollama pull ${model}. Your documents stay on that machine.`
       : `The text of your documents is sent to ${finder.name}.`;
   $("f-search-change").hidden = !editing || !byMeaning;
 }
-$("f-embedding_provider").onchange = $("f-embedding_model").oninput = suitSearch;
+function drawEmbeddingModels(chosen = "") {
+  const models = providers.find((one) => one.name === $("f-embedding_provider").value)?.embedding_models ?? [];
+  $("f-embedding_model").replaceChildren(...models.map((name) => new Option(name)));
+  if (models.includes(chosen)) $("f-embedding_model").value = chosen;
+}
+$("f-embedding_provider").onchange = () => { drawEmbeddingModels(); suitSearch(); };
+$("f-embedding_model").onchange = suitSearch;
 
 function drawSourceRow(name, folder) {
   const row = element("li", "source");
@@ -1480,15 +1486,16 @@ let allProviders = [];
 
 async function openModels() {
   const found = (await api("/api/providers")).providers;
-  drawRows($("providers"), ["Name", "Kind", "Used by", "Address", "Key"], found.map((one) => ({
+  drawRows($("providers"), ["Name", "Kind", "Embedding models", "Used by", "Address", "Key"], found.map((one) => ({
     key: one.name, href: `#models/${one.name}`,
-    cells: [one.name, PROVIDER_KINDS[one.kind][0], monkeys(new Set(one.used_by.map((use) => use.id)).size), one.base_url || "The usual one", one.has_key ? "Kept" : "None"] })));
+    cells: [one.name, PROVIDER_KINDS[one.kind][0], String(one.embedding_models.length || "None"), monkeys(new Set(one.used_by.map((use) => use.id)).size), one.base_url || "The usual one", one.has_key ? "Kept" : "None"] })));
 }
 
 function suitProvider() {
   const kind = chosenKind("provider-kind");
   const [title] = PROVIDER_KINDS[kind];
   $("provider-kind-title").textContent = title;
+  $("provider-embedding").hidden = !KNOWN[kind];
   $("provider-key-label").hidden = $("provider-key-note").hidden = kind === "ollama";
   $("provider-key").disabled = kind === "ollama";
   $("provider-key").required = !provider && ["gemini", "anthropic"].includes(kind);
@@ -1509,6 +1516,44 @@ function suitProvider() {
   $("provider-model-note").textContent = usual ? "" : "This kind has no usual model. Without a name, the provider is saved and not tested.";
 }
 
+const KNOWN = {}; // the embedding models of each kind that has any
+function drawModelRow(name) {
+  const row = element("li", "source model");
+  const field = element("input");
+  Object.assign(field, { value: name, required: true, maxLength: 200, spellcheck: false, autocomplete: "off" });
+  field.setAttribute("aria-label", "Name of the embedding model");
+  row.append(field, element("div", "actions",
+    ...(provider ? [button("Test", "", () => testEmbedding(field.value.trim()))] : []), button("Remove", "", () => row.remove())));
+  return row;
+}
+const drawModelRows = (names = []) => {
+  $("provider-models").replaceChildren(...names.map(drawModelRow));
+  say($("provider-models-said"), "");
+};
+const modelRows = () => [...$("provider-models").querySelectorAll("input")].map((field) => field.value.trim());
+$("provider-known").onclick = () => drawModelRows(KNOWN[chosenKind("provider-kind")]);
+$("provider-add-model").onclick = () => {
+  $("provider-models").append(drawModelRow(""));
+  $("provider-models").lastElementChild.querySelector("input").focus();
+};
+
+/** The list need not be saved for this, but the key and address must be. */
+async function testEmbedding(model) {
+  const said = $("provider-models-said");
+  if (!model) return;
+  if ($("provider-key").value || $("provider-url").value.trim() !== provider.base_url) return say($("provider-problem"), "Save the key and address first.");
+  said.className = "";
+  say(said, `Asking ${model}. A model on your own machine may have to be loaded first…`);
+  try {
+    const found = await api(`/api/providers/${encodeURIComponent(provider.name)}/test`, "POST", { model, for: "search" });
+    said.className = "good";
+    say(said, found.said);
+  } catch (error) {
+    said.className = "bad";
+    say(said, `${model}: ${error.message}`);
+  }
+}
+
 const USUAL = {}; // the usual model of each kind, as far as one is known
 function showAddress(shown) {
   $("provider-url-label").hidden = !shown;
@@ -1518,10 +1563,11 @@ $("provider-other").onclick = () => { showAddress(true); $("provider-url").focus
 
 async function openProvider({ id }) {
   const here = shownPlace;
-  const { providers: found, usual_models: usual } = await api("/api/providers");
+  const { providers: found, usual_models: usual, known_embedding_models: known } = await api("/api/providers");
   if (here !== shownPlace) return false;
   allProviders = found;
   Object.assign(USUAL, usual);
+  Object.assign(KNOWN, known);
   const one = id === undefined ? null : found.find((some) => some.name === id);
   if (one === undefined) return say($("problem"), `There is no provider called ${id}. It may have been deleted.`), false;
   provider = one;
@@ -1540,8 +1586,10 @@ async function openProvider({ id }) {
   drawKinds("provider-kind", PROVIDER_KINDS, one?.kind ?? "gemini", () => {
     $("provider-url").value = ""; // it was for the other kind
     suitProvider();
+    drawModelRows(KNOWN[chosenKind("provider-kind")]);
   });
   suitProvider();
+  drawModelRows(one ? one.embedding_models : KNOWN[chosenKind("provider-kind")]);
   say($("provider-problem"), "");
   say($("provider-said"), "");
   drawProviderUsers();
@@ -1584,7 +1632,7 @@ $("provider-form").onsubmit = async (event) => {
     const [key, url] = [$("provider-key").value.trim(), $("provider-url").value.trim()];
     if (!one && allProviders.some((other) => other.name === name)) throw new Error(`There is a provider called ${name} already. Choose another name.`);
     if (one?.has_key && !key && kind !== "ollama" && url.replace(/\/+$/, "") !== one.base_url) throw new Error("With another address, enter the key again too, so that it only goes where you mean it to.");
-    await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, ...(key && { key }) });
+    await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, embedding_models: KNOWN[kind] ? modelRows() : [], ...(key && { key }) });
     const model = $("provider-model").value.trim();
     if (!model && !USUAL[kind]) return go("#models", { text: `${name} is saved. It was not tested, since no model was named.`, key: name });
     try {

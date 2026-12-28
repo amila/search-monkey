@@ -8,6 +8,7 @@ for signing in.
 import asyncio
 import contextlib
 import json
+import re
 import signal
 import sqlite3
 import sys
@@ -24,7 +25,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from ..config import EMBEDDING_MODELS, PROVIDERS
+from ..config import KNOWN_EMBEDDING_MODELS, PROVIDERS
 from ..extract import READERS
 from ..server import oidc
 from ..server.app import PAGE_HEADERS
@@ -41,6 +42,7 @@ from .supervisor import Supervisor
 
 PORT = 8000
 MAX_BODY = 256 * 1024
+MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}")
 MAX_DOCUMENT = 200 * 1024 * 1024
 MAX_STATE = 1024 * 1024 * 1024
 STATIC = Path(__file__).parent / "static"
@@ -520,7 +522,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             who = {"id": agent["id"], "name": definition["name"]}
             if definition["search"] == "meaning" and (finder := providers.get(definition["embedding_provider"])):
                 used[finder["name"]].append(
-                    who | {"model": definition["embedding_model"] or EMBEDDING_MODELS[finder["kind"]], "for": "search"})
+                    who | {"model": definition["embedding_model"], "for": "search"})
             kind = providers[own]["kind"]
             used[own].append(who | {"model": definition["model"] or PROVIDERS[kind][0], "for": "answers"})
             # Only Ollama reads pictures, so the gateway sends them there from agents of other providers.
@@ -530,16 +532,38 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         return {"providers": [
             {"name": p["name"], "kind": p["kind"], "base_url": p["base_url"], "has_key": bool(p["key"]),
              "usual_model": PROVIDERS[p["kind"]][0],
-             "usual_embedding_model": EMBEDDING_MODELS.get(p["kind"]), "used_by": used[p["name"]]}
+             "embedding_models": agents.embedding_models(p), "used_by": used[p["name"]]}
             for p in providers.values()
-        ], "usual_models": {kind: PROVIDERS[kind][0] for kind in KINDS}}
+        ], "usual_models": {kind: PROVIDERS[kind][0] for kind in KINDS},
+            "known_embedding_models": KNOWN_EMBEDDING_MODELS}
+
+    def _embedding_models(name: str, kind: str, offered) -> str:
+        """As it is stored. Raises unless it is a list of names that has all those in use."""
+        known = KNOWN_EMBEDDING_MODELS.get(kind)
+        if not isinstance(offered, list) or len(offered) > 50 or not all(
+                isinstance(one, str) and MODEL_NAME.fullmatch(one) for one in offered):
+            raise ValueError("embedding_models must be a list of up to 50 names of models")
+        if len(set(offered)) != len(offered):
+            raise ValueError("An embedding model is in the list twice.")
+        if offered and not known:
+            raise ValueError(f"The kind {kind} has no embedding models.")
+        for agent in db.agents():
+            definition = db.definition(agent["id"], agent["version"])
+            if (definition["search"], definition["embedding_provider"]) == ("meaning", name) and (
+                    definition["embedding_model"] not in offered):
+                raise Problem(409, f"{agent['id']} searches with {definition['embedding_model']}. "
+                                   "Give it another model first, or keep this one in the list.")
+        # Someone who did not change the list also gets the models of later versions.
+        return "" if offered == list(known or ()) else json.dumps(offered)
 
     def set_provider(call: Call) -> dict:
         name, data = call.params["name"], call.data
         if not is_agent_id(name):
             raise ValueError("Use small letters, digits and dashes in the provider's name.")
-        if set(data) - {"kind", "base_url", "key"} or not all(isinstance(v, str) for v in data.values()):
-            raise ValueError("Send kind and, if needed, base_url and key, as text.")
+        offered = data.get("embedding_models")
+        texts = [value for setting, value in data.items() if setting != "embedding_models"]
+        if set(data) - {"kind", "base_url", "key", "embedding_models"} or not all(isinstance(v, str) for v in texts):
+            raise ValueError("Send kind and, if needed, base_url and key, as text, and embedding_models.")
         before = _providers().get(name)
         kind = data.get("kind") or (before["kind"] if before else "")
         base_url = data.get("base_url", before["base_url"] if before else "").strip().rstrip("/")
@@ -561,9 +585,13 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             sealed = before["key"] if before else None
         if before and before["key"] and "key" not in data and base_url != before["base_url"]:
             raise ValueError("Send the key again with a new base_url, so that it only goes where you mean it to.")
+        kept = before["embedding_models"] if before else ""
+        if offered is not None:
+            kept = _embedding_models(name, kind, offered)
         db.write(
-            "INSERT INTO providers VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
-            "kind = excluded.kind, base_url = excluded.base_url, key = excluded.key", name, kind, base_url, sealed,
+            "INSERT INTO providers (name, kind, base_url, key, embedding_models) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (name) DO UPDATE SET kind = excluded.kind, base_url = excluded.base_url, key = excluded.key, "
+            "embedding_models = excluded.embedding_models", name, kind, base_url, sealed, kept,
         )
         db.log(call.person.name, "set provider", detail=f"{name}{', with a key' if key else ''}")
         return next(p for p in list_providers(call)["providers"] if p["name"] == name)
@@ -578,20 +606,25 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         return {"deleted": name}
 
     async def try_provider(request: Request, person: Person) -> Response:
-        """Asks it one short question. Without a model, the usual one of its kind."""
+        """Asks it one short question, or for one vector. Without a model, the usual one."""
         found = (await run_in_threadpool(_providers)).get(request.path_params["name"])
         if found is None:
             raise Problem(404, "There is no such provider.")
         body = await read_body(request, MAX_BODY)
         data = json.loads(body) if body else {}
-        if not isinstance(data, dict) or set(data) - {"model"} or not isinstance(data.get("model", ""), str):
-            raise ValueError("Send model, as text, or nothing.")
-        model = data.get("model", "").strip() or PROVIDERS[found["kind"]][0]
+        if not isinstance(data, dict) or set(data) - {"model", "for"} or not isinstance(data.get("model", ""), str) or (
+                data.get("for", "answers") not in ("answers", "search")):
+            raise ValueError("Send model, as text, and for, as answers or search, or nothing.")
+        search = data.get("for") == "search"
+        if search and found["kind"] not in KNOWN_EMBEDDING_MODELS:
+            raise ValueError("This kind of provider has no embedding models.")
+        usual = next(iter(agents.embedding_models(found)), "") if search else PROVIDERS[found["kind"]][0]
+        model = data.get("model", "").strip() or usual
         if not model:
             raise ValueError("Name a model to ask. This kind of provider has no usual one.")
         key = settings.box.decrypt(found["key"]).decode() if found["key"] else ""
         try:
-            await ask_once(http, found, key, model)
+            await ask_once(http, found, key, model, search)
         except NoReply as exc:
             raise Problem(502, str(exc)) from None
         return JSONResponse({"said": f"{model} answered."}, headers=API_HEADERS)

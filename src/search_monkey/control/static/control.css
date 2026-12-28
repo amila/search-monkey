@@ -34,6 +34,7 @@ legend { padding: 0; color: var(--soft); }
 .source, .group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--line); }
 .group { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 2fr) auto; }
 .ticks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; }
+.source.model { grid-template-columns: minmax(0, 1fr) auto; }
 .pairs select, .group select, .source select { min-height: 43px; }
 .mapped { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 8px 0; }
 .mapped select { min-height: 43px; }

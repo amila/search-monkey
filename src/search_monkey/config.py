@@ -21,12 +21,15 @@ SEARCHES = ("words", "meaning")
 # For search by meaning: what each vector stands for. chunks.py cuts them, custom ones by a recipe that
 # server/designer.py makes for the documents.
 CHUNKS = ("passages", "sentences", "pages", "custom")
-# The usual embedding model of each provider that has any. Anthropic offers none.
-EMBEDDING_MODELS = {
-    "ollama": "embeddinggemma",
-    "gemini": "gemini-embedding-2",
-    "openai": "text-embedding-3-small",
+# The embedding models of each provider that has any, the usual one first. Anthropic offers none. The control plane
+# lets people choose from these until an administrator changes the list of a provider. All take at least 2,048
+# tokens, which whole pages need.
+KNOWN_EMBEDDING_MODELS = {
+    "ollama": ("embeddinggemma", "embeddinggemma-2", "qwen3-embedding:0.6b", "bge-m3", "nomic-embed-text"),
+    "gemini": ("gemini-embedding-2", "gemini-embedding-001"),
+    "openai": ("text-embedding-3-small", "text-embedding-3-large"),
 }
+EMBEDDING_MODELS = {kind: names[0] for kind, names in KNOWN_EMBEDDING_MODELS.items()}
 # Where each hosted provider's key is looked for.
 KEY_VARIABLES = {
     "gemini": "GEMINI_API_KEY",

@@ -7,6 +7,8 @@ another Ollama, or any server that speaks OpenAI's language, each with its addre
 - Keys are stored encrypted and never shown again. Agents do not get them: the control plane adds the key to their calls.
 - **Save and test** asks the provider one short question and says whether it answered. Name the model to ask, or leave the usual one. For the
   kind `openai` there is no usual one: without a name, the provider is saved and not tested.
+- **Embedding models** is the list that people choose from for a monkey that [searches by meaning](search.md#the-embedding-model). It is filled in from the start. Add or remove
+  models, and **Test** each one. The first is chosen unless they pick another. A model that a monkey searches with cannot be removed.
 - Click a provider to change it. An empty key keeps the present one, but with another address it has to be entered again.
 - Its tab *Monkeys* shows which agents use it, with their models, whether these write answers, read pictures or [search by meaning](search.md), and the agents' states.
 - A provider that agents answer or search with cannot be deleted.

@@ -5,6 +5,7 @@ hold traps, such as links. It is only filled before the first start, and only co
 following links, while the agent does not run.
 """
 
+import json
 import os
 import re
 import secrets
@@ -16,7 +17,7 @@ from urllib.parse import quote
 
 import yaml
 
-from ..config import CHUNKS, EMBEDDING_MODELS, PROVIDERS, SEARCHES
+from ..config import CHUNKS, KNOWN_EMBEDDING_MODELS, PROVIDERS, SEARCHES
 from ..extract import READERS
 from ..server.agent_config import CONTROL_SECRET, ConfigError, load_agent
 from ..server import access
@@ -69,6 +70,12 @@ def new_id(name: str) -> str:
     return f"{slug or 'agent'}-{secrets.token_hex(3)}"
 
 
+def embedding_models(provider: dict) -> list[str]:
+    """Those that people may choose, the usual one first."""
+    kept = provider["embedding_models"]
+    return json.loads(kept) if kept else list(KNOWN_EMBEDDING_MODELS.get(provider["kind"], ()))
+
+
 def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
     """The whole definition, defaults and all. Raises BadDefinition."""
     if unknown := sorted(set(given) - set(DEFAULTS)):
@@ -91,8 +98,13 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
     if found["search"] == "meaning":
         embedding = found["embedding_provider"]
         need(embedding in providers, f"There is no provider called {embedding}, which search by meaning needs")
-        need(providers[embedding]["kind"] in EMBEDDING_MODELS,
-             f"{embedding} has no models for search by meaning. Choose another provider for it")
+        offered = embedding_models(providers[embedding])
+        need(bool(offered), f"{embedding} has no models for search by meaning. Choose another provider for it")
+        # Kept by name, so that a change of the list never changes the model of an agent.
+        found["embedding_model"] = found["embedding_model"].strip() or offered[0]
+        need(found["embedding_model"] in offered,
+             f"{embedding} does not offer the embedding model {found['embedding_model']}, only: {', '.join(offered)}. "
+             "An administrator can add it under Model providers")
 
     sources = found["datasources"]
     need(isinstance(sources, list) and 0 < len(sources) <= 50, "datasources must be a list of names")
@@ -146,8 +158,7 @@ def _search_yaml(definition: dict, providers: dict[str, dict]) -> dict:
     if definition["search"] == "words":
         return {}
     kind = providers[definition["embedding_provider"]]["kind"]
-    model = definition["embedding_model"].strip() or EMBEDDING_MODELS[kind]
-    return {"search": {"by": definition["search"], "provider": kind, "model": model,
+    return {"search": {"by": definition["search"], "provider": kind, "model": definition["embedding_model"],
                        "chunks": definition["chunks"]}}
 
 
