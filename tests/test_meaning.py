@@ -4,6 +4,7 @@ import io
 import json
 import sys
 import threading
+import random
 from dataclasses import replace
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from test_llm import fake_server
 from search_monkey import agent, chunks, lance, llm, meaning, store, tools, tracking
 from search_monkey.config import LANCEDB, load_settings
 from search_monkey.llm import LLMError
+from search_monkey.server import drafts, search_score
 from search_monkey.server.agent_config import ConfigError, load_agent
 
 SUBJECTS = (("holiday", "leave", "vacation"), ("car", "vehicle", "driving"), ("dentist", "teeth", "dental"))
@@ -523,3 +525,17 @@ def test_the_reranker_in_the_settings(monkeypatch, tmp_path):
     monkeypatch.setenv("SEARCH_MONKEY_HOME", str(tmp_path))
     monkeypatch.setenv("SEARCH_MONKEY_RERANK_PROVIDER", "cohere")
     assert load_settings().rerank_model == "rerank-v5.0-fast"
+
+
+def test_drafting_and_scoring_search_as_the_agent_does(conn, ours, embedder):
+    add(conn, "handbook.pdf", "a", "Annual leave is 23 days.", "Every company car is a hybrid.")
+    add(conn, "teeth.pdf", "b", "Dental care is paid in full.")
+    meaning.prepare(conn, ours, embedder)
+    by_meaning = meaning.Search(ours)
+    writer = drafts.Writer(conn, None, random.Random(1), by_meaning=by_meaning)
+    assert [(p.path, p.page) for p in writer._nearest("Which vehicle do people get?", 1)] == [("handbook.pdf", 2)]
+    assert [p.path for p in writer._nearest("Which vehicle do people get?", 1, other_than="handbook.pdf")] == ["teeth.pdf"]
+
+    recorded = [{"sources": [{"path": "handbook.pdf", "pages": [1]}],
+                 "steps": [{"name": "search", "args": {"query": "vacation"}, "found": []}]}]
+    assert search_score.score(search_score.again(conn, recorded, by_meaning))["first"] == 1

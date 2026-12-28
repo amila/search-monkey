@@ -1,7 +1,20 @@
 # Checks and health
 
 Give the agent questions whose answers you know, and it asks them on a schedule, scores itself and
-shows its health. They go in `checks.yaml`, beside `agent.yaml`. (An agent file with another name,
+shows its health.
+
+**Why keep testing?** An agent that answers well today can answer badly next month, and nothing looks broken: a wrong answer sounds as sure as a
+right one. What it depends on keeps changing:
+
+- **Documents.** New, replaced or deleted files can hide an answer that it used to find, or contradict it.
+- **The model.** Another model, or a new version from its maker, can read the same page differently.
+- **Settings.** A change that helps one question can spoil others.
+
+A falling score warns you before somebody relies on a wrong answer, and shows which questions went wrong. Test every day, and choose
+*Run now* after a big change. A new agent is not tested by itself until you choose *Test every day* on its page, or set `every`, since each test
+uses the model.
+
+The questions and the schedule are in `checks.yaml`, beside `agent.yaml`. (An agent file with another name,
 `hr.yaml`, uses `hr.checks.yaml`.) **Changes apply without a restart.**
 
 ```yaml
@@ -28,7 +41,7 @@ questions:
 | `deteriorating` | 60 | This percentage or more, up to `healthy`, is deteriorating. Below it, the health is poor. |
 | `tell_users` | `when_not_healthy` | `never`, `when_not_healthy` or `always`. REST answers get a `health` object, and MCP answers also a line of text. The answer itself stays the same. |
 | `keep_runs` | `all` | How long checks are kept: `all`, or a time such as `365d`. The last finished check always stays. Users' questions are not affected. |
-| `questions` | none | Each needs `question`, and either `expected` or `not_in_documents: true`, when the right reply is "Not found". `sources` is optional: it helps explain a wrong answer, and does not change the score. |
+| `questions` | none | Each needs `question`, and either `expected` or `not_in_documents: true`, when the right reply is "Not found". `sources` is optional: it helps explain a wrong answer, and does not change the score. `origin` is optional too: `user` for a question that somebody really asked, `drafted` for one that a model wrote. The page sets it. |
 
 Put an answer such as `Yes`, `No` or `4.20` in quotes, or YAML changes it.
 
@@ -42,8 +55,9 @@ Put an answer such as `Yes`, `No` or `4.20` in quotes, or YAML changes it.
 - **Compare runs**, on the Runs view, puts two beside each other: which answers went from right to
   wrong or back, what was different, down to the words of the prompt, and the speed and tokens. Only
   questions in both, with the same expected answer, count.
-- **Check questions** lists them. Click one to edit or delete it. *When and how* has the schedule, and changes `tell_users`.
+- **Check questions** lists them. Click one to edit or delete it. *When and how* changes the schedule and `tell_users`.
 - **A question's own page** has two tabs: *How it went* in every check, and *Edit*. An answer or its result leads there too.
+- **Draft questions**, from *Check questions*, has the model write them for you; see below.
 - **Try a change** asks the check questions with another model or prompt; see below.
 - **Users' questions** has every question asked, with a search. "Add to check questions" copies one
   over; you write the expected answer, since the agent's own may be wrong.
@@ -52,11 +66,38 @@ Each answer lists what the agent did: every search with the pages it found, ever
 If the question has `sources`, it also says whether the page that holds the answer was found and
 read. Checks from before this was recorded show less.
 
+A run also says for how many questions searching found a page that holds the answer, and how often as the first result. This counts only
+questions with `sources`, and needs no opinion of a model.
+
 A setup has a number, which changes with the model, prompt, settings or documents. The chart marks
 where that happened.
 
 Saving from the page keeps all settings but drops your comments, and leaves the file as it was
 in `checks.yaml.bak`.
+
+**Drafting questions**
+
+Writing check questions is the slow part, so the agent's model can draft them. Open **Check questions**, then **Draft questions**, and
+choose how many. Each draft is shown beside its page, with the words that prove the answer marked:
+
+- **Good** makes it a check question.
+- **Fix** lets you correct the question, the answer or the pages first.
+- **Drop** throws it away. It is not offered again.
+
+You can decide while more are being written. Drafts stay until you decide, also after a restart.
+
+- **What users asked comes first**, for up to half of the drafts. The expected answer is taken from the pages that the agent cited, and what it
+  answered then is shown too.
+- **The rest comes from pages picked by chance**, from each document in turn. About one in ten compares two
+  documents. About one in five has no answer: it asks about a time 15 years before what a page is about, to see whether the agent gives the figure of
+  another year instead of saying that it is not there. Where neither works, a question about one page takes its place.
+- **A draft is only shown if it holds up.** The words it quotes must be on the page, and the model must give the same answer again
+  without being told the first one. That does not make it right, so look at the marked words before you choose *Good*.
+- **A question without an answer needs the most care.** It is shown beside the pages that come closest, but the answer may be on another.
+- An agent that searches by meaning looks for related pages by meaning here too, which costs a few calls to its embedding model.
+- Users' questions, new files and checks go first. With a hosted model, a draft costs about four calls from its quota.
+- Drafted questions tend to use the words of the documents, which makes them easier to search for than what people really ask. The page shows how
+  many of your check questions are from users, so prefer those when you have them.
 
 **How a check runs**
 

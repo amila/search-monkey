@@ -434,6 +434,11 @@ def test_checks_and_what_users_are_told(tmp_path, model, serve):
 
     status, saved = change(url + "/api/checks", {"version": state["version"], "tell_users": "never"})
     assert status == 200 and saved["tell_users"] == "never" and len(saved["questions"]) == 2
+    status, daily = change(url + "/api/checks", {"version": saved["version"], "every": "day"})
+    assert status == 200 and daily["every"] == "day" and daily["next_run_at"]
+    assert change(url + "/api/checks", {"version": daily["version"], "every": "often"})[0] == 400
+    status, saved = change(url + "/api/checks", {"version": daily["version"], "every": "off"})
+    assert status == 200 and saved["next_run_at"] is None
     assert "health" not in call(url + "/api/ask", ask)[1]
     assert "health" not in call(url + "/api/agent")[1]
     assert "NOTE" not in asyncio.run(use_mcp(url + "/mcp"))[1].content[0].text
@@ -610,12 +615,12 @@ def test_each_person_gets_only_their_datasources(tmp_path, model, serve):
 
 def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, serve):
     path = make_shared_agent(tmp_path, model)
-    app = server_app.create_app(load_agent(path), None, None, None)._app
+    app = server_app.create_app(load_agent(path), None, None, None, None)._app
     routes = {(r.path, method) for r in app.routes for method in r.methods or () if r.path.startswith("/api")}
     open_to_all = {("/api/agent", "GET"), ("/api/documents", "GET"), ("/api/questions", "GET"),
                    ("/api/questions", "POST"), ("/api/questions/{id}", "GET"), ("/api/ask", "POST")}
     closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
-    assert len(closed) == 16 and open_to_all <= routes
+    assert len(closed) == 21 and open_to_all <= routes
 
     _, url = serve(path)
     for place, method in closed:

@@ -1,6 +1,6 @@
 # Roadmap
 
-What comes next for Search Monkey. Phases 1 and 7 are built, phase 4 in part, and the rest is not. The pages in `docs/` describe only what exists, which is why this file is not among them.
+What comes next for Search Monkey. Phases 1 and 7 are built, phases 3 and 4 in part, and the rest is not. The pages in `docs/` describe only what exists, which is why this file is not among them.
 
 ## Where this is going
 
@@ -20,7 +20,7 @@ For phase 1 the test is: *does a person have to open Keycloak to give someone an
 |---|---|---|---|
 | [1. Accounts built in](#phase-1-accounts-built-in) | **Built.** Sign-in that works from the start, and people managed in Search Monkey | L | – |
 | [2. Clean start](#phase-2-clean-start) | A fresh baseline, and the cheap fixes to search | S | – |
-| [3. Questions without the work](#phase-3-questions-without-the-work) | The system drafts the check questions; people approve them | M | 2 |
+| [3. Questions without the work](#phase-3-questions-without-the-work) | **Mostly built.** The system drafts the check questions; people approve them | M | 2 |
 | [4. Search by meaning](#phase-4-search-by-meaning) | A second kind of agent, with embeddings and a vector index | L | 2; 3 to judge it |
 | [5. The tuner](#phase-5-the-tuner) | An agent that improves the others, with proof | L | 3, 4 |
 | [6. Collectors](#phase-6-collectors) | Websites and downloads as sources, kept up to date | L | 2 |
@@ -61,20 +61,27 @@ What was decided on the way:
 
 ## Phase 3: Questions without the work
 
-An agent gets a trustworthy set of check questions from its own documents, in minutes of a person's time.
+**Built in December 2026, but not yet proven.** [Drafting questions](docs/agents/checks.md) describes it. The agent's model drafts check questions from the
+documents, and a person chooses *Good*, *Fix* or *Drop* beside the page that proves each answer. Questions that users really asked come first.
 
-- **Draft questions.** A model reads a spread of pages and writes a question, the expected answer and its page. Some span two documents, and some have
-  no answer in them.
-- **Approve, do not write.** The page shows each draft beside its source page: *Good*, *Fix* or *Drop*. Questions that users really asked are offered first.
-- **Score the search by itself.** For each question: was the right page found, and at what rank? This needs no answer from a model once the searches
-  are recorded, so it is cheap enough to try many settings.
-- **Hold some back.** A fixed part of the questions is never shown to the tuner. It only confirms the final result.
+What was decided on the way:
 
-**Watch out for:** drafted questions borrow the page's own words, which flatters keyword search. They must be reworded the way a person would ask, and
-the page should show how many of them came from real users.
+- A draft is only shown if its quote is on the page and the model gives the same answer a second time, without being told the first.
+- Questions without an answer ask about a time 15 years earlier. Asked to think of something that the documents lack, a 9B model mostly named what is on
+  another page: of 8 such questions, at least 2 had an answer, and probably a third.
+- A person still has to look. Of 38 drafts by a 9B model on 84 company filings, 2 were plainly wrong and 2 loosely worded: one turned a gain into
+  a loss, one left out "thousands". The page warns of figures that are not on the source page, which caught the second.
+- Each check now says how often searching found the page with the answer, and how high. The same searches can be done again on another index without a
+  model, by `search_score.py`. The tuner is to use that.
 
-**Done when** someone who has never seen the project gets 40 approved questions for a new folder in under 20 minutes, and scores on drafted questions
-rank two known setups the same way as the hand-written ones do.
+**Still to do:**
+
+- **See whether drafted questions can be trusted to judge.** They should rank two known setups the same way as the hand-written ones do. This needs the
+  runs of phase 2.
+- **Hold some back.** A fixed part of the questions must never be shown to the tuner, and only confirm its final result. This comes with the tuner,
+  as nothing uses it before.
+- **Get below 20 minutes**, with a person who has never seen the project. Writing 40 drafts took 23 minutes with the 9B model on a laptop, and deciding can go
+  on meanwhile. A hosted model was not tried.
 
 ## Phase 4: Search by meaning
 

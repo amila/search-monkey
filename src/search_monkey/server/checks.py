@@ -9,7 +9,8 @@ import re
 import shutil
 import tempfile
 import threading
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -19,9 +20,11 @@ from ..config import Settings
 from ..llm import LLM, LLMError, build_llm
 from .agent_config import AgentConfig, ConfigError, _flag, _number, _section, _text
 from .history import History
+from . import search_score
 from .jobs import MAX_QUESTION_CHARS
 
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+ORIGINS = ("", "user", "drafted")  # written by hand, asked by a user, or drafted by a model
 NOTICES = ("never", "when_not_healthy", "always")
 INTERVAL = re.compile(r"(\d{1,5})\s*([mhd])")
 UNITS = {"m": "minutes", "h": "hours", "d": "days"}
@@ -49,6 +52,7 @@ HEADER = """\
 #
 # Each question needs either expected, or not_in_documents: true when the right reply is
 # that the documents do not say. sources is optional: [{path: docs/a.pdf, pages: [1]}]
+# origin is optional too: user if somebody really asked it, drafted if a model wrote it.
 """
 
 
@@ -146,10 +150,14 @@ def _question(raw, number: int) -> dict:
             if not path or not whole:
                 raise ConfigError("every source needs a path and a list of pages")
             checked.append({"path": path, "pages": pages})
+        origin = _text(raw, "origin")
+        if origin not in ORIGINS:
+            raise ConfigError("origin must be user or drafted, or left out")
     except ConfigError as exc:
         raise ConfigError(f"question {number}: {exc}") from None
     return {
         "question": question, "expected": expected, "not_in_documents": missing, "sources": checked,
+        "origin": origin,
     }
 
 
@@ -244,6 +252,12 @@ class ChecksFile:
                     self.error = str(exc)
             return self.config
 
+    def add(self, question: dict) -> None:
+        """Raises as save does."""
+        with self._lock:
+            questions = [*self.refresh().questions, question]
+            self.save(self.version, {"questions": questions})
+
     def save(self, version: str, changes: dict) -> None:
         """Raises ConfigError if the changes are wrong, CheckConflict if the file moved on."""
         with self._lock:
@@ -267,6 +281,12 @@ class ChecksFile:
             except OSError as exc:
                 raise CheckConflict(f"Cannot write {target}: {exc.strerror}") from exc
             self.refresh()
+
+
+def _origins(questions: Iterable[dict]) -> dict:
+    """How many come from where. Drafts borrow words from the documents, so real questions say more."""
+    counts = Counter(q["origin"] for q in questions)
+    return {"written": counts[""], "user": counts["user"], "drafted": counts["drafted"]}
 
 
 def next_due(config: CheckConfig, last_start: datetime | None, since: datetime) -> datetime | None:
@@ -496,6 +516,11 @@ class Checks:
         """The runs of the agent as it is, newest first."""
         return [r for r in reversed(self._runs.values()) if not r["trial"]]
 
+    def busy(self) -> bool:
+        """Whether a check is running or about to."""
+        with self._lock:
+            return bool(self._current or self._requested)
+
     def health(self) -> dict:
         with self._lock:
             return health(self.file.refresh(), self._last_finished())
@@ -530,6 +555,7 @@ class Checks:
                 "tell_users": config.tell_users,
                 "keep_runs": config.keep_runs,
                 "questions": list(config.questions),
+                "origins": _origins(config.questions),
                 "file": str(self.file.path),
                 "version": self.file.version,
                 "error": self.file.error or self._problem,
@@ -574,7 +600,7 @@ class Checks:
                 self._conditions(previous), self._conditions(run),
             )
         setup = self._history.get_setup(run["setup"]) if run["setup"] else None
-        details = run | {"results": results, "changes": changes, "setup_details": setup}
+        details = run | {"results": results, "changes": changes, "setup_details": setup, "search": search_score.score(results)}
         if run["trial"] and setup:
             details["agent_lines"] = _agent_lines(self._settings, setup["settings"], setup["instructions"])
         return details

@@ -291,7 +291,7 @@ function drawFile(file, old) {
 const PAGE = 50;
 const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "test"];
 const FOR_ALL = ["test", "questions"]; // the rest is for those who manage the agent
-const WITHIN = { compare: "runs", question: "checks", pair: "checks" }; // views without a link of their own in the header
+const WITHIN = { compare: "runs", question: "checks", pair: "checks", drafts: "checks" }; // views without a link of their own in the header
 
 function view() {
   const [name, query] = location.hash.slice(1).split("?");
@@ -560,7 +560,7 @@ async function refresh() {
   if (opened && BASE && now.name === "test") $("prompt").focus(); // from the control plane's Ask button
   await {
     overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
-    questions: refreshQuestions, files: refreshFiles, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair,
+    questions: refreshQuestions, files: refreshFiles, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts,
   }[now.name](now);
 }
 
@@ -603,7 +603,7 @@ const HEALTH = {
 const runDetails = new Map(); // a finished check never changes
 let checks = null;
 let answered = null; // the user's question that a check question is made from, with the monkey's answer
-let editing = null; // { at, version, questions, index, was } from when the form was opened
+let editing = null; // { at, version, questions, index, origin, was } from when the form was opened
 let news = {}; // { text, question }: what was just done, to say in the list
 let just = null; // the question that was just saved
 
@@ -759,6 +759,7 @@ async function refreshOverview() {
   $("pair-heads").hidden = $("all-pairs").hidden = !pairs.length;
   $("no-top-pairs").hidden = pairs.length > 0;
   $("first-pair").hidden = !state.editable;
+  $("first-drafts").hidden = !state.editable || pairs.length > 0;
   setLabel($("all-pairs"), state.editable ? `See and edit all ${pairs.length}` : `See all ${pairs.length}`);
 
   drawList($("recent-questions"), asked.questions, (q) => q.id, drawQuestion);
@@ -1028,6 +1029,8 @@ async function refreshRun(now) {
   setText("agent-lines", run.agent_lines || "");
   setText("run-verdict", finished ? `${run.trial ? "Trial, not counted in the health" : word}, ${Math.floor(share)}%, ${run.correct} of ${run.total} right` : "Did not finish");
   setText("run-note", run.note);
+  const { search } = run;
+  problem("run-search", finished && search && `Searching found the page with the answer for ${search.found} of ${plural(search.questions, "question")} whose pages are known, as the first result for ${search.first}.`);
   problem("run-error", run.error && `${run.trial ? "This trial did not finish." : "This check did not finish, so it does not count."} ${run.error}`);
   $("describe").hidden = !checks.editable;
   if (!same) {
@@ -1384,20 +1387,41 @@ function drawPair(pair) {
   return item;
 }
 
+let whyShown = false;
+
+// What the file says stays a choice, if it is none of the usual.
+function drawEvery(state) {
+  const choices = ["day", "monday", "off"];
+  if (!choices.includes(state.every)) choices.unshift(state.every);
+  $("test-every").replaceChildren(...choices.map((every) => {
+    const option = element("option", "", every === "off" ? "Only when I choose Run now" : schedule({ every, at: state.at }));
+    option.value = every;
+    return option;
+  }));
+  $("test-every").value = state.every;
+}
+
 async function refreshPairs(now = view()) {
   const state = checks;
   const pairs = await pairsWithResults(state);
   if (state !== checks || location.hash !== shownAs) return; // something newer was drawn meanwhile
-  factList($("check-facts"), [["Schedule", schedule(state)], ["Now", progress(state)],
+  factList($("check-facts"), [["Now", progress(state)],
     ["Healthy", `${state.healthy}% or more`], ["Deteriorating", `${state.deteriorating}% or more`],
     ["Keep runs", state.keep_runs === "all" ? "All" : plural(parseInt(state.keep_runs, 10), "day")],
-    ["Set in", state.file]]);
+    ["Where they are from", origins(state.origins)], ["Set in", state.file]]);
+  if (!pairs.length && !whyShown) $("why").open = true; // for someone who begins; later it is there to look up
+  whyShown = true;
+  $("not-testing").hidden = !state.editable || !pairs.length || state.every !== "off";
+  $("test-every").disabled = !state.editable;
+  if (document.activeElement !== $("test-every")) drawEvery(state);
   $("tell-users").disabled = !state.editable;
   if (document.activeElement !== $("tell-users")) $("tell-users").value = state.tell_users;
   drawList($("pair-list"), pairs, (q) => q.question, drawPair);
   $("no-pairs").hidden = pairs.length > 0;
   for (const node of $("pair-list").children) node.classList.toggle("just", node.dataset.key === just);
-  $("add-pair").hidden = !state.editable;
+  $("add-pair").hidden = $("to-drafts").hidden = !state.editable;
+  $("to-drafts").classList.toggle("primary", !pairs.length); // the easy way to begin
+  $("add-pair").classList.toggle("primary", pairs.length > 0);
   const timing = now.tab === "schedule";
   $("checks-list").hidden = timing;
   $("checks-schedule").hidden = !timing;
@@ -1405,6 +1429,129 @@ async function refreshPairs(now = view()) {
   setText("pairs-note", state.editable ? "Changes count from the next check."
     : "Changes from this page are turned off. Edit the file named above, or set server.page_edits in the monkey's file.");
 }
+
+const origins = ({ user, drafted, written }) => [user && `${user} really asked by users`, drafted && `${drafted} drafted by a model`,
+  written && `${written} written by hand`].filter(Boolean).join(", ") || "None yet";
+
+// Drafts, decided on one at a time beside the pages they are from.
+const DRAFT_KINDS = {
+  user: "A question that somebody asked", page: "A question about one page", two: "A question about two documents",
+  missing: "A question that the documents do not answer",
+};
+let draftShown = null; // the draft on the page, which is not drawn again while someone changes it
+
+async function refreshDrafts() {
+  const state = await api("/api/checks/drafts");
+  if (location.hash !== shownAs) return;
+  await drawDrafts(state);
+}
+
+async function drawDrafts(state) {
+  const { running, counts, drafts } = state;
+  problem("drafts-problem", !state.editable ? "Changes from this page are turned off, drafts too. Set server.page_edits in the monkey's file to allow them." : state.error);
+  $("draft-form").hidden = !state.editable;
+  $("write-drafts").hidden = $("draft-count").hidden = $("draft-count").labels[0].hidden = Boolean(running);
+  $("stop-drafts").hidden = !running;
+  const now = running && (running.waiting ? `Written ${running.written} of ${running.wanted}, waiting for users' questions or a check to finish`
+    : `Writing, ${running.written} of ${running.wanted} done`);
+  setText("drafts-state", [now, counts.open + counts.good + counts.dropped > 0 && `${counts.open} to decide, ${counts.good} good, ${counts.dropped} dropped`].filter(Boolean).join(". "));
+  $("draft").hidden = !drafts.length;
+  if (!drafts.length) { draftShown = null; return; }
+  if (drafts.some((d) => d.id === draftShown?.id)) return;
+  const draft = await api(`/api/checks/drafts/${encodeURIComponent(drafts[0].id)}`);
+  draftShown = draft;
+  setText("draft-title", DRAFT_KINDS[draft.kind]);
+  setText("draft-problem", "");
+  const words = [element("h3", "", "Question"), element("p", "asked", draft.question), element("h3", "", "Expected answer"),
+    element("p", "answer", draft.sources.length ? draft.expected : "Not found: the documents do not say")];
+  if (draft.not_on_pages.length) words.push(element("p", "warn", `Check this: ${draft.not_on_pages.join(", ")} ${draft.not_on_pages.length > 1 ? "are" : "is"} not on the page. It may be calculated, or wrong.`));
+  if (draft.given) words.push(element("h3", "", "What the monkey answered then"), element("p", "answer", draft.given));
+  $("draft-words").replaceChildren(...words);
+  $("draft-pages").replaceChildren(...(draft.sources.length ? [] : [element("p", "note", draft.pages.length ? "These pages come closest. If one of them has the answer, fix the question or drop it." : "No page has any of these words.")]),
+    ...draft.pages.map(drawDraftPage));
+  $("draft-pages").querySelectorAll("mark").forEach((mark) => { const box = mark.closest(".page-text"); box.scrollTop = mark.offsetTop - box.offsetTop - 60; });
+  $("fix-question").value = draft.question;
+  $("fix-expected").value = draft.expected;
+  $("fix-missing").checked = !draft.sources.length;
+  $("fix-sources").value = sourceLines(draft.sources.map((s) => ({ path: s.path, pages: [s.page] })));
+  fixDraft(false);
+}
+
+function drawDraftPage({ path, page, text, quote }) {
+  const box = element("div");
+  box.append(element("h3", "", `${path}, page ${page}`));
+  if (text === null) box.append(element("p", "note", "This page is not here any more."));
+  else {
+    const body = element("div", "page-text");
+    body.tabIndex = 0; // so that it scrolls with the keyboard
+    body.setAttribute("role", "region");
+    body.setAttribute("aria-label", `Text of ${path}, page ${page}`);
+    const [start, end] = whereIs(quote, text);
+    body.append(text.slice(0, start), ...(end > start ? [element("mark", "", text.slice(start, end))] : []), text.slice(end));
+    box.append(body);
+  }
+  return box;
+}
+
+// Letters and digits alone are compared, as the server does when it checks the quote.
+function whereIs(quote, text) {
+  const places = [];
+  let letters = "";
+  for (let i = 0; i < text.length; i += 1) {
+    if (/[\p{L}\p{N}]/u.test(text[i])) { places.push(i); letters += text[i].toLowerCase()[0]; }
+  }
+  const wanted = [...(quote || "")].filter((c) => /[\p{L}\p{N}]/u.test(c)).map((c) => c.toLowerCase()[0]).join("");
+  const at = wanted ? letters.indexOf(wanted) : -1;
+  return at < 0 ? [0, 0] : [places[at], places[at + wanted.length - 1] + 1];
+}
+
+function fixDraft(on) {
+  $("draft-fields").hidden = !on;
+  $("draft-words").hidden = $("draft-help").hidden = on;
+  $("draft-fix").hidden = on;
+  $("draft-good").textContent = on ? "Save as good" : "Good";
+  $("fix-answer").hidden = $("fix-missing").checked;
+  if (on) $("fix-question").focus();
+}
+
+async function decide(decision) {
+  const buttons = ["draft-good", "draft-drop"].map($);
+  if (!draftShown || buttons[0].disabled) return;
+  buttons.forEach((button) => { button.disabled = true; });
+  setText("draft-problem", "");
+  try {
+    const body = { decision };
+    if (decision === "good" && !$("draft-fields").hidden) {
+      const missing = $("fix-missing").checked;
+      Object.assign(body, { question: $("fix-question").value, not_in_documents: missing },
+        missing ? {} : { expected: $("fix-expected").value, sources: readSources($("fix-sources").value) });
+    }
+    const state = await api(`/api/checks/drafts/${encodeURIComponent(draftShown.id)}`, { method: "POST", body: JSON.stringify(body) });
+    await drawDrafts(state);
+    if (!$("draft").hidden) $("draft-good").focus({ preventScroll: true });
+  } catch (error) {
+    setText("draft-problem", `Not saved. ${error.message}`);
+  }
+  buttons.forEach((button) => { button.disabled = false; });
+}
+
+$("draft-good").addEventListener("click", () => decide("good"));
+$("draft-drop").addEventListener("click", () => decide("drop"));
+$("draft-fix").addEventListener("click", () => fixDraft(true));
+$("fix-missing").addEventListener("change", () => { $("fix-answer").hidden = $("fix-missing").checked; });
+$("draft-fields").addEventListener("submit", (event) => { event.preventDefault(); decide("good"); });
+async function changeDrafting(path, body) {
+  try {
+    await drawDrafts(await api(path, { method: "POST", body: JSON.stringify(body) }));
+  } catch (error) {
+    problem("drafts-problem", error.message);
+  }
+}
+$("draft-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  changeDrafting("/api/checks/drafts", { count: Number($("draft-count").value) });
+});
+$("stop-drafts").addEventListener("click", () => changeDrafting("/api/checks/drafts/stop", {}));
 
 async function saveChecks(version, changes) {
   checks = await api("/api/checks", { method: "PUT", body: JSON.stringify({ version, ...changes }) });
@@ -1435,7 +1582,8 @@ async function refreshPair(now) {
   $("pair-away").hidden = $("pair-tabs").hidden = index < 0;
   $("pair-tabs").replaceChildren();
   showAnswerFields();
-  editing = { at: location.hash, version: state.version, questions: state.questions, index, was: held() };
+  const origin = index < 0 ? (now.start && answered?.question === now.start ? "user" : "") : pair.origin;
+  editing = { at: location.hash, version: state.version, questions: state.questions, index, origin, was: held() };
   tellUnsaved();
   if (index < 0) return $(now.start ? "pair-expected" : "pair-question").focus();
   $("pair-title").focus({ preventScroll: true });
@@ -1496,6 +1644,7 @@ $("pair-form").addEventListener("submit", async (event) => {
     const pair = missing
       ? { question: $("pair-question").value, not_in_documents: true }
       : { question: $("pair-question").value, expected: $("pair-expected").value, sources: readSources($("pair-sources").value) };
+    pair.origin = editing.origin;
     const questions = [...editing.questions];
     if (editing.index < 0) questions.push(pair);
     else questions[editing.index] = pair;
@@ -1506,6 +1655,31 @@ $("pair-form").addEventListener("submit", async (event) => {
     $("pair-problem").textContent = `Not saved. ${error.message}`;
   }
   $("save-pair").disabled = false;
+});
+$("test-every").addEventListener("change", async () => {
+  $("tell-problem").textContent = "";
+  setText("tell-saved", "");
+  try {
+    await saveChecks(checks.version, { every: $("test-every").value });
+    news = {}; // it may have named another schedule
+    $("saved").hidden = true;
+    setText("tell-saved", "Saved.");
+  } catch (error) {
+    $("tell-problem").textContent = `Not saved. ${error.message}`;
+    drawEvery(checks);
+  }
+});
+$("test-daily").addEventListener("click", async () => {
+  $("daily-problem").textContent = "";
+  try {
+    await saveChecks(checks.version, { every: "day" });
+    news = { text: `Saved. The monkey is tested ${schedule(checks).toLowerCase()} from now on.` };
+    setText("saved", news.text);
+    $("saved").hidden = false;
+    await refreshPairs();
+  } catch (error) {
+    $("daily-problem").textContent = `Not saved. ${error.message}`;
+  }
 });
 $("tell-users").addEventListener("change", async () => {
   $("tell-problem").textContent = "";

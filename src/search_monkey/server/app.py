@@ -26,6 +26,7 @@ from . import locks
 from .access import Access, Audit, Principal
 from .agent_config import LOOPBACK, AgentConfig, ConfigError
 from .checks import CheckConflict, Checks, ChecksFile
+from .drafts import Drafts
 from .heartbeat import Heartbeat
 from .history import History
 from .ingestion import Ingestion
@@ -90,7 +91,7 @@ def _page(name: str):
 
 def create_app(
     config: AgentConfig, questions: Questions, ingestion: Ingestion, checks: Checks,
-    access: Access | None = None,
+    drafts: Drafts, access: Access | None = None,
 ) -> Guard:
     settings = config.settings
 
@@ -256,8 +257,8 @@ def create_app(
         try:
             data = await _read_json(request, MAX_CHECKS_BODY)
             version = data.pop("version", None)
-            if not isinstance(version, str) or not data or set(data) - {"questions", "tell_users"}:
-                raise ValueError("Send version, and questions or tell_users.")
+            if not isinstance(version, str) or not data or set(data) - {"questions", "tell_users", "every"}:
+                raise ValueError("Send version, and questions, tell_users or every.")
             await asyncio.to_thread(checks.file.save, version, data)
         except CheckConflict as exc:
             return _error(409, str(exc))
@@ -295,6 +296,54 @@ def create_app(
         except CheckConflict as exc:
             return _error(409, str(exc))
         return JSONResponse(checks.state(), 202)
+
+    def list_drafts(request: Request) -> JSONResponse:
+        return JSONResponse(drafts.state())
+
+    def one_draft(request: Request) -> JSONResponse:
+        found = drafts.details(request.path_params["id"])
+        return JSONResponse(found) if found else _error(404, "No such draft.")
+
+    async def write_drafts(request: Request) -> JSONResponse:
+        if not drafts.editable:
+            return _error(403, CLOSED)
+        try:
+            count = (await _read_json(request)).get("count")
+            if type(count) is not int:
+                raise ValueError("Send count, a whole number.")
+            await asyncio.to_thread(drafts.start, count)
+        except CheckConflict as exc:
+            return _error(409, str(exc))
+        except ValueError as exc:
+            return _error(400, str(exc))
+        return JSONResponse(await asyncio.to_thread(drafts.state), 202)
+
+    def stop_drafts(request: Request) -> JSONResponse:
+        if not drafts.editable:
+            return _error(403, CLOSED)
+        drafts.stop()
+        return JSONResponse(drafts.state(), 202)
+
+    async def decide_draft(request: Request) -> JSONResponse:
+        if not drafts.editable:
+            return _error(403, CLOSED)
+        draft_id = request.path_params["id"]
+        try:
+            data = await _read_json(request)
+            decision = data.pop("decision", None)
+            changeable = {"question", "expected", "not_in_documents", "sources"}
+            if decision not in ("good", "drop") or set(data) - (changeable if decision == "good" else set()):
+                raise ValueError("Send decision, good or drop. With good, also what to change: "
+                                 "question, expected, not_in_documents or sources.")
+            if decision == "drop":
+                await asyncio.to_thread(drafts.drop, draft_id)
+            else:
+                await asyncio.to_thread(drafts.approve, draft_id, data)
+        except CheckConflict as exc:
+            return _error(409, str(exc))
+        except ValueError as exc:  # also a ConfigError
+            return _error(400, str(exc))
+        return JSONResponse(await asyncio.to_thread(drafts.state))
 
     def check_run(request: Request) -> JSONResponse:
         run = checks.run_details(request.path_params["id"])
@@ -345,6 +394,11 @@ def create_app(
         route("/api/checks/run", run_checks, methods=["POST"]),
         route("/api/checks/try", try_change, methods=["POST"]),
         route("/api/checks/try/stop", stop_trial, methods=["POST"]),
+        route("/api/checks/drafts", list_drafts, methods=["GET"]),
+        route("/api/checks/drafts", write_drafts, methods=["POST"]),
+        route("/api/checks/drafts/stop", stop_drafts, methods=["POST"]),
+        route("/api/checks/drafts/{id}", one_draft, methods=["GET"]),
+        route("/api/checks/drafts/{id}", decide_draft, methods=["POST"]),
         route("/api/checks/runs", check_runs),
         route("/api/checks/compare", compare_runs),
         route("/api/checks/questions/{id}", check_question),
@@ -479,8 +533,12 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
         checks = Checks(
             config, llm, checks_file, history, busy=lambda: questions.busy() or ingestion.busy()
         )
+        drafts = Drafts(
+            config.settings, llm, checks_file, history, config.page_edits,
+            busy=lambda: questions.busy() or ingestion.busy() or checks.busy(),
+        )
         uvicorn_config = uvicorn.Config(
-            create_app(config, questions, ingestion, checks, access),
+            create_app(config, questions, ingestion, checks, drafts, access),
             log_level="warning",
             access_log=False,
             server_header=False,
@@ -516,6 +574,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
         finally:
             if heartbeat:
                 heartbeat.stop()
+            drafts.stop()
             checks.stop()
             ingestion.stop()
             info.unlink(missing_ok=True)

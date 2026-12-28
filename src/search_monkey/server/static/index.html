@@ -84,14 +84,14 @@
       <section class="panel" aria-labelledby="pairs-title">
         <div class="head"><h2 id="pairs-title">Check questions</h2>
           <div class="actions">
-            <a id="first-pair" class="button" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a>
+            <a id="first-drafts" class="button primary" href="#drafts">Draft questions</a><a id="first-pair" class="button" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a>
             <a id="all-pairs" class="button" href="#checks"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span></span></a>
           </div>
         </div>
-        <p class="note what">Questions with known answers. They are asked again and again, to test the monkey.</p>
+        <p class="note what">Questions with known answers. Asking them again and again shows whether the monkey still answers well when documents or the AI model change.</p>
         <div id="pair-heads" class="row heads" aria-hidden="true"><span>Question</span><span>Expected</span><span>Answered</span><span>Result</span></div>
         <ol id="top-pairs"></ol>
-        <p id="no-top-pairs" class="empty" hidden>Add questions whose answers you know. The monkey is asked them on a schedule and scored, and that score is its health.</p>
+        <p id="no-top-pairs" class="empty" hidden>No check questions yet, so nobody would notice if the answers got worse. The monkey can write some for you to approve, or add your own.</p>
       </section>
       <section class="panel" aria-labelledby="recent-questions-title">
         <div class="head"><h2 id="recent-questions-title">Users' questions</h2><p id="load" class="note"></p>
@@ -133,6 +133,7 @@
         <h1 id="run-title" tabindex="-1"></h1>
         <p class="note what">One test of the monkey: its score, what had changed since the run before, and each answer.</p>
         <p id="run-verdict" class="verdict"></p>
+        <p id="run-search" class="note" hidden></p>
         <p id="run-note" class="answer"></p>
         <p id="run-error" class="alert" hidden></p>
         <details id="describe" class="panel">
@@ -229,19 +230,36 @@
 
     <main id="checks" hidden>
       <div class="head"><h1 tabindex="-1">Check questions</h1>
-        <div class="actions"><button type="button" class="run-now"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button><a id="add-pair" class="button primary" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a></div>
+        <div class="actions"><button type="button" class="run-now"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button><a id="to-drafts" class="button" href="#drafts">Draft questions</a><a id="add-pair" class="button primary" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a></div>
       </div>
-      <p class="note what">Questions whose right answers you know. The monkey is asked them on a schedule, and its score tells you whether it can be trusted.</p>
+      <p class="note what">Questions whose right answers you know. Testing the monkey with them, again and again, tells you whether it can still be trusted.</p>
+      <details id="why" class="panel">
+        <summary>Why keep testing a monkey?</summary>
+        <p>A monkey that answers well today can answer badly next month, and nothing looks broken: a wrong answer sounds as sure as a right one. What it depends on keeps changing:</p>
+        <ul>
+          <li><b>Documents.</b> New, replaced or deleted files can hide an answer that it used to find, or contradict it.</li>
+          <li><b>The AI model.</b> Another model, or a new version from its maker, can read the same page differently.</li>
+          <li><b>Settings.</b> A change that helps one question can spoil others.</li>
+        </ul>
+        <p>Check questions are its regular exam. You know the right answers, so a falling score warns you before somebody relies on a wrong one, and shows which questions went wrong.</p>
+        <p><b>What to do:</b> have 20 or more questions, test every day, and choose <b>Run now</b> after a big change.</p>
+      </details>
       <p class="run-problem bad" role="alert"></p>
       <nav id="checks-tabs" class="tabs" aria-label="Parts of check questions"></nav>
       <p id="saved" role="status" hidden></p>
       <section id="checks-list" class="panel" aria-label="All check questions">
         <p id="pairs-note" class="note"></p>
+        <div id="not-testing" class="line" hidden><span>The monkey is only tested when you choose Run now. Let it be tested every day, so that you notice when its answers get worse.</span><button id="test-daily" type="button" class="primary">Test every day</button></div>
+        <p id="daily-problem" class="bad" role="alert"></p>
         <ol id="pair-list"></ol>
-        <p id="no-pairs" class="empty" hidden>No check questions yet. Add some whose answers you know, and the monkey is scored on them.</p>
+        <p id="no-pairs" class="empty" hidden>No check questions yet. Choose <b>Draft questions</b> to have the monkey write some from its documents, or add your own.</p>
       </section>
       <section id="checks-schedule" class="panel" aria-label="When and how" hidden>
         <p class="note what">When the monkey is tested, and whether people who ask it from other programs are told how it did.</p>
+        <label for="test-every">Test the monkey
+          <select id="test-every" aria-describedby="every-help"></select>
+        </label>
+        <p id="every-help" class="note">Every day suits most monkeys. Each test asks all check questions, which uses the model as much as people asking them would. People's own questions go first.</p>
         <dl id="check-facts" class="facts"></dl>
         <label for="tell-users">Tell users of REST and MCP
           <select id="tell-users">
@@ -278,6 +296,41 @@
         </section>
         <section id="pair-away" class="panel danger-zone"><div class="line"><span>Delete this question<br><span class="note">It is not asked any more. Earlier runs keep their results.</span></span><button id="delete-pair" type="button" class="danger">Delete</button></div></section>
       </form>
+    </main>
+
+    <main id="drafts" hidden>
+      <p class="crumb"><a href="#checks">Check questions</a> <span class="note">› Draft questions</span></p>
+      <div class="head"><h1 tabindex="-1">Draft questions</h1>
+        <form id="draft-form" class="actions"><label for="draft-count">How many</label>
+          <select id="draft-count"><option>10</option><option>20</option><option selected>40</option></select>
+          <button id="write-drafts" class="primary">Write drafts</button><button id="stop-drafts" type="button" hidden>Stop</button></form>
+      </div>
+      <p class="note what">Get check questions without writing them. The monkey reads some of its documents and suggests questions with their answers, starting with what people really asked. You decide on each, and only the good ones are used. You can start deciding while it is still writing.</p>
+      <p id="drafts-problem" class="bad" role="alert"></p>
+      <p id="drafts-state" aria-live="polite"></p>
+      <section id="draft" class="panel" aria-labelledby="draft-title" hidden>
+        <div class="head"><h2 id="draft-title"></h2>
+          <div class="actions"><button id="draft-good" type="button" class="primary">Good</button><button id="draft-fix" type="button">Fix</button><button id="draft-drop" type="button">Drop</button></div></div>
+        <p id="draft-help" class="note what">Is the question clear, and is the answer right? The words that prove it are marked in the page. <b>Good</b> makes it a check question, <b>Fix</b> lets you correct it first, and <b>Drop</b> throws it away.</p>
+        <p id="draft-problem" class="bad" role="alert"></p>
+        <div class="review">
+          <div id="draft-words"></div>
+          <form id="draft-fields" class="form" hidden>
+            <p class="note what">Correct what is wrong, then choose <b>Save as good</b>.</p>
+            <label for="fix-question">Question</label>
+            <textarea id="fix-question" rows="3" maxlength="4000" required></textarea>
+            <label class="tick"><input id="fix-missing" type="checkbox"> The documents do not say, so the right reply is &ldquo;Not found&rdquo;</label>
+            <div id="fix-answer">
+              <label for="fix-expected">Expected answer</label>
+              <textarea id="fix-expected" rows="3"></textarea>
+              <label for="fix-sources">Pages that hold the answer (optional)</label>
+              <textarea id="fix-sources" rows="2" aria-describedby="fix-sources-help" placeholder="docs/leave.pdf: 1, 3"></textarea>
+              <p id="fix-sources-help" class="note">One file on each line, then a colon and its page numbers.</p>
+            </div>
+          </form>
+          <div id="draft-pages"></div>
+        </div>
+      </section>
     </main>
 
     <main id="question" hidden>

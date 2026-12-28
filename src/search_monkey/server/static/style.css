@@ -266,3 +266,16 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 1
   .trace .what { grid-column: 1 / -1; }
   .trace .at { text-align: left; }
 }
+
+.review h3 { margin: 12px 0 4px; }
+.review > div > h3:first-child { margin-top: 0; }
+.review { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; }
+.page-text { max-height: 420px; overflow: auto; padding: 10px 12px; border: 1px solid var(--line); background: var(--ground); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.page-text mark { background: var(--accent); color: var(--on-accent); }
+#draft-form { display: flex; align-items: center; }
+#draft-form[hidden] { display: none; }
+#draft-form select { width: auto; }
+#draft-form > * { margin: 0; }
+#drafts-state { margin-bottom: 12px; }
+@media (max-width: 760px) { .review { grid-template-columns: minmax(0, 1fr); } }
+#why p, #why ul { max-width: 76ch; margin: 0 0 10px; }
