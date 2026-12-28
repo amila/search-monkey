@@ -167,7 +167,7 @@ class Page(HTMLParser):
         given = dict(attrs)
         if tag in self.SILENT:
             self._silent += 1
-        elif tag == "title":
+        elif tag == "title" and not self._title:  # those of drawings come later
             self._in_title = True
         elif tag == "base" and given.get("href"):
             self._join(given["href"], lambda found: setattr(self, "_base", found))

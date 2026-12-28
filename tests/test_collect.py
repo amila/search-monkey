@@ -232,3 +232,8 @@ def test_an_agent_can_read_a_saved_page_and_cite_its_address(town, tmp_path):
     (tmp_path / found["file"]).rename(saved)
     assert "two storeys high" in "\n".join(READERS[".html"](saved))
     assert web_address(saved) == f"{TOWN}/planning/houses"
+
+
+def test_the_title_is_the_first_one():
+    found = collect.Page("<title>About</title><svg><title>Home</title></svg><p>Text<script>x</script>", "https://a.example/")
+    assert (found.title, found.text) == ("About", "Home Text")
