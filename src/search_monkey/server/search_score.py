@@ -7,6 +7,7 @@ That takes no answers from a model, which makes it cheap to compare many.
 from collections.abc import Iterable
 
 from .. import meaning, store, tools
+from ..config import Finding
 
 
 def rank(steps: Iterable[dict], sources: list[dict]) -> int | None:
@@ -40,8 +41,11 @@ def score(results: Iterable[dict]) -> dict | None:
     }
 
 
-def again(conn: store.Store, results: Iterable[dict], by_meaning: meaning.Search | None = None) -> list[dict]:
-    """The same results, with every recorded search done again in this index, by words or with by_meaning."""
+def again(conn: store.Store, results: Iterable[dict], by_meaning: meaning.Search | None = None,
+          finding: Finding = Finding()) -> list[dict]:
+    """The same results, with every recorded search done again in this index, by words or with by_meaning.
+
+    What the model would have searched for next, had it seen other pages, is not known."""
     ids = {doc["path"]: doc["doc_id"] for doc in store.list_documents(conn)}
     paths = {doc_id: path for path, doc_id in ids.items()}
     repeated = []
@@ -52,7 +56,7 @@ def again(conn: store.Store, results: Iterable[dict], by_meaning: meaning.Search
                 args = dict(step["args"])
                 if step.get("path"):  # the number of a document changes when it is read again
                     args["doc_id"] = ids.get(step["path"], 0)
-                found = tools.run_tool(conn, "search", args, by_meaning=by_meaning).found
+                found = tools.run_tool(conn, "search", args, by_meaning=by_meaning, finding=finding).found
                 step = step | {"found": [[paths[doc_id], page] for doc_id, page in found]}
             steps.append(step)
         repeated.append(result | {"steps": steps})

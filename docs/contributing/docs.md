@@ -16,7 +16,7 @@ A change is finished when the pages that describe it are right. The site is plai
 | `control/gateway.py`, a launcher | `how/architecture.md`, `how/security.md` |
 | `server/agent_config.py` | `agents/settings.md`, `examples/agent.yaml` |
 | `server/access.py`, `server/oidc.py` | `agents/access.md`, `examples/access.yaml` |
-| `server/checks.py`, `server/drafts.py` | `agents/checks.md`, `examples/checks.yaml` |
+| `server/checks.py`, `server/drafts.py`, `server/tuner.py` | `agents/checks.md`, `examples/checks.yaml` |
 | A route in `server/app.py` | `reference/agent-api.md` |
 | `cli.py`, `config.py` | `reference/cli.md` |
 | `extract.py`, `figures.py` | `agents/formats.md` |

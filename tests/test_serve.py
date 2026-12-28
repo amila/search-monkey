@@ -461,6 +461,26 @@ def test_checks_can_be_closed_to_changes(tmp_path, model, serve):
     assert call(url + "/api/checks/try", {"model": "m", "meta_prompt": ""})[0] == 403
     assert call(url + "/api/checks/try/stop", {})[0] == 403
     assert call(url + "/api/checks/run", {})[0] == 409  # no questions
+    assert call(url + "/api/tuner")[1]["editable"] is False
+    for action in ("", "/stop", "/apply", "/undo"):
+        assert call(url + "/api/tuner" + action, {})[0] == 403
+
+
+def test_tuning_over_http(tmp_path, model, serve):
+    path = make_agent(tmp_path, model)
+    # What was applied before a restart is in force again.
+    history = History(load_agent(path).history_path)
+    history.set_fact("tuned", {"search": "words", "finding": {"results": 20, "widen": ""},
+                               "previous": {"results": 0, "widen": ""}, "at": "2026-12-28T00:00:00+00:00"})
+    history.close()
+    _, url = serve(path)
+    status, state = call(url + "/api/tuner")
+    assert status == 200 and state["tuned"] and "20 pages" in state["now"] and state["report"] is None
+    status, refused = call(url + "/api/tuner", {})
+    assert status == 409 and "at least 20 check questions" in refused["error"]
+    assert call(url + "/api/tuner/apply", {})[0] == 409
+    status, state = call(url + "/api/tuner/undo", {})
+    assert status == 202 and not state["tuned"] and call(url + "/api/tuner/undo", {})[0] == 409
 
 
 def test_a_wrong_checks_file_stops_the_start(tmp_path, model):
@@ -615,12 +635,12 @@ def test_each_person_gets_only_their_datasources(tmp_path, model, serve):
 
 def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, serve):
     path = make_shared_agent(tmp_path, model)
-    app = server_app.create_app(load_agent(path), None, None, None, None)._app
+    app = server_app.create_app(load_agent(path), None, None, None, None, None)._app
     routes = {(r.path, method) for r in app.routes for method in r.methods or () if r.path.startswith("/api")}
     open_to_all = {("/api/agent", "GET"), ("/api/documents", "GET"), ("/api/questions", "GET"),
                    ("/api/questions", "POST"), ("/api/questions/{id}", "GET"), ("/api/ask", "POST")}
     closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
-    assert len(closed) == 21 and open_to_all <= routes
+    assert len(closed) == 26 and open_to_all <= routes
 
     _, url = serve(path)
     for place, method in closed:

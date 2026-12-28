@@ -191,6 +191,10 @@ class Questions:
             states = [job.status for job in self._jobs.values()]
         return {"running": states.count("running"), "waiting": states.count("queued")}
 
+    def use(self, settings: Settings) -> None:
+        """From the next question on."""
+        self._settings = replace(settings, log_path=None)
+
     def busy(self) -> bool:
         """Whether any question is waiting or being answered."""
         with self._lock:

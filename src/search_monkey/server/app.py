@@ -10,6 +10,7 @@ import random
 import signal
 import socket
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import uvicorn
@@ -33,6 +34,7 @@ from .ingestion import Ingestion
 from .jobs import Job, NotReady, Questions, QueueFull
 from .mcp_server import build_mcp
 from .security import Guard
+from .tuner import Tuner, settled
 
 FIRST_PORT, LAST_RANDOM_PORT, LAST_PORT = 8001, 9999, 65535
 MAX_BODY = 64 * 1024
@@ -91,7 +93,7 @@ def _page(name: str):
 
 def create_app(
     config: AgentConfig, questions: Questions, ingestion: Ingestion, checks: Checks,
-    drafts: Drafts, access: Access | None = None,
+    drafts: Drafts, tuner: Tuner, access: Access | None = None,
 ) -> Guard:
     settings = config.settings
 
@@ -345,6 +347,22 @@ def create_app(
             return _error(400, str(exc))
         return JSONResponse(await asyncio.to_thread(drafts.state))
 
+    def tuning(request: Request) -> JSONResponse:
+        return JSONResponse(tuner.state())
+
+    def tuning_action(name: str):
+        """Each takes nothing but the request."""
+        def change(request: Request) -> JSONResponse:
+            if not tuner.editable:
+                return _error(403, CLOSED)
+            try:
+                getattr(tuner, name)()
+            except CheckConflict as exc:
+                return _error(409, str(exc))
+            return JSONResponse(tuner.state(), 202)
+
+        return change
+
     def check_run(request: Request) -> JSONResponse:
         run = checks.run_details(request.path_params["id"])
         return JSONResponse(run) if run else _error(404, "No such finished check.")
@@ -399,6 +417,11 @@ def create_app(
         route("/api/checks/drafts/stop", stop_drafts, methods=["POST"]),
         route("/api/checks/drafts/{id}", one_draft, methods=["GET"]),
         route("/api/checks/drafts/{id}", decide_draft, methods=["POST"]),
+        route("/api/tuner", tuning, methods=["GET"]),
+        route("/api/tuner", tuning_action("start"), methods=["POST"]),
+        route("/api/tuner/stop", tuning_action("stop"), methods=["POST"]),
+        route("/api/tuner/apply", tuning_action("apply"), methods=["POST"]),
+        route("/api/tuner/undo", tuning_action("undo"), methods=["POST"]),
         route("/api/checks/runs", check_runs),
         route("/api/checks/compare", compare_runs),
         route("/api/checks/questions/{id}", check_question),
@@ -522,6 +545,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
     with locks.workspace(config.workspace):
         access = Access(config, Audit(config.workspace / "logs" / "access.jsonl")) if config.roles else None
         history = History(config.history_path)
+        config = replace(config, settings=settled(config.settings, history))
         sock = open_socket(config.host, config.port)
         port = sock.getsockname()[1]
         url = base_url(config, port)
@@ -537,8 +561,12 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
             config.settings, llm, checks_file, history, config.page_edits,
             busy=lambda: questions.busy() or ingestion.busy() or checks.busy(),
         )
+        tuner = Tuner(
+            config.settings, history, checks, questions, config.page_edits,
+            busy=lambda: questions.busy() or ingestion.busy(),
+        )
         uvicorn_config = uvicorn.Config(
-            create_app(config, questions, ingestion, checks, drafts, access),
+            create_app(config, questions, ingestion, checks, drafts, tuner, access),
             log_level="warning",
             access_log=False,
             server_header=False,
@@ -575,6 +603,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
             if heartbeat:
                 heartbeat.stop()
             drafts.stop()
+            tuner.stop()
             checks.stop()
             ingestion.stop()
             info.unlink(missing_ok=True)

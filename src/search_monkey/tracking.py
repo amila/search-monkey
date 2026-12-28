@@ -38,6 +38,9 @@ def parameters(
         "corpus_sha": _digest(*sorted(corpus)),
         # Left out for search by words, so that such runs compare with those from before there was a choice.
         **({"search": f"meaning, {meaning.model_id(settings)}"} if settings.search == "meaning" else {}),
+        # The same for these, which only the tuner changes.
+        **({"results": settings.finding.results} if settings.finding.results else {}),
+        **({"widen": settings.finding.widen} if settings.finding.widen else {}),
     }
 
 

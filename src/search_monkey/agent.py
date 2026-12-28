@@ -240,7 +240,8 @@ class _Conversation:
             return "Error: no tool calls left."
         at = time.monotonic() - self._started
         result = tools.run_tool(
-            self.conn, name, args, max_read_chars=self.settings.max_read_chars, by_meaning=self._by_meaning
+            self.conn, name, args, max_read_chars=self.settings.max_read_chars, by_meaning=self._by_meaning,
+            finding=self.settings.finding,
         )
         self.answer.tool_calls.append(
             {

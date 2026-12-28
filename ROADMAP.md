@@ -22,7 +22,7 @@ For phase 1 the test is: *does a person have to open Keycloak to give someone an
 | [2. Clean start](#phase-2-clean-start) | A fresh baseline, and the cheap fixes to search | S | – |
 | [3. Questions without the work](#phase-3-questions-without-the-work) | **Mostly built.** The system drafts the check questions; people approve them | M | 2 |
 | [4. Search by meaning](#phase-4-search-by-meaning) | A second kind of agent, with embeddings and a vector index | L | 2; 3 to judge it |
-| [5. The tuner](#phase-5-the-tuner) | An agent that improves the others, with proof | L | 3, 4 |
+| [5. The tuner](#phase-5-the-tuner) | **Begun.** An agent that improves the others, with proof | L | 3, 4 |
 | [6. Collectors](#phase-6-collectors) | Websites and downloads as sources, kept up to date | L | 2 |
 | [7. Easier screens](#phase-7-easier-screens) | **Built.** Change something on a page of its own, not in a form elsewhere on the screen | M | – |
 
@@ -78,8 +78,6 @@ What was decided on the way:
 
 - **See whether drafted questions can be trusted to judge.** They should rank two known setups the same way as the hand-written ones do. This needs the
   runs of phase 2.
-- **Hold some back.** A fixed part of the questions must never be shown to the tuner, and only confirm its final result. This comes with the tuner,
-  as nothing uses it before.
 - **Get below 20 minutes**, with a person who has never seen the project. Writing 40 drafts took 23 minutes with the 9B model on a laptop, and deciding can go
   on meanwhile. A hosted model was not tried.
 
@@ -123,7 +121,26 @@ each kind. Words stays the default unless the numbers say otherwise. The README 
 
 ## Phase 5: The tuner
 
-An agent that improves the others: it looks at what went wrong, forms an idea, tries it, and keeps it only if it helps. It works for every kind
+**Its first step was built in December 2026:** the settings that only need the recorded searches. [Tuning](docs/agents/checks.md#tuning) describes it.
+It has not been proven with a real model yet.
+
+What was decided on the way:
+
+- **No model proposes anything yet.** There are five other ways to try by words and two by meaning, and trying them all on recorded searches costs almost nothing.
+  A model is needed once there are too many settings to try them all.
+- **Half of the questions are held back**, as proof needs at least six answers that change. Each question stays on its side for good.
+- **What was applied is kept by the agent itself**, so that *Apply* and *Go back* need no restart, and work the same without a control plane.
+- **There is no limit to fill in.** The page says what a tuning takes, and it ends at twice that.
+
+**Still to do:**
+
+- **Run it on real documents and a real model.** Recorded searches cannot tell what the model would have searched for next, so it is not
+  known how well more pages found predict more right answers. This needs the runs of phase 2.
+- **The other settings** in the table below: how words and meaning are weighed (needs *Both*), extra keywords, length of excerpts, instructions, the answering
+  model, and everything that needs a second index.
+- **Offer to run again** when health drops or many documents change.
+
+The whole plan is an agent that improves the others: it looks at what went wrong, forms an idea, tries it, and keeps it only if it helps. It works for every kind
 of agent, including today's.
 
 **What people see:** a *Tune this monkey* button, a limit on what it may spend, and then a card such as:
