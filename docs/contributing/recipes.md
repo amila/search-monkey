@@ -25,6 +25,8 @@ For the control plane too:
 
 ## Add a screen to the control plane
 
+If people set something up there in more than one step, make it a [guided flow](design.md#guided-flows).
+
 1. `control/static/index.html`: a `<main>` for the list and one for the page of a single thing, `NAME-view`.
 2. `control/static/control.js`: both in `VIEWS`, the page in `WITHIN`, its addresses in `ONE_OF` and `ADDING`, and what fills them in `OPEN`. Say who may see them in `NEEDS`.
 3. Fill the form, then call `watch(form)`, so that leaving with unsaved changes asks first. After saving, `go(address, { text, key })` leads back to the list and marks the row.
