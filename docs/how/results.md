@@ -346,3 +346,31 @@ that the scanning tool was not missed much, not that exact search does the same 
 2. Run all 164 questions, and Gemini, on the present version.
 3. Run Gemini without extra keywords, to measure what they add.
 4. Give the model a calculator, so it does not do sums itself.
+
+## Reading other kinds of file
+
+Run on 2026-12-28, on the readers of Word, PowerPoint and web pages alone. No model was asked, so this says whether the text arrives, not whether answers
+are right.
+
+**Web pages: text kept and menus left out.** The 1,018 pages of
+[Trafilatura's evaluation](https://trafilatura.readthedocs.io/en/latest/evaluation.html) have short pieces of text that a reader should keep, and others that it
+should leave out. The rules were changed while looking at one half, and the other half was only scored.
+
+| | Text that belongs, kept | Clutter kept | F-score |
+|---|---|---|---|
+| First version, all pages | 98.6% | 75% | 0.73 |
+| Now, the half that was looked at | 98.3% | 39% | 0.84 |
+| Now, the other half | 97.4% | 37% | 0.84 |
+
+Trafilatura itself, which is made for news and blogs, reports 0.93 on 990 pages. More of the clutter could go, but then more of the text would too, and an answer
+that is missing is worse than a longer page.
+
+**Word, PowerPoint and web pages: is the evidence there?** [BizDocBench](https://github.com/DocSlicer/BizDocBench) has questions about business documents, with the words
+that answer them. Six of the files that could be fetched have questions, 66 in all: 3 presentations, 2 Word documents and 1 web page.
+
+| | Questions |
+|---|---|
+| The evidence is whole in the text that was read | 66 of 66 |
+| A page or part with it is in the first 5 results for the question's words, in that document alone | 63 of 66 |
+
+The web pages that the set links to at other sites were not fetched. Its own scores use another search, so these cannot be compared with them.

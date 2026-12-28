@@ -141,6 +141,29 @@ def test_a_web_page_is_read_without_its_menus(tmp_path):
                      "Year  |    |  Days\n2025  |  a  |  23\n  |  b  |  5\n\n  a\n    b"]
 
 
+def test_parts_of_a_web_page_that_are_named_as_menus_are_left_out(tmp_path):
+    text = "<h2>Leave</h2><p>Staff get 23 days, and part-time staff by their share of the week.</p>"
+    around = ('<div class="SideBar">Latest news</div><div id="cookie-banner">Accept</div><div role="navigation">Home</div>'
+              '<aside>Popular</aside>')
+    kept = ["Leave\n\nStaff get 23 days, and part-time staff by their share of the week."]
+    assert read(tmp_path, "a.html", f"<body>{around}{text}") == kept
+    # A layout that is named after its sidebar holds the text too.
+    assert read(tmp_path, "b.html", f'<div class="layout sidebar-right">{text}{around}</div>') == kept
+
+
+def test_text_is_not_taken_for_a_menu_because_of_its_heading(tmp_path):
+    filler = f"<p>{'Something else. ' * 20}</p>"
+    [page] = read(tmp_path, "a.html", f"""<main>{filler}<section id="using-cookies"><h2>Using cookies</h2><p>One</p></section>
+        <div id="login"><h2>Login</h2><p>Two</p></div><aside class="starlight-aside note"><p>Three</p></aside></main>""")
+    assert all(one in page for one in ("One", "Two", "Three"))
+
+
+def test_a_long_paragraph_marked_as_a_heading_is_kept_whole(tmp_path):
+    words = " ".join(f"word{n}" for n in range(60))
+    assert words in read(tmp_path, "a.html", f"<h1>{words}</h1><p>End")[0]
+    assert words in read(tmp_path, "b.md", f"# A\n\n{'Text. ' * 200}\n\n## {words}\n\nEnd")[1]
+
+
 def test_a_web_page_without_order_is_read_too(tmp_path):
     only_menu = "<title>Sites</title><nav><a>One</a></nav>"
     assert read(tmp_path, "a.htm", only_menu) == ["Sites\n\nOne"]
