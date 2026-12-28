@@ -33,7 +33,7 @@ in the `agent_workspace`.
 
 | | |
 |---|---|
-| ![An answer with the page cited and each search the agent made](../media/answer.png) | ![The agent's front page, with its addresses, folders and health](../media/overview.png) |
+| ![An answer with the page cited and each search the agent made](../media/answer.png) | ![The agent's front page, with its addresses, datasources and health](../media/overview.png) |
 | Every answer shows its cited pages and steps | The overview, with the agent's health |
 | ![The file list while PDFs are being read](../media/ingesting.png) | ![The file search, with one filing opened to show its summary](../media/file-details.png) |
 | Progress as files are read | Search every file, with its summary and status |

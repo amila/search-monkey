@@ -11,6 +11,10 @@ Connect your agents to Claude Code and other AI tools that support MCP, and thos
 
 Documents are [PDF files for now](agents/formats.md).
 
+![Recording: a knowledge agent is built on the web page in four short steps, documents are uploaded and learned, a question is answered with the page it came from, another gets the reply that the documents do not have the answer, and the page shows how to connect Claude Code](media/demo.gif)
+
+A real run, on a model without a graphics card. Waiting time is cut.
+
 ## How it answers
 
 A language model searches your documents, [by words or by meaning](use/search.md), reads the promising pages, searches
