@@ -12,7 +12,7 @@ the answer. Share it with others, and each person gets answers only from the doc
 
 Connect your agents to Claude Code and other AI tools that support MCP, and those can ask them too.
 
-Documents are PDF files for now. The model runs on your own machine or is a hosted one.
+Documents can be PDF, Word, PowerPoint, web pages, Markdown and text. The model runs on your own machine or is a hosted one.
 
 **How it answers:** a language model searches your documents, reads the promising pages, searches again if needed, then answers. Each agent searches either
 [by words or by meaning](docs/use/search.md): with a keyword index ([Tantivy](https://github.com/quickwit-oss/tantivy)), or with embeddings in [LanceDB](https://github.com/lancedb/lancedb).
@@ -42,7 +42,7 @@ Or on your cluster:
 ./monkey up kubernetes
 ```
 
-Then `./monkey sign-in` prints a link that signs you in. There you build a knowledge agent, called a monkey on the page: name it, upload your PDF files and ask.
+Then `./monkey sign-in` prints a link that signs you in. There you build a knowledge agent, called a monkey on the page: name it, upload your documents and ask.
 It needs a model: [Ollama](https://ollama.com) on your machine, `--with-ollama` to have one started for you, or a key from Google Gemini,
 OpenAI or Anthropic. [Install](docs/get-started/install.md) goes through it step by step.
 

@@ -59,7 +59,9 @@ See [Agents that you have already](../use/import.md).
 | "Cannot use .../lancedb" | What is kept for search by meaning is damaged. If it stays, stop the agent, delete that folder and start again. All pages are embedded again. |
 | "No documents are indexed yet" (status 503) | The first files are still being read. Watch the web page. |
 | "Cannot open the index in ..." | Another version made it. Delete that `index/` folder and start again; the summaries and picture readings are kept. |
-| "Not read, because only PDF files are" | Other formats are not supported yet. Save the file as a PDF. |
+| "Not read: ... Only these kinds of file are" | [Other formats](formats.md) are not supported yet. Save the file as one of those named, such as PDF. |
+| "There is no text in this file" | It has only pictures. Save it as a PDF and set `ingest.vision_model`, which reads pictures in PDFs. |
+| "The file is damaged, has a password, or is of an older kind" | Open it in Word or PowerPoint, and save it without a password as `.docx` or `.pptx`. |
 | A file is marked "Failed" | Fix or replace it and it is tried again, or press Re-scan. Details are in `logs/worker.log`. |
 | "Almost no text ... probably scans" | Those pages are pictures, or blank. Set `ingest.vision_model` and restart, or run them through a text recognition (OCR) program and replace the file. |
 | "Pictures not read in ..." | Check that Ollama is running and has the model (`ollama list`), then press Re-scan. Pages already read are kept. |

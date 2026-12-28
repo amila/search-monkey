@@ -1,9 +1,46 @@
 # File formats
 
-Only PDF is read for now, and "p. N" in a citation is page N of the file. Other files are left
-alone and listed by `ingest` and on the web page. The text comes from the PDF itself.
+Agents that search by words and those that search by meaning read the same kinds of file. There is nothing to set.
 
-**Scanned pages, charts and diagrams** saved as pictures are skipped unless you name a vision model
+| Kind | Files | What an answer cites |
+|---|---|---|
+| PDF | `.pdf` | The page: "p. 3" is the third page of the file, whatever number is printed on it |
+| PowerPoint | `.pptx` | The slide, by its place in the file |
+| Word | `.docx` | The part of the document, with the headings it is under |
+| Web page | `.html`, `.htm` | The same, and the address it was saved from, if the file says so |
+| Markdown | `.md`, `.markdown` | The part, with its headings |
+| Text | `.txt` | The part, with how it begins |
+
+Other files are left alone and listed by `ingest` and on the web page. For Excel, older Word and PowerPoint files (`.doc`, `.ppt`) and
+anything else, save a copy as one of these kinds.
+
+## Files without pages
+
+Word, web pages, Markdown and text have no fixed pages, so they are divided into parts of up to about 4,000 characters. A part begins at a
+heading where there is one, and short sections share a part. A citation is then like "[Handbook, part 3: Leave > Holidays]". Where a file has to be
+named by page, such as in [check questions](checks.md), the number of the part goes in `pages`.
+
+- **Word:** tables, footnotes and the numbers of clauses and lists are read too. Headers, footers, comments and removed text are not.
+- **PowerPoint:** tables and the speaker's notes are read too. Charts are not.
+- Pictures in these files are not read. Save the file as a PDF for that, and see [below](#pictures-in-pdfs).
+
+## Web pages
+
+Menus and footers are left out where the page marks them as such. Scripts are not run, so a page that shows its text only after loading has to be saved
+from a browser.
+
+A citation leads to the original page if the file begins with its address, before anything else but other comments and the doctype. Browsers write such a line
+when they save a page. A program can write this one:
+
+```html
+<!-- search-monkey-source: https://example.com/leave -->
+```
+
+What a page says of its own address elsewhere is not used, since it could be any address.
+
+## Pictures in PDFs
+
+Scanned pages, charts and diagrams that are saved as pictures in a PDF are skipped unless you name a vision model
 in `agent.yaml`:
 
 ```yaml
@@ -23,4 +60,4 @@ For the [commands without an agent](../reference/cli.md#command-line-without-an-
 - Charts drawn as shapes, not saved as pictures, are not read. Their labels are often in the text.
 
 The reader is chosen by file extension in `extract.py`, and the index only ever sees plain text, so
-another format needs only another reader.
+[another format](../contributing/recipes.md#read-another-kind-of-file) needs only another reader.

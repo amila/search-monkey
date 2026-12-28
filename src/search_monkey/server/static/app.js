@@ -36,6 +36,10 @@ function element(tag, className, text) {
 // Models mark key figures as **bold**; every second part was between the asterisks.
 const rich = (text) => text.split(/\*\*(\S(?:.*?\S)?)\*\*/).map((part, i) => (i % 2 ? element("strong", "", part) : part));
 
+// What answers cite: a page of a PDF, a slide, or a part of a file that has no pages.
+const unit = (path) => (/\.pptx$/i.test(path) ? "slide" : /\.(docx|html?|md|markdown|txt)$/i.test(path) ? "part" : "page");
+const range = (path, start, end) => (start === end ? `${unit(path)} ${start}` : `${unit(path)}s ${start} to ${end}`);
+
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 function time(stamp) {
@@ -81,8 +85,7 @@ function step({ name, args, path }) {
     return `${exact ? "Looked for the exact text" : "Searched for"} “${args.query}”${where}`;
   }
   if (name === "read_pages") {
-    const pages = args.start === args.end ? `page ${args.start}` : `pages ${args.start} to ${args.end}`;
-    return `Read ${pages} of ${which}`;
+    return `Read ${range(path || "", args.start, args.end)} of ${which}`;
   }
   return name === "list_docs" ? "Listed the documents" : name;
 }
@@ -91,7 +94,7 @@ const places = (pages) => {
   const byPath = new Map();
   for (const [path, page] of pages) byPath.set(path, [...(byPath.get(path) || []), page]);
   return [...byPath].map(([path, numbers]) =>
-    `${path || "a document"}, ${numbers.length > 1 ? "pages" : "page"} ${numbers.sort((a, b) => a - b).join(", ")}`).join("; ");
+    `${path || "a document"}, ${unit(path || "")}${numbers.length > 1 ? "s" : ""} ${numbers.sort((a, b) => a - b).join(", ")}`).join("; ");
 };
 
 // Each search and page read, in order, with when it began and what it gave.
@@ -124,7 +127,7 @@ function drawTrace(calls, seconds, holding = []) {
       }
     } else if (name === "read_pages") {
       verb = "Read";
-      what.push(element("p", "", `${where}, ${args.start === args.end ? `page ${args.start}` : `pages ${args.start} to ${args.end}`}`));
+      what.push(element("p", "", `${where}, ${range(where, args.start, args.end)}`));
       const holds = holding.filter(([p, page]) => p === path && page >= args.start && page <= args.end);
       if (holds.length && !call.failed) what.push(element("p", "holds", `Holds the answer: ${places(holds)}`));
     } else if (name === "list_docs") {
@@ -179,12 +182,19 @@ function drawQuestion(question, old, open = false) {
   const list = (title, lines) => {
     if (!lines.length) return;
     const entries = element("ul");
-    entries.append(...lines.map((line) => element("li", "", line)));
+    entries.append(...lines.map((line) => { const entry = element("li"); entry.append(line); return entry; }));
     body.append(element("h3", "", title), entries);
   };
-  const cited = question.citations.map((c) =>
-    `${c.path || c.label}, page ${c.page}${c.verified ? "" : " (not read by the agent)"}`);
-  list("Pages cited", [...new Set(cited)]);
+  const cited = new Map(question.citations.map((c) =>
+    [`${c.path || c.label}, ${(c.place || "").replace(/^p\. /, "page ") || `page ${c.page}`}${c.verified ? "" : " (not read by the agent)"}`, c.address]));
+  list("Where the answer is from", [...cited].map(([text, address]) => {
+    if (!/^https?:\/\//.test(address || "")) return text;
+    const link = element("a", "", address);
+    Object.assign(link, { href: address, target: "_blank", rel: "noopener noreferrer" });
+    const line = element("span", "", `${text}. `);
+    line.append(link);
+    return line;
+  }));
   if (question.tool_calls.length) {
     body.append(element("h3", "", "What the monkey did"), drawTrace(question.tool_calls, question.finished_at && question.seconds));
   }
@@ -220,7 +230,7 @@ function drawEvent(entry) {
   if (entry.path) item.append(element("p", "path", entry.path));
   const meta = element("p", "meta");
   meta.append(element("span", bad ? "bad" : "", RESULTS[entry.event] || entry.event));
-  if (entry.pages) meta.append(element("span", "", plural(entry.pages, "page")));
+  if (entry.pages) meta.append(element("span", "", plural(entry.pages, unit(entry.path || ""))));
   if (entry.reused) meta.append(element("span", "", "text reused"));
   else if (entry.seconds >= 1) meta.append(element("span", "", duration(entry.seconds)));
   meta.append(element("span", "", time(entry.time)));
@@ -248,7 +258,7 @@ function drawRecent(file) {
   link.href = filesLink({ q: file.path });
   link.append(element("span", "path", fileName(file.path)));
   const meta = element("span", "meta");
-  meta.append(element("span", "", plural(file.page_count, "page")), element("span", "", time(file.updated_at)));
+  meta.append(element("span", "", plural(file.page_count, unit(file.path))), element("span", "", time(file.updated_at)));
   link.append(meta);
   item.append(link);
   return item;
@@ -267,7 +277,7 @@ function drawFile(file, old) {
   name.append(element("p", "under", file.summary ? file.title : file.path));
   summary.append(name);
   summary.append(element("span", STATUSES[file.status]?.[0], STATUSES[file.status]?.[1] || file.status));
-  summary.append(element("span", "number", file.page_count ? plural(file.page_count, "page") : ""));
+  summary.append(element("span", "number", file.page_count ? plural(file.page_count, unit(file.path)) : ""));
   summary.append(element("span", "number", fileSize(file.size)));
   summary.append(element("span", "when-seen", time(file.updated_at)));
 
@@ -1484,13 +1494,13 @@ async function drawDrafts(state) {
 
 function drawDraftPage({ path, page, text, quote }) {
   const box = element("div");
-  box.append(element("h3", "", `${path}, page ${page}`));
+  box.append(element("h3", "", `${path}, ${unit(path)} ${page}`));
   if (text === null) box.append(element("p", "note", "This page is not here any more."));
   else {
     const body = element("div", "page-text");
     body.tabIndex = 0; // so that it scrolls with the keyboard
     body.setAttribute("role", "region");
-    body.setAttribute("aria-label", `Text of ${path}, page ${page}`);
+    body.setAttribute("aria-label", `Text of ${path}, ${unit(path)} ${page}`);
     const [start, end] = whereIs(quote, text);
     body.append(text.slice(0, start), ...(end > start ? [element("mark", "", text.slice(start, end))] : []), text.slice(end));
     box.append(body);

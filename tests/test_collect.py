@@ -221,3 +221,14 @@ def test_a_site_that_is_not_there_is_asked_once(tmp_path):
     fetcher = Fetcher(httpx.MockTransport(lambda request: None), nobody, lambda seconds: None)
     found = Collector({"sources": [links("https://a.example/1.pdf", "https://a.example/2.pdf")]}, tmp_path, fetcher).run()
     assert len(found["failed"]) == 2 and len(asked) == 1 and not found["whole"]
+
+
+def test_an_agent_can_read_a_saved_page_and_cite_its_address(town, tmp_path):
+    from search_monkey.extract import READERS
+    from search_monkey.formats import web_address
+
+    found = run(town, tmp_path, website(f"{TOWN}/planning/"))["files"][f"{TOWN}/planning/houses"]
+    saved = tmp_path / "houses.html"
+    (tmp_path / found["file"]).rename(saved)
+    assert "two storeys high" in "\n".join(READERS[".html"](saved))
+    assert web_address(saved) == f"{TOWN}/planning/houses"

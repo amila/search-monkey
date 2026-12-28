@@ -47,8 +47,8 @@ def test_line_ends_and_broken_words(tmp_path):
 
 
 def test_other_formats_are_refused(tmp_path):
-    with pytest.raises(ValueError, match=".docx files are not supported"):
-        extract(tmp_path / "a.docx")
+    with pytest.raises(ValueError, match=".xlsx files are not supported"):
+        extract(tmp_path / "a.xlsx")
 
 
 def _table(tmp_path, lines):

@@ -53,8 +53,11 @@ An older version refuses a newer database, so going back needs a backup.
 
 ## Read another kind of file
 
-Add a reader to `READERS` in `extract.py`. It takes a path and gives the text of each page. Decide what a page is, since answers cite pages. The
-upload check in `control/app.py` expects PDFs, and has to learn the new kind.
+1. Add a reader to `READERS` in `extract.py`. It takes a path and gives the text of each page. If the kind has no pages, make `Block`s and give them to
+   `parts` in `formats.py`, which divides them at the headings.
+2. In the same file, `KINDS` names the kinds for people, `place` says what a page is called in a citation, and `check_start` refuses uploads that are something else.
+3. `unit` in `server/static/app.js` and `control/static/control.js`, and the kinds that `drawSource` in `control.js` names and lets people choose.
+4. `tests/test_formats.py`, and [File formats](../agents/formats.md).
 
 ## Add a platform for agents
 

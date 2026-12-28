@@ -6,7 +6,7 @@ so read it. Agents cannot change what is there.
 
 | Kind | How agents read it | What you need |
 |---|---|---|
-| S3 bucket | Each PDF is fetched, indexed and deleted again. Only its text stays | Address, bucket, and a key that may only read |
+| S3 bucket | Each document is fetched, indexed and deleted again. Only its text stays | Address, bucket, and a key that may only read |
 | SMB share (Samba, Windows) | Where it is; nothing is copied | Server, share, and a user that may only read |
 | NFS share | Where it is; nothing is copied | Server and exported folder. The files must be readable for everyone, or for user 10001 |
 | Folder on this server | Where it is; nothing is copied | `SERVER_FOLDERS`, see below |
@@ -32,7 +32,7 @@ Use `https` unless the storage is in your own network, since documents would cro
 
 - The control plane keeps the key, encrypted, and fetches the files for the agents. Agents never get it.
 - A file is fetched again only when it has changed, for *re-scan*, or to read its pictures.
-- PDFs up to 200 MB, and up to 50,000 files. Choose a folder in the bucket if there are more.
+- Files up to 200 MB, and up to 50,000 files. Choose a folder in the bucket if there are more.
 - A change to the store applies at once.
 
 ### Let connectors put documents in a bucket
