@@ -2,7 +2,8 @@
 
 The vectors are in LanceDB (lance.py), beside the pages. They are kept by the hash of a document, with a table for each
 model. So a renamed file costs no calls. After a change of model the earlier vectors go as soon as the new model has
-made its first ones, so that a model that does not work deletes nothing. Which documents may be searched is always up to the store, which also has the text.
+made its first ones, so that a model that does not work deletes nothing. Which documents may
+be searched is always up to the store, which also has the text.
 
 There is no index of the vectors: every search compares all that it may see, which is exact, and takes about
 a tenth of a second for 36,000.
