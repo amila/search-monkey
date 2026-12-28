@@ -165,12 +165,36 @@ def test_another_model_makes_its_own_vectors(conn, ours, embedder):
     other = replace(ours, embedding_model="other")
     with pytest.raises(meaning.NotReady):  # they are never compared with those of another
         found(conn, other, "holiday")
+    embedder.broken = "."
+    assert list(meaning.prepare(conn, other, embedder)) == ["a.pdf", "b.pdf"]
+    assert found(conn, ours, "dental", limit=1) == ([(2, 1)], [])  # a model that does not work deletes nothing
     embedder.broken = "Teeth"
     assert list(meaning.prepare(conn, other, embedder)) == ["b.pdf"]
-    assert found(conn, ours, "dental", limit=1) == ([(2, 1)], [])  # the earlier ones are there until it is done
+    with pytest.raises(meaning.NotReady):  # one that works does, with its first document
+        found(conn, ours, "holiday")
+    assert found(conn, other, "holiday", limit=1) == ([(1, 1)], [2])
     embedder.broken = ""
     assert meaning.prepare(conn, other, embedder) == {}
     assert found(conn, other, "dental", limit=1) == ([(2, 1)], [])
+
+
+def test_a_way_that_is_in_use_stays_until_the_next_is_adopted(conn, ours, embedder):
+    add(conn, "a.pdf", "a", "Vacation.")
+    add(conn, "b.pdf", "b", "Teeth.")
+    old, following = replace(ours, embedding_model="old"), replace(ours, chunks="pages")
+    meaning.prepare(conn, old, embedder)
+    assert meaning.prepare(conn, ours, embedder, beside=following) == {}
+    with pytest.raises(meaning.NotReady):
+        found(conn, old, "dental")
+    embedder.broken, adopted = "Teeth", []
+    adopt = lambda: adopted.append(found(conn, ours, "dental", limit=1))  # noqa: E731
+    assert list(meaning.prepare(conn, following, embedder, adopt=adopt, beside=ours)) == ["b.pdf"]
+    assert found(conn, ours, "dental", limit=1) == ([(2, 1)], []) and not adopted
+    embedder.broken = ""
+    assert meaning.prepare(conn, ours, embedder, beside=following) == {}
+    assert found(conn, following, "holiday", limit=1) == ([(1, 1)], [2])  # what was made of it is not lost
+    assert meaning.prepare(conn, following, embedder, adopt=adopt, beside=ours) == {}
+    assert adopted == [([(2, 1)], [])]
     with pytest.raises(meaning.NotReady):
         found(conn, ours, "dental")
 

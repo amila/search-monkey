@@ -296,10 +296,11 @@ class Ingestion:
         design = chunks.read_design(settings.data_dir) if settings.chunks == "custom" else {}
         try:
             embedder = build_embedder(settings)
-            failed = meaning.prepare(conn, settings, embedder, events=follow, keep_others=bool(design.get("next")))
-            if design.get("next") and not failed:  # questions go on with the way before it until this is done
+            following = chunks.settled(settings, "next") if design.get("next") else None
+            failed = meaning.prepare(conn, settings, embedder, events=follow, beside=following)
+            if following and not failed:  # questions go on with the way before it until this is done
                 failed = meaning.prepare(
-                    conn, chunks.settled(settings, "next"), embedder, events=follow,
+                    conn, following, embedder, events=follow, beside=settings,
                     adopt=lambda: chunks.write_design(settings.data_dir, design | {"use": design["next"], "next": None}))
         except LLMError as exc:
             failed = {"any document": str(exc)}

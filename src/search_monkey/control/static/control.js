@@ -1286,11 +1286,28 @@ $("design-again").onclick = async () => {
   await attempt($("chunking-problem"), async () => { await api(`/agents/${id}/api/chunking`, "POST"); await refresh(); });
 };
 
+const beginsLater = (agent) => (agent.wanted === "running" ? "This begins when you next restart the monkey." : "This begins when you next start the monkey.");
+
+/** What to say before a change that has all documents embedded again, or null if this one does not.
+    when: a sentence on when that begins. */
+function embedsAgain(before, after, when) {
+  if (before.search !== "meaning" || after.search !== "meaning") return null;
+  const kind = (name) => providers.find((one) => one.name === name)?.kind ?? name; // the agent knows only the kind
+  const model = before.embedding_model !== after.embedding_model || kind(before.embedding_provider) !== kind(after.embedding_provider);
+  if (!model && before.chunks === after.chunks) return null;
+  const what = model ? `The embedding model turns your documents into numbers, called embeddings, that the monkey searches. Those made with ${before.embedding_model} are deleted, and all documents are embedded again with ${after.embedding_model}.`
+    : "The monkey searches numbers made from the pieces of your documents, called embeddings. Those it has are deleted, and all documents are cut up and embedded again.";
+  return [model ? "Change the embedding model?" : "Change how pages are cut up?",
+    `${what}\n\n${when} Until the first documents are done, the monkey cannot answer. A few hundred pages can take minutes, and thousands can take hours. A provider that charges for its models charges for this too.`];
+}
+
 async function bringBack(agent, { version, definition }) {
   const lines = differences(agent.definition, definition).filter(([name]) => !["access", "people"].includes(name));
   if (!lines.length) return say($("versions-problem"), `Version ${version} has the settings of now, apart from who may ask.`);
   const text = lines.map(([name, was, will]) => `${name}: ${was} → ${will}`).join("\n");
-  if (!await confirmed(`Bring back version ${version}?`, text, "Bring it back")) return;
+  ({ providers } = await api("/api/providers").catch(() => ({ providers: [] })));
+  const warning = embedsAgain(agent.definition, definition, beginsLater(agent));
+  if (!await confirmed(`Bring back version ${version}?`, warning ? `${text}\n\n${warning[1]}` : text, "Bring it back")) return;
   await attempt($("versions-problem"), async () => {
     await api(`/api/agents/${agent.id}/versions/${version}/restore`, "POST", { version: agent.version });
     await refresh();
@@ -1579,6 +1596,8 @@ function formData() {
 
 async function save(restart) {
   if (!allRight()) return;
+  const warning = editing && embedsAgain(editing.definition, formData(), restart ? "This begins at once." : beginsLater(editing));
+  if (warning && !await confirmed(...warning, restart ? "Delete, save and restart" : "Delete and save")) return;
   for (const id of ["save", "save-restart", "form-next"]) $(id).disabled = true;
   const good = await attempt($("form-problem"), async () => {
     if (editing) {
