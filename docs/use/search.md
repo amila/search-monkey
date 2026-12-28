@@ -93,11 +93,20 @@ llama-server -m bge-reranker-v2-m3.gguf --reranking --host 0.0.0.0 --port 8081 -
 Then add a provider of the kind OpenAI with an address like `http://192.168.1.60:8081/v1`, and the model under **Reranking models**. That server has no password unless you give it one with `--api-key`. [vLLM](https://docs.vllm.ai/en/latest/) works in the same way.
 
 - **It is one more call for each search**, so answers take a little longer. The calls count towards the [daily limit](limits.md).
-- **If it does not answer,** the results stay in the order they were found, and the question goes on. The agent's log says why.
+- **On your own machine it needs a graphics card.** On four processor cores without one, `Qwen3-Reranker-0.6B` took over a minute for 30 passages.
+- **If it does not answer** within a minute, the results stay in the order they were found, and the question goes on. The agent's log says why.
 - **It never sees a document that the person asking may not see.**
 - It can be changed at any time. Nothing is embedded again.
 
-Rerankers improved search clearly in [a comparison of 22 methods](https://arxiv.org/html/2508.16757v1). With Search Monkey this was not measured yet.
+Rerankers improved search clearly in [a comparison of 22 methods](https://arxiv.org/html/2508.16757v1). A small first test with Search Monkey agrees: 30 FinanceBench questions
+on 12 documents of 298 pages, with `embeddinggemma` and `Qwen3-Reranker-0.6B`, each question searched as it was written.
+
+| The right page is | First | In the first 3 | In the first 5 | In the first 10 |
+|---|---|---|---|---|
+| Without the reranker | 10 of 30 | 15 | 22 | 25 |
+| With it | 15 of 30 | 20 | 22 | 28 |
+
+It moved the right page up for 14 questions and down for 6. That is too few questions to be sure, and says nothing about the answers themselves.
 
 ## Where it runs
 

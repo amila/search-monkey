@@ -431,6 +431,19 @@ def test_asking_a_reranker(monkeypatch):
         with pytest.raises(LLMError, match="Unexpected reply"):
             model.best("q", ["a", "b", "c"], 2)
 
+    # One that is too slow is not asked the same again, and one that cannot be reached is.
+    for problem, times in ((TimeoutError("timed out"), 1), (ConnectionRefusedError("no"), 2)):
+        tried = []
+
+        def fails(request, timeout, context):
+            tried.append(timeout)
+            raise problem
+
+        monkeypatch.setattr(llm.urllib.request, "urlopen", fails)
+        with pytest.raises(LLMError, match="Cannot reach"):
+            llm.Reranker("m", "", "http://x/rerank", sleep=lambda s: None, report=lambda text: None).best("q", ["a", "b"], 1)
+        assert tried == [60] * times
+
 
 def test_which_reranker(settings):
     assert llm.build_reranker(settings) is None

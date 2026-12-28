@@ -186,6 +186,7 @@ class _HostedLLM:
     RETRY_WAITS = (5, 15, 30)
     RETRY_CODES = (429, 500, 502, 503, 529)
     TIMEOUT = 120
+    RETRY_WHEN_SLOW = True
 
     def __init__(self, model: str, api_key: str, sleep=time.sleep, report=None, rpm: int = 0):
         self.model = model
@@ -223,6 +224,8 @@ class _HostedLLM:
                     wait = max(wait, float(asked[1]) + 1)
             except (OSError, ValueError) as exc:
                 problem, retry, cause = f"Cannot reach {self.NAME}: {exc}", True, exc
+                if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+                    retry = self.RETRY_WHEN_SLOW
             if not retry or wait is None:
                 raise _StatusError(problem, getattr(cause, "code", None)) from cause
             self._report(f"{problem}\n  trying again in {wait} s")
@@ -592,6 +595,7 @@ class Reranker(_HostedLLM):
     # Someone waits, and there is an answer without it: see meaning.Search.
     RETRY_WAITS = (2,)
     TIMEOUT = 60
+    RETRY_WHEN_SLOW = False  # a machine that is too slow would only have to do the same twice
 
     def __init__(self, model: str, api_key: str, url: str, sleep=time.sleep, report=None):
         super().__init__(model, api_key, sleep, report)
