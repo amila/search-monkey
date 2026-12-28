@@ -110,6 +110,9 @@ def test_saving_keeps_the_rest_and_refuses_an_old_version(tmp_path):
     assert text.startswith(HEADER) and "Où?" in text and "sources" not in text.split(HEADER)[1]
     assert (tmp_path / "c.yaml.bak").read_text(encoding="utf-8") == original
     assert file.path.stat().st_mode & 0o777 == 0o600
+    assert "\nonly_after_changes" not in text  # an earlier version would refuse the file
+    file.save(file.version, {"only_after_changes": True})
+    assert ChecksFile(file.path).config.only_after_changes
 
     with pytest.raises(CheckConflict, match="has changed since"):
         file.save(old, {"questions": []})
@@ -413,6 +416,65 @@ def test_the_schedule_runs_by_itself_and_not_again_after_a_restart(make):
     checks.stop()
     again = make(None)
     assert again.state()["next_run_at"] == checks.state()["next_run_at"]
+
+
+def test_a_night_without_changes_is_left_out(make, monkeypatch):
+    checks = make("every: 6h\nonly_after_changes: true\n" + THREE)
+    checks.start()
+    until(lambda: checks.state()["runs"] and checks.state()["runs"][0]["outcome"] == "finished")
+    assert not checks._changed() and checks.state()["skipped_at"] is None
+    checks.stop()
+
+    def in_the_past(checks):  # so that the next one is due
+        run = checks._runs[max(checks._runs)]
+        run["started_at"] = (datetime.now(timezone.utc) - timedelta(hours=7)).isoformat()
+
+    again = make(None)
+    in_the_past(again)
+    again.start()
+    until(lambda: again.state()["skipped_at"])
+    state = again.state()
+    assert len(state["runs"]) == 1 and state["error"] is None
+    # The next look is a full interval away, also for a change that comes right after, and after a restart.
+    assert datetime.fromisoformat(state["next_run_at"]) - datetime.now(timezone.utc) > timedelta(hours=5.9)
+    again.stop()
+    assert make(None).state()["skipped_at"] == state["skipped_at"]
+
+    busy = [True]
+    later = make(None, busy=lambda: busy[0])
+    in_the_past(later)
+    later._history.set_fact("check_skipped", None)
+    conn = store.connect(later._settings.index_path)
+    store.replace_document(conn, store.Document("b.pdf", "2", "b"), ["Travel is by rail."])
+    conn.close()
+    monkeypatch.setattr(checks_module, "POLL_SECONDS", 0.05)
+    later.start()
+    time.sleep(0.2)
+    assert len(later.state()["runs"]) == 1  # files may still be being read
+    busy[0] = False
+    until(lambda: len(later.state()["runs"]) == 2 and later.state()["runs"][0]["outcome"] == "finished")
+
+
+def test_what_counts_as_a_change(make):
+    checks = make(THREE)
+    assert checks._changed()  # never checked
+    checks.start()
+    run_now(checks)
+    assert not checks._changed()
+    usual = checks._settings
+    for settings in (replace(usual, model="other"), replace(usual, instructions="Be brief."), replace(usual, max_tool_calls=99)):
+        checks._settings = settings
+        assert checks._changed()
+    checks._settings = usual
+    checks.file.path.write_text(THREE.replace("23 days", "24 days"))
+    checks.file.refresh()
+    assert checks._changed()
+    checks.file.path.write_text(THREE)
+    checks.file.refresh()
+    conn = store.connect(usual.index_path)
+    store.replace_document(conn, store.Document("a.pdf", "9", "a"), ["Leave is 25 days."])
+    conn.close()
+    assert checks._changed()
 
 
 def test_a_run_cut_short_by_a_stop(make):

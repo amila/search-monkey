@@ -46,6 +46,7 @@ HEADER = """\
 #
 # every: day, a weekday such as monday, an interval such as 6h, or off
 # at: the time on this machine, such as "02:00"; not used with an interval
+# only_after_changes: true to leave out a check if nothing changed since the last one
 # healthy, deteriorating: the lowest % of correct answers for each; below both is poor
 # tell_users: never, when_not_healthy or always; adds the health to REST and MCP answers
 # keep_runs: all, or a number of days such as 365d, after which a run is deleted for good
@@ -68,6 +69,7 @@ class _Interrupted(Exception):
 class CheckConfig:
     every: str = "off"
     at: str = "02:00"
+    only_after_changes: bool = False
     healthy: float = 80
     deteriorating: float = 60
     tell_users: str = "when_not_healthy"
@@ -185,6 +187,7 @@ def parse(data) -> CheckConfig:
     return CheckConfig(
         every=_every(data.get("every")),
         at=_clock(data.get("at", CheckConfig.at)),
+        only_after_changes=_flag(data, "only_after_changes", CheckConfig.only_after_changes),
         healthy=healthy,
         deteriorating=deteriorating,
         tell_users=tell_users,
@@ -197,7 +200,9 @@ def _as_yaml(config: CheckConfig) -> str:
     import yaml  # part of the 'serve' extra
 
     data = {
-        "every": config.every, "at": config.at, "healthy": config.healthy,
+        "every": config.every, "at": config.at,
+        **({"only_after_changes": True} if config.only_after_changes else {}),  # earlier versions do not know it
+        "healthy": config.healthy,
         "deteriorating": config.deteriorating, "tell_users": config.tell_users,
         "keep_runs": config.keep_runs,
         # Only what was given: no empty fields.
@@ -467,6 +472,21 @@ def side_by_side(old: list[dict], new: list[dict]) -> dict:
     }
 
 
+def _written(questions: list[dict], folder: Path) -> Path:
+    path = folder / "questions.jsonl"
+    path.write_text("".join(json.dumps(q, ensure_ascii=False) + "\n" for q in questions), encoding="utf-8")
+    return path
+
+
+def _setup(settings: Settings, asked: Path, questions: list[dict], documents: list[dict]) -> tuple[dict, str, str, list[dict]]:
+    """What decides the answers: the settings, the prompt, the instructions and the documents."""
+    params = tracking.parameters(settings, asked, [doc["sha256"] for doc in documents], [q["id"] for q in questions])
+    return (
+        {k: v for k, v in params.items() if k not in NOT_SETTINGS}, agent.system_prompt(settings.search),
+        settings.instructions, [{"path": doc["path"], "sha256": doc["sha256"]} for doc in documents],
+    )
+
+
 class Checks:
     """One background thread that asks the check questions when they are due."""
 
@@ -539,8 +559,14 @@ class Checks:
             if config.schedule != self._schedule:
                 self._since = self._schedule_start()
             last = next(iter(self._live()), None)
-            started = datetime.fromisoformat(last["started_at"]) if last else None
-            return next_due(config, started, self._since) if config.questions else None
+            times = [last["started_at"] if last else None, self._history.fact("check_skipped")]
+            latest = max((datetime.fromisoformat(when) for when in times if when), default=None)
+            return next_due(config, latest, self._since) if config.questions else None
+
+    def _skipped(self) -> str | None:
+        """When a check was last left out because nothing had changed, if none was made since."""
+        skipped, last = self._history.fact("check_skipped"), next(iter(self._live()), None)
+        return skipped if skipped and (last is None or last["started_at"] < skipped) else None
 
     def state(self) -> dict:
         due = self._due()
@@ -550,6 +576,8 @@ class Checks:
                 "health": health(config, self._last_finished()),
                 "every": config.every,
                 "at": config.at,
+                "only_after_changes": config.only_after_changes,
+                "skipped_at": self._skipped(),
                 "healthy": config.healthy,
                 "deteriorating": config.deteriorating,
                 "tell_users": config.tell_users,
@@ -695,7 +723,16 @@ class Checks:
             try:
                 due = self._due()
                 self._forget_old_runs()
-                if self._requested or (due and due <= datetime.now(timezone.utc)):
+                due = due and due <= datetime.now(timezone.utc)
+                if due and not self._requested and self.file.config.only_after_changes:
+                    if self._busy():  # files may be being read, which is a change
+                        due = False
+                    elif not self._changed():
+                        # Remembered, so that a change tomorrow morning waits for tomorrow night.
+                        self._history.set_fact("check_skipped", datetime.now(timezone.utc).isoformat())
+                        self._problem = None
+                        continue
+                if self._requested or due:
                     self._run()
                     self._problem = None
                     continue
@@ -768,8 +805,29 @@ class Checks:
             self._change_current(run_id, **values)
             self._current = None
 
-    def _run(self) -> None:
-        questions = [
+    def _changed(self) -> bool:
+        """Whether anything that decides the answers differs from the last finished check, or its questions do."""
+        last = self._last_finished()
+        setup = self._history.get_setup(last["setup"]) if last and last["setup"] else None
+        if setup is None:
+            return True
+        questions = self._questions()
+        before = {r["id"]: (r["expected"], r["answerable"]) for r in self._history.results(last["id"])}
+        if before != {q["id"]: (q["expected_answer"], q["answerable"]) for q in questions}:
+            return True
+        conn = store.snapshot(self._settings.index_path)
+        try:
+            documents = store.list_documents(conn)
+        finally:
+            conn.close()
+        with tempfile.TemporaryDirectory() as folder:
+            now = _setup(self._settings, _written(questions, Path(folder)), questions, documents)
+        settings, prompt, instructions, listed = json.loads(json.dumps(now))
+        return (settings, prompt, instructions, sorted(listed, key=lambda doc: doc["path"])) != (
+            setup["settings"], setup["prompt"], setup["instructions"], setup["documents"])
+
+    def _questions(self) -> list[dict]:
+        return [
             {
                 "id": _identity(q["question"]), "question": q["question"],
                 "expected_answer": q["expected"] or "Not found in the documents.",
@@ -777,6 +835,9 @@ class Checks:
             }
             for q in self.file.config.questions
         ]
+
+    def _run(self) -> None:
+        questions = self._questions()
         if not questions:  # they were removed just after the request
             self._requested, self._trial = False, None
             return
@@ -821,18 +882,8 @@ class Checks:
             self._history.save_result(run_id, result["id"], result, more)
 
         with tempfile.TemporaryDirectory() as folder:
-            asked = Path(folder) / "questions.jsonl"
-            asked.write_text(
-                "".join(json.dumps(q, ensure_ascii=False) + "\n" for q in questions), encoding="utf-8"
-            )
-            params = tracking.parameters(
-                settings, asked, [doc["sha256"] for doc in documents], [q["id"] for q in questions]
-            )
-            setup = self._history.setup(
-                {k: v for k, v in params.items() if k not in NOT_SETTINGS},
-                agent.system_prompt(settings.search), settings.instructions,
-                [{"path": doc["path"], "sha256": doc["sha256"]} for doc in documents],
-            )
+            asked = _written(questions, Path(folder))
+            setup = self._history.setup(*_setup(settings, asked, questions, documents))
             self._change_current(run_id, setup=setup)
 
             def ask() -> list[dict]:

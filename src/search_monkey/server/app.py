@@ -257,8 +257,8 @@ def create_app(
         try:
             data = await _read_json(request, MAX_CHECKS_BODY)
             version = data.pop("version", None)
-            if not isinstance(version, str) or not data or set(data) - {"questions", "tell_users", "every"}:
-                raise ValueError("Send version, and questions, tell_users or every.")
+            if not isinstance(version, str) or not data or set(data) - {"questions", "tell_users", "every", "only_after_changes"}:
+                raise ValueError("Send version, and questions, tell_users, every or only_after_changes.")
             await asyncio.to_thread(checks.file.save, version, data)
         except CheckConflict as exc:
             return _error(409, str(exc))

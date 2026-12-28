@@ -614,7 +614,7 @@ function progress(state) {
       : `${running.trial ? "Trial" : "Checking"}, question ${Math.max(1, running.position)} of ${running.total}`;
   }
   if (state.requested) return "Starting";
-  if (state.next_run_at) return `Next check ${time(state.next_run_at)}`;
+  if (state.next_run_at) return `${state.skipped_at ? `Nothing had changed ${time(state.skipped_at)}, so no check. ` : ""}Next ${state.only_after_changes ? "look for changes" : "check"} ${time(state.next_run_at)}`;
   return state.every === "off" ? "No scheduled checks" : "Checks start once there are questions";
 }
 
@@ -1346,11 +1346,12 @@ function drawInRun(result, old) {
 
 const DAYS = { off: "Off", day: "Every day" };
 
-function schedule({ every, at }) {
-  const interval = /^(\d+)\s*([mhd])$/.exec(every);
-  if (interval) return `Every ${plural(Number(interval[1]), { m: "minute", h: "hour", d: "day" }[interval[2]])}`;
+function schedule({ every, at, only_after_changes: changed }) {
   if (every === "off") return "Off";
-  return `${DAYS[every] || `Every ${every[0].toUpperCase()}${every.slice(1)}`} at ${at}`;
+  const interval = /^(\d+)\s*([mhd])$/.exec(every);
+  const when = interval ? `Every ${plural(Number(interval[1]), { m: "minute", h: "hour", d: "day" }[interval[2]])}`
+    : `${DAYS[every] || `Every ${every[0].toUpperCase()}${every.slice(1)}`} at ${at}`;
+  return changed ? `${when}, only if something changed` : when;
 }
 
 const sourceLines = (sources) => sources.map((s) => `${s.path}: ${s.pages.join(", ")}`).join("\n");
@@ -1388,17 +1389,20 @@ function drawPair(pair) {
 }
 
 let whyShown = false;
+const tested = (every, changed = false) => ({ every, only_after_changes: changed });
 
 // What the file says stays a choice, if it is none of the usual.
 function drawEvery(state) {
-  const choices = ["day", "monday", "off"];
-  if (!choices.includes(state.every)) choices.unshift(state.every);
-  $("test-every").replaceChildren(...choices.map((every) => {
-    const option = element("option", "", every === "off" ? "Only when I choose Run now" : schedule({ every, at: state.at }));
-    option.value = every;
+  const now = JSON.stringify(tested(state.every, state.only_after_changes && state.every !== "off"));
+  const choices = [tested("day"), tested("day", true), tested("monday"), tested("off")].map((choice) => JSON.stringify(choice));
+  if (!choices.includes(now)) choices.unshift(now);
+  $("test-every").replaceChildren(...choices.map((value) => {
+    const choice = JSON.parse(value);
+    const option = element("option", "", choice.every === "off" ? "Only when I choose Run now" : schedule({ ...choice, at: state.at }));
+    option.value = value;
     return option;
   }));
-  $("test-every").value = state.every;
+  $("test-every").value = now;
 }
 
 async function refreshPairs(now = view()) {
@@ -1660,7 +1664,7 @@ $("test-every").addEventListener("change", async () => {
   $("tell-problem").textContent = "";
   setText("tell-saved", "");
   try {
-    await saveChecks(checks.version, { every: $("test-every").value });
+    await saveChecks(checks.version, JSON.parse($("test-every").value));
     news = {}; // it may have named another schedule
     $("saved").hidden = true;
     setText("tell-saved", "Saved.");
@@ -1669,11 +1673,11 @@ $("test-every").addEventListener("change", async () => {
     drawEvery(checks);
   }
 });
-$("test-daily").addEventListener("click", async () => {
+for (const [id, changed] of [["test-daily", false], ["test-changes", true]]) $(id).addEventListener("click", async () => {
   $("daily-problem").textContent = "";
   try {
-    await saveChecks(checks.version, { every: "day" });
-    news = { text: `Saved. The monkey is tested ${schedule(checks).toLowerCase()} from now on.` };
+    await saveChecks(checks.version, tested("day", changed));
+    news = { text: `Saved. From now on, the monkey is tested ${schedule(checks).toLowerCase()}.` };
     setText("saved", news.text);
     $("saved").hidden = false;
     await refreshPairs();

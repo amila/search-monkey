@@ -434,10 +434,10 @@ def test_checks_and_what_users_are_told(tmp_path, model, serve):
 
     status, saved = change(url + "/api/checks", {"version": state["version"], "tell_users": "never"})
     assert status == 200 and saved["tell_users"] == "never" and len(saved["questions"]) == 2
-    status, daily = change(url + "/api/checks", {"version": saved["version"], "every": "day"})
-    assert status == 200 and daily["every"] == "day" and daily["next_run_at"]
+    status, daily = change(url + "/api/checks", {"version": saved["version"], "every": "day", "only_after_changes": True})
+    assert status == 200 and daily["every"] == "day" and daily["only_after_changes"] and daily["next_run_at"]
     assert change(url + "/api/checks", {"version": daily["version"], "every": "often"})[0] == 400
-    status, saved = change(url + "/api/checks", {"version": daily["version"], "every": "off"})
+    status, saved = change(url + "/api/checks", {"version": daily["version"], "every": "off", "only_after_changes": False})
     assert status == 200 and saved["next_run_at"] is None
     assert "health" not in call(url + "/api/ask", ask)[1]
     assert "health" not in call(url + "/api/agent")[1]

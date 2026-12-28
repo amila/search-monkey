@@ -4,6 +4,8 @@
 every: day                    # day, a weekday such as monday, an interval such as 6h, or off
 at: "02:00"                   # this machine's time; not used with an interval
 
+# only_after_changes: true    # leave out a check if nothing changed since the last one
+
 healthy: 80                   # this % of correct answers or more
 deteriorating: 60             # this % up to healthy; below it the health is poor
 
