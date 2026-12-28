@@ -50,10 +50,14 @@ questions:
     assert [q["expected"] for q in config.questions] == ["23", "2024-05-01", "", "Paris"]
     assert config.questions[2]["not_in_documents"] is True
     for text, every, at in (("every: off", "off", "02:00"), ("every: 6 h", "6h", "02:00"),
-                            ("at: 02:05", "off", "02:05"), ("at: 9:05", "off", "09:05"), ("", "off", "02:00")):
+                            ("at: 02:05", "day", "02:05"), ("at: 9:05", "day", "09:05"), ("", "day", "02:00")):
         config = write(tmp_path / "c.yaml", text).config
         assert (config.every, config.at) == (every, at)
     assert ChecksFile(tmp_path / "none.yaml").config == CheckConfig()
+    # Someone who chose a schedule gets just that one; otherwise a night without changes is left out.
+    for text, left_out in (("", True), ("every: day", False), ("every: off", False),
+                           ("only_after_changes: false", False), ("every: day\nonly_after_changes: true", True)):
+        assert write(tmp_path / "c.yaml", text).config.only_after_changes is left_out
 
 
 @pytest.mark.parametrize("text, problem", [
@@ -113,6 +117,8 @@ def test_saving_keeps_the_rest_and_refuses_an_old_version(tmp_path):
     assert "\nonly_after_changes" not in text  # an earlier version would refuse the file
     file.save(file.version, {"only_after_changes": True})
     assert ChecksFile(file.path).config.only_after_changes
+    file.save(file.version, {"only_after_changes": False})
+    assert (file.config.every, ChecksFile(file.path).config.only_after_changes) == ("day", False)
 
     with pytest.raises(CheckConflict, match="has changed since"):
         file.save(old, {"questions": []})
@@ -308,7 +314,7 @@ THREE = """questions:
 
 def test_a_run_gives_health_and_is_kept(make, tmp_path):
     checks = make(THREE)
-    assert checks.health()["status"] == "unknown" and checks.state()["next_run_at"] is None
+    assert checks.health()["status"] == "unknown" and checks.state()["next_run_at"]
     checks.start()
     run = run_now(checks)
     assert (run["outcome"], run["correct"], run["total"], run["score"], run["status"]) == (
