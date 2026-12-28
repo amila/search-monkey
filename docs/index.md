@@ -1,7 +1,17 @@
 # Introduction
 
-Search Monkey answers questions about your PDFs in plain English. Every answer cites the pages it came from, and if
-the documents do not hold the answer, it says so.
+**The simple way to build knowledge agents.** Search Monkey is a knowledge platform that lets anyone build a knowledge agent
+from their own documents in a few clicks.
+
+Turn what you know into agents that anyone can ask. Give an agent a name, add your documents, choose how it searches, and
+it is ready. Ask it in plain English: it shows the pages each answer came from, and tells you when the documents don't have
+the answer. Share it with others, and each person gets answers only from the documents they may use.
+
+Connect your agents to Claude Code and other AI tools that support MCP, and those [can ask them too](get-started/first-monkey.md#ask-from-claude-code-and-other-ai-tools).
+
+Documents are [PDF files for now](agents/formats.md).
+
+## How it answers
 
 A language model searches your documents, [by words or by meaning](use/search.md), reads the promising pages, searches
 again if needed, then answers. The model can run on your own machine or be a hosted one.
@@ -12,16 +22,16 @@ again if needed, then answers. The model can run on your own machine or be a hos
 
 | | What you get | You need |
 |---|---|---|
-| [Install on one machine](get-started/install.md#one-machine) | The control plane: a web page to create and run many agents, each shut in a container of its own | Docker |
+| [Install on one machine](get-started/install.md#one-machine) | The control plane: a web page to build and run many knowledge agents, each shut in a container of its own | Docker |
 | [Install on Kubernetes](get-started/install.md#a-kubernetes-cluster) | The same, on a cluster that you have | `kubectl` |
-| [One agent, without containers](get-started/one-agent.md) | A single agent with its own web page | Python |
+| [One agent, without containers](get-started/one-agent.md) | A single knowledge agent with its own web page, set up in a file | Python |
 
 If you are not sure, install it on one machine. It takes one command.
 
-## Two words for one thing
+## What a knowledge agent is
 
-An **agent** answers questions about one set of documents. On the web page it is called a **monkey**. These docs, the
-API and the commands say agent.
+A **knowledge agent** knows one set of documents, such as your HR policies or your contracts, and answers questions from them.
+On the web page it is called a **monkey**. These docs, the API and the commands say agent for short.
 
 ## Find your way around
 

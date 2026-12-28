@@ -1,6 +1,6 @@
 # The documentation site. Zensical reads this file; docs/contributing/docs.md says how to build and publish it.
 site_name: Search Monkey
-site_description: Question answering over your PDFs, with page citations
+site_description: The simple way to build knowledge agents from your own documents
 site_url: https://amila.github.io/search-monkey/
 repo_url: https://github.com/amila/search-monkey
 repo_name: amila/search-monkey

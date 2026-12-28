@@ -1392,7 +1392,7 @@ const CHUNKS = {
   custom: ["Made for your documents", "A model reads some of them, tries ways of its own and uses what finds the most. Until then, passages. Takes many calls to both models."],
 };
 const WHERE = {
-  upload: ["I will upload them", "You add your PDF files right after these steps."],
+  upload: ["I will upload them", "You add them right after these steps. PDF files for now."],
   store: ["They are in a shared place", "The monkey reads a folder, bucket or share that an administrator set up."],
 };
 /** A new monkey is made one question at a time, with the panels for each. A change has them as tabs, all open to go to. */
@@ -1415,7 +1415,7 @@ async function openForm({ id }) {
   const d = editing ? editing.definition : NEW;
   $("form-title").textContent = editing ? `Edit ${editing.name}` : "New monkey";
   $("form-what").textContent = editing ? "Change how this monkey is set up. Each tab holds one part of it, and Save keeps them all."
-    : "A monkey reads your documents and answers questions about them. Four short steps, and it is ready.";
+    : "Build a knowledge agent from your own documents, for others to ask. Four short steps, and it is ready.";
   $("save").hidden = !editing;
   $("save-restart").hidden = editing?.wanted !== "running";
   $("form-moves").hidden = Boolean(editing);

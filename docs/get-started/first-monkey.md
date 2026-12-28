@@ -1,11 +1,13 @@
 # Your first monkey
 
+A monkey is a knowledge agent: it knows one set of documents and answers questions from them. Building one takes a few clicks.
+
 You have [installed Search Monkey](install.md), opened the link from `./monkey sign-in`, and it can reach a model.
 
 1. **New monkey** asks one thing at a time: its name, where its documents are, and whether it searches [by words or by meaning](../use/search.md).
    The last step shows what you chose. Check the **Model that answers** there. For Ollama, it must be named exactly as `./monkey status` shows it.
    Leave *Start it right away* ticked, and choose **Create monkey**.
-2. **Documents → Upload PDFs**, or drop them on the box. It reads them at once. A file can have up to 200 MB.
+2. **Documents → Upload PDFs**, or drop them on the box. Only PDF files can be read for now. It reads them at once. A file can have up to 200 MB.
 3. **Give me access**, and then **Ask** a question. Creating a monkey does not open its documents to you: [everyone needs access](../use/access.md). The answer says which pages it is from.
 
 A hosted model answers in seconds. A model on your own machine can take minutes.
@@ -15,9 +17,9 @@ A hosted model answers in seconds. A model on your own machine can take minutes.
 Under **Access**, choose a group or a person, and tick what they may ask about. They then see the monkey, and get answers only
 from those datasources. They need an account first: add it under [**People**](../deploy/sign-in.md#people).
 
-## Ask from Claude Code
+## Ask from Claude Code and other AI tools
 
-Run the command that is on the monkey's *Overview*. It takes a token from **API tokens**, where the role viewer is
+For Claude Code, run the command that is on the monkey's *Overview*. Other tools that support MCP over HTTP take the MCP address from there. It takes a token from **API tokens**, where the role viewer is
 enough for asking. If you [set that up](../deploy/sign-in.md#sign-in-from-tools-and-scripts), it signs in through the browser instead.
 
 Settings that you change apply when the monkey is restarted; the page says so. Access applies at once.

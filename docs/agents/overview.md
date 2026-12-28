@@ -1,6 +1,6 @@
 # What an agent is
 
-An agent is a folder with an `agent.yaml` in it: its document folders, meta prompt, model and
+A knowledge agent knows one set of documents and answers questions from them. One that you run yourself is a folder with an `agent.yaml` in it: its document folders, meta prompt, model and
 workspace. `search-monkey new` creates one, or copy [examples/agent.yaml](https://github.com/amila/search-monkey/blob/main/examples/agent.yaml). Relative paths
 start from the file, and keys can go in a `.env` beside it. [Settings](settings.md) explains every
 one. Commands take the folder and expect the `agent.yaml` to be there.

@@ -1,12 +1,23 @@
 # Search Monkey, for coding agents
 
-Question answering over PDFs: a language model searches by words (Tantivy) or by meaning (embeddings), reads pages and cites them. One Python
-package, `src/search_monkey`, that runs in two ways:
+A knowledge platform that lets anyone build knowledge agents from their own documents (PDF files for now) in a few clicks. An agent
+answers questions: a language model searches by words (Tantivy) or by meaning (embeddings), reads pages and cites them. One Python package, `src/search_monkey`, that runs in two ways:
 
 - **One agent**: `search-monkey serve FOLDER`, set up by an `agent.yaml`. Code in `server/`, on top of the modules beside it.
 - **The control plane**: a web page and API that run many agents, each in a locked-down container or pod. Code in `control/`, deployment in `deploy/`.
 
 People install the control plane with `./monkey up`, for Docker, or `./monkey up kubernetes`.
+
+## The goal, which every change must serve
+
+**Search Monkey is a very simple knowledge platform: anyone can build a knowledge agent from their own documents in a few clicks, and connect it to
+Claude Code and other AI tools.** This comes before everything below except security and people's data. For every change:
+
+- Design for someone who knows their documents and nothing about search, models or servers. They must get a good result without understanding a technical setting.
+- Do not add a step, a choice or a setting to building an agent if a good default can do. If one is needed, put it out of the way and explain it in plain words.
+- Every page, section and form says what it is for.
+- If a request would make building an agent harder, say so and suggest a simpler way before you build it.
+- Describe the product as a platform for building knowledge agents, not as a tool for PDFs.
 
 ## Read before you change something
 
@@ -18,7 +29,7 @@ People install the control plane with `./monkey up`, for Docker, or `./monkey up
 | Steps for common changes | `docs/contributing/recipes.md` |
 | Which docs to change with which code | `docs/contributing/docs.md` |
 
-`docs/AGENTS.md` is about writing these docs. The settings of a search agent, `agent.yaml`, are in `docs/agents/settings.md`.
+`docs/AGENTS.md` is about writing these docs. The settings of an agent, `agent.yaml`, are in `docs/agents/settings.md`.
 
 ## Commands
 

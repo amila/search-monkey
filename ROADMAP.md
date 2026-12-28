@@ -4,11 +4,12 @@ What comes next for Search Monkey. Phases 1 and 7 are built, phase 4 in part, an
 
 ## Where this is going
 
-Someone who knows their documents, and nothing about retrieval, should be able to:
+Search Monkey is a knowledge platform that lets anyone build a knowledge agent from their own documents in a few clicks. Someone who knows
+their documents, and nothing about retrieval, should be able to:
 
 1. **bring in what they have**: files, a website, things that are published every week;
 2. **get a good agent from it**, whichever way of searching suits those documents;
-3. **have it tuned and kept good**, by the system and not by a data scientist.
+3. **have it tuned and kept good**, by the system and not by hand.
 
 Every phase is held to one test: *does a person have to understand a retrieval setting to get a good result?* If so, it is not finished.
 For phase 1 the test is: *does a person have to open Keycloak to give someone an account?*
@@ -28,7 +29,7 @@ For phase 1 the test is: *does a person have to open Keycloak to give someone an
 Phase 1 came first: Search Monkey is made for several people, and each install needed a sign-in service that someone set up elsewhere.
 
 Phase 3 comes before embeddings because both the embeddings and the tuner need something to be judged by. Today someone has to write the check
-questions by hand, and that is the data scientist's job we want to remove.
+questions by hand, and that is the work we want to remove.
 
 Phase 6 depends on none of 3 to 5, but better answers come first. This order was decided on 2026-12-27.
 
@@ -115,7 +116,7 @@ each kind. Words stays the default unless the numbers say otherwise. The README 
 
 ## Phase 5: The tuner
 
-An agent that does what a data scientist would: looks at what went wrong, forms an idea, tries it, and keeps it only if it helps. It works for every kind
+An agent that improves the others: it looks at what went wrong, forms an idea, tries it, and keeps it only if it helps. It works for every kind
 of agent, including today's.
 
 **What people see:** a *Tune this monkey* button, a limit on what it may spend, and then a card such as:
