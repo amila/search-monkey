@@ -36,7 +36,7 @@ KEYS = {
     "ingest": ("watch_minutes", "ocr", "summaries", "vision_model", "pause_questions"),
     "datasources": ("name", "path", "remote"),
     # The checks file, which is separate.
-    "checks": ("every", "at", "healthy", "deteriorating", "tell_users", "keep_runs", "questions"),
+    "checks": ("every", "at", "only_after_changes", "healthy", "deteriorating", "tell_users", "keep_runs", "questions"),
     "checks.questions": ("question", "expected", "not_in_documents", "sources", "origin"),
     "checks.questions.sources": ("path", "pages"),
 }

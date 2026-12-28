@@ -242,14 +242,14 @@
           <li><b>Settings.</b> A change that helps one question can spoil others.</li>
         </ul>
         <p>Check questions are its regular exam. You know the right answers, so a falling score warns you before somebody relies on a wrong one, and shows which questions went wrong.</p>
-        <p><b>What to do:</b> have 20 or more questions, test every day, and choose <b>Run now</b> after a big change.</p>
+        <p><b>What to do:</b> have 20 or more questions, test every night, or at least after changes, and choose <b>Run now</b> when you cannot wait.</p>
       </details>
       <p class="run-problem bad" role="alert"></p>
       <nav id="checks-tabs" class="tabs" aria-label="Parts of check questions"></nav>
       <p id="saved" role="status" hidden></p>
       <section id="checks-list" class="panel" aria-label="All check questions">
         <p id="pairs-note" class="note"></p>
-        <div id="not-testing" class="line" hidden><span>The monkey is only tested when you choose Run now. Let it be tested every day, so that you notice when its answers get worse.</span><button id="test-daily" type="button" class="primary">Test every day</button></div>
+        <div id="not-testing" class="line" hidden><span>The monkey is only tested when you choose Run now. Let it be tested at night, so that you notice when its answers get worse.</span><span class="actions"><button id="test-daily" type="button" class="primary">Test every night</button><button id="test-changes" type="button">Only after changes</button></span></div>
         <p id="daily-problem" class="bad" role="alert"></p>
         <ol id="pair-list"></ol>
         <p id="no-pairs" class="empty" hidden>No check questions yet. Choose <b>Draft questions</b> to have the monkey write some from its documents, or add your own.</p>
@@ -259,7 +259,7 @@
         <label for="test-every">Test the monkey
           <select id="test-every" aria-describedby="every-help"></select>
         </label>
-        <p id="every-help" class="note">Every day suits most monkeys. Each test asks all check questions, which uses the model as much as people asking them would. People's own questions go first.</p>
+        <p id="every-help" class="note">Each test asks all check questions, which uses the model as much as people asking them would. With <b>only if something changed</b>, a night is left out while the documents, AI model, settings and check questions stay the same. That uses less, but it cannot notice when a provider changes a model without giving it a new name.</p>
         <dl id="check-facts" class="facts"></dl>
         <label for="tell-users">Tell users of REST and MCP
           <select id="tell-users">
