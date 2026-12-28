@@ -18,6 +18,19 @@ main > .head { min-height: 40px; }
 .state::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: currentColor; }
 .state.off { color: var(--soft); }
 .state.off::before { background: none; box-shadow: inset 0 0 0 2px currentColor; }
+/* Beside the state, while it goes through its documents */
+.learning { display: inline-flex; align-items: center; gap: 8px; padding: 2px 12px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-weight: 600; }
+.learning::before { content: ""; width: 13px; height: 13px; flex: none; border: 2.5px solid color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); border-radius: 50%; animation: turn 1.1s linear infinite; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .learning::before { animation: none; } }
+#agent-state { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+/* Drawn here, since browsers darken the empty part of a grey bar until it looks full. */
+progress.far { --done: var(--accent); height: 8px; margin: 10px 0 8px; appearance: none; border: 0; border-radius: 4px; overflow: hidden; background: var(--ring); }
+progress.far.off { --done: var(--edge); }
+progress.far::-webkit-progress-bar { background: var(--ring); }
+progress.far::-webkit-progress-value { background: var(--done); }
+progress.far::-moz-progress-bar { background: var(--done); }
+#learning .sub { margin-bottom: 8px; }
 
 .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px 0; }
 .strip div { min-width: 0; padding: 0 14px; border-left: 1px solid var(--line); }

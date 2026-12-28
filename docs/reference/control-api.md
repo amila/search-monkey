@@ -4,7 +4,7 @@ Send `Authorization: Bearer <token>` with each request.
 
 | Request | What it does |
 |---|---|
-| `GET /api/agents`, `GET /api/agents/{id}` | The agents and their state |
+| `GET /api/agents`, `GET /api/agents/{id}` | The agents and their state. `report.ingest` says how far a running one is with its documents, and `learning` how far one was that was stopped before it was done |
 | `POST /api/agents` | Create one; it needs only a `name` |
 | `PUT /api/agents/{id}` | Change settings. Send the `version` you are changing. Applies at the next restart |
 | `PUT /api/agents/{id}/access` | Who may use which datasource: `access` for groups, `people` for single people. What you leave out stays. Applies at once. `may_ask` in an agent says which datasources you were given: an operator or administrator needs access too, to ask it |

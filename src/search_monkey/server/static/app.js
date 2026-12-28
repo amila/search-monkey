@@ -456,7 +456,7 @@ function statusText(state) {
 
 function drawIngestion(state) {
   const working = ["converting", "embedding", "summarising", "picturing", "designing"].includes(state.status);
-  setText("state", working ? "reading files" : "online");
+  setText("state", working ? "learning" : "online");
   const text = statusText(state);
   for (const node of document.querySelectorAll(".ingest-status")) if (node.textContent !== text) node.textContent = text;
   for (const bar of document.querySelectorAll(".ingest-progress")) {
