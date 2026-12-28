@@ -11,6 +11,7 @@ each citation is checked.
 | Needs | Nothing more | An embedding model |
 
 **If you are not sure, choose by words.** It has been [measured](../how/results.md), and search by meaning has not. An agent cannot use both.
+Once it has check questions, [tuning](../agents/checks.md#tuning) can look for better settings within the kind that you chose.
 
 ## The embedding model
 

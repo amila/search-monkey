@@ -60,6 +60,7 @@ Put an answer such as `Yes`, `No` or `4.20` in quotes, or YAML changes it.
 - **A question's own page** has two tabs: *How it went* in every check, and *Edit*. An answer or its result leads there too.
 - **Draft questions**, from *Check questions*, has the model write them for you; see below.
 - **Try a change** asks the check questions with another model or prompt; see below.
+- **Tune this monkey**, from *Overview* and *Check questions*, looks for a better way of searching; see [below](#tuning).
 - **Users' questions** has every question asked, with a search. "Add to check questions" copies one
   over; you write the expected answer, since the agent's own may be wrong.
 
@@ -123,7 +124,39 @@ agent and to copy the lines for `agent.yaml`. The page never edits that file.
   turns on one machine slow down answers to users.
 - Anyone who may edit the check questions (`page_edits`) may start one.
 
-**Before relying on the score**
+## Tuning
+
+The agent can look for a better way of searching its documents by itself. Open **Check questions**, then **Tune this monkey**, and choose
+*Start tuning*. At the end it says what it found, such as "14 → 18 of 20 right", and **nothing changes until you choose *Apply***. *Go back*
+undoes it. Both count from the next question on, without a restart.
+
+It needs at least 20 check questions, of which 10 say which pages hold the answer. Drafted questions do.
+
+1. **It starts from the last check**, or does one if something changed since. The wrong answers are sorted by cause: page never found, found but not
+   opened, or read but misunderstood.
+2. **It repeats the searches of that check in other ways** and counts how often the right page is found. This takes no answers from a model.
+   An agent that searches by meaning makes a call to its embedding model for each search, and one to its reranker if it has one.
+3. **The best two answer the questions in full**, if they found more pages than the present way, or found them higher up.
+4. **The winner has to prove itself** on the half of the questions that were held back. They play no part in choosing it, and a question
+   stays on its side for good. If the winner does not get more of these right, nothing is offered.
+
+| What it tries | Search by words | Search by meaning |
+|---|---|---|
+| More results for each search | 20, instead of 10 | 20 or 30 |
+| Pages with only some of the words | When no page has them all, or always, below those that do | – |
+
+- **"No improvement found" is a normal result.** The page then says what most of the wrong answers have in common, and what may help with that.
+- **"May be better" means that it could be chance**, by the same test as for two runs. With 10 questions held back, at least 6 must go
+  from wrong to right, and none the other way, to rule that out. So 40 check questions or more make the result surer.
+- **What it costs is said before you start**, going by the last check. It stops by itself once it has used twice the tokens that it should have, and *Stop* ends it after the
+  question being asked. Users' questions and new files go first.
+- **It is not a lasting proof.** Tuning again and again uses the same held-back questions, so each time they prove a little less. Add new check questions now and then.
+- It does not change the model, the prompt, the embedding model or how pages are cut up, and never the check questions.
+- If files change while it runs, the results cannot be compared, and it ends without one.
+- The answers are under **Runs**, as trials named *Tuning*. They do not count in the health.
+- What was applied is in `history.db`, not in `agent.yaml`. It does not apply if you change `search.by`.
+
+## Before relying on the score
 
 - The agent's own model does the marking. A small one is often too strict: in one test it gave
   itself 71% where a person gave 79%. Read some of the results before you settle the thresholds.

@@ -148,7 +148,7 @@ in progress is finished, the new files are read, and then the rest of the summar
 | Tool | Returns | Notes |
 |---|---|---|
 | `list_docs` | the catalogue | Each document's id, title, type, date, page count and summary. |
-| `search` | BM25-ranked pages with snippets | For [search by meaning](#search-by-meaning), see above. English stemming. Every word must be on the page. If the query has punctuation (`147(5)`, `R&D`), any of its words will do. With `exact`, the query is looked for as written. |
+| `search` | BM25-ranked pages with snippets | For [search by meaning](#search-by-meaning), see above. English stemming. Every word must be on the page. If the query has punctuation (`147(5)`, `R&D`), any of its words will do. With `exact`, the query is looked for as written. [Tuning](../agents/checks.md#tuning) can add results, and pages with only some of the words. |
 | `read_pages` | full text, at most 10 pages | A longer range returns the first 10 with a note. |
 
 A bad call returns a short message to the model instead of raising.

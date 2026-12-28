@@ -348,7 +348,7 @@ CONDITIONS = {
     "prompt": ("prompt", "instructions"),
     "documents": ("documents",),
     "picture reading": ("pictures",),
-    "search": ("search",),
+    "search": ("search", "results", "widen"),
     "search-monkey itself": ("code_sha",),
 }
 
@@ -488,6 +488,10 @@ def _setup(settings: Settings, asked: Path, questions: list[dict], documents: li
     )
 
 
+def _never(spent: int) -> bool:
+    return False
+
+
 class Checks:
     """One background thread that asks the check questions when they are due."""
 
@@ -503,6 +507,8 @@ class Checks:
         self._requested = False
         self._trial: Settings | None = None  # what the requested run tries, if it is a trial
         self._cancelled = threading.Event()
+        self._halt: Callable[[int], bool] = _never  # whether the tuner wants its run to end
+        self._spent = 0  # tokens, by the present run
         self._current: dict | None = None  # the run in progress
         self._progress = {"position": 0, "waiting": False}
         self._problem: str | None = None  # why runs cannot be started or saved
@@ -690,6 +696,53 @@ class Checks:
             raise ValueError("Change the model or the prompt first. To check the agent as it is, use Run now.")
         self._request(replace(self._settings, model=model, instructions=instructions))
 
+    def use(self, settings: Settings) -> None:
+        """What the live agent has from now on."""
+        with self._lock:
+            self._settings = settings
+
+    def questions(self) -> list[dict]:
+        """As they are asked."""
+        self.file.refresh()
+        return self._questions()
+
+    def baseline(self) -> dict | None:
+        """The last finished check, if it still says how the agent does."""
+        with self._lock:
+            last = self._last_finished()
+        return last if last and not self._changed() else None
+
+    def perform(self, questions: list[dict], halt: Callable[[int], bool], trial: Settings | None = None,
+                name: str = "") -> dict | None:
+        """Ask these in the caller's own thread, for the tuner, and return the run, finished or not.
+
+        Another check goes first. halt is asked before each question, with the tokens spent so far, whether to end.
+        None if it said so before the run began.
+        """
+        while True:
+            with self._lock:
+                if not self._current and not self._requested:
+                    if halt(0) or self._stopping.is_set():
+                        return None
+                    settings = trial or self._settings
+                    run_id = self._begin(questions, settings, trial is not None, halt)
+                    break
+            if halt(0) or self._stopping.wait(WAIT_SECONDS):
+                return None
+        if name:
+            self.describe(run_id, name, "")
+        self._carry_out(run_id, questions, settings)
+        self._wake.set()  # a check may have become due meanwhile
+        with self._lock:
+            return self._runs[run_id]
+
+    def results(self, run_id: str) -> list[dict]:
+        return self._history.results(run_id)
+
+    def documents(self, run: dict) -> list[dict]:
+        """What the agent had read for this run."""
+        return self._history.get_setup(run["setup"])["documents"]
+
     def stop_trial(self) -> None:
         """After the question being asked, or at once if it has not begun."""
         with self._lock:
@@ -724,7 +777,8 @@ class Checks:
             try:
                 due = self._due()
                 self._forget_old_runs()
-                due = due and due <= datetime.now(timezone.utc)
+                # The tuner asks in its own thread, and a check waits for that.
+                due = due and due <= datetime.now(timezone.utc) and not self._current
                 if due and not self._requested and self.file.config.only_after_changes:
                     if self._busy():  # files may be being read, which is a change
                         due = False
@@ -758,19 +812,22 @@ class Checks:
                     del self._runs[run_id]
 
     def _give_way(self) -> None:
-        while self._busy() and not self._stopping.is_set() and not self._cancelled.is_set():
+        while self._busy() and not self._ended():
             self._progress = self._progress | {"waiting": True}
             self._stopping.wait(WAIT_SECONDS)
         self._progress = self._progress | {"waiting": False}
-        if self._stopping.is_set() or self._cancelled.is_set():
+        if self._ended():
             raise _Interrupted
 
-    def _begin(self, questions: list[dict]) -> tuple[str, Settings]:
-        """The id of the new run, and the settings to ask with."""
+    def _ended(self) -> bool:
+        return self._stopping.is_set() or self._cancelled.is_set() or self._halt(self._spent)
+
+    def _begin(self, questions: list[dict], settings: Settings, trial: bool,
+               halt: Callable[[int], bool] = _never) -> str:
+        """The id of the new run."""
         started = datetime.now(timezone.utc)
         name = stamp = started.astimezone().strftime("%Y%m%d-%H%M%S")
         with self._lock:
-            settings, trial = self._trial or self._settings, self._trial is not None
             number = 1
             while name in self._runs:
                 number += 1
@@ -785,8 +842,9 @@ class Checks:
             self._progress = {"position": 0, "waiting": False}
             self._runs[name] = self._current = run
             self._requested, self._trial = False, None
+            self._halt, self._spent = halt, 0
             self._cancelled.clear()
-        return name, settings
+        return name
 
     def _change_current(self, run_id: str, **values) -> None:
         with self._lock:
@@ -839,10 +897,17 @@ class Checks:
 
     def _run(self) -> None:
         questions = self._questions()
-        if not questions:  # they were removed just after the request
-            self._requested, self._trial = False, None
-            return
-        run_id, settings = self._begin(questions)
+        with self._lock:
+            if self._current:  # the tuner was faster
+                return
+            if not questions:  # they were removed just after the request
+                self._requested, self._trial = False, None
+                return
+            settings = self._trial or self._settings
+            run_id = self._begin(questions, settings, self._trial is not None)
+        self._carry_out(run_id, questions, settings)
+
+    def _carry_out(self, run_id: str, questions: list[dict], settings: Settings) -> None:
         try:
             self._give_way()  # the first files may still be being read
             conn = store.snapshot(self._settings.index_path)
@@ -881,6 +946,7 @@ class Checks:
                 more["steps"] = agent.steps(answer.tool_calls, paths)
                 more["sources"] = sources[result["id"]]
             self._history.save_result(run_id, result["id"], result, more)
+            self._spent += result.get("tokens") or 0
 
         with tempfile.TemporaryDirectory() as folder:
             asked = _written(questions, Path(folder))

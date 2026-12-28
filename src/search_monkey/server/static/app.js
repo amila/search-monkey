@@ -291,7 +291,7 @@ function drawFile(file, old) {
 const PAGE = 50;
 const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "test"];
 const FOR_ALL = ["test", "questions"]; // the rest is for those who manage the agent
-const WITHIN = { compare: "runs", question: "checks", pair: "checks", drafts: "checks" }; // views without a link of their own in the header
+const WITHIN = { compare: "runs", question: "checks", pair: "checks", drafts: "checks", tune: "checks" }; // views without a link of their own in the header
 
 function view() {
   const [name, query] = location.hash.slice(1).split("?");
@@ -560,7 +560,7 @@ async function refresh() {
   if (opened && BASE && now.name === "test") $("prompt").focus(); // from the control plane's Ask button
   await {
     overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
-    questions: refreshQuestions, files: refreshFiles, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts,
+    questions: refreshQuestions, files: refreshFiles, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, tune: refreshTune,
   }[now.name](now);
 }
 
@@ -759,6 +759,7 @@ async function refreshOverview() {
   $("pair-heads").hidden = $("all-pairs").hidden = !pairs.length;
   $("no-top-pairs").hidden = pairs.length > 0;
   $("first-pair").hidden = !state.editable;
+  $("to-tune").hidden = !pairs.length;
   $("first-drafts").hidden = !state.editable || pairs.length > 0;
   setLabel($("all-pairs"), state.editable ? `See and edit all ${pairs.length}` : `See all ${pairs.length}`);
 
@@ -1556,6 +1557,130 @@ $("draft-form").addEventListener("submit", (event) => {
   changeDrafting("/api/checks/drafts", { count: Number($("draft-count").value) });
 });
 $("stop-drafts").addEventListener("click", () => changeDrafting("/api/checks/drafts/stop", {}));
+
+// The tuner: what it found, and whether to use it.
+const percent = (value) => `${Math.abs(value)}% ${value < 0 ? "fewer" : "more"}`;
+// What to do about wrong answers that another way of searching does not help.
+const ADVICE = {
+  not_found: "Most often the page with the answer was never found. See whether the document is there and was read, under Files.",
+  not_opened: "Most often the right page was found but not opened. A stronger AI model may choose better: see Try a change.",
+  misread: "Most often it read the right page and still answered wrongly. A stronger AI model may help: see Try a change. Or the expected answer is wrong.",
+  invented: "Most often it answered although the documents do not say. A clearer prompt or a stronger AI model may help: see Try a change.",
+  other: "Say which pages hold the answers of your check questions, and tuning can tell you more.",
+};
+
+async function refreshTune() {
+  let state;
+  try {
+    state = await api("/api/tuner");
+  } catch (error) {
+    if (!error.message.endsWith(": 404")) throw error;
+    $("tune-start").hidden = true;
+    return setText("tune-problem", "This monkey runs an earlier version, which cannot tune. Upgrade it first.");
+  }
+  if (location.hash === shownAs) drawTune(state);
+}
+
+function drawTune(state) {
+  const { running, report, missing, estimate, editable } = state;
+  $("tune-start").hidden = Boolean(running) || !editable || Boolean(missing);
+  $("tune-start").classList.toggle("primary", !state.can_apply); // then Apply is what comes next
+  $("tune-stop").hidden = !running || !editable;
+  $("tune-stop").disabled = Boolean(running?.stopping);
+  $("tune-missing").hidden = Boolean(running) || !missing;
+  setText("tune-missing-text", missing);
+  const takes = [estimate.tokens && `${estimate.tokens.toLocaleString()} tokens`, estimate.seconds && duration(estimate.seconds)].filter(Boolean);
+  setText("tune-cost", !editable ? "Changes from this page are turned off, tuning too. Set server.page_edits in the monkey's file to allow them."
+    : running || missing ? "" : `Asks up to ${plural(estimate.questions, "question")}${takes.length ? `, which takes about ${takes.join(" and ")}` : ""}. It stops by itself if it needs much more than that.`);
+  $("tune-running").hidden = !running;
+  if (running) {
+    const asking = checks?.running;
+    setText("tune-step", running.stopping ? "Stopping after this question"
+      : `${running.step}${running.waiting || asking?.waiting ? ", waiting for users' questions or new files to finish" : asking ? `, question ${Math.max(1, asking.position)} of ${asking.total}` : ""}`);
+    if (asking) $("tune-bar").value = Math.max(0, asking.position - 1) / asking.total;
+    else $("tune-bar").removeAttribute("value");
+  }
+  $("tune-result").hidden = Boolean(running) || !report;
+  if (report && !running) drawTuned(state);
+  $("tune-now").hidden = Boolean(running) || !(state.tuned || state.can_undo);
+  setText("tune-present", `${state.now}.${state.applied_at ? ` Since ${time(state.applied_at)}.` : ""}`);
+  $("tune-undo").hidden = !state.can_undo || !editable;
+}
+
+function drawTuned({ report, can_apply: canApply, editable, now, tuned }) {
+  const version = JSON.stringify([report, canApply, editable, now]);
+  $("tune-apply").hidden = !canApply || !editable;
+  if ($("tune-result").dataset.version === version) return;
+  $("tune-result").dataset.version = version;
+  setText("tune-when", time(report.finished_at || report.started_at));
+  const { verdict, proof } = report;
+  const won = report.status === "done" && (verdict === "better" || verdict === "maybe");
+  $("tune-compare").hidden = !proof;
+  if (proof) $("tune-compare").href = compareLink(report.run, proof.run);
+  $("tune-verdict").className = `verdict ${verdict === "better" ? "good" : ""}`;
+  setText("tune-verdict", report.status !== "done" ? "It ended without a result"
+    : won ? `${verdict === "better" ? "Found a better way" : "Found a way that may be better"}: ${proof.before} → ${proof.after} of ${proof.questions} right`
+      : verdict === "nothing_wrong" ? "Nothing to improve: every answer that it looked at was right" : "No improvement found");
+  const words = [];
+  const add = (text, tone) => words.push(element("p", tone, text));
+  if (report.status !== "done") add(report.error || "It was stopped. Nothing was changed.");
+  if (won) {
+    const applied = tuned && report.text === now;
+    if (applied) add("Applied. This is how the monkey searches now.", "good");
+    add(`What ${applied ? "changed" : "would change"}: ${report.text}.`);
+    add(`These ${proof.questions} questions were held back until the end, so the result is not just made to fit. ${plural(proof.better, "answer")} got better and ${proof.worse || "none"} got worse.`);
+    const costs = [report.cost.avg_tokens && `${percent(report.cost.avg_tokens)} tokens`, report.cost.avg_seconds && `${percent(report.cost.avg_seconds)} time`].filter(Boolean);
+    add(costs.length ? `Each question takes ${costs.join(" and ")}.` : "Each question costs about the same.");
+    if (verdict === "maybe") add("This could be chance: the same monkey asked twice can differ this much. You can try it and go back later. More check questions would make it surer.", "warn");
+  } else if (verdict === "none" && report.status === "done") {
+    add(proof ? "One way looked better at first, but not on the questions held back until the end. So the monkey stays as it is."
+      : "The monkey already searches as well as the other ways that were tried. This is a normal result, and nothing was changed.");
+    const [most] = [...report.causes].sort((a, b) => b.count - a.count);
+    if (most) add(ADVICE[most.cause]);
+  }
+  $("tune-words").replaceChildren(...words);
+  const found = [];
+  if (report.causes?.length) {
+    const list = element("dl", "groups");
+    for (const { count, text } of report.causes) list.append(element("dt", "", String(count)), element("dd", "", text));
+    found.push(element("h3", "", `Why ${report.wrong} of ${plural(report.practised, "answer")} were wrong`), list);
+  }
+  const table = (title, heads, rows) => {
+    const node = element("table");
+    for (const [n, cells] of [heads, ...rows].entries()) {
+      const row = element("tr");
+      row.append(...cells.map((text, i) => {
+        const cell = element(n && i ? "td" : "th", "", text);
+        if (!(n && i)) cell.scope = n ? "row" : "col";
+        return cell;
+      }));
+      node.append(row);
+    }
+    found.push(element("h3", "", title), node);
+  };
+  if (report.tried?.length) {
+    table("Ways of searching that were tried", ["Way", "Found the page with the answer"],
+      report.tried.map((t) => [t.text + (t.present ? " (as now)" : ""), `${t.found} of ${t.questions}`]));
+  }
+  if (report.confirmed?.length) {
+    table("The best of them, with full answers", ["Way", "Right before", "Right after"],
+      report.confirmed.map((c) => [c.text, `${c.before} of ${c.questions}`, `${c.after} of ${c.questions}`]));
+  }
+  $("tune-details").hidden = !found.length;
+  $("tune-found").replaceChildren(...found);
+}
+
+for (const [id, path] of [["tune-start", ""], ["tune-stop", "/stop"], ["tune-apply", "/apply"], ["tune-undo", "/undo"]]) {
+  $(id).addEventListener("click", async () => {
+    setText("tune-problem", "");
+    try {
+      drawTune(await api(`/api/tuner${path}`, { method: "POST" }));
+    } catch (error) {
+      setText("tune-problem", error.message);
+    }
+    poll();
+  });
+}
 
 async function saveChecks(version, changes) {
   checks = await api("/api/checks", { method: "PUT", body: JSON.stringify({ version, ...changes }) });

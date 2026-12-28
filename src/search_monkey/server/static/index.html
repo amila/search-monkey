@@ -61,7 +61,7 @@
         <dl id="facts"></dl>
       </section>
       <section class="panel" id="health" aria-labelledby="health-title">
-        <div class="head"><h2 id="health-title">Health</h2><p id="next-check" class="note" aria-live="polite"></p><div class="actions"><button type="button" class="run-now primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button></div></div>
+        <div class="head"><h2 id="health-title">Health</h2><p id="next-check" class="note" aria-live="polite"></p><div class="actions"><a id="to-tune" class="button" href="#tune">Tune this monkey</a><button type="button" class="run-now primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button></div></div>
         <p class="note what">How well the monkey answers questions whose answers you already know. A falling score means that something should be looked at.</p>
         <p class="run-problem bad" role="alert"></p>
         <div id="health-parts">
@@ -230,7 +230,7 @@
 
     <main id="checks" hidden>
       <div class="head"><h1 tabindex="-1">Check questions</h1>
-        <div class="actions"><button type="button" class="run-now"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button><a id="to-drafts" class="button" href="#drafts">Draft questions</a><a id="add-pair" class="button primary" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a></div>
+        <div class="actions"><button type="button" class="run-now"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button><a class="button" href="#tune">Tune this monkey</a><a id="to-drafts" class="button" href="#drafts">Draft questions</a><a id="add-pair" class="button primary" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a></div>
       </div>
       <p class="note what">Questions whose right answers you know. Testing the monkey with them, again and again, tells you whether it can still be trusted.</p>
       <details id="why" class="panel">
@@ -330,6 +330,36 @@
           </form>
           <div id="draft-pages"></div>
         </div>
+      </section>
+    </main>
+
+    <main id="tune" hidden>
+      <p class="crumb"><a href="#checks">Check questions</a> <span class="note">› Tune</span></p>
+      <div class="head"><h1 tabindex="-1">Tune this monkey</h1>
+        <div class="actions"><button id="tune-start" type="button" class="primary">Start tuning</button><button id="tune-stop" type="button" hidden>Stop</button></div>
+      </div>
+      <p class="note what">Get more right answers without knowing how search works. The monkey tries other ways of searching its documents, and your check questions show whether one of them is really better. Nothing changes until you choose <b>Apply</b>.</p>
+      <p id="tune-problem" class="bad" role="alert"></p>
+      <div id="tune-missing" class="panel" hidden><p id="tune-missing-text"></p><p><a class="button primary" href="#drafts">Draft questions</a></p></div>
+      <p id="tune-cost" class="note"></p>
+      <section id="tune-running" class="panel" aria-labelledby="tune-running-title" hidden>
+        <div class="head"><h2 id="tune-running-title">Tuning</h2></div>
+        <p class="note what">This can take a while, and you can close this page. People can go on asking the monkey, and their questions go first.</p>
+        <p id="tune-step" aria-live="polite"></p>
+        <progress id="tune-bar" max="1" aria-label="Questions asked in this step"></progress>
+      </section>
+      <section id="tune-result" class="panel" aria-labelledby="tune-result-title" hidden>
+        <div class="head"><h2 id="tune-result-title">Result</h2><p id="tune-when" class="note"></p>
+          <div class="actions"><button id="tune-apply" type="button" class="primary">Apply</button><a id="tune-compare" class="button">See the answers</a></div></div>
+        <p class="note what">What the last tuning found, and how sure that is.</p>
+        <p id="tune-verdict" class="verdict"></p>
+        <div id="tune-words"></div>
+        <details id="tune-details"><summary>How it was found</summary><div id="tune-found"></div></details>
+      </section>
+      <section id="tune-now" class="panel" aria-labelledby="tune-now-title" hidden>
+        <div class="head"><h2 id="tune-now-title">How it searches now</h2><div class="actions"><button id="tune-undo" type="button">Go back</button></div></div>
+        <p class="note what">What tuning has changed. Go back brings the way of searching from before, from the next question on.</p>
+        <p id="tune-present"></p>
       </section>
     </main>
 

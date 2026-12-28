@@ -9,6 +9,7 @@ import re
 from dataclasses import dataclass
 
 from . import meaning, store
+from .config import Finding
 from .llm import LLMError
 
 MAX_READ_PAGES = 10
@@ -142,6 +143,20 @@ def _search_words(conn: store.Store, query: str, doc_id: int | None, limit: int)
         return store.search_pages(conn, text, doc_id, limit)
     except store.BadQuery:  # such as 147(5)
         return store.search_pages(conn, quote_terms(query), doc_id, limit)
+
+
+OPERATORS = ("AND", "OR", "NOT")  # of a query, so not words to look for
+
+
+def search_some_words(conn: store.Store, query: str, doc_id: int | None, limit: int, beside: list[Hit]) -> list[Hit]:
+    """Pages with any of the words, best first, up to limit of them. Those of beside are left out."""
+    words = " ".join(word for word in re.findall(r"\w+", query) if word not in OPERATORS)
+    if not words or limit < 1:
+        return []
+    known = {(hit.doc_id, hit.page) for hit in beside}
+    rows = store.search_pages(conn, quote_terms(words), doc_id, limit + len(known))
+    hits = [Hit(r["doc_id"], r["title"], r["page"], _one_line(r["snippet"])) for r in rows]
+    return [hit for hit in hits if (hit.doc_id, hit.page) not in known][:limit]
 
 
 def search(
@@ -291,14 +306,18 @@ def _format_pages(pages: list[Page], max_chars: int | None) -> ToolResult:
 
 
 def _dispatch(
-    conn: store.Store, name: str, args: dict, max_read_chars: int | None, by_meaning: meaning.Search | None
+    conn: store.Store, name: str, args: dict, max_read_chars: int | None, by_meaning: meaning.Search | None,
+    finding: Finding,
 ) -> ToolResult:
+    if name == "search":
+        limit = _clamp(max(_integer(args, "limit", 10), finding.results))
+
     if name == "list_docs":
         return ToolResult(_format_catalogue(list_docs(conn)))
 
     if name == "search" and by_meaning:
         hits, remark = search_meaning(
-            conn, by_meaning, _text(args, "query"), _integer(args, "doc_id"), _integer(args, "limit", 10)
+            conn, by_meaning, _text(args, "query"), _integer(args, "doc_id"), limit
         )
         text = format_hits(hits) or "No pages to search."
         return ToolResult(f"{text}\n{remark}".rstrip(), found=tuple((h.doc_id, h.page) for h in hits))
@@ -306,20 +325,28 @@ def _dispatch(
     if name == "search":
         exact = _flag(args, "exact")
         hits = search(
-            conn, _text(args, "query"), _integer(args, "doc_id"), _integer(args, "limit", 10), exact
+            conn, _text(args, "query"), _integer(args, "doc_id"), limit, exact
         )
         if not hits and exact:
             # Models ask for "capital expenditure" where the page says "expenditures".
             longer = f"{_text(args, 'query').rstrip()}*"
             if longer[-2].isalpha():
                 hits = search(
-                    conn, longer, _integer(args, "doc_id"), _integer(args, "limit", 10), exact
+                    conn, longer, _integer(args, "doc_id"), limit, exact
                 )
             if not hits:
                 return ToolResult("No exact matches. Try a shorter text, or search without exact.")
             text = f"No exact matches. Matches for {longer}:\n{format_hits(hits)}"
         else:
-            text = format_hits(hits) or "No matches. Try other words or synonyms."
+            text = format_hits(hits)
+            if not exact and (finding.widen == "fill" or finding.widen == "empty" and not hits):
+                some = search_some_words(conn, _text(args, "query"), _integer(args, "doc_id"), limit - len(hits), hits)
+                if some:
+                    said = "Pages with only some of the words:" if hits else (
+                        "No page has all the words. Pages with some of them:")
+                    text = f"{text}\n{said}\n{format_hits(some)}".lstrip()
+                    hits += some
+            text = text or "No matches. Try other words or synonyms."
         return ToolResult(text, found=tuple((h.doc_id, h.page) for h in hits))
 
     if name == "read_pages":
@@ -349,11 +376,12 @@ def run_tool(
     args: dict,
     max_read_chars: int | None = None,
     by_meaning: meaning.Search | None = None,
+    finding: Finding = Finding(),
 ) -> ToolResult:
     """by_meaning replaces the search by words. Raises LLMError if its model, or what was read, cannot be used: the
     answer would be a "Not found" that is not true."""
     try:
-        return _dispatch(conn, name, args, max_read_chars, by_meaning)
+        return _dispatch(conn, name, args, max_read_chars, by_meaning, finding)
     except LLMError:
         raise
     except store.IndexUnusable as exc:

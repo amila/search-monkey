@@ -50,6 +50,15 @@ KEY_VARIABLES = {
 
 
 @dataclass(frozen=True)
+class Finding:
+    """How a search gives its results. Nobody sets these: server/tuner.py tries them and keeps what helps."""
+
+    results: int = 0  # at least so many pages for each search; 0: as many as the model asks for
+    # For search by words, which wants every word on the page: when pages with only some of the words come too.
+    widen: str = ""  # "empty": if no page has them all; "fill": after those that do, up to the number of results
+
+
+@dataclass(frozen=True)
 class Settings:
     pdf_dir: Path
     catalogue_path: Path  # the model's titles and summaries
@@ -77,6 +86,7 @@ class Settings:
     instructions: str = ""  # the agent's meta prompt
     vision_model: str = ""  # an Ollama model that reads pictures; empty: they are not read
     search: str = "words"  # one of SEARCHES
+    finding: Finding = Finding()
     # Only for search by meaning. The provider can be another than the one that answers.
     embedding_provider: str = "ollama"
     embedding_model: str = EMBEDDING_MODELS["ollama"]

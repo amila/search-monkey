@@ -279,3 +279,9 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 1
 #drafts-state { margin-bottom: 12px; }
 @media (max-width: 760px) { .review { grid-template-columns: minmax(0, 1fr); } }
 #why p, #why ul { max-width: 76ch; margin: 0 0 10px; }
+
+/* Tuning */
+#tune .panel { margin-top: 12px; }
+#tune-words p { max-width: 90ch; margin-bottom: 6px; }
+#tune-missing p + p, #tune-details { margin-top: 10px; }
+#tune-details h3 { margin-top: 14px; }
