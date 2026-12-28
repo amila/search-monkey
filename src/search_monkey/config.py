@@ -30,11 +30,18 @@ KNOWN_EMBEDDING_MODELS = {
     "openai": ("text-embedding-3-small", "text-embedding-3-large"),
 }
 EMBEDDING_MODELS = {kind: names[0] for kind, names in KNOWN_EMBEDDING_MODELS.items()}
+# Who can re-sort what search by meaning found, and with which models. "openai" is any server with a path /rerank, such
+# as vLLM, llama.cpp or OpenRouter; what it has depends on the server. OpenAI itself, Gemini, Anthropic and Ollama have none.
+KNOWN_RERANK_MODELS = {
+    "cohere": ("rerank-v5.0-fast", "rerank-v5.0-pro", "rerank-v4.0-fast", "rerank-v4.0-pro", "rerank-v3.5"),
+    "openai": (),
+}
 # Where each hosted provider's key is looked for.
 KEY_VARIABLES = {
     "gemini": "GEMINI_API_KEY",
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
+    "cohere": "COHERE_API_KEY",
 }
 
 
@@ -73,6 +80,10 @@ class Settings:
     embedding_key: str = field(default="", repr=False)
     chunks: str = "passages"  # one of CHUNKS
     recipe: Recipe | None = None  # for custom, once there is one: see chunks.settled
+    rerank_provider: str = ""  # one of KNOWN_RERANK_MODELS; empty: the results stay as they were found
+    rerank_model: str = ""
+    rerank_url: str = ""
+    rerank_key: str = field(default="", repr=False)
     # Set for an agent that a control plane runs. All model calls go there, with this secret in
     # place of a provider's key, which the agent never gets.
     gateway: str = ""
@@ -111,6 +122,9 @@ def load_settings() -> Settings:
         raise ValueError(f"SEARCH_MONKEY_CHUNKS must be one of: {', '.join(CHUNKS[:-1])}")
     embedding_provider = get("SEARCH_MONKEY_EMBEDDING_PROVIDER", "ollama").lower()
     same = embedding_provider == provider
+    rerank_provider = get("SEARCH_MONKEY_RERANK_PROVIDER", "").lower()
+    if rerank_provider and rerank_provider not in KNOWN_RERANK_MODELS:
+        raise ValueError(f"SEARCH_MONKEY_RERANK_PROVIDER must be one of: {', '.join(KNOWN_RERANK_MODELS)}")
     index = get("SEARCH_MONKEY_INDEX", str(home / "data" / ("lancedb" if search == "meaning" else "index")))
     return Settings(
         pdf_dir=Path(get("SEARCH_MONKEY_PDF_DIR", home / "pdfs")),
@@ -136,4 +150,8 @@ def load_settings() -> Settings:
         embedding_url=get("SEARCH_MONKEY_EMBEDDING_URL", get("SEARCH_MONKEY_LLM_URL", "") if same else ""),
         embedding_key=get(KEY_VARIABLES.get(embedding_provider, ""), ""),
         chunks=chunks,
+        rerank_provider=rerank_provider,
+        rerank_model=get("SEARCH_MONKEY_RERANK_MODEL", next(iter(KNOWN_RERANK_MODELS.get(rerank_provider, ())), "")),
+        rerank_url=get("SEARCH_MONKEY_RERANK_URL", ""),
+        rerank_key=get(KEY_VARIABLES.get(rerank_provider, ""), ""),
     )

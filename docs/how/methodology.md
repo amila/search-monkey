@@ -68,6 +68,8 @@ citation check. It has no Tantivy index: an agent uses either Tantivy or LanceDB
 - **Kept by content.** Vectors belong to a file's hash, the model and the way of cutting, so after a change of either, those of before stay until the new ones are complete. A renamed file costs no calls, and a page that gains text
   from a picture is embedded again.
 - **Access.** Only the vectors of documents that the person may see are compared.
+- **A second model may re-sort.** With a reranker set, 30 pages are fetched, and the model gets the title and the best piece of each. It reads question and text together, which is
+  more exact than comparing two vectors made apart, and too slow for all pages. Its failure never ends a question: the order stays as it was, for the rest of that question.
 - **Failures are not "Not found".** If the embedding model does not answer, or nothing is ready yet, the question ends with an error. If only some documents
   are not ready, the model is told which. What failed is tried again at the next check of the folders.
 

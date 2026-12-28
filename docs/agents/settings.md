@@ -128,6 +128,9 @@ search:
   provider: ollama
   model: embeddinggemma
   chunks: passages
+  rerank:
+    provider: cohere
+    model: rerank-v5.0-fast
 ```
 
 | Setting | Default | What it connects to |
@@ -138,6 +141,11 @@ search:
 | `api_key_env`, `api_key` | as for `llm` | The key. If the provider is that of `llm`, its key is used. |
 | `base_url` | that of `llm` if the provider is the same, or else the provider's own | Another server. The key of `llm` is not sent to an address given here. |
 | `chunks` | `passages` | How pages are cut up before they are embedded: `passages`, `sentences`, `pages` or `custom`, which a model works out for these documents. [Which to choose](../use/search.md#how-pages-are-cut-up). After a change, all documents are embedded again. |
+| `rerank` | none | A second model that [re-sorts the results](../use/search.md#re-sorting-the-results). Without it, they stay in the order they were found. |
+| `rerank.provider` | none | `cohere`, or `openai` for any server with a path `/rerank`, such as vLLM, llama.cpp or OpenRouter. The question and the pieces of text it sorts are sent to it. |
+| `rerank.model` | `rerank-v5.0-fast` (Cohere) | The reranking model. For `openai` it is required. |
+| `rerank.api_key_env`, `rerank.api_key` | `COHERE_API_KEY` or `OPENAI_API_KEY` | The key, if it needs one. |
+| `rerank.base_url` | Cohere's own | The address, such as `http://gpu.lan:8081/v1`. For `openai` it is required. |
 
 `requests_per_minute` does not count these calls.
 

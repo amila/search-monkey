@@ -17,7 +17,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `tools.py` | What the model can call: `list_docs`, `search`, `read_pages` | `test_tools.py` |
 | `agent.py` | The system prompt, the question loop, the citation check | `test_agent.py` |
 | `keywords.py` | Extra search terms. Off by default | `test_keywords.py` |
-| `llm.py` | The only code that talks to a model, for answers or embeddings | `test_llm.py`, `test_providers.py`, `test_meaning.py` |
+| `llm.py` | The only code that talks to a model, for answers, embeddings or re-sorting results | `test_llm.py`, `test_providers.py`, `test_meaning.py` |
 | `remote.py` | Documents that the control plane fetches | `test_stores.py`, `test_managed_agent.py` |
 | `evaluate.py`, `tracking.py` | Scoring, and MLflow | `test_evaluate.py` |
 | `cli.py` | The `search-monkey` command | in most of them |

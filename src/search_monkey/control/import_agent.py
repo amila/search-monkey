@@ -80,11 +80,11 @@ def source_names(config: AgentConfig) -> dict[str, str]:
 
 
 def definition(config: AgentConfig, provider: str, names: dict[str, str], folders: dict[str, str],
-               embedding_provider: str = "") -> dict:
+               embedding_provider: str = "", rerank_provider: str = "") -> dict:
     settings = config.settings
     search = {
         "search": settings.search, "embedding_provider": embedding_provider, "embedding_model": settings.embedding_model,
-        "chunks": settings.chunks,
+        "chunks": settings.chunks, "rerank_provider": rerank_provider, "rerank_model": settings.rerank_model,
     } if settings.search == "meaning" else {}
     usual_context = PROVIDERS[settings.provider][1]
     return {
@@ -165,7 +165,8 @@ def state_files(config: AgentConfig, names: dict[str, str], folder: Path) -> dic
 
 
 def bring(config: AgentConfig, plane: Plane, provider: str = "", folders: dict[str, str] | None = None,
-          start: bool = False, say=print, embedding_provider: str = "") -> tuple[str, list[str]]:
+          start: bool = False, say=print, embedding_provider: str = "",
+          rerank_provider: str = "") -> tuple[str, list[str]]:
     """The new agent's id, and what did not work. With problems, the agent is there but not started."""
     folders = folders or {}
     known = [name for name, _ in config.settings.sources]
@@ -181,10 +182,13 @@ def bring(config: AgentConfig, plane: Plane, provider: str = "", folders: dict[s
             embedding_provider = provider
         embedding_provider = choose_provider(
             plane, settings.embedding_provider, embedding_provider, "--embedding-provider")
+        rerank_provider = choose_provider(
+            plane, settings.rerank_provider, rerank_provider, "--rerank-provider") if settings.rerank_provider else ""
     problems: list[str] = []
     with tempfile.TemporaryDirectory() as place:  # only this user can read it
         brought = state_files(config, names, Path(place))
-        made = plane.call("POST", "/api/agents", definition(config, provider, names, folders, embedding_provider))
+        made = plane.call("POST", "/api/agents", definition(
+            config, provider, names, folders, embedding_provider, rerank_provider))
         agent = f"/api/agents/{made['id']}"
         say(f"Made the agent {made['id']}")
         for name, path in brought.items():
@@ -209,7 +213,7 @@ def bring(config: AgentConfig, plane: Plane, provider: str = "", folders: dict[s
 
 
 def run(folder: Path, url: str, provider: str, attached: list[str], start: bool,
-        embedding_provider: str = "") -> int:
+        embedding_provider: str = "", rerank_provider: str = "") -> int:
     try:
         folders = dict(item.split("=", 1) for item in attached)
     except ValueError:
@@ -218,7 +222,8 @@ def run(folder: Path, url: str, provider: str, attached: list[str], start: bool,
     try:
         config = load_agent(folder)
         plane = Plane(url, os.environ.get(TOKEN, ""))
-        made, problems = bring(config, plane, provider, folders, start, embedding_provider=embedding_provider)
+        made, problems = bring(config, plane, provider, folders, start, embedding_provider=embedding_provider,
+                              rerank_provider=rerank_provider)
     except (ConfigError, ImportProblem) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

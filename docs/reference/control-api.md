@@ -17,8 +17,8 @@ Send `Authorization: Bearer <token>` with each request.
 | `PUT /api/agents/{id}/documents/{datasource}/{name}` | Upload a PDF; the file is the body. `?replace=true` puts it in place of an earlier one |
 | `DELETE /api/agents/{id}/documents/{datasource}/{name}` | Delete an uploaded document |
 | `DELETE /api/agents/{id}` | Delete it with its documents and history, once stopped. Cannot be undone |
-| `GET /api/providers`, `PUT` and `DELETE /api/providers/{name}` | Where models are, which agents use them (`used_by`), the usual model of each kind (`usual_models`), those that people may choose for search by meaning (`embedding_models`, the usual one first; `PUT` takes a new list), and whether a key is kept. Keys are never shown |
-| `POST /api/providers/{name}/test` | Asks it one short question. `model` says which model; without it, the usual one. With `"for": "search"` it tries an embedding model |
+| `GET /api/providers`, `PUT` and `DELETE /api/providers/{name}` | Where models are, which agents use them (`used_by`), the usual model of each kind (`usual_models`), those that people may choose for search by meaning (`embedding_models`, the usual one first; `PUT` takes a new list) and to re-sort results (`rerank_models`, the same), and whether a key is kept. Keys are never shown |
+| `POST /api/providers/{name}/test` | Asks it one short question. `model` says which model; without it, the usual one. With `"for": "search"` it tries an embedding model, and with `"for": "rerank"` a reranking one |
 | `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
 | `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown |
 | `PUT /api/notices` | `upto`: this administrator has seen the notices up to that id. They are in `GET /api/me`: who gave themselves access, or reset someone's password |
@@ -45,7 +45,8 @@ curl -s http://localhost:8400/api/agents -H "Authorization: Bearer $TOKEN" -d '{
 A hosted model needs its provider first. The key is stored encrypted, and agents never get it:
 `PUT /api/providers/gemini` with `{"kind": "gemini", "key": "..."}`, then `"provider": "gemini"` in the agent. For [search by meaning](../use/search.md), an agent has `"search": "meaning"`, with
 `embedding_provider` and, unless it is the usual one, `embedding_model`, which must be in the list of that provider. `chunks` is `passages`, `sentences`, `pages` or `custom`. For `custom`, `GET /agents/ID/api/chunking` says what was worked out, and `POST` has it done again.
-The kinds are `ollama`, `gemini`, `openai` and `anthropic`.
+`rerank_provider`, and unless it is the usual one `rerank_model`, name a model that [re-sorts the results](../use/search.md#re-sorting-the-results); empty means none.
+The kinds are `ollama`, `gemini`, `openai`, `anthropic` and `cohere`, which only re-sorts.
 
 Upload a document like this:
 

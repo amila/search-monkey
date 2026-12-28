@@ -74,6 +74,31 @@ of documents: whole pages were best on average, but not on every set, and an ove
 [another study](https://arxiv.org/pdf/2604.12047) found whole sentences close behind the best and much more costly way. Cutting where the meaning changes needs many more
 calls, and was [not consistently better](https://arxiv.org/abs/2410.13070v1), so it is not offered. None of this was measured with Search Monkey yet, and neither are the ways that a model works out.
 
+## Re-sorting the results
+
+A second model can re-sort what was found. It reads the question beside the best piece of each of the 30 closest pages, and puts the best pages first. The agent then sees the first ones. Choose it under **Should a second model re-sort the
+results?** Without it, which is usual, the results stay in the order of search by meaning.
+
+| Provider | Models in the list | Where the question and the pieces go |
+|---|---|---|
+| Cohere | `rerank-v5.0-fast` (usual), `rerank-v5.0-pro`, `rerank-v4.0-fast`, `rerank-v4.0-pro`, `rerank-v3.5` | To Cohere |
+| A server of your own, or OpenRouter, added as the kind `openai` with its address | None until an administrator adds some, such as `bge-reranker-v2-m3` | To that server |
+
+Ollama, Gemini, OpenAI and Anthropic offer no such models. To keep documents on your own machine, run one beside Ollama, such as with [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/master/tools/server):
+
+```bash
+llama-server -m bge-reranker-v2-m3.gguf --reranking --host 0.0.0.0 --port 8081 --batch-size 8192 --ubatch-size 8192
+```
+
+Then add a provider of the kind OpenAI with an address like `http://192.168.1.60:8081/v1`, and the model under **Reranking models**. That server has no password unless you give it one with `--api-key`. [vLLM](https://docs.vllm.ai/en/latest/) works in the same way.
+
+- **It is one more call for each search**, so answers take a little longer. The calls count towards the [daily limit](limits.md).
+- **If it does not answer,** the results stay in the order they were found, and the question goes on. The agent's log says why.
+- **It never sees a document that the person asking may not see.**
+- It can be changed at any time. Nothing is embedded again.
+
+Rerankers improved search clearly in [a comparison of 22 methods](https://arxiv.org/html/2508.16757v1). With Search Monkey this was not measured yet.
+
 ## Where it runs
 
 An agent that searches by meaning keeps its pages and vectors in LanceDB, in its own folder, and has no keyword index. There is nothing to install or start for it, on Docker or Kubernetes. Two kinds of machine cannot use it:
@@ -88,4 +113,4 @@ search by meaning, to another embedding model or to another way of cutting up pa
 documents it could not search yet.
 
 An agent made with an earlier version of Search Monkey has to be [upgraded](../deploy/maintenance.md) before it can search by meaning. Otherwise it stops with
-`Unknown key: search`.
+`Unknown key: search`, or `Unknown key under search: rerank`.

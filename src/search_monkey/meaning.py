@@ -10,6 +10,7 @@ a tenth of a second for 36,000.
 
 import hashlib
 import re
+import sys
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -20,11 +21,12 @@ from . import store
 from .config import LANCEDB, Settings
 from .lance import LIBRARY, Folder
 from .lance import text as _text
-from .llm import Embedder, LLMError, build_embedder
+from .llm import Embedder, LLMError, Reranker, build_embedder, build_reranker
 
 BATCH = 32  # pieces for each call
 TIDY_AFTER = 50  # calls; each leaves a small file and a version of the table
 SNIPPET_CHARS = 300
+CANDIDATES = 30  # pages that a reranker chooses from
 GIVE_UP_AFTER = 2  # documents in a row: the model server is down, or lacks the model
 
 
@@ -241,11 +243,12 @@ def prepare(
 
 
 class Search:
-    """The pages closest in meaning to a query."""
+    """The pages closest in meaning to a query, re-sorted by a second model if there is one."""
 
-    def __init__(self, settings: Settings, embedder: Embedder | None = None):
+    def __init__(self, settings: Settings, embedder: Embedder | None = None, reranker: Reranker | None = None):
         self._settings = settings
         self._embedder = embedder or build_embedder(settings)
+        self._reranker = reranker or build_reranker(settings)
 
     def pages(self, conn: store.Store, query: str, doc_id: int | None, limit: int) -> tuple[list[dict], list[int]]:
         """The best pages, and the ids of documents that could not be searched in full yet.
@@ -266,13 +269,26 @@ class Search:
             if sum(page <= doc["page_count"] for page in seen.get(doc["sha256"], ())) < doc["page_count"]
         ]
         by_hash = {doc["sha256"]: doc for doc in documents}
-        rows = []
-        for found in vectors.closest(_checked(self._embedder.embed([query], query=True))[0], documents, limit):
+        rows, texts = [], []
+        many = max(limit, CANDIDATES) if self._reranker else limit
+        for found in vectors.closest(_checked(self._embedder.embed([query], query=True))[0], documents, many):
             doc = by_hash[found["document"]]
             for page in store.page_range(conn, doc["doc_id"], found["page"], found["page"]):
-                snippet = _plain(page["content"][found["start"] : found["stop"]])[:SNIPPET_CHARS]
-                rows.append({"doc_id": doc["doc_id"], "title": doc["title"], "page": page["page"], "snippet": snippet})
-        return rows, waiting
+                piece = _plain(page["content"][found["start"] : found["stop"]])
+                texts.append(f"{doc['title']}\n\n{piece}")
+                rows.append({"doc_id": doc["doc_id"], "title": doc["title"], "page": page["page"],
+                             "snippet": piece[:SNIPPET_CHARS]})
+        return [rows[place] for place in self._best(query, texts, limit)], waiting
+
+    def _best(self, query: str, texts: list[str], limit: int) -> list[int]:
+        """The places of the best texts. Without an answer from the reranker they stay in the order they were found."""
+        if self._reranker and len(texts) > 1:
+            try:
+                return self._reranker.best(query, texts, limit)
+            except LLMError as exc:
+                print(f"The results were not re-sorted: {exc}", file=sys.stderr, flush=True)
+                self._reranker = None  # for the rest of this question, which would only wait again
+        return list(range(len(texts)))[:limit]
 
 
 def build_search(settings: Settings) -> Search | None:

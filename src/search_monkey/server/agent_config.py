@@ -9,7 +9,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ..config import CHUNKS, EMBEDDING_MODELS, KEY_VARIABLES, LANCEDB, PROVIDERS, SEARCHES, Settings, read_env_file
+from ..config import (
+    CHUNKS, EMBEDDING_MODELS, KEY_VARIABLES, KNOWN_RERANK_MODELS, LANCEDB, PROVIDERS, SEARCHES, Settings, read_env_file,
+)
 
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 PROTOCOLS = ("mcp", "rest")
@@ -25,7 +27,8 @@ KEYS = {
     "roles": ("datasources", "manage"),
     "llm": ("provider", "model", "api_key", "api_key_env", "base_url", "context_tokens",
             "requests_per_minute", "think"),
-    "search": ("by", "provider", "model", "api_key", "api_key_env", "base_url", "chunks"),
+    "search": ("by", "provider", "model", "api_key", "api_key_env", "base_url", "chunks", "rerank"),
+    "search.rerank": ("provider", "model", "api_key", "api_key_env", "base_url"),
     "server": ("host", "port", "protocols", "auth_token", "auth_token_env", "tls", "page_edits",
                "public_url"),
     "server.tls": ("cert", "key"),
@@ -235,6 +238,25 @@ def _search(raw, llm: dict, llm_provider: str, llm_key: str, env: dict[str, str]
     return {
         "search": by, "embedding_provider": provider, "embedding_url": url, "embedding_key": key,
         "embedding_model": _text(section, "model") or EMBEDDING_MODELS[provider], "chunks": chunks,
+        **_rerank(section.get("rerank"), env),
+    }
+
+
+def _rerank(raw, env: dict[str, str]) -> dict:
+    section = _section(raw, "search.rerank")
+    if not section:
+        return {}
+    provider = _text(section, "provider").lower()
+    if provider not in KNOWN_RERANK_MODELS:
+        raise ConfigError(f"search.rerank.provider must be one of: {', '.join(KNOWN_RERANK_MODELS)}")
+    model = _text(section, "model") or next(iter(KNOWN_RERANK_MODELS[provider]), "")
+    if not model:
+        raise ConfigError(f"search.rerank.model is required for the {provider} provider")
+    url = _text(section, "base_url")
+    if provider == "openai" and not url:
+        raise ConfigError("search.rerank.base_url is required for openai, as OpenAI itself has no reranking models")
+    return {
+        "rerank_provider": provider, "rerank_model": model, "rerank_url": url, "rerank_key": _key(section, provider, env),
     }
 
 

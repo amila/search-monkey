@@ -155,6 +155,13 @@
               <p class="note">Each piece is compared with the question. The monkey then reads the whole page the best ones are on.</p>
               <div id="f-chunks" class="kinds" role="radiogroup" aria-labelledby="f-chunks-title"></div>
               <p id="f-search-change" class="note">After a change here, the monkey goes through all its documents again before it can answer.</p>
+              <h3>Should a second model re-sort the results?</h3>
+              <p class="note">A reranking model reads the question beside each of the 30 best pages and puts the best ones first. It often helps, and makes each search a bit slower.</p>
+              <div class="pairs">
+                <label>Provider of the reranking model<select id="f-rerank_provider"></select></label>
+                <label id="f-rerank_model-label">Reranking model<select id="f-rerank_model"></select></label>
+              </div>
+              <p id="f-rerank-note" class="note"></p>
             </div>
           </section>
           <div class="columns">
@@ -231,7 +238,12 @@
               <ol id="provider-models"></ol>
               <p id="provider-models-said" role="status"></p>
             </section>
-            <section id="provider-away" class="panel danger-zone"><div class="line"><span>Delete this provider<br><span class="note">Its key goes too. This cannot be done while monkeys answer with it.</span></span><button id="provider-delete" type="button" class="danger">Delete</button></div></section>
+            <section id="provider-rerank" class="panel"><div class="head"><h2><span id="provider-rerank-step" class="step">5</span>Reranking models</h2><div class="actions"><button id="provider-rerank-known" type="button">Restore the usual list</button><button id="provider-add-rerank" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a model</span></button></div></div>
+              <p id="provider-rerank-note" class="note"></p>
+              <ol id="provider-rerank-models"></ol>
+              <p id="provider-rerank-models-said" role="status"></p>
+            </section>
+            <section id="provider-away" class="panel danger-zone"><div class="line"><span>Delete this provider<br><span class="note">Its key goes too. This cannot be done while monkeys use it.</span></span><button id="provider-delete" type="button" class="danger">Delete</button></div></section>
           </div>
           <section id="provider-view-monkeys" class="panel" aria-label="Monkeys that use it"></section>
         </form>

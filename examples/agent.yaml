@@ -25,6 +25,9 @@ search:
   # model: embeddinggemma
   # base_url:                 # default: that of llm, if the provider is the same
   # chunks: passages          # passages | sentences | pages | custom: what is compared with a question
+  # rerank:                   # a second model that re-sorts the results
+  #   provider: cohere        # cohere, or openai for a server of your own with a path /rerank
+  #   model: rerank-v5.0-fast
 
 llm:
   provider: ollama            # ollama | gemini | openai | anthropic

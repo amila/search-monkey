@@ -1,5 +1,6 @@
 """Search by meaning: cutting, keeping and comparing vectors, and what may never come out of it."""
 
+import io
 import json
 import sys
 import threading
@@ -13,6 +14,7 @@ from test_llm import fake_server
 from search_monkey import agent, chunks, lance, llm, meaning, store, tools, tracking
 from search_monkey.config import LANCEDB, load_settings
 from search_monkey.llm import LLMError
+from search_monkey.server.agent_config import ConfigError, load_agent
 
 SUBJECTS = (("holiday", "leave", "vacation"), ("car", "vehicle", "driving"), ("dentist", "teeth", "dental"))
 
@@ -365,3 +367,103 @@ def test_settings_from_the_environment(monkeypatch, tmp_path):
     monkeypatch.setenv("SEARCH_MONKEY_SEARCH", "guess")
     with pytest.raises(ValueError, match="words, meaning"):
         load_settings()
+
+
+# --- the second model, that re-sorts
+
+class Reranker:
+    def __init__(self, order=(), broken=False):
+        self.asked, self.order, self.broken = [], order, broken
+
+    def best(self, query, texts, limit):
+        self.asked.append((query, texts, limit))
+        if self.broken:
+            raise LLMError("away")
+        return sorted(range(len(texts)), key=lambda place: self.order.index(texts[place][-1]))[:limit]
+
+
+def test_re_sorting(conn, ours, embedder, capsys):
+    add(conn, "leave.pdf", "a", *(f"Holiday rules, part {name}" for name in "ABCDE"))
+    assert not meaning.prepare(conn, ours, embedder)
+    plain, _ = meaning.Search(ours).pages(conn, "holiday", None, 2)
+    assert [row["page"] for row in plain] == [1, 2]
+    sorter = Reranker("EDCBA")
+    rows, waiting = meaning.Search(ours, reranker=sorter).pages(conn, "holiday", None, 2)
+    # It chose from more pages than were asked for, with the title and the text of each.
+    assert [row["page"] for row in rows] == [5, 4] and rows[0]["snippet"].endswith("E") and not waiting
+    query, texts, limit = sorter.asked[0]
+    assert (query, len(texts), limit) == ("holiday", 5, 2) and texts[0] == "leave.pdf\n\nHoliday rules, part A"
+
+    # Without it, there are still results. It is not asked again for this question.
+    away = Reranker(broken=True)
+    search = meaning.Search(ours, reranker=away)
+    for _ in range(2):
+        assert search.pages(conn, "holiday", None, 2)[0] == plain
+    assert len(away.asked) == 1 and "not re-sorted: away" in capsys.readouterr().err
+
+
+def test_the_reranker_sees_only_what_the_person_may(conn, ours, embedder):
+    add(conn, "law/a.pdf", "a", "holiday secret X")
+    add(conn, "hr/b.pdf", "b", "holiday Y")
+    add(conn, "hr/c.pdf", "c", "holiday Z")
+    assert not meaning.prepare(conn, ours, embedder)
+    sorter = Reranker("XZY")
+    meaning.Search(ours, reranker=sorter).pages(store.snapshot(ours.index_path, {"hr"}), "holiday", None, 5)
+    assert len(sorter.asked[0][1]) == 2 and "secret" not in str(sorter.asked)
+
+
+def test_asking_a_reranker(monkeypatch):
+    sent, replies = [], []
+
+    def urlopen(request, timeout, context):
+        sent.append(request)
+        return io.BytesIO(json.dumps(replies.pop(0)).encode())
+
+    monkeypatch.setattr(llm.urllib.request, "urlopen", urlopen)
+    replies += [{"results": [{"index": 0, "relevance_score": 0.2}, {"index": 2, "relevance_score": 0.9}]}]
+    model = llm.Reranker("m", "SECRET", "http://x/rerank")
+    assert model.best("q", ["a", "b", "c"], 2) == [2, 0]
+    assert json.loads(sent[0].data) == {"model": "m", "query": "q", "documents": ["a", "b", "c"], "top_n": 2}
+    assert sent[0].get_header("Authorization") == "Bearer SECRET"
+    for wrong in ({}, [], {"results": []}, {"results": [{"index": 3, "relevance_score": 1}]},
+                  {"results": [{"index": -1, "relevance_score": 1}]}, {"results": [{"index": 0}]}):
+        replies.append(wrong)
+        with pytest.raises(LLMError, match="Unexpected reply"):
+            model.best("q", ["a", "b", "c"], 2)
+
+
+def test_which_reranker(settings):
+    assert llm.build_reranker(settings) is None
+    cohere = replace(settings, rerank_provider="cohere", rerank_model="m")
+    with pytest.raises(LLMError, match="No API key"):
+        llm.build_reranker(cohere)
+    assert llm.build_reranker(replace(cohere, rerank_key="k"))._url == "https://api.cohere.com/v2/rerank"
+    own = replace(settings, rerank_provider="openai", rerank_model="m")
+    with pytest.raises(LLMError, match="address"):
+        llm.build_reranker(own)
+    assert llm.build_reranker(replace(own, rerank_url="http://gpu.lan/v1/"))._url == "http://gpu.lan/v1/rerank"
+    inside = llm.build_reranker(replace(cohere, gateway="http://control:8100/llm", gateway_secret="hush"))
+    assert inside._url == "http://control:8100/llm/rerank/v2/rerank" and inside._key == "hush"
+
+
+def test_the_reranker_in_the_settings(monkeypatch, tmp_path):
+    (tmp_path / "pdfs").mkdir()
+    file = tmp_path / "agent.yaml"
+
+    def told(rerank):
+        file.write_text("name: A\ndatasources: [{name: a, path: pdfs}]\nagent_workspace: w\n"
+                        f"search: {{by: meaning, rerank: {rerank}}}\n")
+        return load_agent(file).settings
+
+    monkeypatch.setenv("COHERE_API_KEY", "k")
+    found = told("{provider: cohere}")
+    assert (found.rerank_provider, found.rerank_model, found.rerank_key) == ("cohere", "rerank-v5.0-fast", "k")
+    assert told("{provider: openai, model: bge, base_url: http://gpu.lan/v1}").rerank_url == "http://gpu.lan/v1"
+    assert told("null").rerank_provider == ""
+    for wrong in ("{provider: ollama}", "{model: m}", "{provider: openai, model: m}",
+                  "{provider: openai, base_url: http://x}", "{by: x}"):
+        with pytest.raises(ConfigError):
+            told(wrong)
+    monkeypatch.setenv("SEARCH_MONKEY_HOME", str(tmp_path))
+    monkeypatch.setenv("SEARCH_MONKEY_RERANK_PROVIDER", "cohere")
+    assert load_settings().rerank_model == "rerank-v5.0-fast"

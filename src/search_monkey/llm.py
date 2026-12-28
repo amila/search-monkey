@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
-from .config import EMBEDDING_MODELS, Settings
+from .config import EMBEDDING_MODELS, KNOWN_RERANK_MODELS, Settings
 
 
 class LLMError(RuntimeError):
@@ -580,6 +580,56 @@ def build_embedder(settings: Settings) -> Embedder:
     if provider == "gemini":
         return GeminiEmbedder(model, key, url)
     return OpenAIEmbedder(model, key, url)
+
+
+class Reranker(_HostedLLM):
+    """A model that reads the question and a text together, and says how well they fit.
+
+    Cohere's API, which vLLM, llama.cpp and OpenRouter speak too.
+    """
+
+    NAME = "The reranking model"
+    # Someone waits, and there is an answer without it: see meaning.Search.
+    RETRY_WAITS = (2,)
+    TIMEOUT = 60
+
+    def __init__(self, model: str, api_key: str, url: str, sleep=time.sleep, report=None):
+        super().__init__(model, api_key, sleep, report)
+        self._url = url
+
+    def best(self, query: str, texts: list[str], limit: int) -> list[int]:
+        """The places in texts of those that fit the query best, best first."""
+        body = {"model": self.model, "query": query, "documents": texts, "top_n": min(limit, len(texts))}
+        headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
+        data = self._post(self._url, headers, body)
+        try:
+            scores = {one["index"]: float(one["relevance_score"]) for one in data["results"]}
+            if not scores or not all(type(place) is int and 0 <= place < len(texts) for place in scores):
+                raise ValueError("no such text")
+        except (KeyError, TypeError, ValueError) as exc:
+            raise LLMError(f"Unexpected reply from the reranking model: {self._hide_key(str(data))[:300]}") from exc
+        return sorted(scores, key=lambda place: (-scores[place], place))[:limit]
+
+
+def build_reranker(settings: Settings) -> Reranker | None:
+    """None for an agent that reads the results in the order they were found."""
+    provider, model = settings.rerank_provider, settings.rerank_model
+    url, key = settings.rerank_url, settings.rerank_key
+    if not provider:
+        return None
+    if provider not in KNOWN_RERANK_MODELS:
+        raise LLMError(f"The provider {provider} has no reranking models")
+    if not model:
+        raise LLMError(f"Name a reranking model for the {provider} provider")
+    if settings.gateway:
+        url, key = f"{settings.gateway}/rerank", settings.gateway_secret
+    elif provider == "cohere":
+        url = url or "https://api.cohere.com"
+        if not key:
+            raise LLMError("No API key for the reranking provider cohere")
+    elif not url:
+        raise LLMError("OpenAI has no reranking models. Give the address of a server that has them")
+    return Reranker(model, key, f"{url.rstrip('/')}/{'v2/' if provider == 'cohere' else ''}rerank")
 
 
 VISION_NUM_CTX = 8192  # one picture and what is written about it

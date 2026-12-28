@@ -33,6 +33,7 @@ KINDS = {
                re.compile(r"v1beta/models/[A-Za-z0-9._-]+:generateContent"), "x-goog-api-key"),
     "openai": ("https://api.openai.com/v1", re.compile(r"chat/completions"), "authorization"),
     "anthropic": ("https://api.anthropic.com", re.compile(r"v1/messages"), "x-api-key"),
+    "cohere": ("https://api.cohere.com", None, "authorization"),  # only re-sorts what was found
 }
 # The same for the model behind search by meaning. Anthropic has none.
 EMBEDDING_PATHS = {
@@ -40,6 +41,8 @@ EMBEDDING_PATHS = {
     "gemini": re.compile(r"v1beta/models/[A-Za-z0-9._-]+:batchEmbedContents"),
     "openai": re.compile(r"embeddings"),
 }
+# And for the one that re-sorts what was found.
+RERANK_PATHS = {"cohere": re.compile(r"v2/rerank"), "openai": re.compile(r"rerank")}
 PASSED_ON = ("anthropic-version", "anthropic-beta")
 TEST_TIMEOUT = 120  # Ollama may have to load the model first
 
@@ -83,19 +86,24 @@ def _with_key(kind: str, key: str) -> dict[str, str]:
     return {header: f"Bearer {key}" if header == "authorization" else key}
 
 
-async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str, search: bool = False) -> None:
-    """One short question, or one text for a vector, as an agent would ask it. Raises NoReply, never with the key in it."""
+async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str, what: str = "answers") -> None:
+    """One short question, one text for a vector ("search") or two texts to sort ("rerank"), as an agent would ask it. Raises NoReply, never with the key in it."""
     kind, words = provider["kind"], "Reply with the word OK."
     said = [{"role": "user", "content": words}]
+    usual, allowed, _ = KINDS[kind]
     path, body, holds = {
         "ollama": ("api/chat", {"model": model, "messages": said, "stream": False, "think": False}, "message"),
         "gemini": (f"v1beta/models/{model}:generateContent", {"contents": [{"role": "user", "parts": [{"text": words}]}]},
                    "candidates"),
         "openai": ("chat/completions", {"model": model, "messages": said}, "choices"),
         "anthropic": ("v1/messages", {"model": model, "max_tokens": 16, "messages": said}, "content"),
-    }[kind]
-    usual, allowed, _ = KINDS[kind]
-    if search:
+    }.get(kind, ("", {}, ""))
+    if what == "rerank":
+        allowed = RERANK_PATHS[kind]
+        path, body, holds = "v2/rerank" if kind == "cohere" else "rerank", {
+            "model": model, "query": "How many days of leave?", "documents": ["23 days of leave.", "Lunch is at noon."],
+            "top_n": 2}, "results"
+    if what == "search":
         allowed = EMBEDDING_PATHS[kind]
         path, body, holds = {
             "ollama": ("api/embed", {"model": model, "input": [words]}, "embeddings"),
@@ -103,7 +111,7 @@ async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str
                 {"model": f"models/{model}", "content": {"parts": [{"text": words}]}}]}, "embeddings"),
             "openai": ("embeddings", {"model": model, "input": [words]}, "data"),
         }[kind]
-    if not allowed.fullmatch(path):
+    if not allowed or not allowed.fullmatch(path):
         raise ValueError("That is not the name of a model.")
     headers = _with_key(kind, key) | ({"anthropic-version": "2023-06-01"} if kind == "anthropic" else {})
     try:
@@ -117,7 +125,7 @@ async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str
         data = None
     if response.is_success and isinstance(data, dict) and holds in data:
         return
-    why = data.get("error") if isinstance(data, dict) else None
+    why = data.get("error") or data.get("message") if isinstance(data, dict) else None
     if isinstance(why, dict):
         why = why.get("message")
     if isinstance(why, str) and why:
@@ -136,7 +144,7 @@ def today() -> str:
     return time.strftime("%Y-%m-%d", time.gmtime())
 
 
-def tokens_of(kind: str, sent: bytes, received: bytes, embedding: bool = False) -> tuple[int, int]:
+def tokens_of(kind: str, sent: bytes, received: bytes, writes: bool = True) -> tuple[int, int]:
     """Read and written, as the provider counts them. A reply without a count is estimated, so that
     an agent cannot get around its limit by asking for replies in another form."""
     def count(data, *names) -> int:
@@ -150,7 +158,7 @@ def tokens_of(kind: str, sent: bytes, received: bytes, embedding: bool = False) 
             data = data["usageMetadata"]
             found = (count(data, "promptTokenCount", "toolUsePromptTokenCount"),
                      count(data, "candidatesTokenCount", "thoughtsTokenCount"))
-        elif kind == "openai":
+        elif kind in ("openai", "cohere"):
             found = count(data["usage"], "prompt_tokens"), count(data["usage"], "completion_tokens")
         else:
             found = (count(data["usage"], "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"),
@@ -159,7 +167,7 @@ def tokens_of(kind: str, sent: bytes, received: bytes, embedding: bool = False) 
             return found
     except (ValueError, KeyError, TypeError, AttributeError):
         pass
-    if embedding:  # vectors are long, and nobody counts them as text
+    if not writes:  # vectors are long, and nobody counts them as text
         return len(sent) // 4, 0
     return len(sent) // 4, len(received) // 4
 
@@ -239,10 +247,10 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             if found is None or found["kind"] != "ollama":
                 found = db.row("SELECT * FROM providers WHERE name = 'ollama' AND kind = 'ollama'")
         else:
-            if which == "embedding":
+            if which in ("embedding", "rerank"):
                 if definition["search"] != "meaning":
                     return None
-                name = definition["embedding_provider"]
+                name = definition[f"{which}_provider"]
             found = db.row("SELECT * FROM providers WHERE name = ?", name)
         if found is None:
             return None
@@ -253,13 +261,13 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
         if agent is None:
             return _error(401, "Not known.")
         which = request.path_params["which"]
-        provider = await run_in_threadpool(target, agent, which) if which in ("main", "vision", "embedding") else None
+        known = which in ("main", "vision", "embedding", "rerank")
+        provider = await run_in_threadpool(target, agent, which) if known else None
         if provider is None:
             return _error(403, "This monkey has no such model.")
         usual, allowed, _ = KINDS[provider["kind"]]
-        embedding = which == "embedding"
-        if embedding:
-            allowed = EMBEDDING_PATHS.get(provider["kind"])
+        if which in ("embedding", "rerank"):
+            allowed = (EMBEDDING_PATHS if which == "embedding" else RERANK_PATHS).get(provider["kind"])
         path = request.path_params["path"]
         if not allowed or not allowed.fullmatch(path):
             return _error(403, "Monkeys may only ask the model.")
@@ -291,7 +299,8 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             calls[agent["id"]] -= 1
         content = response.content
         if response.is_success:
-            await run_in_threadpool(db.count_tokens, agent["id"], today(), *tokens_of(provider["kind"], body, content, embedding))
+            await run_in_threadpool(db.count_tokens, agent["id"], today(), *tokens_of(
+                provider["kind"], body, content, writes=which in ("main", "vision")))
         if key:
             content = content.replace(key.encode(), b"***")
         return Response(content, response.status_code, media_type="application/json")

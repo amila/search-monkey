@@ -102,6 +102,7 @@ aim at those 10. Another 9 were the wrong filing, where near-identical reports m
 - Embedding calls in `llm.py`, and in the gateway, which today lets agents call chat paths only. They count towards the daily limit.
 - The embedding model as a choice of its own. Anthropic offers none, so an agent that answers with Claude needs a second provider. Ollama is the default, to keep
   documents on the machine.
+- A reranker as a choice of its own: a second model that re-sorts what was found. Ollama has none, so it is off unless someone chooses it.
 - Vectors in the agent's own workspace, which can be deleted and made again like the index. Changing the embedding model builds a new set beside
   the old one, then swaps.
 - Access applied **before** ranking, as now. Someone's result must never depend on documents they may not see.

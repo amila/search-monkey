@@ -112,6 +112,8 @@ def main(argv: list[str] | None = None) -> int:
     import_parser.add_argument(
         "--embedding-provider", default="", help="the same for search by meaning, if several fit")
     import_parser.add_argument(
+        "--rerank-provider", default="", help="the same for a model that re-sorts the results, if several fit")
+    import_parser.add_argument(
         "--server-folder", action="append", default=[], metavar="DATASOURCE=NAME",
         help="use this server folder for a datasource, instead of uploading its documents",
     )
@@ -130,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         from .control import import_agent
 
         return import_agent.run(args.agent, args.to, args.provider, args.server_folder, args.start,
-                                args.embedding_provider)
+                                args.embedding_provider, args.rerank_provider)
 
     agent_file = getattr(args, "agent", None)
     try:

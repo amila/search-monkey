@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 import yaml
 
-from ..config import CHUNKS, KNOWN_EMBEDDING_MODELS, PROVIDERS, SEARCHES
+from ..config import CHUNKS, KNOWN_EMBEDDING_MODELS, KNOWN_RERANK_MODELS, PROVIDERS, SEARCHES
 from ..extract import READERS
 from ..server.agent_config import CONTROL_SECRET, ConfigError, load_agent
 from ..server import access
@@ -36,10 +36,12 @@ DEFAULTS = {
     "meta_prompt": "",
     "datasources": ["documents"],
     "folders": {},  # by datasource: the server folder, bucket or share it is, instead of uploaded documents
-    "search": "words",  # or "meaning", with the three below
+    "search": "words",  # or "meaning", with the five below
     "embedding_provider": "ollama",
     "embedding_model": "",
     "chunks": "passages",
+    "rerank_provider": "",  # empty: what is found is not re-sorted
+    "rerank_model": "",
     "provider": "ollama",
     "model": "",
     "context_tokens": None,
@@ -76,6 +78,12 @@ def embedding_models(provider: dict) -> list[str]:
     return json.loads(kept) if kept else list(KNOWN_EMBEDDING_MODELS.get(provider["kind"], ()))
 
 
+def rerank_models(provider: dict) -> list[str]:
+    """The same, for re-sorting what was found."""
+    kept = provider["rerank_models"]
+    return json.loads(kept) if kept else list(KNOWN_RERANK_MODELS.get(provider["kind"], ()))
+
+
 def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
     """The whole definition, defaults and all. Raises BadDefinition."""
     if unknown := sorted(set(given) - set(DEFAULTS)):
@@ -87,11 +95,13 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
             raise BadDefinition(message)
 
     for name in ("name", "description", "meta_prompt", "provider", "model", "vision_model", "search",
-                 "embedding_provider", "embedding_model", "chunks"):
+                 "embedding_provider", "embedding_model", "chunks", "rerank_provider", "rerank_model"):
         need(isinstance(found[name], str) and len(found[name]) <= MAX_TEXT, f"{name} must be text")
     found["name"] = found["name"].strip()
     need(0 < len(found["name"]) <= 100, "The monkey needs a name of up to 100 characters")
     need(found["provider"] in providers, f"There is no provider called {found['provider']}")
+    need(providers[found["provider"]]["kind"] in PROVIDERS,
+         f"{found['provider']} has no models that answer. Choose another provider for the answers")
 
     need(found["search"] in SEARCHES, f"search must be one of: {', '.join(SEARCHES)}")
     need(found["chunks"] in CHUNKS, f"chunks must be one of: {', '.join(CHUNKS)}")
@@ -105,6 +115,14 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
         need(found["embedding_model"] in offered,
              f"{embedding} does not offer the embedding model {found['embedding_model']}, only: {', '.join(offered)}. "
              "An administrator can add it under Model providers")
+        if sorter := found["rerank_provider"]:
+            need(sorter in providers, f"There is no provider called {sorter}, which should re-sort the results")
+            offered = rerank_models(providers[sorter])
+            need(bool(offered), f"{sorter} has no models that re-sort results. Choose another provider for it")
+            found["rerank_model"] = found["rerank_model"].strip() or offered[0]
+            need(found["rerank_model"] in offered,
+                 f"{sorter} does not offer the reranking model {found['rerank_model']}, only: {', '.join(offered)}. "
+                 "An administrator can add it under Model providers")
 
     sources = found["datasources"]
     need(isinstance(sources, list) and 0 < len(sources) <= 50, "datasources must be a list of names")
@@ -150,7 +168,9 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
 
 def providers_of(definition: dict) -> list[str]:
     """Those that it cannot work without."""
-    return [definition["provider"]] + ([definition["embedding_provider"]] if definition["search"] == "meaning" else [])
+    by_meaning = definition["search"] == "meaning"
+    return [definition["provider"], *(
+        name for name in (definition["embedding_provider"], definition["rerank_provider"]) if by_meaning and name)]
 
 
 def _search_yaml(definition: dict, providers: dict[str, dict]) -> dict:
@@ -158,8 +178,12 @@ def _search_yaml(definition: dict, providers: dict[str, dict]) -> dict:
     if definition["search"] == "words":
         return {}
     kind = providers[definition["embedding_provider"]]["kind"]
-    return {"search": {"by": definition["search"], "provider": kind, "model": definition["embedding_model"],
-                       "chunks": definition["chunks"]}}
+    search = {"by": definition["search"], "provider": kind, "model": definition["embedding_model"],
+              "chunks": definition["chunks"]}
+    if sorter := definition["rerank_provider"]:  # left out otherwise, as earlier versions do not know it
+        search["rerank"] = {"provider": providers[sorter]["kind"], "model": definition["rerank_model"],
+                            "base_url": providers[sorter]["base_url"]}  # only told; the calls go to the gateway
+    return {"search": search}
 
 
 def _agent_yaml(definition: dict, providers: dict[str, dict], fetched=()) -> dict:

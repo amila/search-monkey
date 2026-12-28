@@ -66,6 +66,7 @@ button.plain { padding: 0; border: 0; }
 button.plain:hover:not(:disabled) { background: none; text-decoration: underline; }
 .step { display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 8px; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-size: 13px; }
 .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; }
+.kinds ~ h3 { margin-top: 24px; }
 .kind { position: relative; display: block; min-width: 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 4px; color: var(--ink); cursor: pointer; }
 .kind input { position: absolute; opacity: 0; }
 .kind .note { display: block; }

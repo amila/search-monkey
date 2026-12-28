@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from ..config import EMBEDDING_MODELS, KEY_VARIABLES
+from ..config import EMBEDDING_MODELS, KEY_VARIABLES, KNOWN_RERANK_MODELS
 from .agent_config import AGENT_FILE, ConfigError
 from .checks import HEADER
 
@@ -76,6 +76,9 @@ search:
   provider: ollama   # ollama | gemini | openai; it can be another than the one that answers
   model: {EMBEDDING_MODELS["ollama"]}
   chunks: CHUNKS   # passages | sentences | pages | custom: what is compared with a question
+  # rerank:                   # a second model that re-sorts the results; without it, nothing is re-sorted
+  #   provider: cohere        # cohere, or openai for a server of your own with a path /rerank
+  #   model: {KNOWN_RERANK_MODELS["cohere"][0]}
 """,
 }
 

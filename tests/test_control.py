@@ -275,7 +275,7 @@ def test_keys_are_kept_secret(plane):
     reply = admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "AIza-secret"})
     assert reply.json() == {"name": "gemini", "kind": "gemini", "base_url": "", "has_key": True,
                             "usual_model": "gemini-3.8-flash",
-                            "embedding_models": ["gemini-embedding-2", "gemini-embedding-001"],
+                            "embedding_models": ["gemini-embedding-2", "gemini-embedding-001"], "rerank_models": [],
                             "used_by": []}
     stored = plane.db.row("SELECT * FROM providers WHERE name = 'gemini'")
     assert b"AIza" not in stored["key"]
@@ -555,6 +555,66 @@ def test_search_by_meaning_has_a_provider_of_its_own(tmp_path):
     shown = {p["name"]: p["used_by"] for p in admin.get("/api/providers").json()["providers"]}
     assert shown["gemini"] == [{"id": agent_id, "name": "HR", "model": "gemini-embedding-2", "for": "search"}]
     assert admin.delete("/api/providers/gemini").status_code == 409
+
+
+def test_a_second_model_that_re_sorts(tmp_path):
+    asked, answer = [], {"results": [{"index": 0, "relevance_score": 0.9}]}
+
+    def upstream(request):
+        asked.append(request)
+        return httpx.Response(200, json=answer)
+
+    plane = Plane(tmp_path, upstream=upstream)
+    admin, operator = plane.client("admin"), plane.client("operator")
+    admin.put("/api/providers/cohere", json={"kind": "cohere", "key": "cohere-secret"})
+    own = {"kind": "openai", "base_url": "http://gpu.lan/v1", "rerank_models": ["bge"]}
+    assert admin.put("/api/providers/open", json=own | {"base_url": ""}).status_code == 400  # OpenAI has none
+    assert admin.put("/api/providers/open", json=own).json()["rerank_models"] == ["bge"]
+    assert admin.put("/api/providers/open", json={"base_url": ""}).status_code == 400
+    assert admin.put("/api/providers/ollama", json={"rerank_models": ["bge"]}).status_code == 400
+    for wrong in ({"rerank_provider": "ollama"}, {"rerank_provider": "none"}, {"rerank_model": "x", "rerank_provider": "cohere"},
+                  {"embedding_provider": "cohere"}, {"provider": "cohere"}):
+        assert operator.post("/api/agents", json={"name": "A", "search": "meaning"} | wrong).status_code == 400, wrong
+
+    # The buttons that test.
+    assert admin.post("/api/providers/cohere/test", json={"for": "rerank"}).json() == {"said": "rerank-v5.0-fast answered."}
+    assert admin.post("/api/providers/open/test", json={"for": "rerank"}).status_code == 200
+    assert [str(one.url) for one in asked] == ["https://api.cohere.com/v2/rerank", "http://gpu.lan/v1/rerank"]
+    for name, what in (("cohere", "answers"), ("cohere", "search"), ("ollama", "rerank")):
+        assert admin.post(f"/api/providers/{name}/test", json={"for": what, "model": "m"}).status_code == 400
+    answer.clear()
+    answer["message"] = "invalid api token cohere-secret"
+    refused = admin.post("/api/providers/cohere/test", json={"for": "rerank"}).json()["error"]
+    assert "invalid api token ***" in refused
+
+    # What the agents are told, and may call.
+    plain, words = plane.create(search="meaning"), plane.create(rerank_provider="cohere")
+    sorting = plane.create(search="meaning", rerank_provider="cohere")
+    other = plane.create(search="meaning", rerank_provider="open")
+    secrets = {one: plane.run(one) for one in (plain, words, sorting, other)}
+    told = {one: yaml.safe_load((tmp_path / "agents" / one / "config/agent.yaml").read_text()).get("search", {}) for one in secrets}
+    assert "rerank" not in told[plain] and not told[words]
+    assert told[sorting]["rerank"] == {"provider": "cohere", "model": "rerank-v5.0-fast", "base_url": ""}
+    assert told[other]["rerank"]["base_url"] == "http://gpu.lan/v1"
+    gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
+
+    def call(agent, path, body=None):
+        return gateway.post(f"/llm/{path}", json=body or {}, headers={"Authorization": f"Bearer {secrets[agent]}"})
+
+    asked.clear()
+    assert call(sorting, "rerank/v2/rerank", {"documents": ["x" * 4000]}).status_code == 200
+    assert asked[0].headers["authorization"] == "Bearer cohere-secret"
+    assert 1000 <= plane.db.tokens_on(sorting, today()) < 1100
+    assert call(other, "rerank/rerank").status_code == 200
+    for agent, path in ((plain, "rerank/v2/rerank"), (words, "rerank/v2/rerank"), (sorting, "rerank/v2/chat"),
+                        (sorting, "main/v2/rerank"), (other, "main/rerank")):
+        assert call(agent, path).status_code == 403, path
+
+    # What is in use stays.
+    shown = {p["name"]: p["used_by"] for p in admin.get("/api/providers").json()["providers"]}
+    assert shown["cohere"] == [{"id": sorting, "name": "HR", "model": "rerank-v5.0-fast", "for": "rerank"}]
+    assert admin.delete("/api/providers/cohere").status_code == 409
+    assert admin.put("/api/providers/cohere", json={"rerank_models": ["rerank-v3.5"]}).status_code == 409
 
 
 def test_heartbeats(plane):

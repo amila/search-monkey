@@ -9,7 +9,7 @@
 | `search-monkey search "query"` | Ranked pages, found the way the agent searches. `--exact`, for search by words, finds the text as written, such as a figure or a section number. `--doc ID`, `--limit N`. |
 | `search-monkey ask "question"` | Answers with page citations. |
 | `search-monkey eval` | Runs and scores the [test questions](../how/evaluation.md#the-financebench-test-set). `--sample N`, `--ids a,b`, `--name`, `--resume DIR`, `--no-mlflow`. |
-| `search-monkey import my-agent --to URL` | Moves an agent to a [control plane](../get-started/install.md), with its documents and history. `--start`, `--provider NAME`, `--embedding-provider NAME`, `--server-folder DATASOURCE=NAME`. |
+| `search-monkey import my-agent --to URL` | Moves an agent to a [control plane](../get-started/install.md), with its documents and history. `--start`, `--provider NAME`, `--embedding-provider NAME`, `--rerank-provider NAME`, `--server-folder DATASOURCE=NAME`. |
 
 `ingest`, `docs`, `search` and `ask` work on an agent when you add `--agent my-agent`. Otherwise
 they use the [settings in `.env`](#command-line-without-an-agent). A running agent ingests by
@@ -78,7 +78,7 @@ Put your PDFs in `pdfs/`, then:
 |---|---|
 | `SEARCH_MONKEY_PROVIDER` | `ollama` |
 | `SEARCH_MONKEY_MODEL` | `qwen3.5:9b` (Ollama), `gemini-3.8-flash` (Gemini), `claude-opus-5-6` (Claude), none (OpenAI) |
-| `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | none |
+| `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `COHERE_API_KEY` | none |
 | `SEARCH_MONKEY_GEMINI_RPM` | `14` requests a minute (0 turns pacing off) |
 | `SEARCH_MONKEY_LLM_URL` | the provider's own; `http://127.0.0.1:11434` for Ollama |
 | `SEARCH_MONKEY_NUM_CTX` | `32768` (Ollama), `128000` (OpenAI), `200000` (Gemini, Claude) |
@@ -89,6 +89,8 @@ Put your PDFs in `pdfs/`, then:
 | `SEARCH_MONKEY_EMBEDDING_MODEL` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) |
 | `SEARCH_MONKEY_EMBEDDING_URL` | `SEARCH_MONKEY_LLM_URL` if the provider is the same, or else the provider's own |
 | `SEARCH_MONKEY_CHUNKS` | `passages`; also `sentences` and `pages`, for search by meaning. `custom` needs an agent that runs |
+| `SEARCH_MONKEY_RERANK_PROVIDER` | off; `cohere`, or `openai` for a server with a path `/rerank`, [re-sorts the results](../use/search.md#re-sorting-the-results) of search by meaning |
+| `SEARCH_MONKEY_RERANK_MODEL`, `SEARCH_MONKEY_RERANK_URL` | `rerank-v5.0-fast` (Cohere), none (`openai`); Cohere's own address |
 | `SEARCH_MONKEY_THINK` | off; `1` enables thinking on Ollama |
 | `SEARCH_MONKEY_PDF_DIR`, `SEARCH_MONKEY_INDEX` | `pdfs/`, `data/index/` (by meaning: `data/lancedb/`) |
 | `SEARCH_MONKEY_HOME` | the current directory |

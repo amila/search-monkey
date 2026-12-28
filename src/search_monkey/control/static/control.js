@@ -1221,7 +1221,8 @@ async function refreshSettings(agent, arrived) {
   facts($("settings"), [
     ["Name in addresses", agent.id],
     ["Searches", d.search === "meaning" ? `By meaning, with ${d.embedding_model || "the usual model"} of ${d.embedding_provider}` : "By words"],
-    ...(d.search === "meaning" ? [["Cuts pages into", CHUNKS[d.chunks][0]]] : []),
+    ...(d.search === "meaning" ? [["Cuts pages into", CHUNKS[d.chunks][0]],
+      ["Re-sorts results", d.rerank_provider ? `With ${d.rerank_model} of ${d.rerank_provider}` : "No"]] : []),
     ["Provider", d.provider], ["Model", d.model || "The provider's usual one"], ["Thinking", yes(d.think)],
     ["Reads scans with", d.vision_model || "No model"],
     ["Datasources", d.datasources.map((name) => (d.folders[name] ? `${name} (from ${d.folders[name]})` : name)).join(", ")],
@@ -1333,12 +1334,13 @@ $("refresh-logs").onclick = refreshLogs;
 // --- the form for a new agent, and for changing one
 
 const NUMBERS = ["context_tokens", "requests_per_minute", "concurrent_questions", "queue_size", "watch_minutes", "memory_mb", "cpus", "daily_tokens"];
-const TEXTS = ["name", "description", "meta_prompt", "provider", "model", "vision_model", "embedding_provider", "embedding_model"];
+const TEXTS = ["name", "description", "meta_prompt", "provider", "model", "vision_model", "embedding_provider", "embedding_model", "rerank_provider", "rerank_model"];
 const NEW = {
   name: "", description: "", meta_prompt: "", datasources: ["documents"], folders: {}, provider: "ollama", model: "",
   context_tokens: null, requests_per_minute: null, think: false, protocols: ["mcp", "rest"], concurrent_questions: null,
   queue_size: 50, watch_minutes: 5, summaries: true, vision_model: "", access: {}, memory_mb: 1024, cpus: 2,
   daily_tokens: null, search: "words", embedding_provider: "ollama", embedding_model: "", chunks: "passages",
+  rerank_provider: "", rerank_model: "",
 };
 const SEARCHES = {
   words: ["By words", "Finds the words you use. For names, codes, figures and exact terms."],
@@ -1367,12 +1369,14 @@ async function openForm({ id }) {
   $("start-now").hidden = Boolean(editing);
   $("cancel").href = editing ? `#agent/${id}/settings` : "#";
   say($("form-problem"), "");
-  $("f-provider").replaceChildren(...providers.map((one) => new Option(one.name)));
+  $("f-provider").replaceChildren(...providers.filter((one) => PROVIDER_KINDS[one.kind][2] !== "ranks").map((one) => new Option(one.name)));
   const finders = providers.filter((one) => one.embedding_models.length);
   $("f-embedding_provider").replaceChildren(...finders.map((one) => new Option(one.name)));
+  $("f-rerank_provider").replaceChildren(new Option("None", ""), ...providers.filter((one) => one.rerank_models.length).map((one) => new Option(one.name)));
   for (const name of [...TEXTS, ...NUMBERS]) $(`f-${name}`).value = d[name] ?? "";
   if (!$("f-embedding_provider").value) $("f-embedding_provider").selectedIndex = 0;
-  drawEmbeddingModels(d.embedding_model);
+  drawFinders("embedding", d.embedding_model);
+  drawFinders("rerank", d.rerank_model);
   drawKinds("f-search", SEARCHES, d.search, suitSearch);
   drawKinds("f-chunks", CHUNKS, d.chunks);
   suitSearch();
@@ -1407,13 +1411,19 @@ function suitSearch() {
     : finder.kind === "ollama" ? `Ollama needs the model first: ollama pull ${model}. Your documents stay on that machine.`
       : `The text of your documents is sent to ${finder.name}.`;
   $("f-search-change").hidden = !editing || !byMeaning;
+  const sorter = $("f-rerank_provider").value;
+  $("f-rerank_model-label").hidden = !sorter;
+  $("f-rerank-note").textContent = sorter ? `The question and the text of the pages it found are sent to ${sorter}.`
+    : $("f-rerank_provider").options.length > 1 ? ""
+      : "No provider here has reranking models. An administrator can add Cohere, or a server of your own, under Model providers. Ollama has none.";
 }
-function drawEmbeddingModels(chosen = "") {
-  const models = providers.find((one) => one.name === $("f-embedding_provider").value)?.embedding_models ?? [];
-  $("f-embedding_model").replaceChildren(...models.map((name) => new Option(name)));
-  if (models.includes(chosen)) $("f-embedding_model").value = chosen;
+/** The models of the chosen provider; what is embedding or rerank. */
+function drawFinders(what, chosen = "") {
+  const models = providers.find((one) => one.name === $(`f-${what}_provider`).value)?.[`${what}_models`] ?? [];
+  $(`f-${what}_model`).replaceChildren(...models.map((name) => new Option(name)));
+  if (models.includes(chosen)) $(`f-${what}_model`).value = chosen;
 }
-$("f-embedding_provider").onchange = () => { drawEmbeddingModels(); suitSearch(); };
+for (const what of ["embedding", "rerank"]) $(`f-${what}_provider`).onchange = () => { drawFinders(what); suitSearch(); };
 $("f-embedding_model").onchange = suitSearch;
 
 function drawSourceRow(name, folder) {
@@ -1508,25 +1518,32 @@ const PROVIDER_KINDS = {
   gemini: ["Google Gemini", "Hosted. Needs a key."],
   openai: ["OpenAI", "Or anything that speaks its API."],
   anthropic: ["Anthropic", "Hosted. Needs a key."],
+  cohere: ["Cohere", "Only re-sorts search results. Hosted. Needs a key.", "ranks"], // it answers nothing
 };
 let provider = null; // whose page is open; null for a new one
 let allProviders = [];
 
 async function openModels() {
   const found = (await api("/api/providers")).providers;
-  drawRows($("providers"), ["Name", "Kind", "Embedding models", "Used by", "Address", "Key"], found.map((one) => ({
+  drawRows($("providers"), ["Name", "Kind", "Embedding models", "Reranking models", "Used by", "Address", "Key"], found.map((one) => ({
     key: one.name, href: `#models/${one.name}`,
-    cells: [one.name, PROVIDER_KINDS[one.kind][0], String(one.embedding_models.length || "None"), monkeys(new Set(one.used_by.map((use) => use.id)).size), one.base_url || "The usual one", one.has_key ? "Kept" : "None"] })));
+    cells: [one.name, PROVIDER_KINDS[one.kind][0], String(one.embedding_models.length || "None"), String(one.rerank_models.length || "None"), monkeys(new Set(one.used_by.map((use) => use.id)).size), one.base_url || "The usual one", one.has_key ? "Kept" : "None"] })));
 }
 
 function suitProvider() {
   const kind = chosenKind("provider-kind");
   const [title] = PROVIDER_KINDS[kind];
   $("provider-kind-title").textContent = title;
-  $("provider-embedding").hidden = !KNOWN[kind];
+  $("provider-embedding").hidden = !MODELS.embedding.known[kind];
+  $("provider-rerank").hidden = !MODELS.rerank.known[kind];
+  $("provider-rerank-step").textContent = MODELS.embedding.known[kind] ? "5" : "4";
+  $("provider-rerank-known").hidden = !MODELS.rerank.known[kind]?.length;
+  $("provider-rerank-note").textContent = kind === "openai"
+    ? "For a server of your own, or OpenRouter: it needs an address with a path /rerank, as vLLM and llama.cpp have. OpenAI itself has no such models."
+    : "What people can choose to re-sort the results of a monkey that searches by meaning. The first is chosen unless they pick another.";
   $("provider-key-label").hidden = $("provider-key-note").hidden = kind === "ollama";
   $("provider-key").disabled = kind === "ollama";
-  $("provider-key").required = !provider && ["gemini", "anthropic"].includes(kind);
+  $("provider-key").required = !provider && ["gemini", "anthropic", "cohere"].includes(kind);
   $("provider-key").placeholder = provider?.has_key ? "Empty: it stays" : "";
   if (!provider) {
     const taken = allProviders.map((one) => one.name);
@@ -1539,41 +1556,48 @@ function suitProvider() {
   showAddress(kind === "ollama" || Boolean($("provider-url").value));
   $("provider-url").required = kind === "ollama";
   $("provider-url").placeholder = kind === "ollama" ? "http://192.168.1.60:11434" : "The provider's usual one";
-  const usual = USUAL[kind];
+  const usual = usualOf(kind);
   $("provider-model").placeholder = usual ? `Usual: ${usual}` : "";
   $("provider-model-note").textContent = usual ? "" : "This kind has no usual model. Without a name, the provider is saved and not tested.";
 }
 
-const KNOWN = {}; // the embedding models of each kind that has any
-function drawModelRow(name) {
+// The two lists on the page. known: the usual models of each kind that has any; test: what to ask one for.
+const MODELS = {
+  embedding: { known: {}, rows: "provider-models", title: "embedding", test: "search" },
+  rerank: { known: {}, rows: "provider-rerank-models", title: "reranking", test: "rerank" },
+};
+function drawModelRow(what, name) {
   const row = element("li", "source model");
   const field = element("input");
   Object.assign(field, { value: name, required: true, maxLength: 200, spellcheck: false, autocomplete: "off" });
-  field.setAttribute("aria-label", "Name of the embedding model");
+  field.setAttribute("aria-label", `Name of the ${MODELS[what].title} model`);
   row.append(field, element("div", "actions",
-    ...(provider ? [button("Test", "", () => testEmbedding(field.value.trim()))] : []), button("Remove", "", () => row.remove())));
+    ...(provider ? [button("Test", "", () => testModel(what, field.value.trim()))] : []), button("Remove", "", () => row.remove())));
   return row;
 }
-const drawModelRows = (names = []) => {
-  $("provider-models").replaceChildren(...names.map(drawModelRow));
-  say($("provider-models-said"), "");
+const drawModelRows = (what, names = MODELS[what].known[chosenKind("provider-kind")] ?? []) => {
+  const { rows } = MODELS[what];
+  $(rows).replaceChildren(...names.map((name) => drawModelRow(what, name)));
+  say($(`${rows}-said`), "");
 };
-const modelRows = () => [...$("provider-models").querySelectorAll("input")].map((field) => field.value.trim());
-$("provider-known").onclick = () => drawModelRows(KNOWN[chosenKind("provider-kind")]);
-$("provider-add-model").onclick = () => {
-  $("provider-models").append(drawModelRow(""));
-  $("provider-models").lastElementChild.querySelector("input").focus();
-};
+const modelRows = (what, kind) => (MODELS[what].known[kind] ? [...$(MODELS[what].rows).querySelectorAll("input")].map((field) => field.value.trim()) : []);
+for (const [what, known, add] of [["embedding", "provider-known", "provider-add-model"], ["rerank", "provider-rerank-known", "provider-add-rerank"]]) {
+  $(known).onclick = () => drawModelRows(what);
+  $(add).onclick = () => {
+    $(MODELS[what].rows).append(drawModelRow(what, ""));
+    $(MODELS[what].rows).lastElementChild.querySelector("input").focus();
+  };
+}
 
 /** The list need not be saved for this, but the key and address must be. */
-async function testEmbedding(model) {
-  const said = $("provider-models-said");
+async function testModel(what, model) {
+  const said = $(`${MODELS[what].rows}-said`);
   if (!model) return;
   if ($("provider-key").value || $("provider-url").value.trim() !== provider.base_url) return say($("provider-problem"), "Save the key and address first.");
   said.className = "";
   say(said, `Asking ${model}. A model on your own machine may have to be loaded first…`);
   try {
-    const found = await api(`/api/providers/${encodeURIComponent(provider.name)}/test`, "POST", { model, for: "search" });
+    const found = await api(`/api/providers/${encodeURIComponent(provider.name)}/test`, "POST", { model, for: MODELS[what].test });
     said.className = "good";
     say(said, found.said);
   } catch (error) {
@@ -1582,7 +1606,9 @@ async function testEmbedding(model) {
   }
 }
 
-const USUAL = {}; // the usual model of each kind, as far as one is known
+const USUAL = {}; // the usual model of each kind that answers, as far as one is known
+const ranksOnly = (kind) => PROVIDER_KINDS[kind][2] === "ranks";
+const usualOf = (kind) => (ranksOnly(kind) ? MODELS.rerank.known[kind]?.[0] : USUAL[kind]);
 function showAddress(shown) {
   $("provider-url-label").hidden = !shown;
   $("provider-other").hidden = shown;
@@ -1591,11 +1617,12 @@ $("provider-other").onclick = () => { showAddress(true); $("provider-url").focus
 
 async function openProvider({ id }) {
   const here = shownPlace;
-  const { providers: found, usual_models: usual, known_embedding_models: known } = await api("/api/providers");
+  const { providers: found, usual_models: usual, known_embedding_models: embedding, known_rerank_models: rerank } = await api("/api/providers");
   if (here !== shownPlace) return false;
   allProviders = found;
   Object.assign(USUAL, usual);
-  Object.assign(KNOWN, known);
+  Object.assign(MODELS.embedding.known, embedding);
+  Object.assign(MODELS.rerank.known, rerank);
   const one = id === undefined ? null : found.find((some) => some.name === id);
   if (one === undefined) return say($("problem"), `There is no provider called ${id}. It may have been deleted.`), false;
   provider = one;
@@ -1609,15 +1636,15 @@ async function openProvider({ id }) {
   $("provider-away").hidden = $("provider-test").hidden = !one;
   $("provider-url").value = one?.base_url ?? "";
   $("provider-name").value = "";
-  $("provider-model").value = tested || (one?.used_by.find((use) => use.for === "answers")?.model ?? "");
+  $("provider-model").value = tested || (one?.used_by.find((use) => use.for === (ranksOnly(one.kind) ? "rerank" : "answers"))?.model ?? "");
   tested = "";
   drawKinds("provider-kind", PROVIDER_KINDS, one?.kind ?? "gemini", () => {
     $("provider-url").value = ""; // it was for the other kind
     suitProvider();
-    drawModelRows(KNOWN[chosenKind("provider-kind")]);
+    for (const what of Object.keys(MODELS)) drawModelRows(what);
   });
   suitProvider();
-  drawModelRows(one ? one.embedding_models : KNOWN[chosenKind("provider-kind")]);
+  for (const what of Object.keys(MODELS)) drawModelRows(what, one?.[`${what}_models`]);
   say($("provider-problem"), "");
   say($("provider-said"), "");
   drawProviderUsers();
@@ -1625,15 +1652,15 @@ async function openProvider({ id }) {
 }
 
 const drawProviderUsers = () => drawUsers($("provider-view-monkeys"), ["Model", "Used for"], (provider?.used_by ?? []).map((use) => ({
-  id: use.id, name: use.name, cells: [use.model || "None set", { pictures: "Reading pictures", search: "Search by meaning" }[use.for] ?? "Answering"] })));
+  id: use.id, name: use.name, cells: [use.model || "None set", { pictures: "Reading pictures", search: "Search by meaning", rerank: "Re-sorting results" }[use.for] ?? "Answering"] })));
 
 let tested = ""; // the model that was asked, for the page that a new provider then gets
 
-async function testProvider(name) {
+async function testProvider(name, kind) {
   $("provider-said").className = "";
   say($("provider-said"), `Asking ${name}. A model on your own machine may have to be loaded first…`);
   try {
-    return (await api(`/api/providers/${encodeURIComponent(name)}/test`, "POST", { model: $("provider-model").value.trim() })).said;
+    return (await api(`/api/providers/${encodeURIComponent(name)}/test`, "POST", { model: $("provider-model").value.trim(), ...(ranksOnly(kind) && { for: "rerank" }) })).said;
   } finally {
     say($("provider-said"), "");
   }
@@ -1642,7 +1669,7 @@ $("provider-test").onclick = async () => {
   if (!savedFirst($("provider-problem"))) return;
   $("provider-test").disabled = $("provider-save").disabled = true;
   await attempt($("provider-problem"), async () => {
-    const said = await testProvider(provider.name);
+    const said = await testProvider(provider.name, provider.kind);
     $("provider-said").className = "good";
     say($("provider-said"), said);
   });
@@ -1660,11 +1687,11 @@ $("provider-form").onsubmit = async (event) => {
     const [key, url] = [$("provider-key").value.trim(), $("provider-url").value.trim()];
     if (!one && allProviders.some((other) => other.name === name)) throw new Error(`There is a provider called ${name} already. Choose another name.`);
     if (one?.has_key && !key && kind !== "ollama" && url.replace(/\/+$/, "") !== one.base_url) throw new Error("With another address, enter the key again too, so that it only goes where you mean it to.");
-    await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, embedding_models: KNOWN[kind] ? modelRows() : [], ...(key && { key }) });
+    await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, embedding_models: modelRows("embedding", kind), rerank_models: modelRows("rerank", kind), ...(key && { key }) });
     const model = $("provider-model").value.trim();
-    if (!model && !USUAL[kind]) return go("#models", { text: `${name} is saved. It was not tested, since no model was named.`, key: name });
+    if (!model && !usualOf(kind)) return go("#models", { text: `${name} is saved. It was not tested, since no model was named.`, key: name });
     try {
-      const said = await testProvider(name);
+      const said = await testProvider(name, kind);
       if (here === shownPlace) go("#models", { text: `${name} is saved. ${said}`, key: name });
     } catch (error) {
       if (error.status === 401) throw error;

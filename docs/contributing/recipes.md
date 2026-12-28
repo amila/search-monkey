@@ -45,7 +45,7 @@ An older version refuses a newer database, so going back needs a backup.
 1. `config.py`: `PROVIDERS`, and `KEY_VARIABLES` for its key. The default model must be one that people can get.
 2. `llm.py`: a client that turns its replies into `Reply`, and `build_llm`.
 3. `control/gateway.py`: `KINDS`, with the only path that agents may call and the header for its key, and `tokens_of`, so that daily limits count.
-4. If it has embedding models: `KNOWN_EMBEDDING_MODELS` in `config.py`, `build_embedder`, and `EMBEDDING_PATHS` in the gateway.
+4. If it has embedding models: `KNOWN_EMBEDDING_MODELS` in `config.py`, `build_embedder`, and `EMBEDDING_PATHS` in the gateway. If it has reranking models: `KNOWN_RERANK_MODELS`, `build_reranker` and `RERANK_PATHS`.
 5. The choices in `control/static/`, and `server/new_agent.py`.
 6. `tests/test_providers.py`: against a fake server.
 
