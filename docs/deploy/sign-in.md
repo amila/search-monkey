@@ -42,7 +42,7 @@ Keycloak calls them `monkey-viewer`, `monkey-operator` and `monkey-admin`.
 
 ## Microsoft, Google and others
 
-People can sign in with an account that they have already. Under **People → Sign-in services → Connect a service**, choose the kind. The form shows a
+People can sign in with an account that they have already. Under **People → Sign-in services → Connect a service**, choose the kind. The next step shows a
 *return address*, which the other service needs. It must be `https`, unless you only try this on your own machine.
 
 === "Microsoft Entra ID"
