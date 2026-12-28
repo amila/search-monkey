@@ -419,7 +419,7 @@ def test_a_database_from_the_first_version(tmp_path):
     with closing(sqlite3.connect(path)) as old:
         old.executescript(SCHEMA)
         old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores; DROP TABLE changed; DROP TABLE seen;")
-        for name in ("image", "image_before", "upgrade", "told", "learning"):
+        for name in ("image", "image_before", "upgrade", "learning", "told"):  # the last one last, for older SQLite
             old.execute(f"ALTER TABLE agents DROP COLUMN {name}")
         for name in ("embedding_models", "rerank_models", "answer_models"):
             old.execute(f"ALTER TABLE providers DROP COLUMN {name}")

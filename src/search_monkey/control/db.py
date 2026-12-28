@@ -27,8 +27,8 @@ CREATE TABLE IF NOT EXISTS agents (
     image TEXT NOT NULL DEFAULT '',        -- the version of search-monkey it runs; empty before its first start
     image_before TEXT NOT NULL DEFAULT '', -- to go back to, until the new one has proved itself
     upgrade INTEGER NOT NULL DEFAULT 0,    -- asked for, and waiting its turn
-    told TEXT NOT NULL DEFAULT '',         -- what alerts have said, as JSON
-    learning TEXT NOT NULL DEFAULT ''      -- how far it was with its documents when it was stopped, as JSON; empty: done
+    learning TEXT NOT NULL DEFAULT '',     -- how far it was with its documents when it was stopped, as JSON; empty: done
+    told TEXT NOT NULL DEFAULT ''          -- what alerts have said, as JSON
 );
 CREATE TABLE IF NOT EXISTS versions (
     agent TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
