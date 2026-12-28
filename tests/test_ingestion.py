@@ -169,6 +169,41 @@ def test_survives_a_crash_of_the_worker(ingestion, monkeypatch):
     assert store.list_documents(conn)[0]["summary"] == "About it."
 
 
+@pytest.mark.parametrize("asked", [True, False])  # by an upload, or found by the watcher
+def test_new_files_are_read_before_the_other_summaries(tmp_path, asked):
+    path, docs = tmp_path / "agent.yaml", tmp_path / "docs"
+    docs.mkdir()
+    for name in "abc":
+        (docs / f"{name}.pdf").write_bytes(make_pdf([[f"Page {name}"]]))
+    path.write_text(f"datasources: [docs]\nagent_workspace: out\ningest: {{watch_minutes: {0 if asked else 0.001}}}\n")
+    read, statuses = [], []
+
+    class Slow(Describer):
+        def chat(self, messages, tools=None, schema=None):
+            read.append(ingestion.state()["files"]["ingested"])
+            if len(read) == 1:
+                (docs / "d.pdf").write_bytes(make_pdf([["Page d"]]))
+                if asked:
+                    ingestion.rescan()
+                else:
+                    time.sleep(0.1)  # longer than between two checks
+            return super().chat(messages)
+
+    ingestion = Ingestion(load_agent(path), Slow())
+    keep = ingestion._set
+    ingestion._set = lambda **values: (statuses.append(values.get("status")), keep(**values))
+    ingestion.start()
+    try:
+        until(lambda: len(read) >= 4 and idle(ingestion))
+    finally:
+        ingestion.stop()
+    assert read == [3, 4, 4, 4]  # one summary, the new file, then the others, each once
+    assert "idle" not in statuses[:len(statuses) - statuses[::-1].index("summarising")]
+    conn = store.connect(ingestion._config.settings.index_path)
+    assert all(doc["summary"] for doc in store.list_documents(conn))
+    conn.close()
+
+
 def test_missing_folder_is_reported_once(ingestion):
     ingestion.docs.rmdir()
     ingestion.start()

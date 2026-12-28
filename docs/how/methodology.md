@@ -140,7 +140,8 @@ indexed again, whatever its name or folder. If the original goes away, a copy ta
 **Summaries.** After the text of all files is read, the model is called once for each document
 without a summary. It gets the first 4 pages, up to 10,000 characters, and returns the
 title, type, date and a summary of at most 30 words. The entry is stored by
-the file's hash, so it lasts until the content changes.
+the file's hash, so it lasts until the content changes. If new files arrive meanwhile, the summary
+in progress is finished, the new files are read, and then the rest of the summaries are written.
 
 ## The three tools
 
@@ -185,7 +186,7 @@ them; this is how it works.
   between the folders and the files recorded in the index. The check compares sizes and times, and only
   files that differ are hashed. A failed file is left until it changes or a re-scan is asked for.
 - **Reading runs in its own process**, so a crash in it does not stop the agent. Questions are
-  answered meanwhile. Pictures are read last, and broken off when new files are waiting.
+  answered meanwhile. Summaries and then pictures come last, and are broken off when new files are waiting.
 - **Each question reads a snapshot of the index**, so ingestion can replace documents
   meanwhile without changing what an answer cites.
 - **Access is decided before the model runs.** With `roles`, a provider says who is asking and
