@@ -18,9 +18,9 @@ Documents are PDF files for now. The model runs on your own machine or is a host
 [by words or by meaning](docs/use/search.md): with a keyword index ([Tantivy](https://github.com/quickwit-oss/tantivy)), or with embeddings in [LanceDB](https://github.com/lancedb/lancedb).
 
 <p align="center">
-  <img src="docs/media/demo.gif" width="860" alt="Recording: one command creates an agent for a folder of filings, its settings say which role may use which documents, another command starts it, it reads the filings, answers a question with a page citation, does not find the answer for someone whose role has other documents, and searches its files">
+  <img src="docs/media/demo.gif" width="860" alt="Recording: a knowledge agent is built on the web page in four short steps, documents are uploaded and learned, a question is answered with the page it came from, another gets the reply that the documents do not have the answer, and the page shows how to connect Claude Code">
 </p>
-<p align="center"><sub>A real run on seven public company filings with Qwen3.5 9B on four CPU cores. Waiting time is cut. <a href="docs/media/demo.mp4">Watch it as a video</a>.</sub></p>
+<p align="center"><sub>A real run on six public company filings with Qwen3.5 9B on four CPU cores. Waiting time is cut. <a href="docs/media/demo.mp4">Watch it as a video</a>.</sub></p>
 
 ## Install
 
@@ -61,8 +61,8 @@ OpenAI or Anthropic. [Install](docs/get-started/install.md) goes through it step
 
 | | |
 |---|---|
-| ![An answer with the page cited and each search the agent made](docs/media/answer.png) | ![The agent's front page, with its addresses, folders and health](docs/media/overview.png) |
-| Every answer shows its cited pages and steps | The overview, with the agent's health |
+| ![The first of four steps to build a monkey: its name, and what its documents are about](docs/media/new-monkey.png) | ![An answer with the page cited and each search the agent made](docs/media/answer.png) |
+| Building an agent asks one thing at a time | Every answer shows its cited pages and steps |
 
 ## Documentation
 
