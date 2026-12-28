@@ -55,6 +55,38 @@ def test_a_normal_life(plane, agent):
     assert starts(plane) == 2
 
 
+def test_one_stopped_while_learning_says_how_far_it_was(plane, agent):
+    def says(status, **more):
+        plane.supervisor.heard(plane.db.agent(agent), {"ingest": {"status": status, "current": "a.pdf", **more}})
+
+    def learning():
+        return plane.supervisor.status(plane.db.agent(agent))["learning"]
+
+    plane.run(agent)
+    says("converting", position=38, total=120)
+    assert learning() is None  # it says so itself, in its report
+    plane.supervisor.stop(agent)
+    plane.supervisor.kill(agent)  # a second order changes nothing
+    tick(plane)
+    kept = {"status": "converting", "position": 38, "total": 120}
+    assert state(plane, agent) == "stopped" and learning() == kept
+    plane.run(agent)
+    assert learning() is None
+    plane.supervisor.stop(agent)  # before it said anything
+    tick(plane)
+    assert learning() == kept
+    plane.run(agent)
+    says("checking")
+    plane.supervisor.stop(agent)  # while it looks at what is left
+    tick(plane)
+    assert learning() == kept
+    plane.run(agent)
+    says("idle")  # done
+    plane.supervisor.stop(agent)
+    tick(plane)
+    assert state(plane, agent) == "stopped" and learning() is None
+
+
 def test_no_first_heartbeat(plane, agent):
     plane.run(agent)
     plane.clock.now += STARTING + 1

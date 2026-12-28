@@ -1,6 +1,7 @@
 """Makes what runs match what is wanted, over and over, whoever or whatever changed it."""
 
 import hashlib
+import json
 import secrets
 import sys
 import threading
@@ -20,6 +21,7 @@ FRESH = 35  # a heartbeat is due every 10 seconds, so three were missed
 STARTING = 120  # how long an agent may take to its first heartbeat
 WAITS = (5, 10, 20, 40, 80)  # seconds before each new try after a crash
 STEADY = 300  # after running this long, earlier crashes are forgotten
+LEARNING = ("converting", "embedding", "summarising", "picturing", "designing")  # what an agent says while it learns
 PROVEN = 30  # after running this long and reporting, a new version of search-monkey is kept
 LOOK_AT_IMAGES = 30
 
@@ -94,11 +96,13 @@ class Supervisor:
         self._wake.set()
 
     def stop(self, agent_id: str) -> None:
+        self._remember_learning(agent_id)
         self._db.set(agent_id, wanted="stopped", restart=0, failures=0, error="")
         self._wake.set()
 
     def kill(self, agent_id: str) -> None:
         """At once, even in the middle of a slow stop."""
+        self._remember_learning(agent_id)
         self._db.set(agent_id, wanted="stopped", restart=0, failures=0, error="")
         self._driver.kill(agent_id)
         self._wake.set()
@@ -137,6 +141,19 @@ class Supervisor:
     def heard(self, agent: dict, report: dict) -> None:
         with self._lock:
             self._heard[agent["id"]] = (agent["launch"], self._clock(), report)
+        if agent["learning"] and agent["wanted"] == "running" and report.get("ingest", {}).get("status") == "idle":
+            self._db.set(agent["id"], learning="")  # it has caught up since
+
+    def _remember_learning(self, agent_id: str) -> None:
+        """So that a stopped agent can say that it was not done. What it says itself is gone once it has stopped."""
+        agent = self._db.agent(agent_id)
+        with self._lock:
+            launch, _, report = self._heard.get(agent_id, ("", None, {}))
+        if agent is None or agent["wanted"] == "stopped" or launch != agent["launch"]:
+            return
+        ingest = report.get("ingest", {})
+        if ingest.get("status") in LEARNING:
+            self._db.set(agent_id, learning=json.dumps({name: ingest.get(name) for name in ("status", "position", "total")}))
 
     def status(self, agent: dict) -> dict:
         now = self._clock()
@@ -152,6 +169,7 @@ class Supervisor:
             "wanted": agent["wanted"],
             "heard_at": when,
             "report": report if state in ("running", "not responding") else {},
+            "learning": json.loads(agent["learning"]) if agent["learning"] and state == "stopped" else None,
             "failures": agent["failures"],
             "next_try_at": agent["next_try"] if state == "starting" and agent["next_try"] > now else None,
             "error": agent["error"],

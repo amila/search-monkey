@@ -313,6 +313,7 @@ async function copy(node, text) {
 
 const STATE = { running: "good", starting: "warn", stopping: "warn", crashed: "bad", "not responding": "bad", stopped: "off" };
 const HEALTH = { healthy: ["good", "Healthy"], deteriorating: ["warn", "Deteriorating"], poor: ["bad", "Poor"], unknown: ["", "Not checked"] };
+const stateName = (agent) => agent.state[0].toUpperCase() + agent.state.slice(1);
 const WORK = { checking: "Looking for changes", converting: "Reading", embedding: "Learning the meaning of", summarising: "Describing", picturing: "Reading pictures in", designing: "Working out how to cut up the pages:" };
 
 async function order(agent, action) {
@@ -402,7 +403,7 @@ function statusFacts(agent) {
   const asked = report.questions;
   const found = [
     ["Health", healthText(report)],
-    ["Documents", files ? `${known(files.ingested)}${files.failed ? `, ${files.failed} failed` : ""}${status !== "idle" && status !== "checking" ? ", reading" : ""}` : "–"],
+    ["Documents", files ? `${known(files.ingested)}${files.failed ? `, ${files.failed} failed` : ""}${status in WORK && status !== "checking" ? ", learning" : ""}` : "–"],
     ["Questions", asked ? `${known(asked.running)} running, ${known(asked.waiting)} waiting` : "–"],
     ["Tokens today", agent.definition.daily_tokens ? `${number(agent.tokens_today)} of ${number(agent.definition.daily_tokens)}` : number(agent.tokens_today)],
     ["Last contact", agent.heard_at ? ago(agent.heard_at) : "–"],
@@ -419,9 +420,6 @@ function troubles(agent) {
   if (limit && used >= limit) found.push(`It has used its ${number(limit)} tokens for today, and answers again from 00:00 UTC. Raise the limit in its settings to go on now.`);
   const lines = found.filter(Boolean).map((text) => element("p", "trouble", text));
   if (agent.next_try_at) lines.push(element("p", "warn", `It is started again at ${new Date(agent.next_try_at * 1000).toLocaleTimeString()}.`));
-  if (ingest.status in WORK && ingest.status !== "checking") {
-    lines.push(element("p", "note", `${WORK[ingest.status]} ${ingest.current}${ingest.total ? `, ${ingest.position} of ${ingest.total}` : ""}`));
-  }
   if (agent.upgrading) {
     lines.push(element("p", "note", agent.upgrading === "waiting" ? "It is upgraded when its turn comes."
       : agent.wanted === "running" ? "A new version of Search Monkey is being tried. If it does not work, the earlier one runs again."
@@ -437,14 +435,77 @@ function troubles(agent) {
   return lines;
 }
 
-const stateText = (agent) => element("span", `state ${STATE[agent.state] || ""}`, agent.state);
+const stateText = (agent) => element("span", `state ${STATE[agent.state] || ""}`, stateName(agent));
+
+// --- learning: what a monkey does with its documents before it can answer from them
+
+/** What it is busy with, or null if it is not learning. */
+function learningNow({ state, report }) {
+  const { ingest } = report || {};
+  return state === "running" && ingest && ingest.status in WORK && ingest.status !== "checking" ? ingest : null;
+}
+/** "38 of 120", or nothing while that is not known. */
+const howFar = ({ position, total }) => (position && total ? `${number(position)} of ${number(total)}` : "");
+
+/** Beside its state. */
+function learningBadge(agent) {
+  const now = learningNow(agent);
+  if (!now) return [];
+  const far = howFar(now);
+  return [element("span", "learning", far ? `Learning, ${far}` : "Learning")];
+}
+
+function learningBar({ position, total }, off = "") {
+  if (!position || !total) return [];
+  const bar = element("progress", `far ${off}`);
+  bar.max = total;
+  bar.value = position - 1; // the one at hand is not done yet
+  bar.setAttribute("aria-label", "How far it has learned");
+  return [bar];
+}
+
+/** What it can answer meanwhile, by what it is busy with. */
+function canAnswer({ status }, search) {
+  if (status === "converting" && search === "meaning") return "Next it learns what the pages mean. Only then can it answer from them.";
+  if (status === "summarising") return "You can ask it already. This step helps it to pick the right document.";
+  if (status === "picturing") return "You can ask it already. This step adds what the pictures show.";
+  if (status === "designing") return "You can ask it already. This step looks for a better way to search these documents.";
+  return "You can ask it already, but it only knows what it has learned so far.";
+}
+
+/** How far it is, and that it may be stopped. For one that was stopped halfway: what it has, and how to go on. */
+function drawLearning(agent) {
+  const now = learningNow(agent);
+  if (now) {
+    const unit = now.status === "picturing" ? " pages with pictures" : now.status === "designing" ? "" : " documents";
+    const far = howFar(now);
+    const stopping = now.status === "designing" ? "If you stop it, only this step starts over." : "You can stop it at any time. It carries on from here when you start it again.";
+    return [
+      ...learningBar(now),
+      element("div", "sub", element("p", "", element("strong", "", WORK[now.status]), ` ${now.current}`), element("p", "note", far && far + unit)),
+      element("p", "note", `${canAnswer(now, agent.definition.search)} ${stopping}`),
+    ];
+  }
+  const was = agent.state === "stopped" && agent.learning;
+  if (!was) return [];
+  const done = was.position > 1 && was.total ? `${number(was.position - 1)} of ${number(was.total)}` : "";
+  const did = { converting: "read", embedding: "learned the meaning of", summarising: "described" }[was.status];
+  return [
+    ...learningBar(was, "off"),
+    element("p", "", element("strong", "", "Stopped while learning."),
+      ` ${done && did ? `It has ${did} ${done} documents and keeps them.` : "What it has learned is kept."} Start it to carry on.`),
+  ];
+}
 
 function drawCard(agent) {
   const card = element("section", "panel");
   const name = element("h2", "", link(agent.name, `#agent/${agent.id}`, "", ""));
-  card.append(element("div", "head", name, stateText(agent), element("div", "actions", ...orders(agent, false))));
+  card.append(element("div", "head", name, stateText(agent), ...learningBadge(agent), element("div", "actions", ...orders(agent, false))));
   if (agent.description) card.append(element("p", "note", agent.description));
-  if (atLeast("operator")) card.append(element("dl", "strip", ...statusFacts(agent)), ...troubles(agent));
+  if (atLeast("operator")) {
+    const learning = drawLearning(agent);
+    card.append(...(learning.length ? learning : [element("dl", "strip", ...statusFacts(agent))]), ...troubles(agent));
+  }
   return card;
 }
 
@@ -498,7 +559,8 @@ async function refreshAgent({ id, tab }, arrived) {
   document.title = `${agent.name}, Search Monkey`;
   $("agent-name").textContent = agent.name;
   $("agent-description").textContent = agent.description;
-  paint($("agent-state"), agent.state, () => [stateText(agent)]);
+  const badge = learningBadge(agent);
+  paint($("agent-state"), [agent.state, badge[0]?.textContent], () => [stateText(agent), ...badge]);
   paint($("agent-actions"), [agent.state, id, agent.newer, agent.upgrading, agent.may_ask, agent.version], () => orders(agent, true));
   drawConnect(agent);
   const operator = atLeast("operator");
@@ -506,6 +568,9 @@ async function refreshAgent({ id, tab }, arrived) {
   if (!operator) return;
   paint($("agent-notes"), [agent.error, agent.state, agent.report.ingest, agent.next_try_at, agent.restart_needed,
     agent.newer, agent.upgrading, agent.wanted, agent.definition.daily_tokens, agent.tokens_today], () => troubles(agent));
+  const learning = drawLearning(agent);
+  $("agent-learning").hidden = !learning.length;
+  paint($("learning"), [agent.state, agent.report.ingest, agent.learning, agent.definition.search], () => learning);
   paint($("agent-tabs"), [id, tab], () => Object.entries(TABS).map(([name, text]) => {
     const node = link(text, `#agent/${id}/${name}`, "", "");
     if (name === tab) node.setAttribute("aria-current", "page");

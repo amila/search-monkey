@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS agents (
     image TEXT NOT NULL DEFAULT '',        -- the version of search-monkey it runs; empty before its first start
     image_before TEXT NOT NULL DEFAULT '', -- to go back to, until the new one has proved itself
     upgrade INTEGER NOT NULL DEFAULT 0,    -- asked for, and waiting its turn
-    told TEXT NOT NULL DEFAULT ''          -- what alerts have said, as JSON
+    told TEXT NOT NULL DEFAULT '',         -- what alerts have said, as JSON
+    learning TEXT NOT NULL DEFAULT ''      -- how far it was with its documents when it was stopped, as JSON; empty: done
 );
 CREATE TABLE IF NOT EXISTS versions (
     agent TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
@@ -114,7 +115,7 @@ CREATE TABLE IF NOT EXISTS seen (        -- up to where each administrator has s
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -142,6 +143,7 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
         "UPDATE sessions SET groups = plain_groups(groups)",
         "UPDATE tokens SET groups = plain_groups(groups)",
     ),
+    11: ("ALTER TABLE agents ADD COLUMN learning TEXT NOT NULL DEFAULT ''",),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},
@@ -151,7 +153,7 @@ NEW_SETTINGS = {  # that older definitions do not have
 # Columns that set() may change, so that no name ever comes from outside.
 AGENT_COLUMNS = frozenset((
     "wanted", "restart", "launch", "launched_version", "ended", "secret", "secret_hash",
-    "failures", "next_try", "error", "image", "image_before", "upgrade", "told",
+    "failures", "next_try", "error", "image", "image_before", "upgrade", "told", "learning",
 ))
 
 
