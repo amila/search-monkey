@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS providers (
     base_url TEXT NOT NULL DEFAULT '',
     key BLOB,                            -- encrypted
     embedding_models TEXT NOT NULL DEFAULT '', -- JSON, a list of names; empty: those known for its kind
-    rerank_models TEXT NOT NULL DEFAULT ''      -- the same, for re-sorting what was found
+    rerank_models TEXT NOT NULL DEFAULT '',     -- the same, for re-sorting what was found
+    answer_models TEXT NOT NULL DEFAULT ''      -- the same, for writing answers
 );
 CREATE TABLE IF NOT EXISTS folders (     -- of the server, that agents may be given
     name TEXT PRIMARY KEY,
@@ -111,7 +112,7 @@ CREATE TABLE IF NOT EXISTS seen (        -- up to where each administrator has s
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -125,6 +126,14 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
     6: ("ALTER TABLE providers ADD COLUMN embedding_models TEXT NOT NULL DEFAULT ''",),
     7: (),
     8: ("ALTER TABLE providers ADD COLUMN rerank_models TEXT NOT NULL DEFAULT ''",),
+    # An agent without a model had the usual one of that time. By name it keeps it, whatever comes first in the new list.
+    9: (
+        "ALTER TABLE providers ADD COLUMN answer_models TEXT NOT NULL DEFAULT ''",
+        *(f"UPDATE versions SET definition = json_set(definition, '$.model', '{model}') "
+          "WHERE trim(coalesce(json_extract(definition, '$.model'), '')) = '' AND json_extract(definition, '$.provider') "
+          f"IN (SELECT name FROM providers WHERE kind = '{kind}')"
+          for kind, model in (("ollama", "qwen3.5:9b"), ("gemini", "gemini-3.8-flash"), ("anthropic", "claude-opus-5-6"))),
+    ),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},

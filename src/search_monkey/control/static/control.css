@@ -47,7 +47,22 @@ legend { padding: 0; color: var(--soft); }
 .source, .group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--line); }
 .group { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 2fr) auto; }
 .ticks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; }
-.source.model { grid-template-columns: minmax(0, 1fr) auto; }
+/* The models of a provider, by what they do */
+.purpose { padding: 18px 0; border-top: 1px solid var(--line); }
+.what + .purpose { padding-top: 6px; border: 0; }
+.purpose:last-child { padding-bottom: 0; }
+.purpose h3 { color: var(--ink); font-size: 16px; }
+.model { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.model:first-child { border: 0; }
+.model > div:not(.actions) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; overflow-wrap: anywhere; }
+main form .panel .model .note { margin: 0; }
+.model .said { grid-column: 1 / -1; }
+.badge.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+.model .said:empty, .ready:empty, #provider-reached:empty { display: none; }
+.badge { padding: 0 8px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 12.5px; }
+.ready { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+main form .panel .ready .note { margin: 0; }
+.adding { display: grid; grid-template-columns: minmax(0, 340px) auto; justify-content: start; gap: 8px; margin: 12px 0 8px; }
 .pairs select, .group select, .source select { min-height: 43px; }
 .mapped { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 8px 0; }
 .mapped select { min-height: 43px; }
@@ -133,7 +148,7 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
   .mapped { grid-template-columns: minmax(0, 1fr); }
   .head > .actions { flex: 1 1 auto; }
   .head input[type=search] { flex: 1 1 140px; width: auto; }
-  .source, .group { grid-template-columns: minmax(0, 1fr); }
+  .source, .group, .model { grid-template-columns: minmax(0, 1fr); }
   .file { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
   .file .path { grid-column: 1 / -1; }
   .file .number, .file .when-seen { text-align: left; }

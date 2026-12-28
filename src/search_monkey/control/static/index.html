@@ -201,7 +201,8 @@
             <section id="part-model" class="panel form"><div class="head"><h2>Model</h2></div>
               <p class="note what">The AI model that reads the pages and writes the answers, and how it should write them. If you are not sure, keep the usual values.</p>
               <label>Provider<select id="f-provider"></select></label>
-              <label>Model<input id="f-model" autocomplete="off" spellcheck="false"></label>
+              <label>Model<select id="f-model" required></select></label>
+              <p id="f-model-note" class="note"></p>
               <label>Context, in tokens<input id="f-context_tokens" type="number" min="1" placeholder="Usual for the provider"></label>
               <label>Most requests in a minute<input id="f-requests_per_minute" type="number" min="1" placeholder="No limit"></label>
               <label class="tick"><input id="f-think" type="checkbox"> Let the model think before it answers. Slower</label>
@@ -231,7 +232,7 @@
 
       <main id="models" hidden>
         <div class="head"><h1 tabindex="-1">Model providers</h1><div class="actions"><a class="button primary" href="#add-provider" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a provider</span></a></div></div>
-        <p class="note what">The companies or programs that run the AI models your monkeys use to read and answer. You need at least one. Its key stays here, and monkeys never get it.</p>
+        <p class="note what">The companies or programs that run the AI models of your monkeys. You need at least one. Open one to choose which of its models people can use.</p>
         <section class="panel" aria-label="All providers"><table id="providers" class="list"></table></section>
       </main>
 
@@ -242,33 +243,50 @@
           <p id="provider-problem" class="alert bad" role="alert" hidden></p>
           <nav id="provider-view-tabs" class="tabs" aria-label="Parts of this provider"></nav>
           <div id="provider-view-settings">
-            <section id="provider-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Where the model runs</h2></div><p class="note what">Choose the company or program that runs your AI models. Ollama runs them on a machine of your own.</p><fieldset><legend class="unseen">Kind</legend><div id="provider-kind" class="kinds"></div></fieldset></section>
-            <section class="panel"><div class="head"><h2><span class="step">2</span><span id="provider-kind-title"></span></h2></div>
-              <p class="note what">What Search Monkey needs to reach it.</p>
+            <section id="provider-kinds" class="panel"><div class="head"><h2><span class="step">1</span>Who runs the models?</h2></div><p class="note what">Ollama runs them on a machine of your own, so your documents stay there. The others are companies, and need a key from them.</p><fieldset><legend class="unseen">Kind</legend><div id="provider-kind" class="kinds"></div></fieldset></section>
+            <section class="panel"><div class="head"><h2><span class="step">2</span>Connection</h2></div>
+              <p class="note what">How Search Monkey reaches <span id="provider-kind-title"></span>.</p>
               <div class="pairs">
                 <label id="provider-key-label">Key<input id="provider-key" type="password" maxlength="2000" autocomplete="new-password"></label>
                 <label id="provider-name-label">Name here<input id="provider-name" required maxlength="48" autocomplete="off" spellcheck="false"></label>
                 <label id="provider-url-label">Address<input id="provider-url" type="url" autocomplete="off" spellcheck="false"></label>
               </div>
               <p id="provider-key-note" class="note">The key is stored encrypted and never shown again. Monkeys never get it.</p>
+              <p id="provider-reached" role="status"></p>
               <p><button id="provider-other" type="button" class="plain">Use another address</button></p>
             </section>
-            <section class="panel"><div class="head"><h2><span class="step">3</span>Test</h2><div class="actions"><button id="provider-test" type="button">Test now</button></div></div>
-              <p class="note what">Asks the provider one short question, and says whether it answered. If not, you stay here and can put it right.</p>
-              <div class="pairs"><label>Model to ask<input id="provider-model" maxlength="200" autocomplete="off" spellcheck="false"></label></div>
-              <p id="provider-model-note" class="note"></p>
-              <p id="provider-said" role="status"></p>
-            </section>
-            <section id="provider-embedding" class="panel"><div class="head"><h2><span class="step">4</span>Embedding models</h2><div class="actions"><button id="provider-known" type="button">Restore the usual list</button><button id="provider-add-model" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a model</span></button></div></div>
-              <p class="note what">An embedding model lets a monkey search by meaning, by turning text into numbers that can be compared. People choose from this list when they set up a monkey. The first is chosen unless they pick another.</p>
-              <ol id="provider-models"></ol>
-              <p id="provider-models-said" role="status"></p>
-            </section>
-            <section id="provider-rerank" class="panel"><div class="head"><h2><span id="provider-rerank-step" class="step">5</span>Reranking models</h2><div class="actions"><button id="provider-rerank-known" type="button">Restore the usual list</button><button id="provider-add-rerank" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a model</span></button></div></div>
-              <p class="note what">A reranking model looks at the pages that a search by meaning found, and puts the best ones first. Monkeys work without one.</p>
-              <p id="provider-rerank-note" class="note"></p>
-              <ol id="provider-rerank-models"></ol>
-              <p id="provider-rerank-models-said" role="status"></p>
+            <section class="panel"><div class="head"><h2><span class="step">3</span>Models</h2></div>
+              <p class="note what">The models that people can choose from when they set up a monkey. A new monkey gets the default, unless they pick another.</p>
+              <div id="provider-answer" class="purpose">
+                <h3>Answers questions</h3>
+                <p class="note">Reads the pages that were found and writes the answer. Such a model is also called an LLM. Every monkey needs one.</p>
+                <ol id="answer-models"></ol>
+                <p id="answer-none" class="empty" hidden>None yet.</p>
+                <div id="answer-installed" class="ready"></div>
+                <div id="answer-absent"></div>
+                <div class="adding"><input id="answer-new" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Name of another model: answers questions" placeholder="Name of another model"><button id="answer-add" type="button">Add</button></div>
+                <button id="answer-known" type="button" class="plain">Put back the usual list</button>
+              </div>
+              <div id="provider-embedding" class="purpose">
+                <h3>Finds pages by meaning</h3>
+                <p class="note">Only for monkeys that search by meaning. It finds pages that say the same in other words. Also called an embedding model.</p>
+                <ol id="embedding-models"></ol>
+                <p id="embedding-none" class="empty" hidden>None yet.</p>
+                <div id="embedding-installed" class="ready"></div>
+                <div id="embedding-absent"></div>
+                <div class="adding"><input id="embedding-new" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Name of another model: finds pages by meaning" placeholder="Name of another model"><button id="embedding-add" type="button">Add</button></div>
+                <button id="embedding-known" type="button" class="plain">Put back the usual list</button>
+              </div>
+              <div id="provider-rerank" class="purpose">
+                <h3>Puts the best pages first</h3>
+                <p class="note">Optional. A second look at the pages that search by meaning found. Also called a reranking model.</p>
+                <ol id="rerank-models"></ol>
+                <p id="rerank-none" class="empty" hidden>None yet.</p>
+                <div id="rerank-installed" class="ready"></div>
+                <div id="rerank-absent"></div>
+                <div class="adding"><input id="rerank-new" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Name of another model: puts the best pages first" placeholder="Name of another model"><button id="rerank-add" type="button">Add</button></div>
+                <button id="rerank-known" type="button" class="plain">Put back the usual list</button>
+              </div>
             </section>
             <section id="provider-away" class="panel danger-zone"><div class="line"><span>Delete this provider<br><span class="note">Its key goes too. This cannot be done while monkeys use it.</span></span><button id="provider-delete" type="button" class="danger">Delete</button></div></section>
           </div>

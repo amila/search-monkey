@@ -421,11 +421,15 @@ def test_a_database_from_the_first_version(tmp_path):
         old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores; DROP TABLE changed; DROP TABLE seen;")
         for name in ("image", "image_before", "upgrade", "told"):
             old.execute(f"ALTER TABLE agents DROP COLUMN {name}")
-        for name in ("embedding_models", "rerank_models"):
+        for name in ("embedding_models", "rerank_models", "answer_models"):
             old.execute(f"ALTER TABLE providers DROP COLUMN {name}")
         old.execute("INSERT INTO providers (name, kind) VALUES ('gemini', 'gemini')")
         old.execute("INSERT INTO agents (id, version, wanted, created_at, created_by) VALUES ('a-1', 1, 'running', 0, 'x')")
         old.execute("INSERT INTO versions VALUES ('a-1', 1, '{\"name\": \"A\"}', 0, 'x')")
+        # One without a model had the usual one, and keeps it. One with a model keeps that.
+        old.execute("INSERT INTO agents (id, version, created_at, created_by) VALUES ('b-1', 2, 0, 'x')")
+        old.execute("INSERT INTO versions VALUES ('b-1', 1, '{\"name\": \"B\", \"provider\": \"gemini\", \"model\": \"\", \"think\": false}', 0, 'x')")
+        old.execute("INSERT INTO versions VALUES ('b-1', 2, '{\"name\": \"B\", \"provider\": \"gemini\", \"model\": \"m\"}', 0, 'x')")
         old.execute("PRAGMA user_version = 1")
         old.commit()
     for _ in range(2):  # and once more, with nothing left to change
@@ -437,9 +441,11 @@ def test_a_database_from_the_first_version(tmp_path):
                 "rerank_provider": "", "rerank_model": ""}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
-    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 8
+    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 9
     provider = db.row("SELECT * FROM providers")
-    assert (provider["embedding_models"], provider["rerank_models"]) == ("", "")
+    assert (provider["embedding_models"], provider["rerank_models"], provider["answer_models"]) == ("", "", "")
+    assert [db.definition("b-1", version)["model"] for version in (1, 2)] == ["gemini-3.8-flash", "m"]
+    assert db.definition("b-1", 1)["think"] is False
 
 
 def test_after_a_backup_is_put_back(plane):
