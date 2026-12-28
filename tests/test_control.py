@@ -63,6 +63,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("PUT", "/api/stores/{name}"): "admin",
     ("DELETE", "/api/stores/{name}"): "admin",
     ("POST", "/api/stores/{name}/test"): "admin",
+    ("PUT", "/api/notices"): "admin",
     ("GET", "/api/providers"): "operator",
     ("PUT", "/api/providers/{name}"): "admin",
     ("DELETE", "/api/providers/{name}"): "admin",

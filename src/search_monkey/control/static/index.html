@@ -70,6 +70,8 @@
         <pre id="token" class="kept"></pre>
       </section>
 
+      <section id="notices" class="alert" aria-label="Access to documents" hidden></section>
+
       <main id="agents" hidden>
         <div class="head"><h1 tabindex="-1">Monkeys</h1><p id="summary" class="note"></p><div id="all-actions" class="actions"></div></div>
         <div id="cards"></div>
@@ -104,11 +106,11 @@
 
         <form id="tab-access" class="panel">
           <div class="head"><h2>Who may ask</h2><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group or person</span></button><button class="primary">Save access</button></div></div>
-          <p class="note">These groups and people see this monkey, and get answers only from the datasources ticked for them. Operators and administrators can use every monkey. A change applies at once.</p>
+          <p class="note">These groups and people see this monkey, and get answers only from the datasources ticked for them. <span class="with-accounts">Operators and administrators run every monkey, but need access like anyone else to ask it. </span>A change applies at once.</p>
           <p id="access-problem" class="bad" role="alert"></p>
           <p id="access-saved" class="good" role="status"></p>
           <ol id="groups"></ol>
-          <p id="no-groups" class="empty">Nobody was given access to this monkey yet, so only operators and administrators see it.</p>
+          <p id="no-groups" class="empty">Nobody was given access to this monkey yet. Only operators and administrators see it.</p>
         </form>
 
         <div id="tab-settings">
@@ -347,7 +349,7 @@
         <nav id="access-tabs" class="tabs" aria-label="Who has access"></nav>
         <section class="panel" aria-label="Who has access"><div id="access-list"></div>
           <p id="no-access" class="empty" hidden></p>
-          <p class="note">Operators and administrators can ask every monkey, so they need no entry here.</p></section>
+          <p class="note with-accounts">Operators and administrators need an entry too. If one gives themselves access, it is logged and the administrators are told.</p></section>
       </main>
 
       <main id="access-view" hidden>

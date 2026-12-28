@@ -11,5 +11,28 @@ Accounts are apart from agents too. Agents cannot reach Keycloak or its database
 database. Passwords are typed on Keycloak's pages, which the control plane passes on, so they go through it on their way, but it does not keep them. The
 service account that the control plane has at Keycloak can manage people, so whoever takes over the control plane controls the accounts.
 
-What this does not stop: an agent that a document has taken over can still send text to its own model
+## Who can get at the documents
+
+An agent's index, by words or by meaning, is files in its own state folder. There is no database server, so there is no address to connect to and no password to guess: LanceDB and
+Tantivy run inside the agent. No other agent has the folder, and questions only come in through the control plane, which says who asks. Datasources that someone may not use are left
+out before anything is searched or ranked.
+
+Operators and administrators [need access like anyone else](../use/access.md). The control plane tells an agent that someone manages it only if they were given all of its datasources. It is a rule
+with witnesses, not a wall. Someone who runs agents can still:
+
+- give themselves access, or reset a password and sign in as someone else. The other administrators are told of both.
+- make an account in a group that has access, or connect a sign-in service that vouches for whom they like. These are in the audit log.
+- point a model provider to an address of their own, which then gets the text that agents send to it. This is in the audit log too.
+- change groups in Keycloak itself, which is not in our log.
+
+**Whoever controls the machine can read everything.** Root, or the right to use Docker or to administer the cluster, is enough to open the files of any agent, the documents and the database, and to change the logs. Search Monkey does not
+encrypt the indexes: an agent has to read them to answer, so whoever controls the machine could take the key as well. What helps:
+
+- Give few people that right, and not those who are administrators here.
+- Encrypt the disk and the [backups](../deploy/maintenance.md#backups). That is for a disk or backup that gets lost, and not against someone with rights on the running machine.
+- Set a [webhook](../use/limits.md) to a place that administrators here do not control. Removing it is in the audit log.
+
+## What this does not stop
+
+An agent that a document has taken over can still send text to its own model
 provider, and containers share the machine's kernel. Whoever can use Docker on the machine controls everything.

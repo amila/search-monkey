@@ -3,7 +3,23 @@
 **Access** shows every group and person with the agents and datasources they may ask about, on two tabs, *Groups*
 and *People*. Click one to change what it may ask: before you save, the page says what would be added and taken away. **Give access** is for a group
 or person not in the list yet, and **Undo**, after a save, puts back what was there. An agent's own *Access* tab has the same for that agent alone.
-Operators and administrators can use every agent, so they need no entry.
+
+**Operators and administrators need an entry too.** Their role lets them run every agent: change it, upload documents, see whether files were read and give access. It does not let
+them ask it, or read questions and answers.
+
+| Someone who runs agents and has access to | Can |
+|---|---|
+| None of its datasources | Run it. They see the names of files, and why one could not be read, but no titles, summaries, questions or answers |
+| Some of them | Also ask about those, and see their own questions |
+| All of them | Also open everything on the agent's page: files, checks and what everyone asked |
+
+They can give themselves access, with **Give me access** on the agent or under **Access**. That is not hidden: it is in the audit log, every other administrator sees it at the top of the web page
+until they choose *Seen*, and it is sent to the [webhooks](limits.md). The same happens when someone resets another person's password or two-step verification, since they could then sign in as them.
+What this cannot stop is in [How agents are kept apart](../how/security.md#who-can-get-at-the-documents).
+
+Without accounts (`--no-accounts`) there is one person, who runs the machine, and they can use everything.
+
+After an upgrade from a version where operators and administrators could ask every agent, they have no access until someone gives it.
 
 To see what one person may ask, and through which group, open them under **People** and choose *May ask*.
 

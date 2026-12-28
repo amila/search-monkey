@@ -7,7 +7,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/agents`, `GET /api/agents/{id}` | The agents and their state |
 | `POST /api/agents` | Create one; it needs only a `name` |
 | `PUT /api/agents/{id}` | Change settings. Send the `version` you are changing. Applies at the next restart |
-| `PUT /api/agents/{id}/access` | Who may use which datasource: `access` for groups, `people` for single people. What you leave out stays. Applies at once |
+| `PUT /api/agents/{id}/access` | Who may use which datasource: `access` for groups, `people` for single people. What you leave out stays. Applies at once. `may_ask` in an agent says which datasources you were given: an operator or administrator needs access too, to ask it |
 | `GET /api/known-names` | Groups and people that have signed in or have access |
 | `POST /api/agents/{id}/start`, `stop`, `restart`, `kill` | `stop` lets it finish cleanly, `kill` does not (*Force stop* on the page) |
 | `POST /api/agents/{id}/upgrade`, `POST /api/upgrade` | Use the newest search-monkey, for one agent or all |
@@ -21,6 +21,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `POST /api/providers/{name}/test` | Asks it one short question. `model` says which model; without it, the usual one. With `"for": "search"` it tries an embedding model |
 | `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
 | `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown |
+| `PUT /api/notices` | `upto`: this administrator has seen the notices up to that id. They are in `GET /api/me`: who gave themselves access, or reset someone's password |
 | `GET /api/webhooks`, `PUT` and `DELETE /api/webhooks/{name}`, `POST .../test` | Where alerts go; `PUT` needs a `url` |
 | `GET`, `POST /api/people`, `PUT` and `DELETE /api/people/{id}` | Accounts: `user`, `name`, `role` and `groups`. `POST` gives a temporary password |
 | `POST /api/people/{id}/new-password`, `forget-two-step`, `block`, `unblock` | As on the page **People** |

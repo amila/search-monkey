@@ -12,7 +12,8 @@ import re
 import signal
 import sqlite3
 import sys
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -42,6 +43,7 @@ from .supervisor import Supervisor
 
 PORT = 8000
 MAX_BODY = 256 * 1024
+UPKEEP_ONLY = "upkeep"
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}")
 MAX_DOCUMENT = 200 * 1024 * 1024
 MAX_STATE = 1024 * 1024 * 1024
@@ -57,6 +59,9 @@ PAGES = {
     "/static/style.css": AGENT_STATIC / "style.css",
     "/static/monkey.png": AGENT_STATIC / "monkey.png",
 }
+GAVE_THEMSELVES = "give themselves access"
+NOTICES = (GAVE_THEMSELVES, "reset password", "reset two-step verification")  # in the audit log: other administrators are told
+NOTICE_DAYS = 30
 API_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 
@@ -171,6 +176,29 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                 return agent, definition
         raise Problem(404, "There is no such monkey, or you may not use it.")
 
+    def _may_ask(person: Person, definition: dict) -> set[str]:
+        """Without accounts there is only one person, the one who runs the machine. There is nobody to keep out."""
+        if person.at_least("operator") and not settings.issuer:
+            return set(definition["datasources"])
+        return agents.may_ask(definition, person.user, person.groups)
+
+    def _tell_of_gain(before: Person, was: dict, now_is: Person, agent_id: str, definition: dict) -> None:
+        """If someone who runs agents made a change that lets themselves ask about more, the others hear of it.
+
+        So does another folder in the place of one that they may ask about."""
+        if not settings.issuer:
+            return
+
+        def reach(person: Person, found: dict) -> set[tuple]:
+            return {(source, found["folders"].get(source)) for source in _may_ask(person, found)}
+
+        gained = sorted(source for source, _ in reach(now_is, definition) - reach(before, was))
+        if gained:
+            which, name = ", ".join(gained), definition["name"]
+            db.log(before.name, GAVE_THEMSELVES, agent_id, which)
+            alerts.announce("access_taken", f"{before.name} gave themselves access to {name}: {which}.",
+                            f"#agent/{agent_id}/access", agent_id, name)
+
     def _restart_needed(agent: dict, definition: dict) -> bool:
         if agent["wanted"] != "running" or agent["launched_version"] in (None, agent["version"]):
             return False
@@ -187,6 +215,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             return about
         return about | status | {
             "version": agent["version"],
+            "may_ask": sorted(_may_ask(person, definition)),
             "running_version": agent["launched_version"] if agent["wanted"] == "running" else None,
             "restart_needed": _restart_needed(agent, definition),
             "tokens_today": db.tokens_on(agent["id"], today()),
@@ -221,6 +250,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         agent_id = agents.new_id(definition["name"])
         db.add_agent(agent_id, definition, call.person.name)
         db.log(call.person.name, "create agent", agent_id, definition["name"])
+        # What will be uploaded is not there yet, but a folder may hold anything.
+        _tell_of_gain(call.person, definition | {"folders": {}}, call.person, agent_id, definition)
         return _shown(call.person, db.agent(agent_id), definition)
 
     def _save(call: Call, agent: dict, expected, definition: dict, action: str) -> dict:
@@ -230,6 +261,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         if db.change_agent(agent["id"], expected, definition, call.person.name) is None:
             raise Problem(409, "Someone changed this monkey since you opened it. Open it again.")
         db.log(call.person.name, action, agent["id"], f"version {expected + 1}")
+        _tell_of_gain(call.person, db.definition(agent["id"], expected), call.person, agent["id"], definition)
         return definition
 
     def edit(call: Call) -> dict:
@@ -673,9 +705,33 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     # --- people, tokens and the log
 
+    def _notices(person: Person) -> list[dict]:
+        """What other administrators and operators did lately to get at documents, until this one has seen it."""
+        seen = db.row("SELECT audit FROM seen WHERE user = ?", person.user)
+        marks = ", ".join("?" * len(NOTICES))
+        found = db.rows(
+            f"SELECT id, time, actor, action, agent, detail FROM audit WHERE action IN ({marks}) AND id > ? AND time > ? "
+            "AND actor != ? ORDER BY id DESC LIMIT 20",
+            *NOTICES, seen["audit"] if seen else 0, time.time() - NOTICE_DAYS * 86400, person.user)
+        for one in found:
+            agent = db.agent(one["agent"]) if one["agent"] else None
+            one["name"] = db.definition(agent["id"], agent["version"])["name"] if agent else ""
+        return found
+
+    def see_notices(call: Call) -> dict:
+        upto = call.data.get("upto")
+        if set(call.data) != {"upto"} or type(upto) is not int or not 0 <= upto < 2**62:
+            raise ValueError("Send upto, the id of the newest notice that you saw.")
+        newest = db.row("SELECT COALESCE(MAX(id), 0) AS id FROM audit")["id"]  # none of those still to come
+        db.write("INSERT INTO seen VALUES (?, ?) ON CONFLICT (user) DO UPDATE SET audit = MAX(audit, excluded.audit)",
+                 call.person.user, min(upto, newest))
+        return {"notices": _notices(call.person)}
+
     def me(call: Call) -> dict:
         p = call.person
-        return {"user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
+        notices = {"notices": _notices(p)} if p.at_least("admin") and settings.issuer else {}
+        return notices | {
+                "user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
                 "tools_client_id": TOOLS_CLIENT if settings.issuer else "", "accounts": bool(settings.issuer)}
 
     def _accounts(call: Call) -> People:
@@ -737,14 +793,20 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         db.log(call.person.name, "change person", detail=f"{account.user}: {role or 'no role'}, {', '.join(groups) or 'no groups'}")
         return {"user": account.user, "role": role, "groups": groups}
 
+    def _tell_of_reset(call: Call, action: str, what: str, user: str) -> None:
+        """Whoever has the new password can sign in as that person, and ask what they may."""
+        db.log(call.person.name, action, detail=user)
+        if user != call.person.user:
+            alerts.announce("sign_in_reset", f"{call.person.name} reset {what} of {user}.", "#people")
+
     def new_password(call: Call) -> dict:
         account, password = _accounts(call).new_password(call.params["person"])
-        db.log(call.person.name, "reset password", detail=account.user)
+        _tell_of_reset(call, "reset password", "the password", account.user)
         return {"user": account.user, "password": password}
 
     def forget_two_step(call: Call) -> dict:
         account = _accounts(call).forget_two_step(call.params["person"])
-        db.log(call.person.name, "reset two-step verification", detail=account.user)
+        _tell_of_reset(call, "reset two-step verification", "the two-step verification", account.user)
         return {"user": account.user}
 
     def block(call: Call) -> dict:
@@ -780,8 +842,14 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                 return path
             return None if now is None else now + path[len(before):]
 
+        were = {agent["id"]: definition for agent, definition in _with_access()}
         auth.groups_changed(new_name)
         _change_all_access(call.person.name, "access", new_name)
+        # A group can get the name of one that is gone but still has access.
+        after = replace(call.person, groups=frozenset(filter(None, map(new_name, call.person.groups))))
+        for agent, definition in _with_access():
+            if agent["id"] in were:
+                _tell_of_gain(call.person, were[agent["id"]], after, agent["id"], definition)
 
     def rename_group(call: Call) -> dict:
         before, now = _accounts(call).rename_group(call.params["group"], call.data.get("name"))
@@ -864,21 +932,39 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             "bearer_methods_supported": ["header"],
         }, headers=API_HEADERS)
 
+    def _as_manager(person: Person, agent: dict, definition: dict, path: str):
+        """Whether to ask as one who manages the agent, who sees all that is in it: True, False or UPKEEP_ONLY."""
+        if not person.at_least("operator"):
+            return False
+        mine = _may_ask(person, definition)
+        # What runs may still have a datasource that the newest version has not.
+        runs = db.definition(agent["id"], agent["launched_version"] or agent["version"])
+        if mine >= {*definition["datasources"], *runs["datasources"]}:
+            return True
+        if path in proxy.UPKEEP:
+            return UPKEEP_ONLY
+        if not mine:
+            raise Problem(403, "You can run this monkey, but were not given access to its documents. "
+                               "See the tab Access of the monkey.")
+        return False
+
     async def to_agent(request: Request) -> Response:
         try:
             person = await _person(request, "viewer")
-            agent, _ = await run_in_threadpool(_find, person, request.path_params["id"])
+            agent, definition = await run_in_threadpool(_find, person, request.path_params["id"])
             if agent["wanted"] != "running" or not agent["secret"]:
                 raise Problem(503, "The monkey is not running.")
+            path = request.path_params["path"]
+            manager = await run_in_threadpool(_as_manager, person, agent, definition, path)
         except Problem as exc:
             extra = {"WWW-Authenticate": _where_to_sign_in(request)} if exc.status == 401 else {}
             return JSONResponse({"error": str(exc)}, exc.status, API_HEADERS | extra)
-        path = request.path_params["path"]
         if request.method not in ("GET", "HEAD") and path != "mcp":
             await run_in_threadpool(db.log, person.name, f"{request.method} {path}"[:200], agent["id"])
-        return await proxy.forward(
-            request, http, agent["id"], settings.box.decrypt(agent["secret"]).decode(), person, path, agent_address
-        )
+        secret = settings.box.decrypt(agent["secret"]).decode()
+        if path == "api/files" and manager is UPKEEP_ONLY and request.method in ("GET", "HEAD"):
+            return await proxy.files(request, http, agent["id"], secret, person, agent_address)
+        return await proxy.forward(request, http, agent["id"], secret, person, path, bool(manager), agent_address)
 
     # --- signing in
 
@@ -967,6 +1053,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         Route("/auth/link", link, methods=["GET"]),
         Route("/auth/sign-out", sign_out, methods=["POST"]),
         api("/api/me", "GET", "viewer", me),
+        api("/api/notices", "PUT", "admin", see_notices),
         api("/api/agents", "GET", "viewer", list_agents),
         api("/api/agents", "POST", "operator", create, 201),
         api(agent, "GET", "viewer", one_agent),

@@ -25,7 +25,7 @@ from .launcher import AGENT_PORT, CPUS, MEMORY_MB
 from .settings import is_agent_id
 
 USER_HEADER, GROUPS_HEADER = "X-Monkey-User", "X-Monkey-Groups"
-MANAGERS = "managers"  # the agent's role for operators and administrators
+MANAGERS = "managers"  # the agent's role for operators and administrators, as far as proxy.py lets them have it
 MOUNT = "/agent"
 MAX_TEXT = 20_000
 KEEP_FREE = 1024**3  # bytes that uploads leave on the disk
@@ -207,6 +207,12 @@ def group_names(manager: bool, groups, people=()) -> str:
         f"{kind}:{quote(name, safe='')}"
         for kind, names in (("group", groups), ("person", people)) for name in sorted(names)
     ])
+
+
+def may_ask(definition: dict, user: str, groups) -> set[str]:
+    """The datasources that this person was given, by name or through a group. A role gives none."""
+    given = [sources for group, sources in definition["access"].items() if group in groups]
+    return set().union(*given, definition["people"].get(user, ()))
 
 
 def access_for(definition: dict, sources) -> dict:

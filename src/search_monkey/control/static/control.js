@@ -324,11 +324,12 @@ async function order(agent, action) {
 
 function orders(agent, all) {
   const shown = [];
-  const ask = link("Ask", `/agents/${agent.id}/#test`, "ask", "button primary");
+  const mine = !agent.may_ask || agent.may_ask.length > 0;
+  const ask = mine ? link("Ask", `/agents/${agent.id}/#test`, "ask", "button primary") : button("Give me access", "", () => giveMyself(agent));
   if (agent.state === "running") shown.push(ask);
   if (!atLeast("operator")) return shown;
   if (["stopped", "crashed"].includes(agent.state)) shown.push(button("Start", "play", () => order(agent, "start"), "primary"));
-  if (all && ["running", "not responding"].includes(agent.state)) shown.push(link("Monkey page", `/agents/${agent.id}/`));
+  if (all && mine && ["running", "not responding"].includes(agent.state)) shown.push(link("Monkey page", `/agents/${agent.id}/`));
   if (agent.newer && !agent.upgrading) shown.push(button("Upgrade", "newer", () => order(agent, "upgrade")));
   if (["running", "not responding"].includes(agent.state)) shown.push(button("Restart", "refresh", () => order(agent, "restart")));
   if (["running", "not responding", "starting"].includes(agent.state)) shown.push(button("Stop", "stop", () => order(agent, "stop")));
@@ -337,6 +338,32 @@ function orders(agent, all) {
   }
   if (all && atLeast("admin") && ["stopped", "crashed"].includes(agent.state)) shown.push(button("Delete", "delete", () => remove(agent)));
   return shown;
+}
+
+/** For those who run monkeys. Their role alone does not let them ask. */
+async function giveMyself(agent) {
+  const text = "You can then ask it about all its documents, and read what others asked. This is logged, and the administrators are told.";
+  if (!await confirmed(`Give yourself access to ${agent.name}?`, text, "Give me access")) return;
+  await attempt($("problem"), async () => {
+    const people = { ...agent.definition.people, [me.user]: agent.definition.datasources };
+    await api(`/api/agents/${agent.id}/access`, "PUT", { version: agent.version, people });
+    await refresh();
+  });
+}
+
+const DID = {
+  "give themselves access": (one) => [" gave themselves access to ", one.name ? link(one.name, `#agent/${one.agent}/access`, "", "") : one.agent, `: ${one.detail}`],
+  "reset password": (one) => [` reset the password of ${one.detail}`],
+  "reset two-step verification": (one) => [` reset the two-step verification of ${one.detail}`],
+};
+/** What others did to get at documents. Each administrator sees it until they say so. */
+function drawNotices(notices = []) {
+  $("notices").hidden = !notices.length;
+  paint($("notices"), notices, () => [
+    ...notices.map((one) => element("p", "", element("strong", "", one.actor), ...DID[one.action](one), ` on ${date(one.time)}.`)),
+    element("div", "actions", button("Seen", "", () => attempt($("problem"), async () => {
+      drawNotices((await api("/api/notices", "PUT", { upto: notices[0].id })).notices);
+    })), link("Audit log", "#audit", "", "button"))]);
 }
 
 async function remove(agent) {
@@ -457,7 +484,7 @@ async function refreshAgent({ id, tab }, arrived) {
   $("agent-name").textContent = agent.name;
   $("agent-description").textContent = agent.description;
   paint($("agent-state"), agent.state, () => [stateText(agent)]);
-  paint($("agent-actions"), [agent.state, id, agent.newer, agent.upgrading], () => orders(agent, true));
+  paint($("agent-actions"), [agent.state, id, agent.newer, agent.upgrading, agent.may_ask, agent.version], () => orders(agent, true));
   drawConnect(agent);
   const operator = atLeast("operator");
   $("agent-tabs").hidden = !operator;
@@ -517,8 +544,9 @@ function drawSource(agent, source, about, all) {
   panel.append(head);
   if (source.folder) {
     head.append(element("p", "note", `From the document store ${source.folder}`));
-    head.append(element("div", "actions", link("See its files", `/agents/${agent.id}/#files`)));
-    panel.append(element("p", "note", "The monkey reads these documents where they are kept. They are listed on the monkey's page while it runs."));
+    const all = agent.may_ask.length === agent.definition.datasources.length;
+    if (all) head.append(element("div", "actions", link("See its files", `/agents/${agent.id}/#files`)));
+    panel.append(element("p", "note", `The monkey reads these documents where they are kept. ${all ? "They are listed on the monkey's page while it runs." : "Those with access to all its documents see the list on the monkey's page."}`));
     return panel;
   }
   const chooser = element("input");
@@ -854,8 +882,8 @@ const ROLE_WORDS = { viewer: "Viewer", operator: "Operator", admin: "Administrat
 const A_ROLE = { viewer: "is now a Viewer", operator: "is now an Operator", admin: "is now an Administrator" };
 const ROLE_NOTES = {
   viewer: "Viewers ask the monkeys that they or their groups were given.",
-  operator: "Operators also create and manage monkeys, and can ask all of them.",
-  admin: "Administrators can do everything, also look after people.",
+  operator: "Operators also create and manage monkeys. To ask one, they need access like anyone else.",
+  admin: "Administrators also look after people, models and document stores. To ask a monkey, they need access like anyone else.",
   "": "Without a role, someone cannot come in.",
 };
 const SERVICES = {
@@ -969,7 +997,7 @@ function drawMayAsk() {
   ].filter(([sources]) => sources.length).map(([sources, way]) => ({ id: agent.id, name: agent.name, way, what: sources.length === agent.definition.datasources.length ? "everything" : sources.join(", ") })));
   partCounts.access = new Set(ways.map((one) => one.id)).size;
   $("person-change-access").href = accessAddress("people", user);
-  $("person-all").textContent = role === "admin" || role === "operator" ? `As an ${ROLE_WORDS[role].toLowerCase()}, ${user} can ask every monkey. As a viewer it would be these:` : "";
+  $("person-all").textContent = role === "admin" || role === "operator" ? `As an ${ROLE_WORDS[role].toLowerCase()}, ${user} runs every monkey, and can ask these:` : "";
   paint($("person-may"), [user, ways], () => (ways.length ? ways.map(({ id, name, what, way }) => element("div", "line",
     element("span", "", link(name, `#agent/${id}/access`, "", ""), element("br"), element("span", "note", what)), element("span", "note", way)))
     : [element("p", "empty", "Nothing yet, neither by themselves nor through a group.")]));
@@ -1218,7 +1246,7 @@ const RANK = (rank) => (rank ? `${rank}.` : "Not in 10");
 /** What the monkey worked out for its documents. All of it comes from the monkey, and is shown as text. */
 async function refreshChunking(agent) {
   const d = agent.definition;
-  const shown = d.search === "meaning" && d.chunks === "custom" && agent.state === "running";
+  const shown = d.search === "meaning" && d.chunks === "custom" && agent.state === "running" && agent.may_ask.length === d.datasources.length; // it shows questions about the documents
   const found = shown && await api(`/agents/${agent.id}/api/chunking`).catch(() => null);
   $("chunking-panel").hidden = !found || found.chunks !== "custom";
   if ($("chunking-panel").hidden || view().id !== agent.id) return;
@@ -2050,6 +2078,8 @@ async function refresh() {
   $("role").textContent = `Role: ${me.role}`;
   for (const node of document.querySelectorAll("[data-role]")) node.hidden = !atLeast(node.dataset.role);
   $("people-link").hidden = !me.accounts || !atLeast("admin");
+  for (const node of document.querySelectorAll(".with-accounts")) node.hidden = !me.accounts;
+  drawNotices(me.notices);
   $("signed-out").hidden = true;
   $("plane").hidden = false;
   const shown = showView();

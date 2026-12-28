@@ -104,9 +104,13 @@ CREATE TABLE IF NOT EXISTS audit (
     agent TEXT,
     detail TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS seen (        -- up to where each administrator has seen the notices in audit
+    user TEXT PRIMARY KEY,
+    audit INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -118,6 +122,7 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
     4: (),
     5: (),
     6: ("ALTER TABLE providers ADD COLUMN embedding_models TEXT NOT NULL DEFAULT ''",),
+    7: (),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},

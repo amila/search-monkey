@@ -58,7 +58,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `gateway.py` | What agents reach: heartbeat, model, files | `test_control.py`, `test_stores.py` |
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |
 | `stores.py` | S3 buckets, SMB and NFS shares | `test_stores.py` |
-| `alerts.py` | Webhooks | `test_control_daily.py` |
+| `alerts.py` | Webhooks, also when someone who runs agents gives themselves access | `test_control_daily.py` |
 | `import_agent.py` | `search-monkey import` | `test_control_daily.py` |
 | `make_token.py`, `sign_in_link.py`, `reachable.py`, `restored.py` | Small commands that scripts run inside the container | `test_control_auth.py`, `test_deploy.py` |
 | `static/` | The control plane's web page | by hand |

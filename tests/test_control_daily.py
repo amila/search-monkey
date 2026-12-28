@@ -409,7 +409,7 @@ def test_a_database_from_the_first_version(tmp_path):
     path = tmp_path / "control.db"
     with closing(sqlite3.connect(path)) as old:
         old.executescript(SCHEMA)
-        old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores; DROP TABLE changed;")
+        old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores; DROP TABLE changed; DROP TABLE seen;")
         for name in ("image", "image_before", "upgrade", "told"):
             old.execute(f"ALTER TABLE agents DROP COLUMN {name}")
         old.execute("ALTER TABLE providers DROP COLUMN embedding_models")
@@ -426,7 +426,7 @@ def test_a_database_from_the_first_version(tmp_path):
                 "search": "words", "embedding_provider": "ollama", "embedding_model": "", "chunks": "passages"}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
-    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 6
+    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 7
     assert db.row("SELECT * FROM providers")["embedding_models"] == ""
 
 

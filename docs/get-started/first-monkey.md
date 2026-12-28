@@ -5,7 +5,7 @@ You have [installed Search Monkey](install.md), opened the link from `./monkey s
 1. **New monkey**: choose whether it searches [by words or by meaning](../use/search.md), give it a name, and the model it uses. For Ollama, write the name exactly as `./monkey status` shows it.
    Leave *Start it right away* ticked.
 2. **Documents → Upload PDFs**, or drop them on the box. It reads them at once. A file can have up to 200 MB.
-3. **Ask** a question. The answer says which pages it is from.
+3. **Give me access**, and then **Ask** a question. Creating a monkey does not open its documents to you: [everyone needs access](../use/access.md). The answer says which pages it is from.
 
 A hosted model answers in seconds. A model on your own machine can take minutes.
 
