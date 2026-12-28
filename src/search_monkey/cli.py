@@ -72,7 +72,8 @@ def main(argv: list[str] | None = None) -> int:
     new_parser.add_argument(
         "--chunks", choices=CHUNKS, default="passages",
         help="for search by meaning, how pages are cut up: in passages of about 1,200 characters, in whole "
-        "sentences up to that size, or not at all (default: passages)"
+        "sentences up to that size, not at all, or in a way that a model works out for your documents "
+        "(default: passages)"
     )
     ingest_parser = commands.add_parser("ingest", help="read and index new or changed PDFs")
     ingest_parser.add_argument("--force", action="store_true", help="read every file again")

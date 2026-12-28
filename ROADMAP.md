@@ -79,7 +79,7 @@ rank two known setups the same way as the hand-written ones do.
 
 **Built in part, in December 2026:** the choice between *By words* and *By meaning* for a new monkey, and search by meaning itself, which
 [its page](docs/use/search.md) describes. Such an agent keeps its pages and vectors in LanceDB and has no Tantivy index: about 0.2 seconds a search for 36,000 vectors, within 1 GB. **Still to do:**
-*Both*, the measurements (also of the three ways to cut up pages: passages, whole sentences and whole pages), and answering from the old vectors while those of another model are made.
+*Both*, the measurements (also of the three ways to cut up pages: passages, whole sentences, whole pages, and one that a model works out), and answering from the old vectors while those of another model are made.
 
 When creating a monkey, people choose how it searches:
 

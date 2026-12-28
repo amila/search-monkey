@@ -9,13 +9,15 @@ import time
 from collections import Counter, deque
 from datetime import datetime, timedelta, timezone
 
-from .. import meaning, store
+from .. import chunks, meaning, store
 from ..ingest import find_sources, find_unsupported, format_unsupported, has_changes, summarise
 from ..llm import LLM, LLMError, build_embedder
+from . import designer
 from .agent_config import AgentConfig
 
 LOGGED = ("added", "updated", "duplicate", "failed", "removed", "stopped")
 KEEP = 500
+ENOUGH = 5  # documents: a way of cutting that was made from fewer is made once more
 
 
 def _now() -> datetime:
@@ -40,12 +42,14 @@ class Ingestion:
         self._pictures_due = True
         self._by_meaning = config.settings.search == "meaning"
         self._vectors_due = self._by_meaning
+        self._redesign = False  # asked for by a person
+        self._design_error: str | None = None
         self._picture_error: str | None = None  # stays until they are tried again
         self._broken_off = False  # pictures were left for new files, so go round again at once
         self._log_path = config.workspace / "logs" / "ingest.jsonl"
         self._log: deque[dict] = deque(self._read_log(), KEEP)
         self._state: dict = {
-            "status": "idle",  # idle, checking, converting, embedding, summarising or picturing
+            "status": "idle",  # idle, checking, converting, embedding, summarising, picturing or designing
             "current": None,
             "position": 0,
             "total": 0,
@@ -195,6 +199,8 @@ class Ingestion:
                     self._embed(conn)
                 finally:
                     conn.close()
+        if settings.chunks == "custom" and not (self._vectors_due or self._broken_off or self._stopping):
+            self._design()
 
     def _new_files(self, since: float) -> bool:
         """Whether files are waiting. Reading pictures can take hours, and is broken off for them."""
@@ -287,14 +293,83 @@ class Ingestion:
 
         settings = self._config.settings
         self._vectors_due = True  # also if this is cut short
+        design = chunks.read_design(settings.data_dir) if settings.chunks == "custom" else {}
         try:
-            failed = meaning.prepare(conn, settings, build_embedder(settings), events=follow)
+            embedder = build_embedder(settings)
+            failed = meaning.prepare(conn, settings, embedder, events=follow, keep_others=bool(design.get("next")))
+            if design.get("next") and not failed:  # questions go on with the way before it until this is done
+                failed = meaning.prepare(
+                    conn, chunks.settled(settings, "next"), embedder, events=follow,
+                    adopt=lambda: chunks.write_design(settings.data_dir, design | {"use": design["next"], "next": None}))
         except LLMError as exc:
             failed = {"any document": str(exc)}
         self._vectors_due = bool(failed)  # tried again at the next check
         if failed:
             path, error = next(iter(failed.items()))
             self._set(error=f"{path} cannot be searched by meaning yet: {error}")
+
+    # --- a way of cutting for these documents
+
+    def design(self) -> dict:
+        """What was worked out, and whether it is being worked out again."""
+        settings = self._config.settings
+        with self._lock:
+            again, error = self._redesign, self._design_error
+        return {"chunks": settings.chunks, "requested": again, "error": error,
+                "design": chunks.read_design(settings.data_dir) or None}
+
+    def redesign(self) -> None:
+        """Raises ValueError unless the agent is to work out its own way."""
+        if not self._by_meaning or self._config.settings.chunks != "custom":
+            raise ValueError("Set chunks to custom first.")
+        with self._lock:
+            self._redesign = True
+        self._wake.set()
+
+    def _design(self) -> None:
+        """At the first documents, once more when there are enough to choose samples from, and when asked."""
+        settings, folder = self._config.settings, self._config.settings.data_dir
+        before = chunks.read_design(folder)
+        conn = store.connect(settings.index_path)
+        try:
+            count, known = len(store.list_documents(conn)), before.get("count", 0)
+            if not count or not (self._redesign or not known or known < ENOUGH <= count):
+                return
+            checked = time.monotonic()
+
+            def pause() -> None:
+                nonlocal checked
+                if self._stopping:
+                    raise designer.Stopped
+                if self._new_files(checked):  # they may be better samples, and wait to be read
+                    self._broken_off = True
+                    raise designer.Stopped
+                if time.monotonic() - checked >= self._config.watch_minutes * 60:
+                    checked = time.monotonic()
+
+            def tell(doing: str, position: int, total: int) -> None:
+                self._set(status="designing", current=doing, position=position, total=total)
+
+            view = store.snapshot(settings.index_path)
+            try:
+                found = designer.Design(view, self._llm, build_embedder(settings), pause, tell).run()
+            except designer.Stopped:
+                return
+            except LLMError as exc:  # tried again at the next check
+                self._design_error = str(exc)
+                self._set(error=f"The way to cut up pages could not be worked out yet: {exc}")
+                return
+            except ValueError as exc:
+                found = {"way": before.get("use") or {"chunks": "passages", "recipe": None}, "note": str(exc)}
+            finally:
+                view.close()
+            self._redesign, self._design_error = False, None
+            way = found.pop("way")
+            chunks.write_design(folder, found | {
+                "use": before.get("use"), "next": way, "count": count, "finished_at": _stamp()})
+            self._embed(conn)
+        finally:
+            conn.close()
 
     def _summarise(self, conn) -> None:
         def follow(event: dict) -> None:

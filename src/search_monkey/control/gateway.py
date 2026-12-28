@@ -156,7 +156,7 @@ def tokens_of(kind: str, sent: bytes, received: bytes, embedding: bool = False) 
     return len(sent) // 4, len(received) // 4
 
 
-INGESTING = ("idle", "checking", "converting", "embedding", "summarising", "picturing")
+INGESTING = ("idle", "checking", "converting", "embedding", "summarising", "picturing", "designing")
 HEALTHS = ("unknown", "healthy", "deteriorating", "poor")
 
 

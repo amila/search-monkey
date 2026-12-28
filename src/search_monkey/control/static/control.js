@@ -313,7 +313,7 @@ async function copy(node, text) {
 
 const STATE = { running: "good", starting: "warn", stopping: "warn", crashed: "bad", "not responding": "bad", stopped: "off" };
 const HEALTH = { healthy: ["good", "Healthy"], deteriorating: ["warn", "Deteriorating"], poor: ["bad", "Poor"], unknown: ["", "Not checked"] };
-const WORK = { checking: "Looking for changes", converting: "Reading", embedding: "Learning the meaning of", summarising: "Describing", picturing: "Reading pictures in" };
+const WORK = { checking: "Looking for changes", converting: "Reading", embedding: "Learning the meaning of", summarising: "Describing", picturing: "Reading pictures in", designing: "Working out how to cut up the pages:" };
 
 async function order(agent, action) {
   await attempt($("problem"), async () => {
@@ -1203,6 +1203,8 @@ async function refreshSettings(agent, arrived) {
     ["Search Monkey built", agent.built ? date(Date.parse(agent.built) / 1000) : "Chosen at its first start"],
     ["Created", `${date(agent.created_at)} by ${agent.created_by}`],
   ]);
+  if (arrived) $("chunking-panel").hidden = true;
+  await refreshChunking(agent);
   if (!arrived && $("versions").dataset.of === `${agent.id} ${agent.version}`) return;
   const { versions } = await api(`/api/agents/${agent.id}/versions`);
   $("versions").dataset.of = `${agent.id} ${agent.version}`;
@@ -1210,6 +1212,50 @@ async function refreshSettings(agent, arrived) {
     date(one.created_at), one.version, one.created_by, one.version === 1 ? "Created" : changed(versions[i + 1]?.definition, one.definition),
     one.version === agent.version ? "" : actions(button("Bring back", "", () => bringBack(agent, one)))]));
 }
+
+const RANK = (rank) => (rank ? `${rank}.` : "Not in 10");
+
+/** What the monkey worked out for its documents. All of it comes from the monkey, and is shown as text. */
+async function refreshChunking(agent) {
+  const d = agent.definition;
+  const shown = d.search === "meaning" && d.chunks === "custom" && agent.state === "running";
+  const found = shown && await api(`/agents/${agent.id}/api/chunking`).catch(() => null);
+  $("chunking-panel").hidden = !found || found.chunks !== "custom";
+  if ($("chunking-panel").hidden || view().id !== agent.id) return;
+  const { design, requested, error } = found;
+  const working = agent.report?.ingest?.status === "designing";
+  $("design-again").disabled = working || requested;
+  say($("chunking-problem"), error || "");
+  paint($("chunking"), [design, working, requested], () => drawDesign(design, working || requested));
+}
+
+function drawDesign(design, working) {
+  const lines = [];
+  if (working) lines.push(element("p", "note", "It is being worked out now. Questions are answered meanwhile."));
+  if (!design) return [...lines, element("p", "note", "Not worked out yet. It starts once documents have been read. Until then, pages are cut into passages.")];
+  if (design.next) lines.push(element("p", "note", "The new way was chosen. It is used once all documents have been cut up that way."));
+  const way = design.next || design.use;
+  if (design.note) return [...lines, element("p", "", design.note), element("p", "note", `In use: ${way.recipe ? "the way from before" : CHUNKS[way.chunks][0].toLowerCase()}.`)];
+  const { usual, custom, held_back: total } = design;
+  lines.push(element("p", "", way.recipe ? custom.description : `${CHUNKS[way.chunks][0]}. No way of its own did better.`));
+  if (way.recipe && custom.reason) lines.push(element("p", "note", `The model's reason: ${custom.reason}`));
+  if (design.verdict === "maybe") lines.push(element("p", "note", "It did a little better, but that could be chance."));
+  const scores = element("table");
+  table(scores, [`Of ${total} questions it had not seen`, "Right page first", "In the first 5", "Pieces"],
+    [["Its best own way", custom], [usual.name, usual]].map(([name, one]) => [name, one.first, one.in_five, number(one.pieces)]));
+  const asked = element("table");
+  table(asked, ["Question", "Its page", "Own way", usual.name], design.questions.filter((one) => one.held_back)
+    .map((one) => [one.question, `${one.path}, p. ${one.page}`, RANK(one.custom_rank), RANK(one.usual_rank)]));
+  return [...lines, scores,
+    element("p", "note", `Worked out ${date(Date.parse(design.finished_at) / 1000)} from ${plural(design.pages, "page")} of ${plural(design.documents.length, "document")}. The model wrote the questions, so real ones may go differently.`),
+    element("details", "", element("summary", "", "The questions"), asked)];
+}
+
+$("design-again").onclick = async () => {
+  const { id } = view();
+  if (!await confirmed("Work it out again?", "The model reads samples of the documents of now. If it finds another way, all documents are embedded again.", "Work it out")) return;
+  await attempt($("chunking-problem"), async () => { await api(`/agents/${id}/api/chunking`, "POST"); await refresh(); });
+};
 
 async function bringBack(agent, { version, definition }) {
   const lines = differences(agent.definition, definition).filter(([name]) => !["access", "people"].includes(name));
@@ -1274,6 +1320,7 @@ const CHUNKS = {
   passages: ["Passages", "About 1,200 characters each, a little of it shared with the next. A good start for most documents."],
   sentences: ["Whole sentences", "As long as passages, but never cut within a sentence. For policies, manuals and other running text."],
   pages: ["Whole pages", "One piece for each page, so the fewest calls to the embedding model. For slides and short pages. Can miss a detail on a full page."],
+  custom: ["Made for your documents", "A model reads some of them, tries ways of its own and uses what finds the most. Until then, passages. Takes many calls to both models."],
 };
 let editing = null; // the agent as it was when the form was opened, or null for a new one
 let providers = [];

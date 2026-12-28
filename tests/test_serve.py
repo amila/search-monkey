@@ -567,7 +567,7 @@ def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, s
     open_to_all = {("/api/agent", "GET"), ("/api/documents", "GET"), ("/api/questions", "GET"),
                    ("/api/questions", "POST"), ("/api/questions/{id}", "GET"), ("/api/ask", "POST")}
     closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
-    assert len(closed) == 14 and open_to_all <= routes
+    assert len(closed) == 16 and open_to_all <= routes
 
     _, url = serve(path)
     for place, method in closed:

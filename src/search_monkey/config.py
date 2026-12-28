@@ -4,6 +4,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .chunks import Recipe
+
 MEMORY_INDEX = ":memory:"
 LANCEDB = "lancedb:"  # and a folder: what an agent that searches by meaning has in place of a Tantivy index
 
@@ -16,8 +18,9 @@ PROVIDERS = {
 }
 # How an agent finds pages: by the words on them, or by what they mean.
 SEARCHES = ("words", "meaning")
-# For search by meaning: what each vector stands for. meaning.py cuts them.
-CHUNKS = ("passages", "sentences", "pages")
+# For search by meaning: what each vector stands for. chunks.py cuts them, custom ones by a recipe that
+# server/designer.py makes for the documents.
+CHUNKS = ("passages", "sentences", "pages", "custom")
 # The usual embedding model of each provider that has any. Anthropic offers none.
 EMBEDDING_MODELS = {
     "ollama": "embeddinggemma",
@@ -66,6 +69,7 @@ class Settings:
     embedding_url: str = ""
     embedding_key: str = field(default="", repr=False)
     chunks: str = "passages"  # one of CHUNKS
+    recipe: Recipe | None = None  # for custom, once there is one: see chunks.settled
     # Set for an agent that a control plane runs. All model calls go there, with this secret in
     # place of a provider's key, which the agent never gets.
     gateway: str = ""
@@ -100,8 +104,8 @@ def load_settings() -> Settings:
     if search not in SEARCHES:
         raise ValueError(f"SEARCH_MONKEY_SEARCH must be one of: {', '.join(SEARCHES)}")
     chunks = get("SEARCH_MONKEY_CHUNKS", "passages").lower()
-    if chunks not in CHUNKS:
-        raise ValueError(f"SEARCH_MONKEY_CHUNKS must be one of: {', '.join(CHUNKS)}")
+    if chunks not in CHUNKS[:-1]:  # recipes are made by an agent that runs
+        raise ValueError(f"SEARCH_MONKEY_CHUNKS must be one of: {', '.join(CHUNKS[:-1])}")
     embedding_provider = get("SEARCH_MONKEY_EMBEDDING_PROVIDER", "ollama").lower()
     same = embedding_provider == provider
     index = get("SEARCH_MONKEY_INDEX", str(home / "data" / ("lancedb" if search == "meaning" else "index")))

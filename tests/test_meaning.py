@@ -10,7 +10,7 @@ import pytest
 from test_agent import ScriptedLLM, call, say
 from test_llm import fake_server
 
-from search_monkey import agent, lance, llm, meaning, store, tools, tracking
+from search_monkey import agent, chunks, lance, llm, meaning, store, tools, tracking
 from search_monkey.config import LANCEDB, load_settings
 from search_monkey.llm import LLMError
 
@@ -67,34 +67,36 @@ def found(conn, settings, query, doc_id=None, limit=10):
 
 def test_pieces_cover_the_page_and_overlap():
     text = " ".join(f"word{n}" for n in range(1000)) + "   " + "." * 5000
-    spans = meaning.pieces(text)
+    spans = chunks.pieces(text)
     assert spans[0][0] == 0 and spans[-1][1] == len(text)
     for (start, stop), (after, end) in zip(spans, spans[1:]):
         assert start < after < stop < end
-        assert stop - after >= meaning.OVERLAP_CHARS - 1
-    assert max(stop - start for start, stop in spans) < meaning.PIECE_CHARS + 200
-    assert meaning.pieces(" \n ") == []
+        assert stop - after >= chunks.OVERLAP_CHARS - 1
+    assert max(stop - start for start, stop in spans) < chunks.PIECE_CHARS + 200
+    assert chunks.pieces(" \n ") == []
     # The spaces of a table do not count.
-    assert len(meaning.pieces((" " * 300).join(["Total", "1", "2"]))) == 1
+    assert len(chunks.pieces((" " * 300).join(["Total", "1", "2"]))) == 1
 
 
-def cut(text, chunks):
-    return [text[start:stop] for start, stop in meaning.pieces(text, chunks)]
+def cut(text, by):
+    return [text[start:stop] for start, stop in chunks.pieces(text, by)]
 
 
 def test_sentences_are_kept_whole():
     text = "\n".join(f"Rule {n} says that staff of grade {n} may\ntravel by train (see 4.{n})." for n in range(60))
     found = cut(text, "sentences")
-    assert len(found) > 2 and max(map(len, found)) <= meaning.PIECE_CHARS + 2 * meaning.OVERLAP_CHARS
+    assert len(found) > 2 and max(map(len, found)) <= chunks.PIECE_CHARS + 2 * chunks.OVERLAP_CHARS
     assert all(piece.startswith("Rule") and piece.endswith(").") for piece in found)
-    for before, after in zip(found, found[1:]):  # they share a sentence, and none is left out
-        assert before.rsplit("Rule", 1)[1] == after.split("Rule")[1].rstrip("\n")
+    for before, after in zip(found, found[1:]):  # they share the last ones, and none is left out
+        shared = after.split("Rule")[1].split()[0]
+        assert before.endswith(after[: len(before) - before.index(f"Rule {shared} ")])
+        assert chunks.OVERLAP_CHARS <= len(before) - before.index(f"Rule {shared} ") <= 2 * chunks.OVERLAP_CHARS
     # A table has rows in place of sentences.
     rows = [f"Revenue of year {n}    1,{n:03}    2,{n:03}" for n in range(100)]
     assert all(line in rows for piece in cut("\n".join(rows), "sentences") for line in piece.split("\n"))
     # What has no end is cut like a passage, and nothing is lost.
     endless = " ".join(f"word{n}" for n in range(1000))
-    spans = meaning.pieces(f"Short. {endless}. Short again.", "sentences")
+    spans = chunks.pieces(f"Short. {endless}. Short again.", "sentences")
     assert all(after[0] <= before[1] + 1 for before, after in zip(spans, spans[1:]))
     assert (spans[0][0], spans[-1][1]) == (0, len(endless) + 21)
     assert cut(" \n ", "sentences") == [] and cut("No end", "sentences") == ["No end"]
@@ -104,17 +106,17 @@ def test_a_page_is_one_piece_unless_the_model_would_leave_some_out():
     page = "The allowance is paid monthly. " * 130
     assert cut(page, "pages") == [page.strip()]
     figures = "1,234,567 " * 600
-    spans = meaning.pieces(figures, "pages")
+    spans = chunks.pieces(figures, "pages")
     assert len(spans) > 1 and spans[-1][1] == len(figures.rstrip())
     assert all(after[0] < before[1] for before, after in zip(spans, spans[1:]))
     assert cut(" \n ", "pages") == []
 
 
-@pytest.mark.parametrize("chunks", ["sentences", "pages"])
-def test_another_way_of_cutting_makes_its_own_vectors(conn, ours, embedder, chunks):
+@pytest.mark.parametrize("by", ["sentences", "pages"])
+def test_another_way_of_cutting_makes_its_own_vectors(conn, ours, embedder, by):
     add(conn, "a.pdf", "a", "Vacation is long. " * 100, "Teeth.", "")
     meaning.prepare(conn, ours, embedder)
-    other = replace(ours, chunks=chunks)
+    other = replace(ours, chunks=by)
     with pytest.raises(meaning.NotReady):
         found(conn, other, "holiday")
     assert meaning.prepare(conn, other, embedder) == {}

@@ -15,18 +15,13 @@ from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 
+from . import chunks as cutting
 from . import store
 from .config import LANCEDB, Settings
 from .lance import LIBRARY, Folder
 from .lance import text as _text
 from .llm import Embedder, LLMError, build_embedder
 
-PIECE_CHARS = 1200  # about a third of a full page
-OVERLAP_CHARS = 200
-PAGE_TOKENS = 1800  # the most of a page in one piece; small models read 2,048 tokens and leave out the rest unasked
-CUTS = {  # part of what the vectors are kept by, so give a way of cutting another name when it changes
-    "passages": f"{PIECE_CHARS}-{OVERLAP_CHARS}", "sentences": f"sentences-{PIECE_CHARS}", "pages": f"pages-{PAGE_TOKENS}",
-}
 BATCH = 32  # pieces for each call
 TIDY_AFTER = 50  # calls; each leaves a small file and a version of the table
 SNIPPET_CHARS = 300
@@ -39,7 +34,8 @@ class NotReady(LLMError):
 
 def model_id(settings: Settings) -> str:
     """Vectors can only be compared if they were made in the same way."""
-    return f"{settings.embedding_provider}/{settings.embedding_model}/{CUTS[settings.chunks]}"
+    settings = cutting.settled(settings)
+    return f"{settings.embedding_provider}/{settings.embedding_model}/{cutting.name(settings.chunks, settings.recipe)}"
 
 
 def _among(documents: list[dict]) -> str:
@@ -147,76 +143,6 @@ class _Vectors:
             many *= 4
 
 
-def pieces(text: str, chunks: str = "passages") -> list[tuple[int, int]]:
-    """Where each piece starts and stops. chunks: one of CHUNKS."""
-    # Without the spaces that line up columns, or a table would make many nearly empty pieces.
-    words = [found.span() for found in re.finditer(r"\S{1,100}", text)]
-    if chunks == "sentences":
-        return _by_sentence(text, words)
-    if chunks == "pages" and sum(_tokens(text[start:stop]) for start, stop in words) <= PAGE_TOKENS:
-        return [(words[0][0], words[-1][1])] if words else []
-    if chunks == "pages":
-        return _packed(words, [_tokens(text[start:stop]) for start, stop in words], PAGE_TOKENS, PAGE_TOKENS // 8)
-    return _packed(words, [stop - start + 1 for start, stop in words], PIECE_CHARS, OVERLAP_CHARS)
-
-
-def _packed(spans: list[tuple[int, int]], sizes: list[int], most: int, overlap: int) -> list[tuple[int, int]]:
-    """As many as fit in each piece. The next one repeats at least overlap, so that nothing is only ever cut."""
-    found, first = [], 0
-    while first < len(spans):
-        size, last = 0, first
-        while last < len(spans) and size < most:
-            size += sizes[last]
-            last += 1
-        found.append((spans[first][0], spans[last - 1][1]))
-        if last == len(spans):
-            break
-        back, first = 0, last
-        while back < overlap:
-            first -= 1
-            back += sizes[first]
-    return found
-
-
-def _tokens(word: str) -> int:
-    """A careful guess. Figures and signs, and letters of other scripts, can take one each."""
-    letters = len(re.findall("[A-Za-z]", word))
-    return len(word) - letters + (letters + 3) // 4
-
-
-# After a full stop and the like, or at the end of a table row, which has wide gaps and seldom a full stop.
-SENTENCE_END = re.compile(r"""[.!?]["'”’)\]]*(?=\s)|[。！？]|\S {2,}\S.*$|\n(?=[ \t]*\n)""", re.MULTILINE)
-
-
-def _by_sentence(text: str, words: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    """Whole sentences up to the size of a passage. The next piece repeats the last one, unless it is long."""
-    sentences: list[list[tuple[int, int]]] = [[]]
-    ends = [found.end() for found in SENTENCE_END.finditer(text)]
-    for word in words:
-        while ends and ends[0] <= word[0]:
-            ends.pop(0)
-            if sentences[-1]:
-                sentences.append([])
-        sentences[-1].append(word)
-    found: list[tuple[int, int]] = []
-    held: list[tuple[int, int, int]] = []  # start, stop and size of the sentences of the next piece
-    fresh = False  # whether any of them is not in an earlier piece
-    for sentence in filter(None, sentences):
-        size = sum(stop - start + 1 for start, stop in sentence)
-        if fresh and sum(one[2] for one in held) + size > PIECE_CHARS:
-            found.append((held[0][0], held[-1][1]))
-            held, fresh = [held[-1]] if held[-1][2] <= 2 * OVERLAP_CHARS else [], False
-        if size > PIECE_CHARS:  # or it may be no sentence at all
-            found += _packed(sentence, [stop - start + 1 for start, stop in sentence], PIECE_CHARS, OVERLAP_CHARS)
-            held, fresh = [], False
-            continue
-        held.append((sentence[0][0], sentence[-1][1], size))
-        fresh = True
-    if fresh:
-        found.append((held[0][0], held[-1][1]))
-    return found
-
-
 def _plain(text: str) -> str:
     return re.sub(r"[^\S\n]{2,}", "  ", text)
 
@@ -231,28 +157,31 @@ def _checked(vectors: list[list[float]]) -> list[list[float]]:
     return vectors
 
 
-def _embed_pages(vectors: _Vectors, embedder: Embedder, document: str, pages: list[tuple[int, str, list]],
-                 stale: list[int]) -> None:
+def _embed_pages(vectors: _Vectors, embedder: Embedder, document: str, pages: list[tuple[int, str, str, list]],
+                 stale: list[int], made: cutting.Recipe | None, opening: str) -> None:
     """All of these pages at once, so that a page is there whole or not at all."""
     # If all are blank, a word still tells how long the vectors of this model are.
-    texts = [_plain(text[start:stop]) for _, text, spans in pages for start, stop in spans] or ["page"]
-    made: list[list[float]] = []
+    texts = [
+        cutting.before(made, opening, heading) + _plain(text[start:stop])
+        for _, text, _, spans in pages for start, stop, heading in spans
+    ] or ["page"]
+    found: list[list[float]] = []
     for at in range(0, len(texts), BATCH):
-        made += _checked(embedder.embed(texts[at : at + BATCH]))
-    left = iter(made)
+        found += _checked(embedder.embed(texts[at : at + BATCH]))
+    left = iter(found)
     rows = [
-        {"page": number, "text_hash": _hash(text), "start": start, "stop": stop, "vector": next(left) if stop else None}
-        for number, text, spans in pages for start, stop in spans or [(0, 0)]
+        {"page": number, "text_hash": text_hash, "start": start, "stop": stop, "vector": next(left) if stop else None}
+        for number, _, text_hash, spans in pages for start, stop, _ in spans or [(0, 0, "")]
     ]
-    vectors.put(document, stale, rows, len(made[0]))
+    vectors.put(document, stale, rows, len(found[0]))
 
 
-def _batches(pages: list[tuple[int, str]], chunks: str) -> Iterator[list[tuple[int, str, list]]]:
+def _batches(pages: list[tuple[int, str, str]], settings: Settings) -> Iterator[list[tuple[int, str, str, list]]]:
     """Pages and their pieces, enough for one call at a time, so that little is lost when it is cut short."""
     batch, size = [], 0
-    for number, text in pages:
-        batch.append((number, text, pieces(text, chunks)))
-        size += len(batch[-1][2])
+    for number, text, text_hash in pages:
+        batch.append((number, text, text_hash, cutting.cut(text, settings.chunks, settings.recipe)))
+        size += len(batch[-1][3])
         if size >= BATCH:
             yield batch
             batch, size = [], 0
@@ -266,25 +195,33 @@ def prepare(
     embedder: Embedder,
     progress: Callable[[str], None] = lambda message: None,
     events: Callable[[dict], None] = lambda event: None,
+    adopt: Callable[[], None] = lambda: None,
+    keep_others: bool = False,
 ) -> dict[str, str]:
-    """Make the vectors that are missing, and drop those no longer needed. Returns failures by path."""
+    """Make the vectors that are missing, and drop those no longer needed. Returns failures by path.
+
+    adopt is called when all are there, before those of another model or way of cutting go. keep_others: they stay.
+    """
+    settings = cutting.settled(settings)
     failed, in_a_row, calls = {}, 0, 0
     documents = sorted(store.list_documents(conn), key=lambda doc: doc["path"])
     vectors = _Vectors(settings)
     seen = vectors.seen()
     for position, doc in enumerate(documents, start=1):
         done = seen.get(doc["sha256"], {})
-        todo = [
-            (page["page"], page["content"]) for page in store.iter_pages(conn, doc["doc_id"])
-            if done.get(page["page"]) != _hash(page["content"])
-        ]
+        pages = [(page["page"], page["content"]) for page in store.iter_pages(conn, doc["doc_id"])]
+        opening = pages[0][1] if pages else ""
+        context = cutting.before(settings.recipe, opening)  # if it changes, so do the vectors
+        hashed = [(number, text, _hash(context + text)) for number, text in pages]
+        todo = [page for page in hashed if done.get(page[0]) != page[2]]
         if not todo:
             continue
         progress(f"embedding {doc['path']}")
         events({"event": "embedding", "path": doc["path"], "position": position, "total": len(documents)})
         try:
-            for batch in _batches(todo, settings.chunks):
-                _embed_pages(vectors, embedder, doc["sha256"], batch, [number for number, *_ in batch if number in done])
+            for batch in _batches(todo, settings):
+                stale = [number for number, *_ in batch if number in done]
+                _embed_pages(vectors, embedder, doc["sha256"], batch, stale, settings.recipe, opening)
                 calls += 1
                 if calls % TIDY_AFTER == 0:
                     vectors.tidy()
@@ -297,7 +234,9 @@ def prepare(
         in_a_row = 0
     if calls:
         vectors.tidy()
-    vectors.keep(documents, complete=not failed)
+    if not failed:
+        adopt()
+    vectors.keep(documents, complete=not failed and not keep_others)
     return failed
 
 

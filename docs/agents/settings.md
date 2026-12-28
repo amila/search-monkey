@@ -94,6 +94,7 @@ here, not from the original files, which are only read when they are new or chan
 finance-data/
   index/          by words: the Tantivy index that questions are answered from
   lancedb/        by meaning: the pages and their vectors, in place of index/
+  chunking.json   with chunks: custom, the way of cutting that was worked out, and how it did
   catalogue.json  titles and summaries written by the model
   figures.json    what a vision model read from pictures
   logs/           ingest.jsonl, worker.log, and questions.jsonl from the command line
@@ -136,7 +137,7 @@ search:
 | `model` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) | The embedding model. After a change, all documents are embedded again. |
 | `api_key_env`, `api_key` | as for `llm` | The key. If the provider is that of `llm`, its key is used. |
 | `base_url` | that of `llm` if the provider is the same, or else the provider's own | Another server. The key of `llm` is not sent to an address given here. |
-| `chunks` | `passages` | How pages are cut up before they are embedded: `passages`, `sentences` or `pages`. [Which to choose](../use/search.md#how-pages-are-cut-up). After a change, all documents are embedded again. |
+| `chunks` | `passages` | How pages are cut up before they are embedded: `passages`, `sentences`, `pages` or `custom`, which a model works out for these documents. [Which to choose](../use/search.md#how-pages-are-cut-up). After a change, all documents are embedded again. |
 
 `requests_per_minute` does not count these calls.
 

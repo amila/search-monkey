@@ -2,7 +2,7 @@
 
 | Command | What it does |
 |---|---|
-| `search-monkey new my-agent` | Creates an agent and its folder, with a sample `agent.yaml`. `--folder DIR`, `--documents DIR`, `--provider`, `--search words` or `meaning`, `--chunks` (`passages`, `sentences` or `pages`). Without `--search` it asks, or takes words in a script. |
+| `search-monkey new my-agent` | Creates an agent and its folder, with a sample `agent.yaml`. `--folder DIR`, `--documents DIR`, `--provider`, `--search words` or `meaning`, `--chunks` (`passages`, `sentences`, `pages` or `custom`). Without `--search` it asks, or takes words in a script. |
 | `search-monkey serve my-agent` | Runs an agent, with its web page, REST and MCP. |
 | `search-monkey ingest` | Reads and indexes new or changed PDFs, and writes catalogue summaries. `--force` reads everything again, `--no-summaries` skips the summaries, `--no-figures` the pictures. |
 | `search-monkey docs` | Lists indexed documents and their ids. |
@@ -88,7 +88,7 @@ Put your PDFs in `pdfs/`, then:
 | `SEARCH_MONKEY_EMBEDDING_PROVIDER` | `ollama`; `gemini` and `openai` use the keys above |
 | `SEARCH_MONKEY_EMBEDDING_MODEL` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) |
 | `SEARCH_MONKEY_EMBEDDING_URL` | `SEARCH_MONKEY_LLM_URL` if the provider is the same, or else the provider's own |
-| `SEARCH_MONKEY_CHUNKS` | `passages`; also `sentences` and `pages`, for search by meaning |
+| `SEARCH_MONKEY_CHUNKS` | `passages`; also `sentences` and `pages`, for search by meaning. `custom` needs an agent that runs |
 | `SEARCH_MONKEY_THINK` | off; `1` enables thinking on Ollama |
 | `SEARCH_MONKEY_PDF_DIR`, `SEARCH_MONKEY_INDEX` | `pdfs/`, `data/index/` (by meaning: `data/lancedb/`) |
 | `SEARCH_MONKEY_HOME` | the current directory |

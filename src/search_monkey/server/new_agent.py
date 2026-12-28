@@ -75,7 +75,7 @@ search:
   by: meaning   # words | meaning; for words, remove the lines below
   provider: ollama   # ollama | gemini | openai; it can be another than the one that answers
   model: {EMBEDDING_MODELS["ollama"]}
-  chunks: CHUNKS   # passages | sentences | pages: what is compared with a question
+  chunks: CHUNKS   # passages | sentences | pages | custom: what is compared with a question
 """,
 }
 

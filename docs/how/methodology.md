@@ -54,6 +54,8 @@ citation check. It has no Tantivy index: an agent uses either Tantivy or LanceDB
     - `sentences`: whole sentences up to that size. The next piece begins with the last one again, unless it is long. A table row counts as a sentence, and
       a sentence longer than a piece is cut like a passage.
     - `pages`: the whole page. If it has more than about 1,800 tokens it is cut with an overlap, because small embedding models leave out what is over 2,048.
+    - `custom`: by a recipe that a model proposes for these documents, and that is only used if it finds more. [How it is worked out](../use/search.md#made-for-your-documents). A recipe
+      is data: size, overlap, what is never cut, how the lines begin that begin a piece, and what goes before each piece. Vectors of the way before are used until the new ones are complete.
 - **Ranking.** The query becomes a vector too, and is compared with every piece (cosine similarity). A page ranks by its best piece. Some pages always come
   back, so the model is told that a result need not fit.
 - **LanceDB, inside the agent.** [LanceDB](https://github.com/lancedb/lancedb) is a library that keeps its tables in the folder `lancedb`, so there is no server to run or to protect.

@@ -24,7 +24,7 @@ search:
   # provider: ollama          # with meaning: ollama | gemini | openai, who runs the embedding model
   # model: embeddinggemma
   # base_url:                 # default: that of llm, if the provider is the same
-  # chunks: passages          # passages | sentences | pages: what is compared with a question
+  # chunks: passages          # passages | sentences | pages | custom: what is compared with a question
 
 llm:
   provider: ollama            # ollama | gemini | openai | anthropic

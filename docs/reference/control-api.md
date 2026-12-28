@@ -43,7 +43,7 @@ curl -s http://localhost:8400/api/agents -H "Authorization: Bearer $TOKEN" -d '{
 
 A hosted model needs its provider first. The key is stored encrypted, and agents never get it:
 `PUT /api/providers/gemini` with `{"kind": "gemini", "key": "..."}`, then `"provider": "gemini"` in the agent. For [search by meaning](../use/search.md), an agent has `"search": "meaning"`, with
-`embedding_provider` and, unless it is the usual one, `embedding_model`. `chunks` is `passages`, `sentences` or `pages`.
+`embedding_provider` and, unless it is the usual one, `embedding_model`. `chunks` is `passages`, `sentences`, `pages` or `custom`. For `custom`, `GET /agents/ID/api/chunking` says what was worked out, and `POST` has it done again.
 The kinds are `ollama`, `gemini`, `openai` and `anthropic`.
 
 Upload a document like this:

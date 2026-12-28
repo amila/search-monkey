@@ -12,6 +12,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `store.py` | What was read: pages, documents, file records, snapshots, who may see what. And the Tantivy index, for search by words | `test_store.py` |
 | `lance.py` | The same in LanceDB, for search by meaning, and the limits on its memory | `test_store.py`, `test_meaning.py` |
 | `meaning.py` | Search by meaning: pieces of pages, their vectors, the closest ones | `test_meaning.py` |
+| `chunks.py` | How pages are cut into pieces, also by a recipe | `test_meaning.py`, `test_designer.py` |
 | `ingest.py` | Finds changed files, reads them, writes the catalogue | `test_ingest.py` |
 | `tools.py` | What the model can call: `list_docs`, `search`, `read_pages` | `test_tools.py` |
 | `agent.py` | The system prompt, the question loop, the citation check | `test_agent.py` |
@@ -26,6 +27,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | File | What it does | Tests |
 |---|---|---|
 | `agent_config.py` | Reads and checks `agent.yaml` | `test_agent_files.py` |
+| `designer.py` | Has a model propose recipes for the documents, and judges them | `test_designer.py` |
 | `new_agent.py` | `search-monkey new` | `test_new_agent.py` |
 | `app.py`, `mcp_server.py` | REST, MCP, `serve` | `test_serve.py` |
 | `security.py` | Token, `Host` and `Origin`, for every request | `test_serve.py` |

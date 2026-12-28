@@ -47,11 +47,29 @@ what is found, not how much is read. Choose under **How should it cut up the pag
 | **Passages** | About 1,200 characters, a little of it shared with the next | Most documents. Start here | May begin or end in the middle of a sentence |
 | **Whole sentences** | As many whole sentences as fit in a passage | Policies, manuals, contracts and other running text | Documents that are mostly lists |
 | **Whole pages** | The page | Slides, forms and short pages. It needs the fewest calls to the embedding model | A small detail on a full page |
+| **Made for your documents** | What a model works out from a sample | Sets of documents that are all built alike, such as contracts, FAQs or forms | It takes many calls, and needs enough documents to judge by |
+
+### Made for your documents
+
+The agent works this out by itself, once it has read the documents, and then cuts up all of them that way:
+
+1. It takes pages from up to 10 documents, and the answering model writes up to 48 questions about them.
+2. The model looks at sample pages and proposes ways to cut them: where a piece begins, such as at each "Article 4" or "Q:", what is never cut, how long a piece is, and what is put
+   before it, such as its heading. It sees how they did and tries again, up to three times.
+3. Each way is judged by how near the top the questions find their page. That is counted, not left to the model.
+4. Half of the questions are held back until the end. On these, the best way of its own has to beat the best of the three above. If it does not, that one is used.
+
+Until it is done, the agent answers with passages. It is worked out again once there are five documents, if it was made from fewer, and when you choose **Work it out again** under **Settings**. There you
+also see the way it found, the model's reason, and how each question did. With a model on your own machine this can take an hour or more.
+
+- **The model proposes rules, not code.** Documents can hold instructions meant to mislead a model, so nothing that it writes is run.
+- **The questions are the model's.** They tend to use the words of the page, and real questions may go differently. If the gain could be chance, the page says so.
+- **The answering model matters.** A small one may write poor questions, or propose nothing usable. Then the agent keeps to passages, and says why.
 
 **What others measured.** [NVIDIA](https://developer.nvidia.com/blog/finding-the-best-chunking-strategy-for-accurate-ai-responses/) compared sizes on five sets
 of documents: whole pages were best on average, but not on every set, and an overlap of 15% did best. On financial PDFs,
 [another study](https://arxiv.org/pdf/2604.12047) found whole sentences close behind the best and much more costly way. Cutting where the meaning changes needs many more
-calls, and was [not consistently better](https://arxiv.org/abs/2410.13070v1), so it is not offered. None of this was measured with Search Monkey yet.
+calls, and was [not consistently better](https://arxiv.org/abs/2410.13070v1), so it is not offered. None of this was measured with Search Monkey yet, and neither are the ways that a model works out.
 
 ## Where it runs
 
