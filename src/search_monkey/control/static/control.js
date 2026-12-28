@@ -769,12 +769,12 @@ function drawSource(agent, source, about, all) {
   }
   const chooser = element("input");
   chooser.type = "file";
-  chooser.accept = ".pdf";
+  chooser.accept = ".pdf,.docx,.pptx,.html,.htm,.md,.markdown,.txt";
   chooser.multiple = true;
   chooser.hidden = true;
   chooser.onchange = () => send(agent, source, [...chooser.files]);
   const busy = uploads[key]?.now;
-  const add = button("Upload PDFs", "upload", () => chooser.click(), "primary");
+  const add = button("Upload documents", "upload", () => chooser.click(), "primary");
   add.disabled = Boolean(busy);
   head.append(element("p", "note", plural(source.documents.length, "document")), element("div", "actions", add), chooser);
   panel.ondragover = (event) => { event.preventDefault(); panel.classList.add("over"); };
@@ -787,14 +787,17 @@ function drawSource(agent, source, about, all) {
   const status = element("p", "note", busy || "");
   status.setAttribute("role", "status");
   panel.append(status, ...(uploads[key]?.failed || []).map((text) => element("p", "bad", text)));
-  if (!source.documents.length) panel.append(element("p", "empty", "Nothing here yet. Upload PDFs, or drop them on this box."));
+  if (!source.documents.length) panel.append(element("p", "empty", "Nothing here yet. Upload documents, or drop them on this box: PDF, Word, PowerPoint, web pages, Markdown or text."));
   for (const file of source.documents) panel.append(drawDocument(agent, source, file, about.get(`${source.name}/${file.name}`), all));
   return panel;
 }
 
+// What answers cite: a page of a PDF, a slide, or a part of a file that has no pages.
+const unit = (name) => (/\.pptx$/i.test(name) ? "slide" : /\.pdf$/i.test(name) ? "page" : "part");
+
 function drawDocument(agent, source, file, read, all) {
   const [kind, word] = READ[read?.status] || ["note", all ? "Waiting to be read" : ""];
-  const pages = Number.isInteger(read?.page_count) && read.page_count ? plural(read.page_count, "page") : "";
+  const pages = Number.isInteger(read?.page_count) && read.page_count ? plural(read.page_count, unit(file.name)) : "";
   const drop = button("Delete", "", async () => {
     if (!await confirmed(`Delete ${file.name}?`, "The monkey forgets it. This cannot be undone.", "Delete the document")) return;
     await attempt($("problem"), async () => {
@@ -1726,7 +1729,7 @@ const CHUNKS = {
   custom: ["Made for your documents", "A model reads some of them, tries ways of its own and uses what finds the most. Until then, passages. Takes many calls to both models."],
 };
 const WHERE = {
-  upload: ["I will upload them", "You add them right after these steps. PDF files for now."],
+  upload: ["I will upload them", "You add them right after these steps: PDF, Word, PowerPoint, web pages, Markdown or text."],
   store: ["They are in a shared place", "The monkey reads a folder, bucket or share that an administrator set up."],
 };
 const agentFlow = guided($("agent-form"), "form", {
@@ -2195,7 +2198,7 @@ const STORE_FIELDS = {
 };
 const STORE_NOTES = {
   folder: "",
-  s3: "Works with Garage, Cloudflare R2, Backblaze B2, AWS and others. Give it a key that may only read. For Garage the region is usually garage, and for R2 it is auto. Monkeys fetch each PDF once, index it and keep only its text. They never get the key.",
+  s3: "Works with Garage, Cloudflare R2, Backblaze B2, AWS and others. Give it a key that may only read. For Garage the region is usually garage, and for R2 it is auto. Monkeys fetch each document once, index it and keep only its text. They never get the key.",
   smb: "Give it a user that may only read. A change here reaches a monkey when it is restarted.",
   nfs: "The share must be exported to the machine that runs the monkeys, and its files readable for everyone or for user 10001. A change here reaches a monkey when it is restarted.",
 };

@@ -14,7 +14,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/agents/{id}/logs?lines=200`, `/versions`, `/usage` | Its output, its earlier settings, and its tokens by day |
 | `POST /api/agents/{id}/versions/{version}/restore` | Bring earlier settings back. Send the `version` of now |
 | `GET /api/agents/{id}/documents` | Its datasources and the uploaded documents |
-| `PUT /api/agents/{id}/documents/{datasource}/{name}` | Upload a PDF; the file is the body. `?replace=true` puts it in place of an earlier one |
+| `PUT /api/agents/{id}/documents/{datasource}/{name}` | Upload a [document](../agents/formats.md); the file is the body. `?replace=true` puts it in place of an earlier one |
 | `DELETE /api/agents/{id}/documents/{datasource}/{name}` | Delete an uploaded document |
 | `DELETE /api/agents/{id}` | Delete it with its documents and history, once stopped. Cannot be undone |
 | `GET /api/providers`, `PUT` and `DELETE /api/providers/{name}` | Where models are, which agents use them (`used_by`), the usual model of each kind (`usual_models`), those that people may choose to write answers (`answer_models`, the default first; `PUT` takes a new list), for search by meaning (`embedding_models`, the same) and to re-sort results (`rerank_models`, the same), and whether a key is kept. Keys are never shown |

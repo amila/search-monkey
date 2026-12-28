@@ -70,7 +70,7 @@ class FakeS3:
         return response(200, content)
 
 
-FILES = {"hr/a.pdf": b"%PDF one", "hr/deep/b c+#é.pdf": b"%PDF two", "hr/c.txt": b"text", "hr/": b"", "law/x.pdf": b"%PDF x",
+FILES = {"hr/a.pdf": b"%PDF one", "hr/deep/b c+#é.pdf": b"%PDF two", "hr/c.zip": b"text", "hr/": b"", "law/x.pdf": b"%PDF x",
          "hr/.hidden.pdf": b"%PDF", "hr/../law/x.pdf": b"%PDF x", "hr//y.pdf": b"%PDF"}
 
 
@@ -107,7 +107,7 @@ def gateway(plane, secret):
 def test_an_agent_gets_the_files_of_its_bucket(plane, agent, s3):
     client = gateway(plane, agent[1])
     files = client.get("/documents/documents").json()["files"]
-    assert [f["name"] for f in files] == ["a.pdf", "c.txt", "deep/b c+#é.pdf"]
+    assert [f["name"] for f in files] == ["a.pdf", "c.zip", "deep/b c+#é.pdf"]
     reply = client.get("/documents/documents/deep/b%20c%2B%23%C3%A9.pdf", params={"tag": files[2]["tag"]})
     assert reply.content == b"%PDF two"
     assert s3.asked[-1][0] == "/docs/hr/deep/b c+#é.pdf"
@@ -130,7 +130,7 @@ def test_and_nothing_else(plane, agent, path):
 
 def test_why_a_bucket_cannot_be_read(plane, agent, s3):
     admin = plane.client("admin")
-    assert admin.post("/api/stores/hr-docs/test").json() == {"said": "It can be read. PDFs in it: 2"}
+    assert admin.post("/api/stores/hr-docs/test").json() == {"said": "It can be read. Documents in it: 2"}
     s3.status = 403
     reply = admin.post("/api/stores/hr-docs/test")
     assert reply.status_code == 502 and "may not read this bucket" in reply.text and "very-secret" not in reply.text
@@ -245,7 +245,7 @@ def test_files_are_fetched_once_and_not_kept(far, s3):
     report = look(conn, far)
     assert [(d.path, d.status) for d in report.documents] == [
         ("documents/a.pdf", "added"), ("documents/deep/b c+#é.pdf", "added")]
-    assert report.unsupported == ["documents/c.txt"]
+    assert report.unsupported == ["documents/c.zip"]
     assert len(fetched(s3)) == 2
     remote.forget_fetched(far)
     assert not (far.data_dir / remote.FETCHED).exists()

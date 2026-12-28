@@ -78,8 +78,8 @@ There is no search for exact text here, and the [results](results.md) are all fo
 ## Ingest
 
 - **Reading.** PDFium takes the text of each page from the PDF, one table row to a line,
-  with columns spaced out by the position of each character. Other
-  formats are listed but not read. Pages with almost no text are reported as probable scans.
+  with columns spaced out by the position of each character. Word, PowerPoint, web pages, Markdown and
+  text have [readers of their own](../agents/formats.md). Other formats are listed but not read. PDF pages with almost no text are reported as probable scans.
 - **Pictures** (optional). A vision model in Ollama reads each page with a picture over at least 5%
   of it. A scan is copied out whole. Otherwise the part of the page with the pictures is cut out,
   between lines of text, and its charts become tables. If the page has little text of its
@@ -88,11 +88,12 @@ There is no search for exact text here, and the [results](results.md) are all fo
   with good text of its own is skipped. The program, not the model, adds the note to answers that
   cite such a page.
 - **One entry per page.** A page is what gets ranked, read and cited. Page numbers are
-  positions in the PDF, not the numbers printed on the page.
+  positions in the PDF, not the numbers printed on the page. A slide is a page. A file without pages is
+  divided into parts of up to about 4,000 characters, at its headings where it has some, and a part counts as a page.
 - **Change detection.** A file with an unchanged SHA-256 is skipped. A changed file is
   replaced in one commit, and a deleted file is removed. A file that cannot be
   read is reported and does not stop the run.
-- **Rebuildable.** The PDFs are the only source of the text. The summaries and the readings
+- **Rebuildable.** The documents are the only source of the text. The summaries and the readings
   of pictures, which cost model calls, are kept apart in `catalogue.json` and `figures.json`.
 - **Catalogue.** The model writes a title, type, date and short summary from each
   document's opening pages.
@@ -113,12 +114,12 @@ A question is answered from the text in the index, never by opening the original
 flowchart TD
   A[file in a document folder] --> B{same content as a file<br/>already ingested?}
   B -->|yes| C[recorded as a duplicate, not indexed]
-  B -->|no| D[text read from the PDF]
+  B -->|no| D[text read from the file]
   D --> E[(index)]
   E --> F{summary in the catalogue<br/>for this hash?}
   F -->|yes| G[used again]
   F -->|no| H[model writes one]
-  E --> I{vision model set,<br/>and the page has a sizeable picture?}
+  E --> I{vision model set,<br/>and it is a PDF page with a sizeable picture?}
   I -->|read before| J[saved reading used again]
   I -->|new| K[vision model reads it]
   J --> E

@@ -91,6 +91,7 @@ class Document:
     doc_type: str | None = None
     doc_date: str | None = None
     summary: str | None = None
+    address: str | None = None  # where a saved web page is from
 
 
 class Store:

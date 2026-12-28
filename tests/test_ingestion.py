@@ -68,7 +68,7 @@ def test_agent_ingests_watches_and_remembers(tmp_path, model, serve):  # noqa: F
     shutil.copy(docs / "leave.pdf", docs / "copy.pdf")
     until(lambda: ("duplicate", "docs/copy.pdf") in events())
     (docs / "bad.pdf").write_text("this is not a PDF")
-    (docs / "notes.docx").write_text("not read")
+    (docs / "notes.xlsx").write_text("not read")
     until(lambda: ("failed", "docs/bad.pdf") in events())
     (docs / "hours.pdf").unlink()
     until(lambda: ("removed", "docs/hours.pdf") in events())
@@ -76,7 +76,7 @@ def test_agent_ingests_watches_and_remembers(tmp_path, model, serve):  # noqa: F
     # The file's record goes just after its log entry.
     files = {"ingested": 1, "duplicate": 1, "failed": 1}
     until(lambda: call(url + "/api/ingest")[1]["files"] == files)
-    assert "docs/notes.docx" in call(url + "/api/ingest")[1]["unsupported"]
+    assert "docs/notes.xlsx" in call(url + "/api/ingest")[1]["unsupported"]
     assert [d["path"] for d in call(url + "/api/documents")[1]["documents"]] == ["docs/leave.pdf"]
     assert call(url + "/api/ask", {"question": "How much leave?"})[0] == 200
     before = len(call(url + "/api/ingest/log")[1]["entries"])

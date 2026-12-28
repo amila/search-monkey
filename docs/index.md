@@ -9,7 +9,7 @@ the answer. Share it with others, and each person gets answers only from the doc
 
 Connect your agents to Claude Code and other AI tools that support MCP, and those [can ask them too](get-started/first-monkey.md#ask-from-claude-code-and-other-ai-tools).
 
-Documents are [PDF files for now](agents/formats.md).
+Documents can be [PDF, Word, PowerPoint, web pages, Markdown and text](agents/formats.md).
 
 ![Recording: a knowledge agent is built on the web page in four short steps, documents are uploaded and learned, a question is answered with the page it came from, another gets the reply that the documents do not have the answer, and the page shows how to connect Claude Code](media/demo.gif)
 
