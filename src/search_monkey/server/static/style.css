@@ -278,3 +278,4 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 1
 #draft-form > * { margin: 0; }
 #drafts-state { margin-bottom: 12px; }
 @media (max-width: 760px) { .review { grid-template-columns: minmax(0, 1fr); } }
+#why p, #why ul { max-width: 76ch; margin: 0 0 10px; }

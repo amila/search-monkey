@@ -1,7 +1,20 @@
 # Checks and health
 
 Give the agent questions whose answers you know, and it asks them on a schedule, scores itself and
-shows its health. They go in `checks.yaml`, beside `agent.yaml`. (An agent file with another name,
+shows its health.
+
+**Why keep testing?** An agent that answers well today can answer badly next month, and nothing looks broken: a wrong answer sounds as sure as a
+right one. What it depends on keeps changing:
+
+- **Documents.** New, replaced or deleted files can hide an answer that it used to find, or contradict it.
+- **The model.** Another model, or a new version from its maker, can read the same page differently.
+- **Settings.** A change that helps one question can spoil others.
+
+A falling score warns you before somebody relies on a wrong answer, and shows which questions went wrong. Test every day, and choose
+*Run now* after a big change. A new agent is not tested by itself until you choose *Test every day* on its page, or set `every`, since each test
+uses the model.
+
+The questions and the schedule are in `checks.yaml`, beside `agent.yaml`. (An agent file with another name,
 `hr.yaml`, uses `hr.checks.yaml`.) **Changes apply without a restart.**
 
 ```yaml
@@ -42,7 +55,7 @@ Put an answer such as `Yes`, `No` or `4.20` in quotes, or YAML changes it.
 - **Compare runs**, on the Runs view, puts two beside each other: which answers went from right to
   wrong or back, what was different, down to the words of the prompt, and the speed and tokens. Only
   questions in both, with the same expected answer, count.
-- **Check questions** lists them. Click one to edit or delete it. *When and how* has the schedule, and changes `tell_users`.
+- **Check questions** lists them. Click one to edit or delete it. *When and how* changes the schedule and `tell_users`.
 - **A question's own page** has two tabs: *How it went* in every check, and *Edit*. An answer or its result leads there too.
 - **Draft questions**, from *Check questions*, has the model write them for you; see below.
 - **Try a change** asks the check questions with another model or prompt; see below.

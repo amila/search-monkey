@@ -759,6 +759,7 @@ async function refreshOverview() {
   $("pair-heads").hidden = $("all-pairs").hidden = !pairs.length;
   $("no-top-pairs").hidden = pairs.length > 0;
   $("first-pair").hidden = !state.editable;
+  $("first-drafts").hidden = !state.editable || pairs.length > 0;
   setLabel($("all-pairs"), state.editable ? `See and edit all ${pairs.length}` : `See all ${pairs.length}`);
 
   drawList($("recent-questions"), asked.questions, (q) => q.id, drawQuestion);
@@ -1386,14 +1387,33 @@ function drawPair(pair) {
   return item;
 }
 
+let whyShown = false;
+
+// What the file says stays a choice, if it is none of the usual.
+function drawEvery(state) {
+  const choices = ["day", "monday", "off"];
+  if (!choices.includes(state.every)) choices.unshift(state.every);
+  $("test-every").replaceChildren(...choices.map((every) => {
+    const option = element("option", "", every === "off" ? "Only when I choose Run now" : schedule({ every, at: state.at }));
+    option.value = every;
+    return option;
+  }));
+  $("test-every").value = state.every;
+}
+
 async function refreshPairs(now = view()) {
   const state = checks;
   const pairs = await pairsWithResults(state);
   if (state !== checks || location.hash !== shownAs) return; // something newer was drawn meanwhile
-  factList($("check-facts"), [["Schedule", schedule(state)], ["Now", progress(state)],
+  factList($("check-facts"), [["Now", progress(state)],
     ["Healthy", `${state.healthy}% or more`], ["Deteriorating", `${state.deteriorating}% or more`],
     ["Keep runs", state.keep_runs === "all" ? "All" : plural(parseInt(state.keep_runs, 10), "day")],
     ["Where they are from", origins(state.origins)], ["Set in", state.file]]);
+  if (!pairs.length && !whyShown) $("why").open = true; // for someone who begins; later it is there to look up
+  whyShown = true;
+  $("not-testing").hidden = !state.editable || !pairs.length || state.every !== "off";
+  $("test-every").disabled = !state.editable;
+  if (document.activeElement !== $("test-every")) drawEvery(state);
   $("tell-users").disabled = !state.editable;
   if (document.activeElement !== $("tell-users")) $("tell-users").value = state.tell_users;
   drawList($("pair-list"), pairs, (q) => q.question, drawPair);
@@ -1635,6 +1655,31 @@ $("pair-form").addEventListener("submit", async (event) => {
     $("pair-problem").textContent = `Not saved. ${error.message}`;
   }
   $("save-pair").disabled = false;
+});
+$("test-every").addEventListener("change", async () => {
+  $("tell-problem").textContent = "";
+  setText("tell-saved", "");
+  try {
+    await saveChecks(checks.version, { every: $("test-every").value });
+    news = {}; // it may have named another schedule
+    $("saved").hidden = true;
+    setText("tell-saved", "Saved.");
+  } catch (error) {
+    $("tell-problem").textContent = `Not saved. ${error.message}`;
+    drawEvery(checks);
+  }
+});
+$("test-daily").addEventListener("click", async () => {
+  $("daily-problem").textContent = "";
+  try {
+    await saveChecks(checks.version, { every: "day" });
+    news = { text: `Saved. The monkey is tested ${schedule(checks).toLowerCase()} from now on.` };
+    setText("saved", news.text);
+    $("saved").hidden = false;
+    await refreshPairs();
+  } catch (error) {
+    $("daily-problem").textContent = `Not saved. ${error.message}`;
+  }
 });
 $("tell-users").addEventListener("change", async () => {
   $("tell-problem").textContent = "";

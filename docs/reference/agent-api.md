@@ -44,7 +44,7 @@ in the `agent_workspace`.
 | `GET /api/questions`, `/api/questions/{id}` | Users' questions, newest first, with their status and tool calls. Takes `q`, `limit` and `offset`. `POST /api/questions` is how the web page asks. |
 | `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
 | `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |
-| `GET /api/checks` | The agent's health and check questions. `PUT /api/checks` changes the questions, `POST /api/checks/run` runs them now. |
+| `GET /api/checks` | The agent's health and check questions. `PUT /api/checks` changes `questions`, `every` or `tell_users`, `POST /api/checks/run` runs them now. |
 | `GET /api/checks/drafts`, `/api/checks/drafts/{id}` | Drafts of check questions to decide on, and one with the text of its pages. |
 | `POST /api/checks/drafts` | `{"count": 40}` has the model write drafts, 100 at most. `POST /api/checks/drafts/stop` ends it. |
 | `POST /api/checks/drafts/{id}` | `{"decision": "good"}` or `"drop"`. With `good`, also what to change: `question`, `expected`, `not_in_documents`, `sources`. |
