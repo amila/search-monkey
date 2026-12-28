@@ -35,6 +35,20 @@ Use `https` unless the storage is in your own network, since documents would cro
 - PDFs up to 200 MB, and up to 50,000 files. Choose a folder in the bucket if there are more.
 - A change to the store applies at once.
 
+### Let connectors put documents in a bucket
+
+[Connectors](connectors.md) can keep what they collect in a bucket, for which they need a second key that may also write. For Garage:
+
+```bash
+garage key create search-monkey-connectors
+```
+```bash
+garage bucket allow --read --write documents --key search-monkey-connectors
+```
+
+Enter it in the store's settings, under **For connectors**. The bucket is then on the board of every connector. Each one gets a folder of its own there, named after the
+connector, and changes nothing else. Agents still read with the first key.
+
 ## SMB and NFS shares
 
 Docker mounts them, read-only, when the agent starts. So this machine must be able to reach the server, not only your own computer.

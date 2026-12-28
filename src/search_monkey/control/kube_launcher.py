@@ -16,7 +16,8 @@ from pathlib import Path
 import httpx
 
 from .launcher import (
-    AGENT_PORT, INTERNAL_PORT, KEPT, LABEL, LAUNCH, STOP_SECONDS, USER, LaunchError, Names, container_name, create_app,
+    AGENT_PORT, CONNECTOR, CONNECTOR_COMMAND, CONNECTOR_MEMORY_MB, CONNECTOR_PREFIX, INTERNAL_PORT, KEPT, LABEL, LAUNCH,
+    RUN, STOP_SECONDS, USER, LaunchError, Names, Things, container_name, create_app,
 )
 
 ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
@@ -313,6 +314,51 @@ class KubernetesDriver:
         if self._pod(agent_id):
             return self._read_logs(agent_id, lines)
         return "".join(self._last.get(agent_id, "").splitlines(keepends=True)[-lines:])
+
+    # --- connectors, which the policy "connectors" lets reach the internet
+
+    def collect(self, name: str, run: str) -> None:
+        image = self._registry.images()["current"]
+        self.drop_collector(name)
+
+        def mount(part: str, read_only: bool) -> dict:
+            return {"name": "data", "mountPath": f"/collect/{part}", "subPath": f"connectors/{name}/{part}",
+                    "readOnly": read_only}
+
+        pod = self._agent(name, run, CONNECTOR_MEMORY_MB, 1, image, "")
+        pod["metadata"] = {"name": CONNECTOR_PREFIX + name, "labels": {CONNECTOR: name, RUN: run}}
+        spec = pod["spec"]
+        for only_agents in ("hostAliases", "dnsConfig"):
+            del spec[only_agents]
+        spec |= {"dnsPolicy": "ClusterFirst", "terminationGracePeriodSeconds": 1}
+        spec["containers"][0] |= {
+            "name": "connector", "command": CONNECTOR_COMMAND, "env": [{"name": "HOME", "value": "/tmp"}],
+            "volumeMounts": [mount("job", True), mount("out", False), {"name": "tmp", "mountPath": "/tmp"}]}
+        self._call("POST", "/pods", json=pod)
+
+    def collectors(self) -> Things:
+        found = []
+        for pod in self._call("GET", "/pods", params={"labelSelector": CONNECTOR}).json()["items"]:
+            labels, ended = pod["metadata"]["labels"], self._state(pod).get("terminated")
+            over = bool(ended) or pod["status"].get("phase") in ("Succeeded", "Failed")
+            found.append({"id": labels[CONNECTOR], "run": labels.get(RUN, ""), "running": not over,
+                          "out_of_memory": (ended or {}).get("reason") == "OOMKilled"})
+        return found
+
+    def drop_collector(self, name: str) -> None:
+        """Returns when it is gone, as nothing of it may write any more."""
+        path = f"/pods/{CONNECTOR_PREFIX}{name}"
+        until = self._clock() + 30
+        while found := self._call("GET", path, missing_ok=True):
+            about = found.json()["metadata"]
+            if about.get("labels", {}).get(CONNECTOR) != name:
+                raise LaunchError(f"{CONNECTOR_PREFIX}{name} is not a pod of ours")
+            if self._clock() > until:
+                raise LaunchError("The connector does not stop")
+            if "deletionTimestamp" not in about:
+                self._call("DELETE", path, missing_ok=True,
+                           json={"gracePeriodSeconds": 1, "preconditions": {"uid": about["uid"]}})
+            self._sleep(0.5)
 
 
 def split_image(whole: str) -> tuple[str, str]:

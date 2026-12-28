@@ -11,6 +11,17 @@ Accounts are apart from agents too. Agents cannot reach Keycloak or its database
 database. Passwords are typed on Keycloak's pages, which the control plane passes on, so they go through it on their way, but it does not keep them. The
 service account that the control plane has at Keycloak can manage people, so whoever takes over the control plane controls the accounts.
 
+## Connectors
+
+A [connector](../use/connectors.md) reads web pages that anyone may have written, and has the internet, which agents do not. So it runs in a container of its own, as locked down as an agent's,
+and gets a list of addresses and an empty folder. It has no key, no password, and no documents but those it fetches, and it cannot reach an agent or the control plane.
+
+- It asks only public addresses. It looks up a name itself, refuses it if any answer is private, and connects to the very address it checked. The same goes for each redirect.
+- On Kubernetes a network policy also keeps it from private addresses. With Docker nothing outside the program does, so someone who took the program over could reach your network from there.
+- The control plane trusts nothing it leaves: it checks names, sizes and contents, follows no links, and only then puts the files in their place. It alone has the key of the bucket.
+
+Operators can set up a connector for any public site. Who did is in the audit log.
+
 ## Who can get at the documents
 
 An agent's index, by words or by meaning, is files in its own state folder. There is no database server, so there is no address to connect to and no password to guess: LanceDB and

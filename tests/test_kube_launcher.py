@@ -214,3 +214,21 @@ def test_names_of_images():
         "ghcr.io/me/monkey:1@sha256:00": ("ghcr.io/me/monkey", "1"),
     }.items():
         assert split_image(whole) == found
+
+
+def test_a_connector_runs_apart_from_agents(driver, cluster):
+    driver.collect("town", LAUNCH)
+    pod = cluster.pods["monkey-connector-town"]
+    assert pod["metadata"]["labels"] == {"search-monkey.connector": "town", "search-monkey.run": LAUNCH}
+    spec, one = pod["spec"], pod["spec"]["containers"][0]
+    assert spec["automountServiceAccountToken"] is False and "hostAliases" not in spec and spec["dnsPolicy"] == "ClusterFirst"
+    assert one["securityContext"]["readOnlyRootFilesystem"] and one["env"] == [{"name": "HOME", "value": "/tmp"}]
+    assert {m["subPath"]: m.get("readOnly") for m in one["volumeMounts"] if m["name"] == "data"} == {
+        "connectors/town/job": True, "connectors/town/out": False}
+    assert driver.collectors() == [{"id": "town", "run": LAUNCH, "running": True, "out_of_memory": False}]
+    driver.drop_collector("town")
+    driver.drop_collector("town")
+    assert not cluster.pods
+    cluster.pods["monkey-connector-x"] = {"metadata": {"name": "monkey-connector-x", "uid": "1"}, "status": {}}
+    with pytest.raises(LaunchError):
+        driver.drop_collector("x")

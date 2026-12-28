@@ -2,8 +2,10 @@
 
 Files in a bucket are fetched for an agent when it reads them, and it keeps only their text. A share
 is mounted into the agent's container, read-only, by the launcher. Agents never get a key or password.
+Connectors can put documents in a bucket for which an administrator gave a second key, one that may write.
 """
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -14,6 +16,7 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import httpx
@@ -27,11 +30,12 @@ NOTHING = hashlib.sha256(b"").hexdigest()
 
 # What each kind needs, and what it may have. Secrets are encrypted and never shown.
 FIELDS = {
-    "s3": (("endpoint", "bucket"), ("region", "prefix", "key_id")),
+    "s3": (("endpoint", "bucket"), ("region", "prefix", "key_id", "write_key_id")),
     "smb": (("host", "path"), ("user", "domain")),
     "nfs": (("host", "path"), ("version",)),
 }
 SECRETS = {"s3": "secret_key", "smb": "password", "nfs": None}
+WRITE_SECRET = "write_secret_key"  # of a bucket that connectors may put documents in, with write_key_id
 BUCKET = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{1,62}")
 
 
@@ -91,16 +95,17 @@ def where(kind: str, settings: dict) -> str:
 
 
 def signed(method: str, endpoint: str, path: str, query: dict[str, str], region: str, key_id: str, secret: str,
-           now: float, extra: dict[str, str] | None = None) -> tuple[str, dict[str, str]]:
-    """The whole address, and the headers with AWS's signature, version 4. path is as people write it."""
+           now: float, extra: dict[str, str] | None = None, content: str = NOTHING) -> tuple[str, dict[str, str]]:
+    """The whole address, and the headers with AWS's signature, version 4. path is as people write it. content: the
+    SHA-256 of what is sent."""
     host = urlsplit(endpoint).netloc
     path = quote(path, safe="/-_.~")
     line = "&".join(f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}" for k, v in sorted(query.items()))
     when = datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    headers = {"host": host, "x-amz-content-sha256": NOTHING, "x-amz-date": when} | (extra or {})
+    headers = {"host": host, "x-amz-content-sha256": content, "x-amz-date": when} | (extra or {})
     names = ";".join(sorted(headers))
     listed = "".join(f"{name}:{headers[name].strip()}\n" for name in sorted(headers))
-    canonical = f"{method}\n{path}\n{line}\n{listed}\n{names}\n{NOTHING}"
+    canonical = f"{method}\n{path}\n{line}\n{listed}\n{names}\n{content}"
     scope = f"{when[:8]}/{region}/s3/aws4_request"
     text = f"AWS4-HMAC-SHA256\n{when}\n{scope}\n{hashlib.sha256(canonical.encode()).hexdigest()}"
     key = f"AWS4{secret}".encode()
@@ -204,6 +209,36 @@ class Bucket:
             yield response
 
 
+    # --- for connectors, with the key that may write
+
+    async def put(self, name: str, path: Path, size: int, digest: str) -> None:
+        """digest: its SHA-256."""
+        async def pieces():
+            with path.open("rb") as file:
+                while piece := await asyncio.to_thread(file.read, 1024**2):
+                    yield piece
+
+        await self._change("PUT", name, digest, {"content-length": str(size)}, pieces())
+
+    async def remove(self, name: str) -> None:
+        await self._change("DELETE", name, NOTHING, {}, None)
+
+    async def _change(self, method: str, name: str, digest: str, more: dict[str, str], content) -> None:
+        if not _plain(name):
+            raise StoreError("That is not the name of a file")
+        s = self._settings
+        url, headers = signed(method, s["endpoint"], f"/{s['bucket']}/{s['prefix']}{name}", {}, s["region"], s["key_id"],
+                              self._secret, self._clock(), content=digest)
+        try:
+            response = await self._http.request(method, url, headers=headers | more, content=content,
+                                                timeout=httpx.Timeout(120, connect=10), follow_redirects=False)
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            raise StoreError(f"The storage cannot be reached ({type(exc).__name__})") from exc
+        if response.status_code not in (200, 204) and not (method == "DELETE" and response.status_code == 404):
+            why = _reason(response.status_code, response.content[:100_000])
+            raise StoreError(f"The storage refused: {why.replace('read this bucket', 'write to this bucket')}")
+
+
 async def _read(response: httpx.Response, most: int) -> bytes:
     found = b""
     try:
@@ -233,14 +268,17 @@ class Stores:
     def _shown(self, row: dict) -> dict:
         settings = json.loads(row["settings"])
         return {"name": row["name"], "kind": row["kind"], "where": where(row["kind"], settings),
-                "settings": settings, "has_secret": row["secret"] is not None}
+                "settings": settings, "has_secret": row["secret"] is not None,
+                "for_connectors": bool(settings.get("write_key_id"))}
 
     def get(self, name: str) -> dict | None:
         """With its secret, so not for showing."""
         row = self._db.row("SELECT * FROM stores WHERE name = ?", name)
+        key = self._db.row("SELECT secret FROM write_keys WHERE store = ?", name)
         return row and {
             "name": name, "kind": row["kind"], "settings": json.loads(row["settings"]),
             "secret": self._box.decrypt(row["secret"]).decode() if row["secret"] else "",
+            "write_secret": self._box.decrypt(key["secret"]).decode() if key else "",
         }
 
     def set(self, name: str, given: dict) -> dict:
@@ -249,9 +287,11 @@ class Stores:
         kind = given.pop("kind", None)
         field = SECRETS.get(kind) if isinstance(kind, str) else None
         secret = given.pop(field, None) if field else None
+        write_secret = given.pop(WRITE_SECRET, None) if kind == "s3" else None
         settings = check(kind, given)
-        if secret is not None and (not isinstance(secret, str) or not 0 < len(secret) <= 1000 or not secret.isprintable()):
-            raise ValueError(f"{field} must be text")
+        for what, value in ((field, secret), (WRITE_SECRET, write_secret)):
+            if value is not None and (not isinstance(value, str) or not 0 < len(value) <= 1000 or not value.isprintable()):
+                raise ValueError(f"{what} must be text")
         before = self.get(name)
         if before and before["kind"] != kind:
             raise ValueError("Its kind cannot be changed. Delete it, or choose another name.")
@@ -262,15 +302,40 @@ class Stores:
             if before["settings"][place] != settings[place]:
                 raise ValueError(f"The {place} is another one, so enter the {field.replace('_', ' ')} again.")
             secret = before["secret"]
+        writes = settings.get("write_key_id")
+        if not writes:
+            if write_secret:
+                raise ValueError("write_key_id is missing")
+        elif write_secret is None:
+            same = before and all(before["settings"].get(one) == settings[one] for one in ("endpoint", "write_key_id"))
+            write_secret = before["write_secret"] if same else ""
+            if not write_secret:
+                raise ValueError("Enter the secret of the key for connectors too.")
         self._db.write(
             "INSERT INTO stores (name, kind, settings, secret) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
             "settings = excluded.settings, secret = excluded.secret",
             name, kind, json.dumps(settings), self._box.encrypt(secret.encode()) if secret else None)
+        self._db.write("DELETE FROM write_keys WHERE store = ?", name)
+        if write_secret:
+            self._db.write("INSERT INTO write_keys VALUES (?, ?)", name, self._box.encrypt(write_secret.encode()))
         return self._shown(self._db.row("SELECT * FROM stores WHERE name = ?", name))
 
-    def bucket(self, name: str) -> Bucket | None:
+    def bucket(self, name: str, folder: str = "") -> Bucket | None:
+        """folder: only this one in it, such as a connector's."""
         found = self.get(name)
-        return Bucket(self._http, found["settings"], found["secret"]) if found and found["kind"] == "s3" else None
+        if not found or found["kind"] != "s3":
+            return None
+        settings = found["settings"]
+        return Bucket(self._http, settings | {"prefix": f"{settings['prefix']}{folder}"}, found["secret"])
+
+    def for_writing(self, name: str, folder: str, http: httpx.AsyncClient) -> Bucket:
+        """One that connectors may put documents in. Raises StoreError."""
+        found = self.get(name)
+        if not found or found["kind"] != "s3" or not found["write_secret"]:
+            raise StoreError(f"Connectors may no longer put documents in {name}")
+        settings = found["settings"]
+        return Bucket(http, settings | {"prefix": f"{settings['prefix']}{folder}", "key_id": settings["write_key_id"]},
+                      found["write_secret"])
 
 
 def share_of(store: dict) -> dict:

@@ -11,6 +11,7 @@ set_env() { # in deploy/.env, whether it is there or not
 }
 running() { [ "$(docker inspect -f '{{.State.Running}}' "$1" 2> /dev/null)" = true ]; }
 agent_containers() { docker ps "$@" --filter label=search-monkey.agent --format '{{.Names}}'; }
+connector_containers() { docker ps "$@" --filter label=search-monkey.connector --format '{{.Names}}'; }
 
 find_docker() {
   if ! command -v docker > /dev/null 2>&1; then
@@ -198,7 +199,7 @@ down() {
   find_docker
   # First, so that the control plane does not start the agents again.
   compose stop
-  for name in $(agent_containers); do docker stop "$name" > /dev/null; done
+  for name in $(agent_containers; connector_containers); do docker stop "$name" > /dev/null; done
   say "Stopped. Everything is kept, and ./monkey up starts it again."
 }
 
@@ -210,12 +211,10 @@ uninstall() {
   typed "delete everything"
   [ -f "$deploy/.env" ] || "$deploy/setup.sh" > /dev/null
   compose stop
-  for name in $(agent_containers -a); do docker rm -f "$name" > /dev/null; done
+  for name in $(agent_containers -a; connector_containers -a); do docker rm -f "$name" > /dev/null; done
   COMPOSE_PROFILES=ollama,accounts compose down --volumes
-  for kind in volume network; do
-    label=search-monkey.agent
-    [ $kind = network ] || label=search-monkey.share
-    for name in $(docker $kind ls -q --filter "label=$label"); do docker $kind rm "$name" > /dev/null; done
+  for kind in volume=search-monkey.share network=search-monkey.agent network=search-monkey.connector; do
+    for name in $(docker "${kind%%=*}" ls -q --filter "label=${kind#*=}"); do docker "${kind%%=*}" rm "$name" > /dev/null; done
   done
   rm -f "$target_file"
   say "Deleted. deploy/.env and deploy/secrets are still here, for backups that need them."

@@ -349,13 +349,16 @@ class Supervisor:
                 if name not in providers:
                     raise LaunchError(f"There is no provider called {name}")
             known = {row["name"]: row["path"] for row in self._db.rows("SELECT * FROM folders")}
+            connectors = {row["name"] for row in self._db.rows("SELECT name FROM connectors")}
             attached, shares, fetched = {}, {}, []
             for source, name in definition["folders"].items():
                 store = self._stores.get(name)
                 if name in known:
                     attached[source] = known[name]
+                elif name in connectors:
+                    fetched.append(source)
                 elif store is None:
-                    raise LaunchError(f"There is no server folder, bucket or share called {name}")
+                    raise LaunchError(f"There is no server folder, bucket, share or connector called {name}")
                 elif store["kind"] == "s3":
                     fetched.append(source)
                 else:

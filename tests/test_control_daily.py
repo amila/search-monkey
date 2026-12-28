@@ -441,7 +441,7 @@ def test_a_database_from_the_first_version(tmp_path):
                 "rerank_provider": "", "rerank_model": ""}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
-    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 11
+    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 12
     provider = db.row("SELECT * FROM providers")
     assert (provider["embedding_models"], provider["rerank_models"], provider["answer_models"]) == ("", "", "")
     assert [db.definition("b-1", version)["model"] for version in (1, 2)] == ["gemini-3.8-flash", "m"]
@@ -476,7 +476,19 @@ def test_a_database_from_before_learning_was_kept(tmp_path):
         old.execute("PRAGMA user_version = 10")
         old.commit()
     db = Database(path)
-    assert db.agent("a-1")["learning"] == "" and db.row("PRAGMA user_version")["user_version"] == 11
+    assert db.agent("a-1")["learning"] == "" and db.row("PRAGMA user_version")["user_version"] == 12
+
+
+def test_a_database_from_before_connectors(tmp_path):
+    path = tmp_path / "control.db"
+    Database(path).close()
+    with closing(sqlite3.connect(path)) as old:
+        old.executescript("DROP TABLE connectors; DROP TABLE write_keys;")
+        old.execute("INSERT INTO stores VALUES ('docs', 's3', '{}', NULL)")
+        old.execute("PRAGMA user_version = 11")
+        old.commit()
+    db = Database(path)
+    assert db.rows("SELECT * FROM connectors") == [] and db.row("SELECT name FROM stores")["name"] == "docs"
 
 
 def test_after_a_backup_is_put_back(plane):

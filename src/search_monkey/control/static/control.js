@@ -4,17 +4,17 @@
 const POLL_MS = 3000;
 const ROLES = ["viewer", "operator", "admin"];
 const VIEWS = ["agents", "agent-view", "form-view", "people", "person-view", "group-view", "service-view", "access", "access-view", "models", "provider-view",
-  "folders", "store-view", "tokens", "token-view", "alerts", "webhook-view", "audit"];
+  "connectors", "connector-view", "folders", "store-view", "tokens", "token-view", "alerts", "webhook-view", "audit"];
 const LATER = VIEWS.filter((name) => name.includes("-")); // shown once what they show is there
 // The view of one thing: the list it is in, which is marked in the menu.
 const WITHIN = { "agent-view": "agents", "form-view": "", "person-view": "people", "group-view": "people", "service-view": "people", "access-view": "access",
-  "provider-view": "models", "store-view": "folders", "token-view": "tokens", "webhook-view": "alerts" };
+  "provider-view": "models", "store-view": "folders", "connector-view": "connectors", "token-view": "tokens", "webhook-view": "alerts" };
 const NEEDS = { people: "admin", "person-view": "admin", "group-view": "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "operator", "provider-view": "operator",
-  folders: "operator", "store-view": "operator", alerts: "admin", "webhook-view": "admin", audit: "admin" };
+  connectors: "operator", "connector-view": "operator", folders: "operator", "store-view": "operator", alerts: "admin", "webhook-view": "admin", audit: "admin" };
 // Addresses: #people/ana is one of a list, #add-person a new one. The tabs of a list have addresses of their own.
-const ONE_OF = { people: "person-view", groups: "group-view", "sign-in-services": "service-view", models: "provider-view", folders: "store-view", alerts: "webhook-view" };
+const ONE_OF = { people: "person-view", groups: "group-view", "sign-in-services": "service-view", models: "provider-view", connectors: "connector-view", folders: "store-view", alerts: "webhook-view" };
 const ADDING = { "add-person": "person-view", "add-service": "service-view", "add-access": "access-view", "add-provider": "provider-view",
-  "add-store": "store-view", "add-webhook": "webhook-view", "add-token": "token-view" };
+  "add-connector": "connector-view", "add-store": "store-view", "add-webhook": "webhook-view", "add-token": "token-view" };
 const LISTS_OF = {
   people: { everyone: "#people", groups: "#groups", services: "#sign-in-services", missing: "#without-account" },
   access: { access: "#access", people: "#access-people" },
@@ -761,7 +761,7 @@ function drawSource(agent, source, about, all) {
   const head = element("div", "head", element("h2", "", source.name));
   panel.append(head);
   if (source.folder) {
-    head.append(element("p", "note", `From the document store ${source.folder}`));
+    head.append(element("p", "note", `From ${source.folder}, which is kept elsewhere`));
     const all = agent.may_ask.length === agent.definition.datasources.length;
     if (all) head.append(element("div", "actions", link("See its files", `/agents/${agent.id}/#files`)));
     panel.append(element("p", "note", `The monkey reads these documents where they are kept. ${all ? "They are listed on the monkey's page while it runs." : "Those with access to all its documents see the list on the monkey's page."}`));
@@ -1727,6 +1727,7 @@ const CHUNKS = {
 };
 const WHERE = {
   upload: ["I will upload them", "You add them right after these steps. PDF files for now."],
+  connector: ["From a connector", "Collected from a website or a list of links, and kept up to date."],
   store: ["They are in a shared place", "The monkey reads a folder, bucket or share that an administrator set up."],
 };
 const agentFlow = guided($("agent-form"), "form", {
@@ -1735,13 +1736,14 @@ const agentFlow = guided($("agent-form"), "form", {
     model: ["Model", "part-model"], limits: ["Limits", "part-limits"] },
   finer: ["part-finer", "part-model", "part-limits"],
   hides: () => (chosenKind("f-search") === "meaning" ? [] : ["part-finer"]),
-  checks: { search: () => [null, chosenKind("f-search") === "meaning" && !$("f-embedding_provider").options.length
+  checks: { where: () => [null, chosenKind("f-where") === "connector" && !$("f-connector").value ? "There is no connector yet. Set one up first, or choose another place." : ""],
+    search: () => [null, chosenKind("f-search") === "meaning" && !$("f-embedding_provider").options.length
     ? "Search by meaning needs an embedding model, and no provider here has one. Choose By words, or have an administrator add one under Model providers." : ""] },
   lines() {
-    const from = chosenKind("f-where") === "store" && folders.find((one) => one.name === $("f-store").value);
+    const from = folders.find((one) => one.name === wherefrom());
     const model = $("f-model").value;
     return [["Name", $("f-name").value.trim(), "name"],
-      ["Documents", from ? `${KINDS[from.kind]}: ${from.name}` : "You upload them next", "where"],
+      ["Documents", from ? placeName(from) : "You upload them next", "where"],
       ["Search", SEARCHES[chosenKind("f-search")][0], "search"],
       ["Model that answers", model ? `${model}, from ${$("f-provider").value}` : "Not chosen yet", () => agentFlow.openMore("f-provider")]];
   },
@@ -1751,9 +1753,13 @@ let editing = null; // the agent as it was when the form was opened, or null for
 let providers = [];
 let folders = [];
 
-async function openForm({ id }) {
+const placeName = (one) => `${KINDS[one.kind]}: ${one.title ?? one.name}`;
+/** The store or connector that is chosen for a new monkey, or "" for uploads. */
+const wherefrom = () => ({ store: $("f-store").value, connector: $("f-connector").value })[chosenKind("f-where")] ?? "";
+
+async function openForm({ id, start }) {
   const here = shownPlace;
-  [{ providers }, folders] = await Promise.all([api("/api/providers"), allStores()]);
+  [{ providers }, folders] = await Promise.all([api("/api/providers"), allPlaces()]);
   if (here !== shownPlace) return false;
   editing = id ? agents.find((agent) => agent.id === id) : null;
   if (id && !editing) return say($("problem"), "There is no such monkey."), false;
@@ -1783,10 +1789,14 @@ async function openForm({ id }) {
   $("f-rest").checked = d.protocols.includes("rest");
   $("f-mcp").checked = d.protocols.includes("mcp");
   $("f-sources").replaceChildren(...d.datasources.map((name) => drawSourceRow(name, d.folders[name])));
-  drawKinds("f-where", WHERE, "upload", suitWhere);
-  $("f-where").querySelector("[value=store]").disabled = !folders.length;
-  $("f-store").replaceChildren(...folders.map((one) => new Option(`${KINDS[one.kind]}: ${one.name}`, one.name)));
-  $("f-no-stores").hidden = folders.length > 0;
+  const [collected, stores] = [true, false].map((of) => folders.filter((one) => (one.kind === "connector") === of));
+  const given = collected.some((one) => one.name === start);
+  drawKinds("f-where", WHERE, given ? "connector" : "upload", suitWhere);
+  $("f-where").querySelector("[value=store]").disabled = !stores.length;
+  $("f-store").replaceChildren(...stores.map((one) => new Option(placeName(one), one.name)));
+  $("f-connector").replaceChildren(...collected.map((one) => new Option(one.title, one.name)));
+  if (given) $("f-connector").value = start;
+  $("f-no-stores").hidden = stores.length > 0;
   $("f-no-stores").replaceChildren("No shared place is set up yet. ",
     ...(atLeast("admin") ? ["To use one, add it under ", link("Document stores", "#add-store", "", ""), " first."] : ["An administrator can add one under Document stores."]));
   if (!editing) suitWhere();
@@ -1797,11 +1807,13 @@ async function openForm({ id }) {
 }
 
 function suitWhere() {
-  const store = chosenKind("f-where") === "store" ? $("f-store").value : "";
-  $("f-store-label").hidden = !store;
-  $("f-sources").replaceChildren(drawSourceRow("documents", store)); // what is sent
+  const kind = chosenKind("f-where");
+  $("f-store-label").hidden = kind !== "store";
+  $("f-connector-label").hidden = kind !== "connector" || !$("f-connector").options.length;
+  $("f-connector-note").hidden = kind !== "connector";
+  $("f-sources").replaceChildren(drawSourceRow("documents", wherefrom())); // what is sent
 }
-$("f-store").onchange = suitWhere;
+$("f-store").onchange = $("f-connector").onchange = suitWhere;
 
 /** The answering models of the chosen provider, and the one that the monkey has, if its list has it no more. */
 function drawAnswerers(chosen = "") {
@@ -1851,7 +1863,7 @@ function drawSourceRow(name, folder) {
   field.pattern = "[a-z0-9]([a-z0-9\\-]*[a-z0-9])?";
   field.title = "Small letters, digits and dashes";
   field.dataset.before = name;
-  const from = element("select", "", new Option("Uploaded here", ""), ...folders.map((one) => new Option(`${KINDS[one.kind]}: ${one.name}`, one.name)));
+  const from = element("select", "", new Option("Uploaded here", ""), ...folders.map((one) => new Option(placeName(one), one.name)));
   from.value = folder || "";
   row.append(element("label", "", "Name", field), element("label", "", "Documents", from), button("Remove", "", () => row.remove()));
   return row;
@@ -2186,7 +2198,9 @@ const STORE_FIELDS = {
   folder: [["path", "Folder on the server", "contracts/2026", true, "text"]],
   s3: [["endpoint", "Address of the storage", "https://s3.example.com", true, "url"], ["bucket", "Bucket", "documents", true, "text"],
     ["prefix", "Folder in the bucket", "All of it", false, "text"], ["region", "Region", "us-east-1", false, "text"],
-    ["key_id", "Access key ID", "None, for a public bucket", false, "text"], ["secret_key", "Secret key", "", false, "password"]],
+    ["key_id", "Access key ID", "None, for a public bucket", false, "text"], ["secret_key", "Secret key", "", false, "password"],
+    ["write_key_id", "For connectors: ID of a key that may write", "None: connectors cannot put documents here", false, "text"],
+    ["write_secret_key", "For connectors: its secret key", "", false, "password"]],
   smb: [["host", "Server", "nas.example.com", true, "text"], ["path", "Share and folder", "documents/contracts", true, "text"],
     ["user", "User", "None, for a share open to guests", false, "text"], ["password", "Password", "", false, "password"],
     ["domain", "Windows domain", "None", false, "text"]],
@@ -2195,11 +2209,11 @@ const STORE_FIELDS = {
 };
 const STORE_NOTES = {
   folder: "",
-  s3: "Works with Garage, Cloudflare R2, Backblaze B2, AWS and others. Give it a key that may only read. For Garage the region is usually garage, and for R2 it is auto. Monkeys fetch each PDF once, index it and keep only its text. They never get the key.",
+  s3: "Works with Garage, Cloudflare R2, Backblaze B2, AWS and others. Give it a key that may only read. For Garage the region is usually garage, and for R2 it is auto. Monkeys fetch each PDF once, index it and keep only its text. They never get the key. To let connectors put documents here, add a second key that may also write. Leave it out otherwise.",
   smb: "Give it a user that may only read. A change here reaches a monkey when it is restarted.",
   nfs: "The share must be exported to the machine that runs the monkeys, and its files readable for everyone or for user 10001. A change here reaches a monkey when it is restarted.",
 };
-const KINDS = { folder: "Folder on this server", s3: "S3 bucket", smb: "SMB share", nfs: "NFS share" };
+const KINDS = { folder: "Folder on this server", s3: "S3 bucket", smb: "SMB share", nfs: "NFS share", connector: "Connector" };
 const STORE_KINDS = {
   folder: [KINDS.folder, "In the folder set as SERVER_FOLDERS."], s3: [KINDS.s3, "AWS, Garage, R2, B2 and others."],
   smb: [KINDS.smb, "Samba or Windows."], nfs: [KINDS.nfs, "From a Linux server or a NAS."],
@@ -2241,7 +2255,7 @@ function drawStoreFields() {
       field.maxLength = 1000;
       field.autocomplete = type === "password" ? "new-password" : "off";
       field.spellcheck = false;
-      field.placeholder = type === "password" && store?.has_secret ? "Empty: it stays" : example;
+      field.placeholder = type === "password" && (name === "write_secret_key" ? store?.for_connectors : store?.has_secret) ? "Empty: it stays" : example;
       if (kind === "folder") field.setAttribute("list", "folder-choices");
     }
     return element("label", "", label, field);
@@ -2249,11 +2263,367 @@ function drawStoreFields() {
   $("store-note").textContent = kind === "folder" ? place : STORE_NOTES[kind];
 }
 
+// --- connectors: the board on which people put together where documents come from, how often, and where they go
+
+const EVERY = {
+  day: ["Every day", "Looks for new, changed and deleted documents each day."],
+  week: ["Every week", "Looks for new, changed and deleted documents each week. A good start for most sites."],
+  asked: ["Only when I ask", "Collects once, and again whenever you press Collect now."],
+};
+const SOURCES = {
+  website: ["Website", "web", "Follows the links of a website, and collects its pages and the documents they lead to."],
+  links: ["List of links", "links", "Collects exactly the pages and files you name, and nothing else."],
+};
+const CONNECTOR_STATE = { good: ["good", "Up to date"], look: ["bad", "Needs a look"], collecting: ["warn", "Collecting"], waiting: ["warn", "Waiting its turn"], new: ["", "New"] };
+const FILE_KINDS = { ".html": "web page", ".pdf": "PDF", ".docx": "Word document", ".pptx": "PowerPoint file", ".md": "Markdown file", ".txt": "text file" };
+const SLOTS = [["sources", "1. Get from", "One or more places"], ["every", "2. How often", "When to look for changes"], ["store", "3. Put in", "Where monkeys find them"]];
+let connectors = [];
+let connectorPlaces = []; // buckets that connectors may put documents in
+let connector = null; // whose page is open; null for a new one
+let board = { sources: [], every: "week", store: "" }; // every and store are null while their box is empty
+let chosenPart = null; // the slot, or the source, whose settings are shown
+let dragged = null;
+let lookingAt = 0; // which look the page waits for
+
+const connectorState = (one) => element("span", `state ${CONNECTOR_STATE[one.state][0]}`, CONNECTOR_STATE[one.state][1]);
+const storeTitle = (name) => (name ? `Bucket “${name}”` : "Search Monkey");
+const addresses = (text) => text.split(/\s+/).filter(Boolean);
+const fileKind = (kind, count = 1) => `${FILE_KINDS[kind] ?? `${kind.slice(1).toUpperCase()} file`}${count === 1 ? "" : "s"}`;
+const cameFrom = (one) => one.sources.map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : plural(source.addresses.length, "link"))).join(", ");
+
+function drawConnectors() {
+  paint($("connector-list"), connectors.map((one) => [one.name, one.title, cameFrom(one), one.documents, one.every, one.state, one.last_at]), () => {
+    const list = element("table");
+    drawRows(list, ["Name", "From", "Documents", "Looks for changes", "State", ""], connectors.map((one) => ({
+      key: one.name, href: `#connectors/${encodeURIComponent(one.name)}`,
+      cells: [one.title, cameFrom(one), number(one.documents), EVERY[one.every][0], connectorState(one),
+        actions(link("Edit", `#connectors/${encodeURIComponent(one.name)}`, "edit"))] })));
+    return [...list.children];
+  });
+  $("connector-list").hidden = !connectors.length;
+  $("no-connectors").hidden = connectors.length > 0;
+}
+
+async function openConnectors() {
+  ({ connectors, places: connectorPlaces } = await api("/api/connectors"));
+  drawConnectors();
+}
+
+/** They change by themselves, so the list and the page of one are asked for again. */
+let following = false;
+async function followConnectors() {
+  if (following) return;
+  following = true;
+  try {
+    const here = shownPlace;
+    const found = (await api("/api/connectors")).connectors;
+    if (here !== shownPlace) return;
+    connectors = found;
+    if (view().name === "connectors") return drawConnectors();
+    connector = connector && (found.find((one) => one.name === connector.name) ?? connector);
+    drawConnectorNow();
+  } catch (error) {
+    if (error.status === 401) signedOut(); // anything else, the next poll says
+  } finally {
+    following = false;
+  }
+}
+
+async function openConnector({ id }) {
+  const here = shownPlace;
+  const found = await api("/api/connectors");
+  if (here !== shownPlace) return false;
+  ({ connectors, places: connectorPlaces } = found);
+  const one = id === undefined ? null : connectors.find((some) => some.name === id);
+  if (one === undefined) return say($("problem"), `There is no connector called ${id}. It may have been deleted.`), false;
+  connector = one;
+  lookingAt += 1;
+  chosenPart = null;
+  board = one ? { every: one.every, store: one.store, sources: one.sources.map((source) => ({ kind: source.kind, text: source.address ?? source.addresses.join("\n") })) }
+    : { sources: [], every: "week", store: "" };
+  $("connector-title").textContent = one ? one.title : "New connector";
+  $("connector-crumb").textContent = `› ${one ? one.title : "New"}`;
+  $("connector-what").textContent = one ? "What this connector collects, and how it is doing. Change it on the board, then press Save."
+    : "A connector brings documents in from somewhere else and keeps them up to date. Drag the place you want onto the board, or click it. The rest is already there.";
+  for (const [node, shown] of [["connector-now", one], ["connector-save", one], ["connector-away", one], ["connector-begin", !one]]) $(node).hidden = !shown;
+  $("connector-form").querySelector(".cancel").hidden = !one;
+  $("connector-name").value = one?.title ?? "";
+  $("connector-may").checked = false;
+  $("connector-goes").textContent = one?.store ? `The documents that it put in the bucket ${one.store} stay there.` : "The documents that it collected are deleted too. This cannot be done while monkeys use it.";
+  say($("connector-problem"), "");
+  drawLibrary();
+  drawBoard();
+  $("connector-state").hidden = !one;
+  if (one) drawConnectorNow();
+  watch($("connector-form"));
+}
+
+/** How the last run went, or how far this one is. */
+function drawConnectorNow() {
+  if (!connector) return;
+  const one = connector;
+  paint($("connector-state"), [one.name, one.state], () => [connectorState(one)]);
+  const busy = one.state === "collecting" || one.state === "waiting";
+  const { done = 0, total } = one.progress ?? {};
+  $("connector-now-title").textContent = one.state === "collecting" ? `Collecting: ${total ? `${number(done)} of ${plural(total, "document")}` : `${plural(done, "document")} so far`}`
+    : one.state === "waiting" ? "It starts in a moment" : one.documents === 1 ? "1 document is here" : `${number(one.documents)} documents are here`;
+  paint($("connector-about"), [one.state, one.note, one.last, one.last_at, one.next_at, one.documents, done, total], () => {
+    const { last } = one;
+    const shown = [];
+    if (busy) shown.push(element("p", "note", `You can leave this page. ${one.every === "asked" ? "It collects once." : `New and changed documents arrive by themselves, ${EVERY[one.every][0].toLowerCase()}.`}`));
+    if (one.state === "collecting" && total) {
+      const bar = element("progress", "far");
+      [bar.max, bar.value] = [total, done];
+      bar.setAttribute("aria-label", "Documents collected");
+      shown.push(bar);
+    }
+    if (!busy) {
+      if (one.note) shown.push(element("p", "trouble", one.note));
+      const more = last.added === undefined ? "" : ` ${number(last.added)} new, ${number(last.changed)} changed, ${number(last.removed)} removed.`;
+      if (one.last_at) shown.push(element("p", "note", `Last looked: ${ago(one.last_at)}.${more}${one.next_at ? ` It looks again on ${date(one.next_at)}.` : ""}`));
+      shown.push(...leftOut(last.left_out), ...failures(last));
+    }
+    const buttons = [];
+    if (one.documents) buttons.push(link("Create a monkey from these", `#new/${encodeURIComponent(one.name)}`, "", "button primary"));
+    if (!busy) buttons.push(button("Collect now", "refresh", () => collectNow({})));
+    if (!busy && last.held) buttons.push(button(`Remove the ${number(last.held)} that are gone`, "", async () => {
+      if (await confirmed("Remove them?", `The site no longer has ${number(last.held)} documents. They are removed here too, and monkeys forget them.`, "Remove them")) await collectNow({ remove: true });
+    }));
+    return [...shown, element("div", "actions", ...buttons)];
+  });
+}
+
+function leftOut(counts = {}) {
+  const some = Object.entries(counts).map(([kind, count]) => (kind.startsWith(".") ? `${number(count)} ${kind.slice(1).toUpperCase()}` : `${number(count)} ${kind}`));
+  return some.length ? [element("p", "note", `Left out, because monkeys cannot read them: ${inARow(some)}.`)] : [];
+}
+
+function failures({ failed = {}, failures: count = 0 }) {
+  const rows = Object.entries(failed);
+  if (!rows.length) return [];
+  const box = element("details", "", element("summary", "", `${number(count)} could not be read`));
+  box.append(element("ul", "", ...rows.map(([address, why]) => element("li", "", address, element("br"), element("span", "note", why)))));
+  return [box];
+}
+
+const collectNow = (body) => attempt($("connector-problem"), async () => {
+  connector = await api(`/api/connectors/${encodeURIComponent(connector.name)}/collect`, "POST", body);
+  drawConnectorNow();
+});
+
+// --- the board
+
+/** What can go on it, by box. */
+function parts() {
+  return {
+    sources: Object.entries(SOURCES).map(([value, [title, picture]]) => ({ slot: "sources", value, title, picture })),
+    every: Object.entries(EVERY).map(([value, [title]]) => ({ slot: "every", value, title, picture: "clock" })),
+    store: ["", ...connectorPlaces].map((value) => ({ slot: "store", value, title: storeTitle(value), picture: "store" })),
+  };
+}
+
+function drawLibrary() {
+  $("library").replaceChildren(...SLOTS.map(([slot, title]) => {
+    const fixed = slot === "store" && connector; // the documents are there already
+    return element("div", "shelf", element("h3", "", title.slice(3)), ...parts()[slot].map((part) => {
+      const node = button(part.title, part.picture, () => addPart(part), "part");
+      node.draggable = !fixed;
+      node.disabled = Boolean(fixed);
+      node.ondragstart = (event) => { dragged = part; event.dataTransfer.setData("text/plain", part.title); event.dataTransfer.effectAllowed = "copy"; };
+      node.ondragend = () => { dragged = null; $("board").classList.remove("over"); };
+      return node;
+    }), ...(fixed ? [element("p", "note", "Where the documents are kept cannot be changed. For another place, make a new connector.")] : []));
+  }));
+}
+
+/** It lands in the right box, wherever it was dropped. */
+function addPart({ slot, value }) {
+  if (slot === "sources") {
+    chosenPart = { kind: value, text: "" };
+    board.sources.push(chosenPart);
+  } else {
+    board[slot] = value;
+    chosenPart = slot;
+  }
+  drawBoard();
+  $("part-fields").querySelector("input, textarea")?.focus();
+}
+
+$("board").ondragover = (event) => {
+  if (!dragged) return;
+  event.preventDefault();
+  $("board").classList.add("over");
+};
+$("board").ondragleave = (event) => { if (!$("board").contains(event.relatedTarget)) $("board").classList.remove("over"); };
+$("board").ondrop = (event) => {
+  event.preventDefault();
+  $("board").classList.remove("over");
+  if (dragged) addPart(dragged);
+  dragged = null;
+};
+
+function drawBoard() {
+  const card = (key, title, picture, remove) => {
+    const open = button(title, picture, () => { chosenPart = key; drawBoard(); $("board").querySelector(".chosen .open").focus(); }, "open");
+    open.setAttribute("aria-pressed", String(chosenPart === key));
+    const box = element("div", chosenPart === key ? "card chosen" : "card", open);
+    if (remove) {
+      const away = button("×", "", () => { remove(); if (chosenPart === key) chosenPart = null; drawBoard(); }, "away");
+      away.setAttribute("aria-label", `Remove ${title}`);
+      box.append(away);
+    }
+    return box;
+  };
+  const cards = {
+    sources: () => board.sources.map((source) => card(source, sourceTitle(source), SOURCES[source.kind][1],
+      () => { board.sources = board.sources.filter((one) => one !== source); })),
+    every: () => (board.every === null ? [] : [card("every", EVERY[board.every][0], "clock", () => { board.every = null; })]),
+    store: () => (board.store === null ? [] : [card("store", storeTitle(board.store), "store", connector ? null : () => { board.store = null; })]),
+  };
+  $("board").replaceChildren(...SLOTS.flatMap(([slot, title, what], i) => {
+    const box = element("div", "slot", element("h3", "", title), element("p", "note", what), ...cards[slot]());
+    return i ? [icon("next"), box] : [box];
+  }));
+  drawPart();
+  drawHint();
+}
+
+const sourceTitle = ({ kind, text }) => (!text.trim() ? SOURCES[kind][0] : kind === "website" ? text.trim().replace(/^https?:\/\//, "") : plural(addresses(text).length, "link"));
+
+/** The settings of the part that was clicked. */
+function drawPart() {
+  const source = typeof chosenPart === "object" ? chosenPart : null;
+  lookingAt += 1;
+  $("connector-part").hidden = !chosenPart;
+  $("part-look").hidden = !source;
+  $("look-found").replaceChildren();
+  $("look").disabled = false;
+  $("look").textContent = "See what is there";
+  $("part-fields").replaceChildren();
+  if (!chosenPart) return;
+  if (!source) {
+    const [title, what] = chosenPart === "every" ? EVERY[board.every] : [storeTitle(board.store), board.store
+      ? "An S3 bucket that an administrator opened for connectors. The documents get a folder of their own in it, and monkeys read them from there."
+      : "Keeps the documents on this server. Nothing to set up."];
+    $("part-title").textContent = title;
+    $("part-what").textContent = what;
+    return;
+  }
+  const website = source.kind === "website";
+  [$("part-title").textContent, , $("part-what").textContent] = SOURCES[source.kind];
+  const field = element(website ? "input" : "textarea");
+  if (!website) field.rows = 5;
+  field.value = source.text;
+  field.spellcheck = false;
+  field.autocomplete = "off";
+  field.placeholder = website ? "https://www.example.com/planning" : "https://www.example.com/budget.pdf";
+  field.oninput = () => {
+    source.text = field.value;
+    lookingAt += 1;
+    $("look").disabled = false;
+    $("look").textContent = "See what is there";
+    $("look-found").replaceChildren();
+    const card = $("board").querySelector(".card.chosen .open span");
+    if (card) card.textContent = sourceTitle(source);
+    drawHint();
+  };
+  field.onkeydown = (event) => { if (website && event.key === "Enter") { event.preventDefault(); $("look").click(); } };
+  $("part-fields").append(element("label", "", website ? "Address" : "Links, one on each line", field),
+    element("p", "note", website ? "Only pages below this address are collected, and the documents they lead to on the same site."
+      : "Links to pages work too. Only that page is then collected, and not what it leads to."));
+}
+
+const asSources = (some) => some.map(({ kind, text }) => (kind === "website" ? { kind, address: text.trim() } : { kind, addresses: addresses(text) }));
+
+/** What is missing, or "" if it can begin. */
+function missingPart() {
+  const empty = board.sources.find(({ text }) => !text.trim());
+  if (!board.sources.length) return "Next: drag a place to get documents from into box 1, or click it.";
+  if (empty) return empty.kind === "website" ? "Next: enter the address of the website." : "Next: enter the links.";
+  if (board.every === null) return "Next: drag how often into box 2, or click it.";
+  if (board.store === null) return "Next: drag a place to keep them into box 3, or click it.";
+  return !connector && !$("connector-may").checked ? "Next: tick the box to say that you may use the documents." : "";
+}
+
+function drawHint() {
+  const missing = missingPart();
+  $("connector-held").value = JSON.stringify(board);
+  $("connector-hint").textContent = missing || "Ready.";
+  $("connector-start").disabled = Boolean(missing);
+  $("connector-name").placeholder = board.sources[0]?.text.trim() ? sourceTitle(board.sources[0]) : "Town planning";
+}
+$("connector-may").onchange = drawHint;
+
+$("look").onclick = async () => {
+  const source = chosenPart;
+  if (!source?.text.trim()) return say($("look-found"), source?.kind === "website" ? "Enter the address first." : "Enter a link first.");
+  const mine = lookingAt += 1;
+  $("look").disabled = true;
+  $("look").textContent = "Looking…";
+  say($("look-found"), "This takes up to a minute.");
+  try {
+    const { id } = await api("/api/looks", "POST", { sources: asSources([source]) });
+    let found = null;
+    while (!found && mine === lookingAt && me) {
+      await new Promise((done) => { setTimeout(done, 1500); });
+      if (mine === lookingAt) ({ found } = await api(`/api/looks/${id}`));
+    }
+    if (mine === lookingAt) $("look-found").replaceChildren(...drawFound(found));
+  } catch (error) {
+    if (error.status === 401) return signedOut();
+    if (mine === lookingAt) say($("look-found"), error.message);
+  }
+  if (mine !== lookingAt) return;
+  $("look").disabled = false;
+  $("look").textContent = "Look again";
+};
+
+function drawFound(found) {
+  if (found.problem) return [element("p", "trouble", found.problem)];
+  const { count, more, kinds, first, failed } = found;
+  if (!count) return [element("p", "trouble", Object.values(failed)[0] ? `${Object.values(failed)[0]}.` : "There are no documents that monkeys can read."), ...leftOut(found.left_out)];
+  const some = Object.entries(kinds).map(([kind, many]) => `${number(many)} ${fileKind(kind, many)}`);
+  return [
+    element("p", "", element("strong", "", `We found ${more ? "at least " : ""}${plural(count, "document")}: ${inARow(some)}.${count > first.length ? " The first ones:" : ""}`)),
+    element("ul", "found", ...first.map((one) => element("li", "", one.name, " ", element("span", "note", fileKind(one.kind))))),
+    ...leftOut(found.left_out), ...failures(found),
+    element("p", "note", "Nothing is collected yet. If this is not what you expected, change the address.")];
+}
+
+$("connector-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const missing = missingPart();
+  if (missing) return say($("connector-problem"), connector ? missing.replace("Next: ", "Not saved yet: ") : "");
+  const data = { title: $("connector-name").value.trim(), sources: asSources(board.sources), every: board.every, store: board.store };
+  const go_ = $(connector ? "connector-save" : "connector-start");
+  if (go_.disabled) return;
+  go_.disabled = true;
+  await attempt($("connector-problem"), async () => {
+    const one = connector ? await api(`/api/connectors/${encodeURIComponent(connector.name)}`, "PUT", data) : await api("/api/connectors", "POST", data);
+    go(`#connectors/${one.name}`, { text: connector ? `${one.title} is saved.` : `${one.title} is set up, and collects its first documents now.`, key: one.name }, !connector);
+  });
+  go_.disabled = false;
+};
+$("connector-delete").onclick = async () => {
+  const one = connector;
+  if (!await confirmed(`Delete ${one.title}?`, $("connector-goes").textContent, "Delete it")) return;
+  await attempt($("connector-problem"), async () => {
+    await api(`/api/connectors/${encodeURIComponent(one.name)}`, "DELETE");
+    go("#connectors", { text: `${one.title} is deleted.` });
+  });
+};
+
 /** Server folders, buckets and shares, as one list. */
 async function allStores() {
   const [{ folders: found }, { stores }] = await Promise.all([api("/api/folders"), api("/api/stores")]);
   return [...found.map((one) => ({ name: one.name, kind: "folder", where: one.path || "All of it", settings: { path: one.path } })), ...stores]
     .sort((one, other) => one.name.localeCompare(other.name));
+}
+
+/** What a datasource can be instead of uploads. */
+async function allPlaces() {
+  const [stores, { connectors: found }] = await Promise.all([allStores(), api("/api/connectors")]);
+  return [...found.map((one) => ({ name: one.name, title: one.title, kind: "connector" })), ...stores];
 }
 
 const storeAt = (one) => `/api/${one.kind === "folder" ? "folders" : "stores"}/${encodeURIComponent(one.name)}`;
@@ -2499,7 +2869,7 @@ function view() {
   const [name, id, tab] = location.hash.slice(1).split("/").map(part);
   const found = (() => {
     if (name === "agent" && id) return { name: "agent-view", id, tab: atLeast("operator") && Object.hasOwn(TABS, tab) ? tab : "overview" };
-    if (name === "new") return { name: "form-view" };
+    if (name === "new") return { name: "form-view", start: id }; // from this connector
     if (name === "edit" && id) return { name: "form-view", id };
     if (name === "access" && ["group", "person"].includes(id) && tab) return { name: "access-view", setting: id === "group" ? "access" : "people", id: tab };
     if (Object.hasOwn(ADDING, name)) return { name: ADDING[name], start: id, tab: Object.keys(PARTS[ADDING[name]] ?? {})[0] };
@@ -2567,10 +2937,11 @@ function showView() {
 const DRAW = { agents: refreshAgents, access: refreshAccess, "agent-view": refreshAgent };
 const OPEN = {
   "form-view": openForm, people: openPeople, "person-view": openPerson, "group-view": openGroup, "service-view": openService, "access-view": openGrant,
-  models: openModels, "provider-view": openProvider, folders: openFolders, "store-view": openStore,
+  models: openModels, "provider-view": openProvider, connectors: openConnectors, "connector-view": openConnector, folders: openFolders, "store-view": openStore,
   tokens: openTokens, "token-view": openToken, alerts: openAlerts, "webhook-view": openWebhook, audit: openAudit,
 };
-const LIVE = { "person-view": drawMayAsk, "group-view": drawGroupMayAsk, "provider-view": drawProviderUsers, "store-view": drawStoreUsers }; // drawn again as agents change
+const LIVE = { "person-view": drawMayAsk, "group-view": drawGroupMayAsk, "provider-view": drawProviderUsers, "store-view": drawStoreUsers,
+  connectors: followConnectors, "connector-view": followConnectors }; // drawn again as agents change
 
 function signedOut() {
   watched = null;

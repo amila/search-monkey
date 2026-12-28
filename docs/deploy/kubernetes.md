@@ -140,6 +140,9 @@ Network policies keep agents from the internet and from everything else in the c
 So `up` starts a pod like an agent's and checks that it cannot get out. If it can, `up` ends with an error: install a network that
 enforces policies, or accept the risk with `--skip-isolation-check`.
 
+A [connector](../use/connectors.md) gets a pod while it collects, `monkey-connector-...`. Its policy, `connectors`, lets it reach the internet and the cluster's DNS in `kube-system`, and no
+private address. If your DNS is in another namespace, allow that there.
+
 ## What is different from Docker
 
 - SMB and NFS shares, and folders of the server, cannot be attached yet. Uploads and S3 buckets work.

@@ -116,6 +116,32 @@ code { overflow-wrap: anywhere; }
 #small label { margin: 14px 0 6px; }
 #small .actions { margin-top: 16px; }
 
+/* The board of a connector, with the library beside it. */
+.workbench { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: flex-start; }
+.workbench > section { flex: 1 1 220px; margin-top: 12px; }
+.workbench > div { flex: 999 1 480px; min-width: 0; }
+.workbench > div > .panel { margin-top: 12px; }
+.shelf { display: grid; gap: 7px; margin-top: 14px; }
+.shelf h3, .slot h3 { margin: 0; }
+.part { display: flex; align-items: center; gap: 9px; min-height: 44px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.part[draggable=true] { cursor: grab; }
+.board { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.board > .icon { flex: none; align-self: center; }
+.slot { flex: 1 1 170px; min-width: 0; min-height: 190px; display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 2px dashed var(--edge); border-radius: 6px; }
+main form .panel .slot .note { margin: -8px 0 0; }
+.board.over .slot { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.card { display: flex; border: 1px solid var(--edge); border-radius: 4px; background: var(--panel); }
+.card.chosen { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+.card .open { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 9px; border: 0; background: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.card .away { min-width: 40px; border: 0; background: none; font-size: 20px; }
+#part-look, #connector-begin, #connector-about .actions { margin-top: 14px; }
+#connector-begin .actions { align-items: center; margin-top: 10px; }
+#look-found { margin-top: 10px; }
+.found { margin: 8px 0; padding: 0; list-style: none; }
+.found li { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#connector-about li { overflow-wrap: anywhere; margin: 6px 0; }
+@media (max-width: 640px) { .board > .icon { transform: rotate(90deg); } .slot { flex-basis: 100%; min-height: 0; } .board > .icon { margin: 0 auto; } }
+
 #sources .panel { margin-top: 12px; }
 #sources .panel.over { outline: 2px dashed var(--accent); outline-offset: 2px; }
 .file { display: grid; grid-template-columns: minmax(0, 1fr) 150px 80px 120px auto; gap: 2px 16px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }

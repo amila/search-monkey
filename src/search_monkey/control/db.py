@@ -57,6 +57,30 @@ CREATE TABLE IF NOT EXISTS stores (      -- buckets and shares elsewhere; no nam
     settings TEXT NOT NULL,              -- JSON
     secret BLOB                          -- encrypted
 );
+CREATE TABLE IF NOT EXISTS write_keys (  -- of the buckets that connectors may put documents in
+    store TEXT PRIMARY KEY REFERENCES stores(name) ON DELETE CASCADE,
+    secret BLOB NOT NULL                 -- encrypted; the key's id is among the store's settings
+);
+CREATE TABLE IF NOT EXISTS connectors (  -- no name is also one of folders or stores; see connectors.py
+    name TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    sources TEXT NOT NULL,               -- JSON
+    every TEXT NOT NULL,                 -- day, week or asked
+    store TEXT NOT NULL DEFAULT '',      -- a bucket of stores; empty: this server's disk
+    run TEXT NOT NULL DEFAULT '',        -- names the container at work; empty: there is none
+    run_at REAL NOT NULL DEFAULT 0,      -- when it began
+    next_at REAL,                        -- NULL: only when someone asks
+    trim INTEGER NOT NULL DEFAULT 0,     -- whether the next run may remove most of the documents
+    state TEXT NOT NULL DEFAULT 'new',   -- new, good or look: someone should look at it
+    note TEXT NOT NULL DEFAULT '',       -- why
+    last TEXT NOT NULL DEFAULT '{}',     -- what the last run did, as JSON
+    last_at REAL,
+    failures INTEGER NOT NULL DEFAULT 0, -- in a row
+    documents INTEGER NOT NULL DEFAULT 0,
+    deleted INTEGER NOT NULL DEFAULT 0,  -- asked for, and not done yet
+    created_at REAL NOT NULL,
+    created_by TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS tokens (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -115,7 +139,7 @@ CREATE TABLE IF NOT EXISTS seen (        -- up to where each administrator has s
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -144,6 +168,7 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
         "UPDATE tokens SET groups = plain_groups(groups)",
     ),
     11: ("ALTER TABLE agents ADD COLUMN learning TEXT NOT NULL DEFAULT ''",),
+    12: (),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},

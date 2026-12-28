@@ -6,5 +6,6 @@
   and when it is well again. Slack, Mattermost and Discord addresses work as they are. There are at most 12 an
   hour for each agent, with its name and what happened, and nothing from documents or questions.
   It also says when someone who runs agents [gives themselves access](access.md), or resets another person's password or two-step verification. There is no limit on these.
+  And it says when a [connector](connectors.md#when-something-goes-wrong) needs a look, and when it is well again.
 - **Settings → Changes** shows each earlier version of an agent's settings and what it changed. *Bring back* makes a new version
   with those settings. Who may ask stays as it is now.

@@ -38,13 +38,14 @@ for name in monkey-control $(docker ps --filter label=search-monkey.agent --form
   fi
 done
 # Not compressed, to be done sooner.
-inside tar -C / --exclude='data/agents/*/documents' --exclude='data/agents/*/incoming' -cf - data control > "$target/state.tar"
+inside tar -C / --exclude='data/agents/*/documents' --exclude='data/agents/*/incoming' \
+  --exclude='data/connectors/*/kept' --exclude='data/connectors/*/out' --exclude='data/connectors/*/job' -cf - data control > "$target/state.tar"
 resume
 if [ "$(docker inspect -f '{{.State.Running}}' monkey-keycloak-db 2> /dev/null)" = true ]; then
   docker exec monkey-keycloak-db pg_dump -U keycloak -Fc keycloak > "$target/accounts.dump"
   docker exec -i monkey-keycloak-db pg_restore -l < "$target/accounts.dump" > /dev/null
 fi
-inside sh -c 'cd / && find data/agents -mindepth 2 -maxdepth 2 -name documents -print0 | tar --null -T - -cf -' > "$target/documents.tar"
+inside sh -c 'cd / && find data -mindepth 3 -maxdepth 3 \( -path "data/agents/*/documents" -o -path "data/connectors/*/kept" \) -print0 | tar --null -T - -cf -' > "$target/documents.tar"
 for name in state documents; do tar -tf "$target/$name.tar" > /dev/null; done
 trap - EXIT
 echo "$target"
