@@ -169,18 +169,18 @@ def test_an_agent_cannot_flood_people(plane):
 # --- going back to earlier settings
 
 def test_bringing_back_a_version_keeps_the_access_of_now(plane):
-    agent = plane.create(meta_prompt="one", datasources=["a", "b"], access={"/HR": ["a"], "/Gone": ["a"]})
+    agent = plane.create(meta_prompt="one", datasources=["a", "b"], access={"HR": ["a"], "Gone": ["a"]})
     operator = plane.client("operator")
     now = operator.get(f"/api/agents/{agent}").json()["definition"]
     operator.put(f"/api/agents/{agent}", json=now | {
-        "meta_prompt": "two", "datasources": ["a", "b", "c"], "access": {"/HR": ["b", "c"], "/New": ["c"]}, "version": 1})
+        "meta_prompt": "two", "datasources": ["a", "b", "c"], "access": {"HR": ["b", "c"], "New": ["c"]}, "version": 1})
     path = f"/api/agents/{agent}/versions/1/restore"
     assert operator.post(path, json={"version": 1}).status_code == 409  # changed meanwhile
     back = operator.post(path, json={"version": 2}).json()
     assert back["version"] == 3
     assert back["definition"]["meta_prompt"] == "one"
     assert back["definition"]["datasources"] == ["a", "b"]
-    assert back["definition"]["access"] == {"/HR": ["b"]}  # /Gone does not come back, and c is not there
+    assert back["definition"]["access"] == {"HR": ["b"]}  # Gone does not come back, and c is not there
     for wrong in ("9", "0", "x", "1e1", "-1"):
         assert operator.post(f"/api/agents/{agent}/versions/{wrong}/restore", json={"version": 3}).status_code == 404
 
@@ -441,11 +441,29 @@ def test_a_database_from_the_first_version(tmp_path):
                 "rerank_provider": "", "rerank_model": ""}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
-    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 9
+    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 10
     provider = db.row("SELECT * FROM providers")
     assert (provider["embedding_models"], provider["rerank_models"], provider["answer_models"]) == ("", "", "")
     assert [db.definition("b-1", version)["model"] for version in (1, 2)] == ["gemini-3.8-flash", "m"]
     assert db.definition("b-1", 1)["think"] is False
+
+
+def test_groups_lose_their_slash(tmp_path):
+    path = tmp_path / "control.db"
+    Database(path).close()
+    kept = {"name": "A", "access": {"HR": ["a", "b"], "/HR": ["a"], "/Staff/Night": ["b"], "law": ["b"]}}
+    with closing(sqlite3.connect(path)) as old:
+        old.execute("INSERT INTO agents (id, version, created_at, created_by) VALUES ('a-1', 1, 0, 'x')")
+        old.execute("INSERT INTO versions VALUES ('a-1', 1, ?, 0, 'x')", (json.dumps(kept),))
+        old.execute("INSERT INTO sessions VALUES ('h', 'ana', 'viewer', '[\"/HR\", \"/Staff/Night\"]', NULL, 0, 0)")
+        old.execute("INSERT INTO tokens VALUES ('t', 't', 'h', 'ana', 'viewer', '[\"/HR\"]', NULL, 0, 0, NULL)")
+        old.execute("PRAGMA user_version = 9")
+        old.commit()
+    db = Database(path)
+    # HR without a slash gave nobody anything, so it must not add to what /HR gave.
+    assert db.definition("a-1", 1)["access"] == {"HR": ["a"], "Staff/Night": ["b"], "law": ["b"]}
+    assert json.loads(db.row("SELECT groups FROM sessions")["groups"]) == ["HR", "Staff/Night"]
+    assert json.loads(db.row("SELECT groups FROM tokens")["groups"]) == ["HR"]
 
 
 def test_after_a_backup_is_put_back(plane):

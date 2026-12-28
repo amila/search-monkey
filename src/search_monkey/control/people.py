@@ -14,6 +14,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from .auth import LOCAL, ROLE_NAMES
+from .groups import as_typed, from_keycloak, to_keycloak
 from .settings import ADMIN_SCOPE, CLIENT, ROLES, ControlSettings
 
 PAGE = 200  # accounts in one reply of Keycloak
@@ -127,7 +128,7 @@ class People:
         def walk(some: list[dict]) -> list[dict]:
             out = []
             for group in some:
-                out.append({"id": group["id"], "path": group["path"]})
+                out.append({"id": group["id"], "path": from_keycloak(group["path"])})
                 if group.get("subGroupCount") or group.get("subGroups"):
                     out += walk(self._all(f"/groups/{group['id']}/children"))
             return out
@@ -140,10 +141,10 @@ class People:
     def add_group(self, name) -> str:
         name = self._group_name(name)
         self._ask("POST", "/groups", {"name": name})
-        return f"/{name}"
+        return name
 
     def _group_name(self, name) -> str:
-        name = _text({"name": name}, "name", 100)
+        name = _text({"name": as_typed(name) if isinstance(name, str) else name}, "name", 100)
         if "/" in name or "," in name:
             raise ValueError("A group's name cannot have / or , in it")
         return name
@@ -152,12 +153,14 @@ class People:
         """Its path before and now."""
         name, group = self._group_name(name), self._group(group_id)
         self._ask("PUT", f"/groups/{group['id']}", {"name": name})
-        return group["path"], f"{group['path'].rpartition('/')[0]}/{name}"
+        before = from_keycloak(group["path"])
+        inside, slash, _ = before.rpartition("/")
+        return before, f"{inside}{slash}{name}"
 
     def remove_group(self, group_id: str) -> str:
         group = self._group(group_id)
         self._ask("DELETE", f"/groups/{group['id']}")
-        return group["path"]
+        return from_keycloak(group["path"])
 
     # --- people
 
@@ -205,7 +208,7 @@ class People:
         """Someone's role and groups, as they are now."""
         roles = [ROLE_NAMES[r["name"]] for r in self._ask("GET", f"/users/{person_id}/role-mappings/realm/composite")
                  if r["name"] in ROLE_NAMES]
-        groups = [group["path"] for group in self._all(f"/users/{person_id}/groups")]
+        groups = [from_keycloak(group["path"]) for group in self._all(f"/users/{person_id}/groups")]
         return max(roles, key=ROLES.index, default=None), sorted(groups)
 
     def add(self, data: dict) -> tuple[Account, str]:
@@ -235,13 +238,15 @@ class People:
         return account, password
 
     def _wanted_groups(self, data: dict) -> list[dict]:
+        """One for each that was named, in the same order."""
         wanted = data.get("groups", [])
         if not isinstance(wanted, list) or not all(isinstance(path, str) for path in wanted):
-            raise ValueError("groups must be a list of groups, such as /HR")
+            raise ValueError("groups must be a list of groups, such as HR")
         there = {group["path"]: group for group in self.groups()} if wanted else {}
+        wanted = [path if path in there else as_typed(path) for path in wanted]
         if missing := [path for path in wanted if path not in there]:
             raise ValueError(f"There is no group {', '.join(missing)}")
-        return [there[path] for path in dict.fromkeys(wanted)]
+        return [there[path] for path in wanted]
 
     def change(self, person_id: str, data: dict) -> tuple[str | None, list[str]]:
         """Their new role and groups."""
@@ -323,7 +328,7 @@ class People:
             elif mapper["identityProviderMapper"] == GROUP_MAPPER:
                 claims = json.loads(config.get("claims") or "[]")
                 if claims:
-                    groups.append({"theirs": claims[0]["value"], "ours": config.get("group", "")})
+                    groups.append({"theirs": claims[0]["value"], "ours": from_keycloak(config.get("group", ""))})
         return found | {"role": role, "groups": groups}
 
     def set_service(self, name: str, data: dict) -> dict:
@@ -378,7 +383,8 @@ class People:
         if groups and kind == "google":
             raise ValueError("Google does not say which groups someone is in")
         pairs = [(_text(g, "theirs"), _text(g, "ours")) for g in groups]
-        self._wanted_groups({"groups": [ours for _, ours in pairs]})
+        ours = self._wanted_groups({"groups": [ours for _, ours in pairs]})
+        pairs = [(theirs, group["path"]) for (theirs, _), group in zip(pairs, ours)]
 
         about = {
             "alias": name, "providerId": "google" if kind == "google" else "oidc", "enabled": True,
@@ -403,7 +409,7 @@ class People:
         for number, (theirs, ours) in enumerate(groups):  # at each sign-in, so that leaving a group there counts here
             mappers.append((f"group-{number}", GROUP_MAPPER, {
                 "claims": json.dumps([{"key": "groups", "value": theirs}]), "are.claim.values.regex": "false",
-                "group": ours, "syncMode": "FORCE"}))
+                "group": to_keycloak(ours), "syncMode": "FORCE"}))
         for title, kind, config in mappers:
             self._ask("POST", at, {"name": title, "identityProviderAlias": name, "identityProviderMapper": kind, "config": config})
 

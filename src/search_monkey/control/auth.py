@@ -18,6 +18,7 @@ from cryptography.fernet import InvalidToken
 
 from ..server import oidc
 from .db import Database
+from .groups import from_keycloak
 from .settings import AUDIENCE, CLIENT, ROLES, ControlSettings
 from .supervisor import hash_of
 
@@ -170,7 +171,7 @@ class Auth:
         mine = [ROLE_NAMES[name] for name in words("roles") if name in ROLE_NAMES]
         if not mine:
             raise NoRole(user.strip())
-        groups = frozenset(g.strip() for g in words("groups") if g.strip())
+        groups = frozenset(filter(None, map(from_keycloak, words("groups"))))
         return Person(user.strip(), max(mine, key=ROLES.index), groups)
 
     def access_token(self, given: str) -> Person | None:

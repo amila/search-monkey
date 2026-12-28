@@ -307,7 +307,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                 names.update(people.names())
             except AccountsError:
                 pass  # the others are of use without it
-        return {"groups": sorted(groups), "people": sorted(names)}
+        # A group whose own name begins with a slash, made in Keycloak, cannot be given access: it would read as another.
+        return {"groups": sorted(g for g in groups if not g.startswith("/")), "people": sorted(names)}
 
     def versions(call: Call) -> dict:
         agent, _ = _find(call, call.params["id"])

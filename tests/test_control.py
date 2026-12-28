@@ -195,11 +195,11 @@ def access_of(plane, agent_id):
 
 
 def test_the_agent_gets_the_right_roles(plane):
-    agent_id = plane.create(datasources=["hr", "law"], access={"/HR, all": ["hr"], "managers": ["law"]})
+    agent_id = plane.create(datasources=["hr", "law"], access={"HR, all": ["hr"], "managers": ["law"]})
     plane.run(agent_id)
     principal = access_of(plane, agent_id)
     assert principal(agents.group_names(True, ())).manage
-    one = principal(agents.group_names(False, ["/HR, all"]))
+    one = principal(agents.group_names(False, ["HR, all"]))
     assert not one.manage and one.datasources == {"hr"}
     # Groups that are named like the role do not get it.
     assert not principal(agents.group_names(False, ["managers"])).manage
@@ -212,11 +212,24 @@ def test_a_person_sees_what_they_were_given(plane):
     assert plane.client("viewer").put(f"/api/agents/{given}/access", json={"version": 1, "people": {}}).status_code == 403
 
 
+def test_groups_are_kept_without_a_slash(plane):
+    agent_id = plane.create()
+    client, path = plane.client("operator"), f"/api/agents/{agent_id}/access"
+    typed = {"/HR": ["documents"], "Staff//Night shift/": ["documents"]}
+    saved = client.put(path, json={"version": 1, "access": typed}).json()
+    assert saved["definition"]["access"] == {"HR": ["documents"], "Staff/Night shift": ["documents"]}
+    twice = client.put(path, json={"version": 2, "access": {"/HR": ["documents"], "HR": ["documents"]}})
+    assert twice.status_code == 400 and "HR is there twice" in twice.json()["error"]
+    assert client.put(path, json={"version": 2, "access": {"/": ["documents"]}}).status_code == 400
+    # Agents from before know groups with the slash, and have to go on working.
+    assert agents.group_names(False, ["HR"]) == "group:%2FHR"
+
+
 def test_known_names(plane):
-    plane.create(access={"/law": ["documents"]}, people={"bob": ["documents"]})
-    plane.session("viewer", ["/hr"])
-    found = plane.client("operator", ["/staff"]).get("/api/known-names").json()
-    assert found == {"groups": ["/hr", "/law", "/staff"], "people": ["bob", "operator-1", "viewer-1"]}
+    plane.create(access={"law": ["documents"]}, people={"bob": ["documents"]})
+    plane.session("viewer", ["hr"])
+    found = plane.client("operator", ["staff"]).get("/api/known-names").json()
+    assert found == {"groups": ["hr", "law", "staff"], "people": ["bob", "operator-1", "viewer-1"]}
 
 
 def test_people_stay_away_when_settings_come_back(plane):
@@ -231,10 +244,10 @@ def test_access_changes_without_a_restart(plane):
     agent_id = plane.create()
     plane.run(agent_id)
     client = plane.client("operator")
-    assert access_of(plane, agent_id)("group:hr") is None
+    assert access_of(plane, agent_id)(agents.group_names(False, ["hr"])) is None
     reply = client.put(f"/api/agents/{agent_id}/access", json={"version": 1, "access": {"hr": ["documents"]}})
     assert reply.status_code == 200
-    assert access_of(plane, agent_id)("group:hr").datasources == {"documents"}
+    assert access_of(plane, agent_id)(agents.group_names(False, ["hr"])).datasources == {"documents"}
     # Single people, whom no group of the same name can pass for. What is not sent stays.
     reply = client.put(f"/api/agents/{agent_id}/access", json={"version": 2, "people": {"ana, b": ["documents"]}})
     assert reply.json()["definition"]["access"] == {"hr": ["documents"]}
@@ -246,8 +259,8 @@ def test_access_changes_without_a_restart(plane):
     # A datasource that the running agent does not know yet waits for its restart.
     client.put(f"/api/agents/{agent_id}", json={
         "version": 4, "datasources": ["documents", "law"], "access": {"hr": ["documents", "law"], "law": ["law"]}})
-    assert access_of(plane, agent_id)("group:hr").datasources == {"documents"}
-    assert access_of(plane, agent_id)("group:law") is None
+    assert access_of(plane, agent_id)(agents.group_names(False, ["hr"])).datasources == {"documents"}
+    assert access_of(plane, agent_id)(agents.group_names(False, ["law"])) is None
     assert [d[0] for d in plane.driver.done] == ["start"]
 
 
@@ -519,7 +532,7 @@ def test_what_an_agent_is_told(tmp_path):
     path, headers, body = seen.pop()
     assert path == "/api/ask" and json.loads(body) == {"question": "?"}
     assert headers["authorization"] == f"Bearer {secret}"
-    assert (headers["x-monkey-user"], headers["x-monkey-groups"]) == ("viewer-1", "group:hr,person:viewer-1")
+    assert (headers["x-monkey-user"], headers["x-monkey-groups"]) == ("viewer-1", "group:%2Fhr,person:viewer-1")
     assert "cookie" not in headers and "x-other" not in headers
     plane.client("operator").get(f"/agents/{agent_id}/mcp")
     assert seen.pop()[1]["x-monkey-groups"] == "role:managers"

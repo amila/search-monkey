@@ -642,9 +642,13 @@ async function offerNames() {
   }
 }
 
+/** Groups are written without a slash in front. Whoever types one means the same group. */
+const nameTyped = (field, setting) => (setting === "access" ? groupName(field.value) : field.value.trim());
+const groupName = (text) => text.replace(/\/{2,}/g, "/").replace(/^[/\s]+|[/\s]+$/g, "");
+
 function suitName(field, setting) {
   field.setAttribute("list", NAMES_OF[setting]);
-  field.placeholder = setting === "access" ? "/HR" : "ana";
+  field.placeholder = setting === "access" ? "HR" : "ana";
 }
 
 function sourceTicks(sources, chosen) {
@@ -677,7 +681,8 @@ function drawWho(setting, who, chosen) {
   name.required = true;
   name.maxLength = 200;
   suitName(name, setting);
-  kind.onchange = () => suitName(name, kind.value);
+  name.onchange = () => { name.value = nameTyped(name, kind.value); };
+  kind.onchange = () => { suitName(name, kind.value); name.onchange(); };
   const drop = button("Remove", "", () => { row.remove(); $("no-groups").hidden = $("groups").children.length > 0; });
   row.append(element("label", "", "Kind", kind), element("label", "", "Name", name),
     element("fieldset", "", element("legend", "", "May ask about"), sourceTicks(opened.definition.datasources, chosen)), drop);
@@ -697,8 +702,9 @@ $("tab-access").onsubmit = async (event) => {
   await attempt($("access-problem"), async () => {
     const found = { access: {}, people: {} };
     for (const row of $("groups").children) {
-      const rules = found[row.querySelector("select").value];
-      const who = row.querySelector("input").value.trim();
+      const setting = row.querySelector("select").value;
+      const rules = found[setting];
+      const who = nameTyped(row.querySelector("input"), setting);
       const chosen = ticked(row);
       if (Object.hasOwn(rules, who)) throw new Error(`${who} is there twice.`);
       if (!chosen.length) throw new Error(`Tick at least one datasource for ${who}, or remove the row.`);
@@ -742,6 +748,7 @@ function refreshAccess({ tab: setting }) {
 let grant = null; // whose access is being changed, and what it was when the page was opened
 
 function openGrant({ setting, id }) {
+  if (id !== undefined && setting === "access") id = groupName(id); // a link from when they had a slash
   const adding = id === undefined;
   grant = { setting: setting ?? "access", who: id ?? "", adding, members: null, before: {} };
   for (const agent of agents) grant.before[agent.id] = adding ? [] : mayAsk(agent, setting, id);
@@ -824,7 +831,7 @@ $("grant-find").oninput = () => {
 /** Adding is not changing: whoever has access already has a page of their own. */
 function grantNamed() {
   const setting = $("grant-kind").value;
-  const who = $("grant-name").value.trim();
+  const who = $("grant-name").value = nameTyped($("grant-name"), setting);
   suitName($("grant-name"), setting);
   $("grant-back").href = $("grant-cancel").href = accessList(setting);
   const there = who && agents.some((agent) => mayAsk(agent, setting, who).length);
@@ -866,7 +873,7 @@ $("access-form").onsubmit = (event) => {
   attempt($("grant-problem"), async () => {
     const { adding, before } = grant;
     const setting = adding ? $("grant-kind").value : grant.setting;
-    const who = adding ? $("grant-name").value.trim() : grant.who;
+    const who = adding ? nameTyped($("grant-name"), setting) : grant.who;
     if (adding && grantNamed()) throw new Error(`${who} has access already. Open their page to change it.`);
     if (!Object.values(wantedNow()).some((sources) => sources.length)) {
       throw new Error($("grant-away").hidden ? "Tick at least one datasource." : "Nothing is ticked. To take everything away, use Take access away below.");
@@ -945,13 +952,13 @@ function drawPeople(tab) {
   drawEveryone();
   drawRows($("group-list"), ["Group", "People", ""], groups.map((group) => ({ key: group.path, cells: [
     group.path, number(group.members),
-    actions(link("Access", accessAddress("access", group.path)), button("Rename", "", () => renameGroup(group)), button("Delete", "", () => removeGroup(group), "danger"))] })));
+    actions(...(group.path.startsWith("/") ? [] : [link("Access", accessAddress("access", group.path))]), button("Rename", "", () => renameGroup(group)), button("Delete", "", () => removeGroup(group), "danger"))] })));
   $("no-groups-yet").hidden = groups.length > 0;
   drawRows($("service-list"), ["Name", "Kind"], services.map((one) => ({
     key: one.name, href: `#sign-in-services/${one.name}`, cells: [one.label, SERVICES[one.kind][0]] })));
   $("no-services").hidden = services.length > 0;
   drawRows($("missing-list"), ["Name", "Kind", ""], [
-    ...missing.groups.map((path) => ({ cells: [path, "Group", actions(...(path.lastIndexOf("/") === 0 ? [button("Add this group", "", () => addGroup(path.slice(1), $("group-problem")))] : []))] })),
+    ...missing.groups.map((path) => ({ cells: [path, "Group", actions(...(!path.includes("/") ? [button("Add this group", "", () => addGroup(path, $("group-problem")))] : []))] })),
     ...missing.people.map((user) => ({ cells: [user, "Person", actions(link("Add an account", `#add-person/${encodeURIComponent(user)}`))] })),
   ]);
   $("no-missing").hidden = missing.people.length + missing.groups.length > 0;

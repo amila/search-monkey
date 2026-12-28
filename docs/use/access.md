@@ -23,7 +23,7 @@ After an upgrade from a version where operators and administrators could ask eve
 
 To see what one person may ask, and through which group, open them under **People** and choose *May ask*.
 
-- Groups are written with their path: `/HR`, or `/Staff/Night shift`. Groups and people that have an account are offered as you type.
+- Groups are written by name: `HR`. One inside another has the outer one first: `Staff/Night shift`. A slash before or after the name is left out. Groups and people that have an account are offered as you type.
 - A person is written as their user name, in small letters. Someone gets what their groups may ask, and what they may themselves.
 - Everyone still needs a [role](../deploy/sign-in.md#roles) to sign in. Viewer is enough.
 - **Access goes with the name.** When you rename a group or remove someone under **People**, their entries here follow. If you do that in Keycloak itself, they do not,

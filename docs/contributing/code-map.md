@@ -48,6 +48,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `auth.py` | Sign-in, sessions, API tokens, one-time links | `test_control_auth.py` |
 | `keycloak.py` | Passes on Keycloak's pages at `/keycloak`, and nothing else of it | `test_people.py` |
 | `people.py` | Accounts, groups and sign-in services, by Keycloak's API | `test_people.py` |
+| `groups.py` | How a group is written: without the slash that Keycloak puts in front | `test_people.py` |
 | `set_up_accounts.py` | Prepares Keycloak: realm, roles, clients, rights. `up` runs it each time | `test_people.py` |
 | `settings.py` | Its environment, and the three roles | `test_control.py` |
 | `db.py` | `control.db`, its schema and the steps between versions | `test_control_daily.py` |
