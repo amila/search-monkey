@@ -1,6 +1,6 @@
 # One agent, without containers
 
-For trying search-monkey on your own documents, or for running one agent by itself. It needs Python, and neither Docker nor Kubernetes. For several agents, a team or a server, [install the control plane](install.md) instead.
+For building one knowledge agent from your own documents, and running it by itself. It needs Python, and neither Docker nor Kubernetes. For several agents, a team or a server, [install the control plane](install.md) instead.
 
 The commands are for macOS and Linux.
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Search Monkey is one Python package that runs in two ways: `search-monkey serve` runs a single agent, and the control plane runs many of
+Search Monkey is a platform for building knowledge agents. It is one Python package that runs in two ways: `search-monkey serve` runs a single agent, and the control plane runs many of
 those, each in a container.
 
 ```mermaid

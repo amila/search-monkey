@@ -32,6 +32,7 @@ A change is finished when the pages that describe it are right. The site is plai
 - Lead with what to do. Then say why, if it matters.
 - Give commands that work as they are, one to a block.
 - Short sentences and plain words. Say "agent", except for what is on the page, where it is a monkey.
+- Search Monkey is a platform for building knowledge agents, not a tool for PDFs. Describe it in the words of the README's opening. Say PDF only where the kind of file matters.
 - Do not describe what is planned. If something is missing, say so where people would look for it.
 - Numbers in `how/results.md` are records of runs. Add new ones, and do not change old ones.
 

@@ -2,14 +2,19 @@
   <img src="assets/logo/logo-lens.png" width="220" alt="A cartoon monkey in a detective hat, seen through a magnifying glass">
 </p>
 
-# search-monkey: question answering over documents, with page citations
+# Search Monkey: the simple way to build knowledge agents
 
-Point an agent at your folders of PDFs and ask it questions in plain English. It answers
-with page citations, and says so when the documents hold no answer. Use it from its web page,
-over REST, or from AI tools over MCP, with a model on your own machine or a hosted one. Share one
-agent with a team, and each person gets answers only from the documents their role allows.
+Search Monkey is a knowledge platform that lets anyone build a knowledge agent from their own documents in a few clicks.
 
-A language model searches your documents, reads the promising pages, searches again if needed, then answers. Each agent searches either
+Turn what you know into agents that anyone can ask. Give an agent a name, add your documents, choose how it searches, and
+it is ready. Ask it in plain English: it shows the pages each answer came from, and tells you when the documents don't have
+the answer. Share it with others, and each person gets answers only from the documents they may use.
+
+Connect your agents to Claude Code and other AI tools that support MCP, and those can ask them too.
+
+Documents are PDF files for now. The model runs on your own machine or is a hosted one.
+
+**How it answers:** a language model searches your documents, reads the promising pages, searches again if needed, then answers. Each agent searches either
 [by words or by meaning](docs/use/search.md): with a keyword index ([Tantivy](https://github.com/quickwit-oss/tantivy)), or with embeddings in [LanceDB](https://github.com/lancedb/lancedb).
 
 <p align="center">
@@ -37,7 +42,7 @@ Or on your cluster:
 ./monkey up kubernetes
 ```
 
-Then `./monkey sign-in` prints a link that signs you in. There you create an agent, called a monkey on the page, upload PDFs and ask.
+Then `./monkey sign-in` prints a link that signs you in. There you build a knowledge agent, called a monkey on the page: name it, upload your PDF files and ask.
 It needs a model: [Ollama](https://ollama.com) on your machine, `--with-ollama` to have one started for you, or a key from Google Gemini,
 OpenAI or Anthropic. [Install](docs/get-started/install.md) goes through it step by step.
 
@@ -45,7 +50,9 @@ OpenAI or Anthropic. [Install](docs/get-started/install.md) goes through it step
 
 ## What you get
 
-- **Answers with page citations**, over the web page, REST, or MCP for tools such as Claude Code.
+- **Knowledge agents in a few clicks**: a web page asks for a name, the documents and how to search, one step at a time.
+- **Answers with page citations**, on the web page or over REST.
+- **A connection to your AI tools**: Claude Code and others that support MCP [can ask your agents](docs/get-started/first-monkey.md#ask-from-claude-code-and-other-ai-tools).
 - **Many agents in one place**, each shut in a container of its own, without internet access or your model provider's key.
 - **Access for each person and group**: documents that someone may not use are left out before the model searches.
 - **Accounts built in**, with a page to manage people, and sign-in with Microsoft, Google and others.

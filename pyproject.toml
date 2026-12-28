@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "search-monkey"
 version = "0.1.0"
-description = "Question answering over a folder of PDFs, with page citations"
+description = "The simple way to build knowledge agents from your own documents"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]

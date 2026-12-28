@@ -1,6 +1,6 @@
 # Agent settings
 
-An agent (a "search monkey") answers questions about folders of documents. It is a folder
+A knowledge agent (a "monkey") knows one set of documents and answers questions from them. It is a folder
 with an `agent.yaml` in it, and `search-monkey serve` runs it as a REST and MCP service with a web page.
 This guide covers setting one up and what each setting changes. For how ingestion and
 answering work inside, see [Methodology](../how/methodology.md).

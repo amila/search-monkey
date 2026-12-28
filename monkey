@@ -7,6 +7,8 @@ umask 077
 
 help() {
   cat <<'END'
+Search Monkey: the simple way to build knowledge agents
+
 ./monkey up                 on this machine, with Docker: http://localhost:8400
 ./monkey up kubernetes      on your cluster, with kubectl
 ./monkey sign-in            a link that signs you in once, as an administrator

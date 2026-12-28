@@ -38,7 +38,7 @@ then edit agent.yaml in the new folder, and start the agent by its folder:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="search-monkey", description="Question answering over documents")
+    parser = argparse.ArgumentParser(prog="search-monkey", description="Build and run knowledge agents from your own documents")
     commands = parser.add_subparsers(dest="command", required=True)
     new_parser = commands.add_parser(
         "new", help="create an agent: a folder with a sample agent.yaml, ready to edit",

@@ -1,1 +1,1 @@
-"""Document question answering over a Tantivy keyword index."""
+"""Knowledge agents that answer questions from documents."""
