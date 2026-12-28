@@ -147,14 +147,14 @@ def add(plane, user="ana", role="viewer", groups=(), **more):
 
 def test_adding_someone(plane, realm):
     plane.admin.post("/api/groups", json={"name": "HR"})
-    made = add(plane, "Ana", "operator", ["/HR"], name="Ana Maria Silva")
+    made = add(plane, "Ana", "operator", ["HR"], name="Ana Maria Silva")
     kept = realm.users[made["id"]]
     assert kept["credentials"] and (kept["firstName"], kept["lastName"], kept["username"]) == ("Ana Maria", "Silva", "ana")
     sent = next(data for method, path, data in realm.asked if (method, path) == ("POST", "/users"))
     assert sent["credentials"] == [{"type": "password", "value": made["password"], "temporary": True}]
     found = plane.admin.get("/api/people").json()
     assert found["people"] == [{"id": made["id"], "user": "ana", "name": "Ana Maria Silva", "blocked": False,
-                                "role": "operator", "groups": ["/HR"], "from": None}]
+                                "role": "operator", "groups": ["HR"], "from": None}]
     assert found["groups"][0]["members"] == 1
     assert made["password"] not in str(plane.db.rows("SELECT * FROM audit"))
     assert plane.admin.get("/api/me").json()["accounts"] is True
@@ -162,7 +162,7 @@ def test_adding_someone(plane, realm):
 
 @pytest.mark.parametrize("change", [
     {"user": ""}, {"user": "a b"}, {"user": "a/b"}, {"user": "local"}, {"user": "service-account-x"}, {"user": 1},
-    {"role": "root"}, {"groups": ["/None"]}, {"groups": "/HR"}, {"name": "a\nb"}, {"enabled": True},
+    {"role": "root"}, {"groups": ["None"]}, {"groups": "HR"}, {"name": "a\nb"}, {"enabled": True},
 ])
 def test_people_who_cannot_be_added(plane, realm, change):
     reply = plane.admin.post("/api/people", json={"user": "ana", "role": "viewer", "groups": []} | change)
@@ -203,8 +203,8 @@ def test_without_accounts(tmp_path):
 
 def test_a_change_counts_at_once(plane, realm):
     person = add(plane, "operator-1", "operator")
-    session = plane.session("operator", ["/HR"])
-    script = plane.client("operator", ["/HR"])
+    session = plane.session("operator", ["HR"])
+    script = plane.client("operator", ["HR"])
     plane.db.write("UPDATE sessions SET refresh = ? WHERE user = 'operator-1'", plane.settings.box.encrypt(b"r"))
     reply = plane.admin.put(f"/api/people/{person['id']}", json={"role": "viewer", "groups": []})
     assert reply.json() == {"user": "operator-1", "role": "viewer", "groups": []}
@@ -220,9 +220,9 @@ def test_a_change_counts_at_once(plane, realm):
 def test_what_goes_goes_first(plane, realm):
     plane.admin.post("/api/groups", json={"name": "HR"})
     plane.admin.post("/api/groups", json={"name": "Law"})
-    person = add(plane, role="admin", groups=["/HR"])
+    person = add(plane, role="admin", groups=["HR"])
     realm.asked.clear()
-    plane.admin.put(f"/api/people/{person['id']}", json={"role": "viewer", "groups": ["/Law"]})
+    plane.admin.put(f"/api/people/{person['id']}", json={"role": "viewer", "groups": ["Law"]})
     done = [method for method, _, _ in realm.asked if method != "GET"]
     assert done == ["DELETE", "DELETE", "PUT", "POST"]
 
@@ -242,10 +242,10 @@ def test_blocking(plane, realm):
 
 def test_removing_takes_the_access_along(plane, realm):
     person = add(plane)
-    agent = plane.create(people={"ana": ["documents"], "bob": ["documents"]}, access={"/ana": ["documents"]})
+    agent = plane.create(people={"ana": ["documents"], "bob": ["documents"]}, access={"ana": ["documents"]})
     assert plane.admin.delete(f"/api/people/{person['id']}").status_code == 200
     kept = plane.db.definition(agent, plane.db.agent(agent)["version"])
-    assert (list(kept["people"]), list(kept["access"])) == (["bob"], ["/ana"])
+    assert (list(kept["people"]), list(kept["access"])) == (["bob"], ["ana"])
     assert realm.users == {}
 
 
@@ -279,28 +279,28 @@ def test_groups_keep_their_access_when_they_are_renamed(plane, realm):
     plane.admin.post("/api/groups", json={"name": "HR"})
     group = plane.admin.get("/api/people").json()["groups"][0]
     realm.add_group({"name": "Payroll"}, inside=group["id"])
-    agent = plane.create(access={"/HR": ["documents"], "/HR/Payroll": ["documents"], "/HRX": ["documents"]})
-    script = plane.client("viewer", ["/HR/Payroll"])
-    assert plane.admin.put(f"/api/groups/{group['id']}", json={"name": "People"}).json() == {"path": "/People"}
+    agent = plane.create(access={"HR": ["documents"], "HR/Payroll": ["documents"], "HRX": ["documents"]})
+    script = plane.client("viewer", ["HR/Payroll"])
+    assert plane.admin.put(f"/api/groups/{group['id']}", json={"name": "People"}).json() == {"path": "People"}
 
     def access():
         return sorted(plane.db.definition(agent, plane.db.agent(agent)["version"])["access"])
 
-    assert access() == ["/HRX", "/People", "/People/Payroll"]
-    assert script.get("/api/me").json()["groups"] == ["/People/Payroll"]
+    assert access() == ["HRX", "People", "People/Payroll"]
+    assert script.get("/api/me").json()["groups"] == ["People/Payroll"]
     assert plane.admin.delete(f"/api/groups/{group['id']}").status_code == 200
-    assert access() == ["/HRX"] and script.get("/api/me").json()["groups"] == []
+    assert access() == ["HRX"] and script.get("/api/me").json()["groups"] == []
     for wrong in ("a/b", "", "a,b", None):
         assert plane.admin.post("/api/groups", json={"name": wrong}).status_code == 400
 
 
 def test_names_without_an_account(plane):
     add(plane)
-    plane.create(access={"/Old": ["documents"]}, people={"ana": ["documents"], "zoe": ["documents"]})
+    plane.create(access={"Old": ["documents"]}, people={"ana": ["documents"], "zoe": ["documents"]})
     plane.auth.new_token(Person("eve", "viewer"), "t", "viewer", None)
     plane.auth.new_token(Person("local", "admin"), "t", "viewer", None)
     missing = plane.admin.get("/api/people").json()["missing"]
-    assert missing["groups"] == ["/Old"] and {"eve", "zoe"} <= set(missing["people"])
+    assert missing["groups"] == ["Old"] and {"eve", "zoe"} <= set(missing["people"])
     assert not {"ana", "local"} & set(missing["people"])
 
 
@@ -308,7 +308,7 @@ def test_names_to_choose_from(plane, realm):
     add(plane)
     plane.admin.post("/api/groups", json={"name": "HR"})
     known = plane.admin.get("/api/known-names").json()
-    assert "/HR" in known["groups"] and "ana" in known["people"]
+    assert "HR" in known["groups"] and "ana" in known["people"]
     realm.broken = httpx.ConnectError("away")
     assert plane.admin.get("/api/known-names").status_code == 200
     away = plane.admin.get("/api/people")
@@ -323,10 +323,10 @@ MICROSOFT = {"kind": "microsoft", "tenant": "1234ABCD-12ab-34cd-56ef-1234567890a
 def test_microsoft(plane, realm):
     plane.admin.post("/api/groups", json={"name": "HR"})
     saved = plane.admin.put("/api/sign-in-services/microsoft", json=MICROSOFT | {
-        "role": "viewer", "groups": [{"theirs": "0f0f", "ours": "/HR"}]})
+        "role": "viewer", "groups": [{"theirs": "0f0f", "ours": "HR"}]})
     assert saved.status_code == 200, saved.text
     assert saved.json()["return_address"] == f"{URL}/keycloak/realms/search-monkey/broker/microsoft/endpoint"
-    assert (saved.json()["role"], saved.json()["groups"]) == ("viewer", [{"theirs": "0f0f", "ours": "/HR"}])
+    assert (saved.json()["role"], saved.json()["groups"]) == ("viewer", [{"theirs": "0f0f", "ours": "HR"}])
     kept = realm.services["microsoft"]
     assert kept["config"]["issuer"] == "https://login.microsoftonline.com/1234abcd-12ab-34cd-56ef-1234567890ab/v2.0"
     assert kept["config"]["validateSignature"] == "true" and kept["trustEmail"] is False
@@ -349,7 +349,7 @@ def test_names_from_elsewhere_cannot_be_ours(plane, realm):
     ("microsoft", MICROSOFT | {"tenant": "common"}, "tenant"),  # would let in every organisation
     ("microsoft", MICROSOFT | {"client_secret": ""}, "client_secret"),
     ("microsoft", MICROSOFT | {"role": "admin"}, "begin as a viewer"),
-    ("microsoft", MICROSOFT | {"groups": [{"theirs": "x", "ours": "/None"}]}, "no group"),
+    ("microsoft", MICROSOFT | {"groups": [{"theirs": "x", "ours": "None"}]}, "no group"),
     ("Micro/soft", MICROSOFT, None),
     ("google", {"kind": "google", "client_id": "c", "client_secret": "s", "role": "viewer"}, "Without a domain"),
     ("company", {"kind": "openid", "client_id": "c", "client_secret": "s", "issuer": "http://id.example"}, "https"),
@@ -508,3 +508,31 @@ def test_waiting_for_keycloak_ends(monkeypatch):
     keycloak = set_up_accounts.Keycloak(KEYCLOAK, "p", httpx.Client(transport=httpx.MockTransport(away)))
     with pytest.raises(set_up_accounts.SetupError):
         keycloak.wait()
+
+
+@pytest.mark.parametrize("typed", ["/HR", "//HR", "HR/", " / HR "])
+def test_nobody_has_to_know_about_keycloaks_slash(plane, realm, typed):
+    assert plane.admin.post("/api/groups", json={"name": typed}).json() == {"path": "HR"}
+    made = plane.admin.get("/api/people").json()["groups"][0]
+    assert made["path"] == "HR" and [name for name, _ in realm.groups.values()] == ["HR"]
+    person = add(plane, groups=[typed])
+    assert realm.users[person["id"]]["groups"] == [made["id"]]
+    assert plane.admin.put(f"/api/groups/{made['id']}", json={"name": "/People"}).json() == {"path": "People"}
+    saved = plane.admin.put("/api/sign-in-services/microsoft", json=MICROSOFT | {
+        "groups": [{"theirs": "0f0f", "ours": "/People"}]}).json()
+    assert saved["groups"] == [{"theirs": "0f0f", "ours": "People"}]
+    assert [m["config"]["group"] for m in realm.mappers["microsoft"] if "group" in m["config"]] == ["/People"]
+
+
+def test_a_slash_alone_is_no_group(plane):
+    for name in ("/", "//", " / "):
+        assert plane.admin.post("/api/groups", json={"name": name}).status_code == 400
+
+
+def test_a_group_that_keycloak_was_given_with_a_slash_is_not_the_one_without(plane, realm):
+    plane.admin.post("/api/groups", json={"name": "HR"})
+    realm.add_group({"name": "/HR"})
+    odd = next(i for i, (name, _) in realm.groups.items() if name == "/HR")
+    person = add(plane, groups=["/HR"])
+    assert realm.users[person["id"]]["groups"] == [odd]
+    assert plane.admin.get("/api/known-names").json()["groups"] == ["HR"]

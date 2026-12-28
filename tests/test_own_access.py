@@ -51,7 +51,7 @@ def test_a_role_does_not_open_documents(shown, role):
 
     # With some of it, they are like anyone else.
     some = shown.client(role, ["staff"])
-    assert some.get(f"{base}/api/questions").json() == {"groups": f"group:staff,person:{role}-1"}
+    assert some.get(f"{base}/api/questions").json() == {"groups": f"group:%2Fstaff,person:{role}-1"}
     assert "title" not in some.get(f"{base}/api/files").json()["files"][0]
     # With all of it, through a group and by name, they manage it as before.
     version = shown.db.agent(agent)["version"]
@@ -153,9 +153,9 @@ def test_a_reset_password_and_a_renamed_group_are_told(plane, realm):  # noqa: F
     plane.admin.post(f"/api/people/{person['id']}/forget-two-step")
     assert plane.told() == ["sign_in_reset"] * 2
     # A group gets the name of one that has access, but is not there.
-    agent = plane.create(access={"/Gone": ["documents"]})
-    plane.db.write("UPDATE sessions SET groups = '[\"/Mine\"]' WHERE user = 'admin-1'")
+    agent = plane.create(access={"Gone": ["documents"]})
+    plane.db.write("UPDATE sessions SET groups = '[\"Mine\"]' WHERE user = 'admin-1'")
     plane.admin.post("/api/groups", json={"name": "Mine"})
-    group = next(one for one in plane.admin.get("/api/people").json()["groups"] if one["path"] == "/Mine")
+    group = next(one for one in plane.admin.get("/api/people").json()["groups"] if one["path"] == "Mine")
     assert plane.admin.put(f"/api/groups/{group['id']}", json={"name": "Gone"}).status_code == 200
     assert taken(plane) == [("admin-1", agent, "documents")]

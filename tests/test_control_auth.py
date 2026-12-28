@@ -90,7 +90,7 @@ def test_signing_in_and_out(plane, issuer):
     assert reply.status_code == 303 and reply.headers["location"] == "/"
     cookie = next(c for c in reply.headers.get_list("set-cookie") if c.startswith("monkey="))
     assert "HttpOnly" in cookie and "SameSite=lax" in cookie
-    assert client.get("/api/me").json() == {"user": "ana", "role": "viewer", "groups": ["/hr"], "token": None,
+    assert client.get("/api/me").json() == {"user": "ana", "role": "viewer", "groups": ["hr"], "token": None,
                                          "tools_client_id": "search-monkey-tools", "accounts": True}
     stored = plane.db.row("SELECT * FROM sessions")
     assert cookie.split(";")[0].split("=")[1] not in str(stored) and b"refresh-token-1" not in stored["refresh"]
@@ -214,9 +214,9 @@ def program(plane, issuer, key=KEY, headers=None, **claims):
 def test_programs_sign_in(plane, issuer):
     client = program(plane, issuer)
     about = client.get("/api/me").json()
-    assert (about["user"], about["role"], about["groups"], about["token"]) == ("ana", "viewer", ["/hr"], "tools")
-    mine = plane.create(access={"/hr": ["documents"]})
-    plane.create(access={"/law": ["documents"]})
+    assert (about["user"], about["role"], about["groups"], about["token"]) == ("ana", "viewer", ["hr"], "tools")
+    mine = plane.create(access={"hr": ["documents"]})
+    plane.create(access={"law": ["documents"]})
     assert [a["id"] for a in client.get("/api/agents").json()["agents"]] == [mine]
     # It cannot turn its few minutes into months, nor do what only an administrator may.
     assert client.post("/api/tokens", json={"name": "t", "role": "viewer"}).status_code == 400

@@ -6,6 +6,8 @@ import threading
 import time
 from pathlib import Path
 
+from .groups import as_typed, from_keycloak, to_keycloak
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS agents (
     id TEXT PRIMARY KEY,
@@ -112,7 +114,7 @@ CREATE TABLE IF NOT EXISTS seen (        -- up to where each administrator has s
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -134,6 +136,12 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
           f"IN (SELECT name FROM providers WHERE kind = '{kind}')"
           for kind, model in (("ollama", "qwen3.5:9b"), ("gemini", "gemini-3.8-flash"), ("anthropic", "claude-opus-5-6"))),
     ),
+    # Groups are kept without Keycloak's slash.
+    10: (
+        "UPDATE versions SET definition = plain_access(definition)",
+        "UPDATE sessions SET groups = plain_groups(groups)",
+        "UPDATE tokens SET groups = plain_groups(groups)",
+    ),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},
@@ -147,6 +155,22 @@ AGENT_COLUMNS = frozenset((
 ))
 
 
+def _plain_access(definition: str) -> str:
+    found = json.loads(definition)
+    if not found.get("access"):
+        return definition
+    plain: dict[str, list[str]] = {}
+    # Where both /HR and HR are there, only the one with the slash ever counted, so it is the one to keep.
+    for who in sorted(found["access"], key=lambda who: who != to_keycloak(as_typed(who))):
+        if name := as_typed(who):
+            plain.setdefault(name, found["access"][who])
+    return json.dumps(found | {"access": plain}, ensure_ascii=False)
+
+
+def _plain_groups(groups: str) -> str:
+    return json.dumps(sorted({name for group in json.loads(groups) if (name := from_keycloak(group))}))
+
+
 class Database:
     """Any thread may use it. One connection, one statement or transaction at a time."""
 
@@ -158,6 +182,8 @@ class Database:
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode = WAL")
         self._conn.execute("PRAGMA foreign_keys = ON")
+        self._conn.create_function("plain_access", 1, _plain_access)
+        self._conn.create_function("plain_groups", 1, _plain_groups)
         found = self._conn.execute("PRAGMA user_version").fetchone()[0]
         if found > SCHEMA_VERSION:
             raise RuntimeError(f"{path} was made by a newer version of the control plane")

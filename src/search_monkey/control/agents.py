@@ -21,6 +21,7 @@ from ..config import CHUNKS, KNOWN_ANSWER_MODELS, KNOWN_EMBEDDING_MODELS, KNOWN_
 from ..extract import READERS
 from ..server.agent_config import CONTROL_SECRET, ConfigError, load_agent
 from ..server import access
+from .groups import as_typed, to_keycloak
 from .launcher import AGENT_PORT, CPUS, MEMORY_MB
 from .settings import is_agent_id
 
@@ -152,6 +153,13 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
     for setting, kind in (("access", "group"), ("people", "person")):
         rules = found[setting]
         need(isinstance(rules, dict) and len(rules) <= 200, f"{setting} must give the datasources for each {kind}")
+        if setting == "access":
+            plain: dict = {}
+            for who, allowed in rules.items():
+                name = as_typed(who)
+                need(name not in plain, f"The group {name} is there twice")  # as HR and /HR: which one counts?
+                plain[name] = allowed
+            rules = found[setting] = plain
         for who, allowed in rules.items():
             need(0 < len(who) <= 200 and who == who.strip() and who.isprintable(), f"A {kind} in {setting} has no usable name")
             need(
@@ -238,10 +246,12 @@ def _agent_yaml(definition: dict, providers: dict[str, dict], fetched=()) -> dic
 
 
 def group_names(manager: bool, groups, people=()) -> str:
-    """As sent to the agent. A group called 'managers' cannot pass for the role, nor for a person."""
+    """As sent to the agent. A group called 'managers' cannot pass for the role, nor for a person.
+
+    Groups keep Keycloak's slash here, since agents that were started by an earlier version know them that way."""
     return ",".join(["role:managers"] if manager else [
         f"{kind}:{quote(name, safe='')}"
-        for kind, names in (("group", groups), ("person", people)) for name in sorted(names)
+        for kind, names in (("group", map(to_keycloak, groups)), ("person", people)) for name in sorted(names)
     ])
 
 

@@ -9,6 +9,7 @@ import sys
 
 from .auth import Auth, Person
 from .db import Database
+from .groups import as_typed
 from .settings import ROLES, load_settings
 
 
@@ -22,7 +23,7 @@ def main() -> int:
     settings = load_settings()
     db = Database(settings.db_path)
     try:
-        owner = Person("local", args.role, frozenset(args.groups))
+        owner = Person("local", args.role, frozenset(filter(None, map(as_typed, args.groups))))
         token, _ = Auth(settings, db).new_token(owner, args.name, args.role, None, args.days)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
