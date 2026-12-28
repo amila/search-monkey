@@ -1407,7 +1407,7 @@ async function openForm({ id }) {
   $("f-no-stores").replaceChildren("No shared place is set up yet. ",
     ...(atLeast("admin") ? ["To use one, add it under ", link("Document stores", "#add-store", "", ""), " first."] : ["An administrator can add one under Document stores."]));
   if (!editing) suitWhere();
-  showUsualModel();
+  drawAnswerers(d.model);
   more = false;
   showPart("name");
   watch($("agent-form"));
@@ -1446,7 +1446,7 @@ function goToStep(name) {
 
 function drawChosen() {
   const store = chosenKind("f-where") === "store" && folders.find((one) => one.name === $("f-store").value);
-  const model = $("f-model").value.trim() || providers.find((one) => one.name === $("f-provider").value)?.usual_model;
+  const model = $("f-model").value;
   const change = (name, work) => {
     const node = button("Change", "", work);
     node.setAttribute("aria-label", `Change: ${name}`);
@@ -1491,13 +1491,18 @@ function suitWhere() {
 }
 $("f-store").onchange = suitWhere;
 
-function showUsualModel() {
-  const usual = providers.find((one) => one.name === $("f-provider").value)?.usual_model;
-  $("f-model").placeholder = usual ? `Usual: ${usual}` : "Needed for this provider";
-  $("f-model").required = !usual;
+/** The answering models of the chosen provider, and the one that the monkey has, if its list has it no more. */
+function drawAnswerers(chosen = "") {
+  const from = $("f-provider").value;
+  const offered = providers.find((one) => one.name === from)?.answer_models ?? [];
+  const models = chosen && !offered.includes(chosen) ? [...offered, chosen] : offered;
+  $("f-model").replaceChildren(...models.map((name) => new Option(name)));
+  if (chosen) $("f-model").value = chosen;
+  $("f-model-note").textContent = models.length ? `Another one can be added by an administrator, under Model providers › ${from}.`
+    : `${from} has no answering models in its list yet. An administrator can add some under Model providers › ${from}.`;
   if (shownPart === "check") drawChosen();
 }
-$("f-provider").onchange = showUsualModel;
+$("f-provider").onchange = () => drawAnswerers();
 
 function suitSearch() {
   const byMeaning = chosenKind("f-search") === "meaning";
@@ -1596,7 +1601,7 @@ $("agent-form").onsubmit = (event) => {
   if (allRight([STEPS[shownPart][1], ...(shownPart === "search" ? ["part-finer"] : [])])) stepFromHere(1);
 };
 $("save").onclick = () => save(false);
-$("f-model").addEventListener("input", () => { if (shownPart === "check") drawChosen(); });
+$("f-model").addEventListener("change", () => { if (shownPart === "check") drawChosen(); });
 $("save-restart").onclick = () => save(true);
 
 // --- providers and document stores
@@ -1623,29 +1628,23 @@ const PROVIDER_KINDS = {
   gemini: ["Google Gemini", "Hosted. Needs a key."],
   openai: ["OpenAI", "Or anything that speaks its API."],
   anthropic: ["Anthropic", "Hosted. Needs a key."],
-  cohere: ["Cohere", "Finds pages by meaning and re-sorts them. Does not write answers. Hosted. Needs a key.", "finds"], // only for search
+  cohere: ["Cohere", "Hosted. Needs a key. Finds pages, and does not write answers.", "finds"], // only for search
 };
 let provider = null; // whose page is open; null for a new one
 let allProviders = [];
 
 async function openModels() {
   const found = (await api("/api/providers")).providers;
-  drawRows($("providers"), ["Name", "Kind", "Embedding models", "Reranking models", "Used by", "Address", "Key"], found.map((one) => ({
+  const first = (models) => (models.length > 1 ? `${models[0]} and ${models.length - 1} more` : models[0] ?? element("span", "note", "None"));
+  drawRows($("providers"), ["Name", "Kind", "Answers questions", "Finds pages by meaning", "Used by"], found.map((one) => ({
     key: one.name, href: `#models/${one.name}`,
-    cells: [one.name, PROVIDER_KINDS[one.kind][0], String(one.embedding_models.length || "None"), String(one.rerank_models.length || "None"), monkeys(new Set(one.used_by.map((use) => use.id)).size), one.base_url || "The usual one", one.has_key ? "Kept" : "None"] })));
+    cells: [one.name, PROVIDER_KINDS[one.kind][0], first(one.answer_models), first(one.embedding_models), monkeys(new Set(one.used_by.map((use) => use.id)).size)] })));
 }
 
 function suitProvider() {
   const kind = chosenKind("provider-kind");
-  const [title] = PROVIDER_KINDS[kind];
-  $("provider-kind-title").textContent = title;
-  $("provider-embedding").hidden = !MODELS.embedding.known[kind];
-  $("provider-rerank").hidden = !MODELS.rerank.known[kind];
-  $("provider-rerank-step").textContent = MODELS.embedding.known[kind] ? "5" : "4";
-  $("provider-rerank-known").hidden = !MODELS.rerank.known[kind]?.length;
-  $("provider-rerank-note").textContent = kind === "openai"
-    ? "For a server of your own, or OpenRouter: it needs an address with a path /rerank, as vLLM and llama.cpp have. OpenAI itself has no such models."
-    : "What people can choose to re-sort the results of a monkey that searches by meaning. The first is chosen unless they pick another.";
+  $("provider-kind-title").textContent = PROVIDER_KINDS[kind][0];
+  for (const what of Object.keys(MODELS)) $(`provider-${what}`).hidden = !MODELS[what].known[kind];
   $("provider-key-label").hidden = $("provider-key-note").hidden = kind === "ollama";
   $("provider-key").disabled = kind === "ollama";
   $("provider-key").required = !provider && ["gemini", "anthropic", "cohere"].includes(kind);
@@ -1661,61 +1660,109 @@ function suitProvider() {
   showAddress(kind === "ollama" || Boolean($("provider-url").value));
   $("provider-url").required = kind === "ollama";
   $("provider-url").placeholder = kind === "ollama" ? "http://192.168.1.60:11434" : "The provider's usual one";
-  const usual = usualOf(kind);
-  $("provider-model").placeholder = usual ? `Usual: ${usual}` : "";
-  $("provider-model-note").textContent = usual ? "" : "This kind has no usual model. Without a name, the provider is saved and not tested.";
 }
 
-// The two lists on the page. known: the usual models of each kind that has any; test: what to ask one for.
+// The three lists on the page. known: the usual models of each kind that can have any; ask: what they are for, as the API says it.
 const MODELS = {
-  embedding: { known: {}, rows: "provider-models", title: "embedding", test: "search" },
-  rerank: { known: {}, rows: "provider-rerank-models", title: "reranking", test: "rerank" },
+  answer: { known: {}, ask: "answers" },
+  embedding: { known: {}, ask: "search" },
+  rerank: { known: {}, ask: "rerank" },
 };
-function drawModelRow(what, name) {
-  const row = element("li", "source model");
-  const field = element("input");
-  Object.assign(field, { value: name, required: true, maxLength: 200, spellcheck: false, autocomplete: "off" });
-  field.setAttribute("aria-label", `Name of the ${MODELS[what].title} model`);
-  row.append(field, element("div", "actions",
-    ...(provider ? [button("Test", "", () => testModel(what, field.value.trim()))] : []), button("Remove", "", () => row.remove())));
-  return row;
+let installed = null; // what the Ollama has, or null if that is not known
+const plainName = (model) => model.replace(/:latest$/, "");
+const modelsOf = (what) => [...$(`${what}-models`).querySelectorAll("input")].map((field) => field.value);
+
+/** Draws one list. The first is the default. Each name is in a hidden field, so that a change counts as not saved. */
+function drawModels(what, names) {
+  const kind = chosenKind("provider-kind");
+  const usual = MODELS[what].known[kind] ?? [];
+  const change = (next) => drawModels(what, next);
+  const lacks = (name) => installed && !installed.some((one) => one.name === plainName(name));
+  const inUse = (name) => provider?.used_by.some((use) => use.for === MODELS[what].ask && use.model === name);
+  $(`${what}-models`).replaceChildren(...names.map((name, i) => {
+    const kept = element("input");
+    Object.assign(kept, { type: "hidden", value: name });
+    const users = new Set((provider?.used_by ?? []).filter((use) => use.for === MODELS[what].ask && use.model === name).map((use) => use.id)).size;
+    const said = element("p", "said");
+    said.setAttribute("role", "status");
+    const named = (node) => { node.setAttribute("aria-label", `${node.textContent}: ${name}`); return node; };
+    const remove = named(button("Remove", "", () => change(names.filter((one) => one !== name))));
+    if (users) remove.title = `${plural(users, "monkey")} use it. Give them another model first.`;
+    const missing = lacks(name);
+    const row = element("li", "model", kept,
+      element("div", "", element("strong", "", name), ...(i === 0 ? [element("span", "badge", "Default")] : []),
+        ...(missing ? [element("span", "badge warn", "Not installed")] : []),
+        ...(users ? [element("span", "note", `Used by ${plural(users, "monkey")}`)] : [])),
+      actions(...(i ? [named(button("Make default", "", () => change([name, ...names.filter((one) => one !== name)])))] : []),
+        ...(provider ? [named(button("Test", "", () => testModel(what, name, said)))] : []), remove),
+      said);
+    return row;
+  }));
+  $(`${what}-none`).hidden = names.length > 0;
+  const ready = (installed ?? []).filter((one) => one.for === MODELS[what].ask && !names.some((name) => plainName(name) === one.name));
+  $(`${what}-installed`).replaceChildren(...(ready.length ? [element("span", "note", "Installed and not in the list:"),
+    ...ready.map((one) => button(one.name, "plus", () => change([...modelsOf(what), one.name])))] : []));
+  const absent = names.filter(lacks);
+  const only = [...names.filter((name) => !lacks(name) || inUse(name)), ...ready.map((one) => one.name)];
+  $(`${what}-absent`).replaceChildren(...(absent.length ? [
+    element("p", "note", "A model has to be installed before a monkey can use it. On the machine of this Ollama, run: ", element("code", "", `ollama pull ${absent[0]}`)),
+    ...(only.length && JSON.stringify(only) !== JSON.stringify(names) ? [button("List only what is installed", "", () => change(only))] : [])] : []));
+  $(`${what}-known`).hidden = !usual.length || JSON.stringify(usual) === JSON.stringify(names);
 }
-const drawModelRows = (what, names = MODELS[what].known[chosenKind("provider-kind")] ?? []) => {
-  const { rows } = MODELS[what];
-  $(rows).replaceChildren(...names.map((name) => drawModelRow(what, name)));
-  say($(`${rows}-said`), "");
-};
-const modelRows = (what, kind) => (MODELS[what].known[kind] ? [...$(MODELS[what].rows).querySelectorAll("input")].map((field) => field.value.trim()) : []);
-for (const [what, known, add] of [["embedding", "provider-known", "provider-add-model"], ["rerank", "provider-rerank-known", "provider-add-rerank"]]) {
-  $(known).onclick = () => drawModelRows(what);
-  $(add).onclick = () => {
-    $(MODELS[what].rows).append(drawModelRow(what, ""));
-    $(MODELS[what].rows).lastElementChild.querySelector("input").focus();
+/** Adds what was typed, also if someone saves without pressing Add. */
+function addTyped(what) {
+  const name = $(`${what}-new`).value.trim();
+  $(`${what}-new`).value = "";
+  if (name && !modelsOf(what).includes(name)) drawModels(what, [...modelsOf(what), name]);
+}
+for (const what of Object.keys(MODELS)) {
+  $(`${what}-add`).onclick = () => { addTyped(what); $(`${what}-new`).focus(); };
+  $(`${what}-new`).onkeydown = (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault(); // it adds, and does not save
+    addTyped(what);
   };
+  $(`${what}-known`).onclick = () => drawModels(what, MODELS[what].known[chosenKind("provider-kind")]);
 }
+
+const askModel = async (name, what, model) => (await api(`/api/providers/${encodeURIComponent(name)}/test`, "POST", { model, for: MODELS[what].ask })).said;
 
 /** The list need not be saved for this, but the key and address must be. */
-async function testModel(what, model) {
-  const said = $(`${MODELS[what].rows}-said`);
-  if (!model) return;
-  if ($("provider-key").value || $("provider-url").value.trim() !== provider.base_url) return say($("provider-problem"), "Save the key and address first.");
-  said.className = "";
-  say(said, `Asking ${model}. A model on your own machine may have to be loaded first…`);
+async function testModel(what, model, said) {
+  if ($("provider-key").value || $("provider-url").value.trim() !== provider.base_url) return say(said, "Save the key and address first.");
+  said.className = "said";
+  say(said, "Asking it. A model on your own machine may have to be loaded first…");
   try {
-    const found = await api(`/api/providers/${encodeURIComponent(provider.name)}/test`, "POST", { model, for: MODELS[what].test });
-    said.className = "good";
-    say(said, found.said);
+    say(said, await askModel(provider.name, what, model));
+    said.className = "said good";
   } catch (error) {
-    said.className = "bad";
-    say(said, `${model}: ${error.message}`);
+    if (error.status === 401) return signedOut();
+    said.className = "said bad";
+    say(said, error.message);
   }
 }
 
-const USUAL = {}; // the usual model of each kind that answers, as far as one is known
-const findsOnly = (kind) => PROVIDER_KINDS[kind][2] === "finds";
-const usualOf = (kind) => (findsOnly(kind) ? MODELS.embedding.known[kind]?.[0] : USUAL[kind]);
-/** What to ask a model of a provider that does not answer: to re-sort if it is in that list, or else for a vector. */
-const testOf = (kind, model) => (modelRows("rerank", kind).includes(model) ? "rerank" : "search");
+/** Asks an Ollama what it has. The page is there already, as this can take a while. */
+async function askInstalled() {
+  const one = provider;
+  const said = $("provider-reached");
+  said.className = "note";
+  say(said, "Looking for the models on it…");
+  try {
+    const { models } = await api(`/api/providers/${encodeURIComponent(one.name)}/installed`);
+    if (provider !== one) return;
+    installed = models;
+    said.className = "good";
+    say(said, `Connected. ${plural(models.length, "model")} installed.`);
+    for (const what of Object.keys(MODELS)) drawModels(what, modelsOf(what));
+  } catch (error) {
+    if (provider !== one) return;
+    if (error.status === 401) return signedOut();
+    said.className = "bad";
+    say(said, error.message);
+  }
+}
+
 function showAddress(shown) {
   $("provider-url-label").hidden = !shown;
   $("provider-other").hidden = shown;
@@ -1724,15 +1771,14 @@ $("provider-other").onclick = () => { showAddress(true); $("provider-url").focus
 
 async function openProvider({ id }) {
   const here = shownPlace;
-  const { providers: found, usual_models: usual, known_embedding_models: embedding, known_rerank_models: rerank } = await api("/api/providers");
+  const { providers: found, ...lists } = await api("/api/providers");
   if (here !== shownPlace) return false;
   allProviders = found;
-  Object.assign(USUAL, usual);
-  Object.assign(MODELS.embedding.known, embedding);
-  Object.assign(MODELS.rerank.known, rerank);
+  for (const what of Object.keys(MODELS)) MODELS[what].known = lists[`known_${what}_models`];
   const one = id === undefined ? null : found.find((some) => some.name === id);
   if (one === undefined) return say($("problem"), `There is no provider called ${id}. It may have been deleted.`), false;
   provider = one;
+  installed = null;
   $("provider-form").reset();
   $("provider-title").textContent = one ? one.name : "Add a model provider";
   $("provider-crumb").textContent = `› ${one ? one.name : "Add"}`;
@@ -1740,53 +1786,32 @@ async function openProvider({ id }) {
   drawSteps("provider", !one);
   $("provider-name-label").hidden = Boolean(one);
   $("provider-name").disabled = Boolean(one);
-  $("provider-away").hidden = $("provider-test").hidden = !one;
+  $("provider-away").hidden = !one;
   $("provider-url").value = one?.base_url ?? "";
   $("provider-name").value = "";
-  $("provider-model").value = tested || (one?.used_by.find((use) => findsOnly(one.kind) || use.for === "answers")?.model ?? "");
-  tested = "";
+  const drawAll = () => {
+    suitProvider();
+    for (const what of Object.keys(MODELS)) drawModels(what, provider?.[`${what}_models`] ?? MODELS[what].known[chosenKind("provider-kind")] ?? []);
+  };
   drawKinds("provider-kind", PROVIDER_KINDS, one?.kind ?? "gemini", () => {
     $("provider-url").value = ""; // it was for the other kind
-    suitProvider();
-    for (const what of Object.keys(MODELS)) drawModelRows(what);
+    drawAll();
   });
-  suitProvider();
-  for (const what of Object.keys(MODELS)) drawModelRows(what, one?.[`${what}_models`]);
+  drawAll();
   say($("provider-problem"), "");
-  say($("provider-said"), "");
+  say($("provider-reached"), "");
   drawProviderUsers();
   watch($("provider-form"));
+  if (one?.kind === "ollama" && atLeast("admin")) askInstalled();
 }
 
 const drawProviderUsers = () => drawUsers($("provider-view-monkeys"), ["Model", "Used for"], (provider?.used_by ?? []).map((use) => ({
-  id: use.id, name: use.name, cells: [use.model || "None set", { pictures: "Reading pictures", search: "Search by meaning", rerank: "Re-sorting results" }[use.for] ?? "Answering"] })));
+  id: use.id, name: use.name, cells: [use.model || "None set", { pictures: "Reading pictures", search: "Finding pages by meaning", rerank: "Putting the best pages first" }[use.for] ?? "Answering"] })));
 
-let tested = ""; // the model that was asked, for the page that a new provider then gets
-
-async function testProvider(name, kind) {
-  $("provider-said").className = "";
-  say($("provider-said"), `Asking ${name}. A model on your own machine may have to be loaded first…`);
-  const model = $("provider-model").value.trim() || usualOf(kind) || "";
-  try {
-    return (await api(`/api/providers/${encodeURIComponent(name)}/test`, "POST", { model, ...(findsOnly(kind) && { for: testOf(kind, model) }) })).said;
-  } finally {
-    say($("provider-said"), "");
-  }
-}
-$("provider-test").onclick = async () => {
-  if (!savedFirst($("provider-problem"))) return;
-  $("provider-test").disabled = $("provider-save").disabled = true;
-  await attempt($("provider-problem"), async () => {
-    const said = await testProvider(provider.name, provider.kind);
-    $("provider-said").className = "good";
-    say($("provider-said"), said);
-  });
-  $("provider-test").disabled = $("provider-save").disabled = false;
-};
 $("provider-form").onsubmit = async (event) => {
   event.preventDefault();
   if ($("provider-save").disabled) return;
-  $("provider-save").disabled = $("provider-test").disabled = true;
+  $("provider-save").disabled = true;
   await attempt($("provider-problem"), async () => {
     const here = shownPlace;
     const one = provider;
@@ -1795,21 +1820,26 @@ $("provider-form").onsubmit = async (event) => {
     const [key, url] = [$("provider-key").value.trim(), $("provider-url").value.trim()];
     if (!one && allProviders.some((other) => other.name === name)) throw new Error(`There is a provider called ${name} already. Choose another name.`);
     if (one?.has_key && !key && kind !== "ollama" && url.replace(/\/+$/, "") !== one.base_url) throw new Error("With another address, enter the key again too, so that it only goes where you mean it to.");
-    await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, embedding_models: modelRows("embedding", kind), rerank_models: modelRows("rerank", kind), ...(key && { key }) });
-    const model = $("provider-model").value.trim();
-    if (!model && !usualOf(kind)) return go("#models", { text: `${name} is saved. It was not tested, since no model was named.`, key: name });
+    const lists = {};
+    for (const what of Object.keys(MODELS)) {
+      if (MODELS[what].known[kind]) addTyped(what);
+      lists[`${what}_models`] = MODELS[what].known[kind] ? modelsOf(what) : [];
+    }
+    await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, ...lists, ...(key && { key }) });
+    const what = Object.keys(MODELS).find((some) => lists[`${some}_models`].length);
+    if (!what) return go("#models", { text: `${name} is saved. It has no models yet, so monkeys cannot use it. Open it to add some.`, key: name });
     try {
-      const said = await testProvider(name, kind);
+      say($("provider-reached"), `Saved. Asking ${lists[`${what}_models`][0]}. A model on your own machine may have to be loaded first…`);
+      const said = await askModel(name, what, lists[`${what}_models`][0]);
       if (here === shownPlace) go("#models", { text: `${name} is saved. ${said}`, key: name });
     } catch (error) {
       if (error.status === 401) throw error;
       if (here !== shownPlace) return;
       // It has a page of its own by now, where everything typed is still there.
-      tested = model;
-      go(`#models/${name}`, { text: `${name} is saved, but it does not answer yet. ${error.message}`, bad: true }, true);
+      go(`#models/${name}`, { text: `${name} is saved, but its default model, ${lists[`${what}_models`][0]}, did not answer. ${error.message}`, bad: true }, true);
     }
   });
-  $("provider-save").disabled = $("provider-test").disabled = false;
+  $("provider-save").disabled = false;
 };
 $("provider-delete").onclick = async () => {
   const { name } = provider;

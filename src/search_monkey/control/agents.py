@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 import yaml
 
-from ..config import CHUNKS, KNOWN_EMBEDDING_MODELS, KNOWN_RERANK_MODELS, PROVIDERS, SEARCHES
+from ..config import CHUNKS, KNOWN_ANSWER_MODELS, KNOWN_EMBEDDING_MODELS, KNOWN_RERANK_MODELS, PROVIDERS, SEARCHES
 from ..extract import READERS
 from ..server.agent_config import CONTROL_SECRET, ConfigError, load_agent
 from ..server import access
@@ -72,8 +72,14 @@ def new_id(name: str) -> str:
     return f"{slug or 'agent'}-{secrets.token_hex(3)}"
 
 
+def answer_models(provider: dict) -> list[str]:
+    """Those that people may choose to write the answers, the usual one first."""
+    kept = provider["answer_models"]
+    return json.loads(kept) if kept else list(KNOWN_ANSWER_MODELS.get(provider["kind"], ()))
+
+
 def embedding_models(provider: dict) -> list[str]:
-    """Those that people may choose, the usual one first."""
+    """The same, for search by meaning."""
     kept = provider["embedding_models"]
     return json.loads(kept) if kept else list(KNOWN_EMBEDDING_MODELS.get(provider["kind"], ()))
 
@@ -102,6 +108,12 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
     need(found["provider"] in providers, f"There is no provider called {found['provider']}")
     need(providers[found["provider"]]["kind"] in PROVIDERS,
          f"{found['provider']} has no models that answer. Choose another provider for the answers")
+    if not found["model"].strip():  # kept by name, so that a change of the list never changes the model of an agent
+        offered = answer_models(providers[found["provider"]])
+        need(bool(offered), f"Name a model. {found['provider']} has none in its list yet. "
+                            "An administrator can add some under Model providers")
+        found["model"] = offered[0]
+    # Another name is good too: an agent that moves in brings its own, and the list then shows it.
 
     need(found["search"] in SEARCHES, f"search must be one of: {', '.join(SEARCHES)}")
     need(found["chunks"] in CHUNKS, f"chunks must be one of: {', '.join(CHUNKS)}")

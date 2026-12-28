@@ -26,7 +26,7 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from ..config import KNOWN_EMBEDDING_MODELS, KNOWN_RERANK_MODELS, PROVIDERS
+from ..config import KNOWN_ANSWER_MODELS, KNOWN_EMBEDDING_MODELS, KNOWN_RERANK_MODELS, PROVIDERS
 from ..extract import READERS
 from ..server import oidc
 from ..server.app import PAGE_HEADERS
@@ -34,7 +34,7 @@ from . import agents, keycloak, proxy
 from .alerts import Alerts
 from .auth import LOCAL, Auth, Person, SignInError
 from .db import Database
-from .gateway import KINDS, NoReply, TooLarge, ask_once, create_gateway, read_body, today
+from .gateway import KINDS, NoReply, TooLarge, ask_once, create_gateway, installed_models, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
 from .people import AccountsError, People
 from .settings import KEYCLOAK_PATH, ROLES, TOOLS_CLIENT, ControlSettings, SetupError, is_agent_id, load_settings
@@ -565,17 +565,28 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                 used[eyes].append(who | {"model": definition["vision_model"], "for": "pictures"})
         return {"providers": [
             {"name": p["name"], "kind": p["kind"], "base_url": p["base_url"], "has_key": bool(p["key"]),
-             "usual_model": PROVIDERS.get(p["kind"], ("",))[0],
+             "usual_model": next(iter(agents.answer_models(p)), ""), "answer_models": _answering(p),
              "embedding_models": agents.embedding_models(p), "rerank_models": agents.rerank_models(p),
              "used_by": used[p["name"]]}
             for p in providers.values()
         ], "usual_models": {kind: found[0] for kind, found in PROVIDERS.items()},
-            "known_embedding_models": KNOWN_EMBEDDING_MODELS, "known_rerank_models": KNOWN_RERANK_MODELS}
+            "known_answer_models": KNOWN_ANSWER_MODELS, "known_embedding_models": KNOWN_EMBEDDING_MODELS, "known_rerank_models": KNOWN_RERANK_MODELS}
+
+    def _answering(provider: dict) -> list[str]:
+        """Its list, and after it what agents use that is not in it: they may bring a model along."""
+        used = set()
+        for agent in db.agents():
+            definition = db.definition(agent["id"], agent["version"])
+            if definition.get("provider") == provider["name"] and definition["model"]:
+                used.add(definition["model"].strip())
+        offered = agents.answer_models(provider)
+        return offered + sorted(used - set(offered))
 
     def _offered_models(name: str, kind: str, what: str, offered) -> str:
-        """As it is stored; what is embedding or rerank. Raises unless it is a list of names that has all those in use."""
-        known = (KNOWN_EMBEDDING_MODELS if what == "embedding" else KNOWN_RERANK_MODELS).get(kind)
-        title = "embedding" if what == "embedding" else "reranking"
+        """As it is stored; what is answer, embedding or rerank. Raises unless it is a list of names that has all those in use."""
+        models, title = {"answer": (KNOWN_ANSWER_MODELS, "answering"), "embedding": (KNOWN_EMBEDDING_MODELS, "embedding"),
+                         "rerank": (KNOWN_RERANK_MODELS, "reranking")}[what]
+        known = models.get(kind)
         if not isinstance(offered, list) or len(offered) > 50 or not all(
                 isinstance(one, str) and MODEL_NAME.fullmatch(one) for one in offered):
             raise ValueError(f"{what}_models must be a list of up to 50 names of models")
@@ -585,7 +596,11 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise ValueError(f"The kind {kind} has no {title} models.")
         for agent in db.agents():
             definition = db.definition(agent["id"], agent["version"])
-            if (definition["search"], definition[f"{what}_provider"]) == ("meaning", name) and (
+            if what == "answer":
+                if definition["provider"] == name and definition["model"] and definition["model"].strip() not in offered:
+                    raise Problem(409, f"{definition['name']} answers with {definition['model']}. "
+                                       "Give it another model first, or keep this one in the list.")
+            elif (definition["search"], definition[f"{what}_provider"]) == ("meaning", name) and (
                     definition[f"{what}_model"] not in offered):
                 raise Problem(409, f"{agent['id']} searches with {definition[f'{what}_model']}. "
                                    "Give it another model first, or keep this one in the list.")
@@ -596,10 +611,10 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         name, data = call.params["name"], call.data
         if not is_agent_id(name):
             raise ValueError("Use small letters, digits and dashes in the provider's name.")
-        lists = ("embedding_models", "rerank_models")
+        lists = ("answer_models", "embedding_models", "rerank_models")
         texts = [value for setting, value in data.items() if setting not in lists]
         if set(data) - {"kind", "base_url", "key", *lists} or not all(isinstance(v, str) for v in texts):
-            raise ValueError("Send kind and, if needed, base_url and key, as text, and embedding_models and rerank_models.")
+            raise ValueError("Send kind and, if needed, base_url and key, as text, and answer_models, embedding_models and rerank_models.")
         before = _providers().get(name)
         kind = data.get("kind") or (before["kind"] if before else "")
         base_url = data.get("base_url", before["base_url"] if before else "").strip().rstrip("/")
@@ -625,12 +640,13 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         for at, setting in enumerate(lists):
             if data.get(setting) is not None:
                 kept[at] = _offered_models(name, kind, setting.removesuffix("_models"), data[setting])
-        if kind == "openai" and not base_url and kept[1]:
+        if kind == "openai" and not base_url and kept[2]:
             raise ValueError("OpenAI itself has no reranking models. Give the address of a server that has them.")
         db.write(
-            "INSERT INTO providers (name, kind, base_url, key, embedding_models, rerank_models) VALUES (?, ?, ?, ?, ?, ?) "
+            "INSERT INTO providers (name, kind, base_url, key, answer_models, embedding_models, rerank_models) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT (name) DO UPDATE SET kind = excluded.kind, base_url = excluded.base_url, key = excluded.key, "
-            "embedding_models = excluded.embedding_models, rerank_models = excluded.rerank_models",
+            "answer_models = excluded.answer_models, embedding_models = excluded.embedding_models, rerank_models = excluded.rerank_models",
             name, kind, base_url, sealed, *kept,
         )
         db.log(call.person.name, "set provider", detail=f"{name}{', with a key' if key else ''}")
@@ -660,8 +676,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                         "rerank": (KNOWN_RERANK_MODELS, "reranking models")}[what]
         if found["kind"] not in kinds:
             raise ValueError(f"This kind of provider has no {title}.")
-        usual = PROVIDERS[found["kind"]][0] if what == "answers" else next(
-            iter(agents.embedding_models(found) if what == "search" else agents.rerank_models(found)), "")
+        offered = {"answers": agents.answer_models, "search": agents.embedding_models, "rerank": agents.rerank_models}[what]
+        usual = next(iter(offered(found)), "")
         model = data.get("model", "").strip() or usual
         if not model:
             raise ValueError("Name a model to ask. This kind of provider has no usual one.")
@@ -671,6 +687,18 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         except NoReply as exc:
             raise Problem(502, str(exc)) from None
         return JSONResponse({"said": f"{model} answered."}, headers=API_HEADERS)
+
+    async def installed(request: Request, person: Person) -> Response:
+        """The models that an Ollama has, so that nobody has to know and type their names."""
+        found = (await run_in_threadpool(_providers)).get(request.path_params["name"])
+        if found is None:
+            raise Problem(404, "There is no such provider.")
+        if found["kind"] != "ollama":
+            raise ValueError("Only an Ollama can say which models are installed on it.")
+        try:
+            return JSONResponse({"models": await installed_models(http, found["base_url"])}, headers=API_HEADERS)
+        except NoReply as exc:
+            raise Problem(502, str(exc)) from None
 
     # --- webhooks for alerts
 
@@ -1099,6 +1127,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/providers/{name}", "PUT", "admin", set_provider),
         api("/api/providers/{name}", "DELETE", "admin", delete_provider),
         route("/api/providers/{name}/test", "POST", "admin", try_provider),
+        route("/api/providers/{name}/installed", "GET", "admin", installed),
         api("/api/people", "GET", "admin", list_people),
         api("/api/people", "POST", "admin", add_person, 201),
         api("/api/people/{person}", "PUT", "admin", change_person),

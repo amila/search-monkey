@@ -16,6 +16,9 @@ PROVIDERS = {
     "openai": ("", 128000, 40000),  # no default: the model depends on the server
     "anthropic": ("claude-opus-5-6", 200000, 40000),
 }
+# The answering models that people may choose, until an administrator changes the list of a provider. For a server that
+# speaks OpenAI's language, only its administrator knows them.
+KNOWN_ANSWER_MODELS = {kind: (model,) if model else () for kind, (model, _, _) in PROVIDERS.items()}
 # How an agent finds pages: by the words on them, or by what they mean.
 SEARCHES = ("words", "meaning")
 # For search by meaning: what each vector stands for. chunks.py cuts them, custom ones by a recipe that

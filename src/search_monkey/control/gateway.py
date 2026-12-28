@@ -139,6 +139,25 @@ async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str
     raise NoReply(f"It answered with status {response.status_code}.")
 
 
+async def installed_models(http: httpx.AsyncClient, address: str) -> list[dict]:
+    """What an Ollama has, and what each is for: answers or search. Raises NoReply."""
+    try:
+        response = await http.get(f"{address.rstrip('/')}/api/tags", timeout=10)
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        raise NoReply(f"It cannot be reached ({type(exc).__name__}).") from None
+    try:
+        listed = response.json()["models"]
+        found = []
+        for one in listed:
+            name, can = one["name"].removesuffix(":latest"), one.get("capabilities")
+            # Earlier versions of Ollama do not say what a model can do.
+            finds = "embedding" in can if can else "embed" in name or name.startswith("bge-")
+            found.append({"name": name, "for": "search" if finds else "answers"})
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise NoReply("Something answers there, but not as Ollama does. Is the address right?") from None
+    return sorted(found, key=lambda one: one["name"])
+
+
 def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status)
 

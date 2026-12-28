@@ -68,6 +68,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("PUT", "/api/providers/{name}"): "admin",
     ("DELETE", "/api/providers/{name}"): "admin",
     ("POST", "/api/providers/{name}/test"): "admin",
+    ("GET", "/api/providers/{name}/installed"): "admin",
     ("GET", "/api/people"): "admin",
     ("POST", "/api/people"): "admin",
     ("PUT", "/api/people/{person}"): "admin",
@@ -274,7 +275,7 @@ def test_keys_are_kept_secret(plane):
     admin = plane.client("admin")
     reply = admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "AIza-secret"})
     assert reply.json() == {"name": "gemini", "kind": "gemini", "base_url": "", "has_key": True,
-                            "usual_model": "gemini-3.8-flash",
+                            "usual_model": "gemini-3.8-flash", "answer_models": ["gemini-3.8-flash"],
                             "embedding_models": ["gemini-embedding-2", "gemini-embedding-001"], "rerank_models": [],
                             "used_by": []}
     stored = plane.db.row("SELECT * FROM providers WHERE name = 'gemini'")
@@ -403,6 +404,70 @@ def test_the_embedding_models_people_may_choose(plane):
     admin.put("/api/providers/claude", json={"kind": "anthropic", "key": "k", "embedding_models": []})
     assert offered("claude") == []
     assert admin.put("/api/providers/claude", json={"embedding_models": ["m"]}).status_code == 400
+
+
+def test_the_answering_models_people_may_choose(plane):
+    admin, operator, path = plane.client("admin"), plane.client("operator"), "/api/providers/ollama"
+
+    def offered(name="ollama"):
+        return next(p for p in admin.get("/api/providers").json()["providers"] if p["name"] == name)["answer_models"]
+
+    def model(agent_id):
+        return plane.db.definition(agent_id, plane.db.agent(agent_id)["version"])["model"]
+
+    assert offered() == ["qwen3.5:9b"]
+    before = plane.create(model="")
+    assert model(before) == "qwen3.5:9b"  # by name
+    # One in use stays, and the first is what a new agent gets. The others keep theirs.
+    refused = admin.put(path, json={"answer_models": ["qwen3.5:4b"]})
+    assert refused.status_code == 409 and "HR answers with qwen3.5:9b" in refused.json()["error"]
+    saved = admin.put(path, json={"answer_models": ["qwen3.5:4b", "qwen3.5:9b"]}).json()
+    assert (saved["usual_model"], saved["answer_models"]) == ("qwen3.5:4b", ["qwen3.5:4b", "qwen3.5:9b"])
+    assert model(plane.create(model=" ")) == "qwen3.5:4b"
+    assert operator.put(f"/api/agents/{before}", json={"version": 1, "name": "Other"}).status_code == 200
+    assert model(before) == "qwen3.5:9b"
+    # A model that an agent brought along is shown, so that the page tells what is used.
+    plane.create(model="brought")
+    assert offered() == ["qwen3.5:4b", "qwen3.5:9b", "brought"]
+    assert admin.put(path, json={"embedding_models": ["bge-m3"]}).json()["answer_models"][-1] == "brought"
+    for wrong in ("m", [""], ["a", "a"]):
+        assert admin.put(path, json={"answer_models": wrong}).status_code == 400, wrong
+
+    # Only its administrator knows what a server like OpenAI's has, and Cohere never answers.
+    admin.put("/api/providers/open", json={"kind": "openai", "key": "k"})
+    nameless = operator.post("/api/agents", json={"name": "A", "provider": "open"})
+    assert offered("open") == [] and nameless.status_code == 400 and "Name a model" in nameless.json()["error"]
+    admin.put("/api/providers/open", json={"answer_models": ["gpt"]})
+    assert model(plane.create(provider="open", model="")) == "gpt"
+    assert admin.put("/api/providers/cohere", json={"kind": "cohere", "key": "k", "answer_models": ["m"]}).status_code == 400
+
+
+def test_what_is_installed_on_an_ollama(tmp_path):
+    asked = []
+    reply = [httpx.Response(200, json={"models": [
+        {"name": "qwen3.5:4b", "capabilities": ["completion", "vision"]}, {"name": "mine:latest", "capabilities": ["embedding"]},
+        {"name": "nomic-embed-text:latest"}, {"name": "gemma4:4b"}]})]
+
+    def upstream(request):
+        asked.append(str(request.url))
+        if not reply:
+            raise httpx.ConnectError("no")
+        return reply[0]
+
+    plane = Plane(tmp_path, upstream=upstream)
+    admin, path = plane.client("admin"), "/api/providers/ollama/installed"
+    assert admin.get(path).json()["models"] == [
+        {"name": "gemma4:4b", "for": "answers"}, {"name": "mine", "for": "search"},
+        {"name": "nomic-embed-text", "for": "search"}, {"name": "qwen3.5:4b", "for": "answers"}]
+    assert asked[0].endswith("/api/tags")
+    for strange in (httpx.Response(200, text="<h1>"), httpx.Response(200, json=[]), httpx.Response(200, json={"models": [5]})):
+        reply[0] = strange
+        assert admin.get(path).status_code == 502
+    reply.clear()
+    assert "cannot be reached" in admin.get(path).json()["error"]
+    admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "k"})
+    assert admin.get("/api/providers/gemini/installed").status_code == 400
+    assert admin.get("/api/providers/none/installed").status_code == 404
 
 
 def test_who_uses_which_model(plane):
