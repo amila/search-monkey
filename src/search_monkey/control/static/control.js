@@ -1102,11 +1102,11 @@ const addGroup = (name, problem) => attempt(problem, async () => {
   const { path } = await api("/api/groups", "POST", { name });
   go("#groups", { text: `The group ${path} is there now.`, key: path });
 });
-const newGroup = () => small({ title: "Add a group", label: "Name", note: "Then choose who is in it on each person's page, and what it may ask under Access.", yes: "Add group", work: (name) => addGroup(name, $("small-problem")) });
+const newGroup = () => small({ title: "Add a group", label: "Name", note: "A group is a set of people, such as a team, that you give access to all at once. Next, add people to it on their own pages, and choose what it may ask under Access.", yes: "Add group", work: (name) => addGroup(name, $("small-problem")) });
 
 const renameGroup = (group) => small({
   title: `Rename ${group.path}`, label: "New name", value: group.path.split("/").at(-1), yes: "Rename",
-  note: group.members === 1 ? "The person in it keeps their access." : `Its ${group.members} people keep their access.`,
+  note: `Only the name changes. ${group.members === 1 ? "The person in it keeps their access." : `Its ${group.members} people keep their access.`}`,
   work: (name) => attempt($("small-problem"), async () => {
     const { path } = await api(`/api/groups/${group.id}`, "PUT", { name });
     go("#groups", { text: `${group.path} is called ${path} now. Access follows the new name.`, key: path });
@@ -1343,8 +1343,8 @@ const NEW = {
   rerank_provider: "", rerank_model: "",
 };
 const SEARCHES = {
-  words: ["By words", "Finds the words you use. For names, codes, figures and exact terms."],
-  meaning: ["By meaning", "Finds pages that say the same in other words. For everyday questions, policies and manuals. Needs an embedding model."],
+  words: ["By words", "Finds the exact words of a question. Best for names, codes and numbers. Like: “What does invoice 4471 say?”"],
+  meaning: ["By meaning", "Finds pages that say the same in other words. Best for policies and manuals. Like: “Can I work from home?”"],
 };
 const CHUNKS = {
   passages: ["Passages", "About 1,200 characters each, a little of it shared with the next. A good start for most documents."],
@@ -1352,6 +1352,17 @@ const CHUNKS = {
   pages: ["Whole pages", "One piece for each page, so the fewest calls to the embedding model. For slides and short pages. Can miss a detail on a full page."],
   custom: ["Made for your documents", "A model reads some of them, tries ways of its own and uses what finds the most. Until then, passages. Takes many calls to both models."],
 };
+const WHERE = {
+  upload: ["I will upload them", "You add your PDF files right after these steps."],
+  store: ["They are in a shared place", "The monkey reads a folder, bucket or share that an administrator set up."],
+};
+/** A new monkey is made one question at a time, with the panels for each. A change has them as tabs, all open to go to. */
+const STEPS = { name: ["Name", "part-name"], where: ["Documents", "part-where"], search: ["Search", "part-search"], check: ["Create", "part-check"] };
+const EDIT_TABS = { name: ["Name", "part-name"], sources: ["Documents", "part-sources"], search: ["Search", "part-search", "part-finer"],
+  model: ["Model", "part-model"], limits: ["Limits", "part-limits"] };
+const FINER = ["part-finer", "part-model", "part-limits"]; // in the last step, once someone asks for them
+let shownPart = "name"; // which step or tab is shown
+let more = false;
 let editing = null; // the agent as it was when the form was opened, or null for a new one
 let providers = [];
 let folders = [];
@@ -1364,9 +1375,12 @@ async function openForm({ id }) {
   if (id && !editing) return say($("problem"), "There is no such monkey."), false;
   const d = editing ? editing.definition : NEW;
   $("form-title").textContent = editing ? `Edit ${editing.name}` : "New monkey";
-  $("save").textContent = editing ? "Save" : "Create monkey";
+  $("form-what").textContent = editing ? "Change how this monkey is set up. Each tab holds one part of it, and Save keeps them all."
+    : "A monkey reads your documents and answers questions about them. Four short steps, and it is ready.";
+  $("save").hidden = !editing;
   $("save-restart").hidden = editing?.wanted !== "running";
-  $("start-now").hidden = Boolean(editing);
+  $("form-moves").hidden = Boolean(editing);
+  $("f-start").checked = true;
   $("cancel").href = editing ? `#agent/${id}/settings` : "#";
   say($("form-problem"), "");
   $("f-provider").replaceChildren(...providers.filter((one) => PROVIDER_KINDS[one.kind][2] !== "ranks").map((one) => new Option(one.name)));
@@ -1386,31 +1400,116 @@ async function openForm({ id }) {
   $("f-rest").checked = d.protocols.includes("rest");
   $("f-mcp").checked = d.protocols.includes("mcp");
   $("f-sources").replaceChildren(...d.datasources.map((name) => drawSourceRow(name, d.folders[name])));
+  drawKinds("f-where", WHERE, "upload", suitWhere);
+  $("f-where").querySelector("[value=store]").disabled = !folders.length;
+  $("f-store").replaceChildren(...folders.map((one) => new Option(`${KINDS[one.kind]}: ${one.name}`, one.name)));
   $("f-no-stores").hidden = folders.length > 0;
-  $("f-no-stores").replaceChildren("Documents are uploaded after the monkey is created. To have it read a folder, bucket or share instead, ",
-    ...(atLeast("admin") ? ["add one under ", link("Document stores", "#add-store", "", ""), " first."] : ["ask an administrator to add one under Document stores."]));
+  $("f-no-stores").replaceChildren("No shared place is set up yet. ",
+    ...(atLeast("admin") ? ["To use one, add it under ", link("Document stores", "#add-store", "", ""), " first."] : ["An administrator can add one under Document stores."]));
+  if (!editing) suitWhere();
   showUsualModel();
+  more = false;
+  showPart("name");
   watch($("agent-form"));
   return editing ? undefined : $("f-name");
 }
+
+/** Shows one step or tab, and nothing of the others. */
+function showPart(name) {
+  shownPart = name;
+  const parts = editing ? EDIT_TABS : STEPS;
+  const names = Object.keys(parts);
+  const at = names.indexOf(name);
+  const shown = [...parts[name].slice(1), ...(name === "check" && more ? FINER : [])]
+    .filter((id) => id !== "part-finer" || chosenKind("f-search") === "meaning");
+  for (const panel of $("form-parts").children) panel.hidden = !shown.includes(panel.id);
+  $("form-steps").replaceChildren(...names.map((one, i) => {
+    const mark = button(editing ? parts[one][0] : `${i + 1}. ${parts[one][0]}`, "", () => { showPart(one); $("form-steps").querySelector("[aria-current]").focus(); });
+    mark.disabled = !editing && i > at; // the steps before can be gone back to
+    if (i === at) mark.setAttribute("aria-current", "step");
+    return element("li", !editing && i <= at ? "done" : "", mark);
+  }));
+  $("form-back").hidden = at === 0;
+  $("form-next").textContent = name === "check" ? "Create monkey" : "Next";
+  $("form-more").textContent = more ? "Hide the other settings" : "Show the other settings";
+  $("form-more").setAttribute("aria-expanded", String(more));
+  if (name === "check") drawChosen();
+}
+
+/** Another step, with the focus on what it asks. */
+function goToStep(name) {
+  say($("form-problem"), "");
+  showPart(name);
+  scrollTo(0, 0);
+  ($("form-parts").querySelector(":scope > :not([hidden])").querySelector("input:checked, input:not([type=radio]), button") ?? $("form-next")).focus();
+}
+
+function drawChosen() {
+  const store = chosenKind("f-where") === "store" && folders.find((one) => one.name === $("f-store").value);
+  const model = $("f-model").value.trim() || providers.find((one) => one.name === $("f-provider").value)?.usual_model;
+  const change = (name, work) => {
+    const node = button("Change", "", work);
+    node.setAttribute("aria-label", `Change: ${name}`);
+    return node;
+  };
+  $("form-chosen").replaceChildren(...[
+    ["Name", $("f-name").value.trim(), () => goToStep("name")],
+    ["Documents", store ? `${KINDS[store.kind]}: ${store.name}` : "You upload them next", () => goToStep("where")],
+    ["Search", SEARCHES[chosenKind("f-search")][0], () => goToStep("search")],
+    ["Model that answers", model ? `${model}, from ${$("f-provider").value}` : "Not chosen yet", () => { more = true; showPart("check"); $("f-provider").focus(); }],
+  ].map(([name, value, work]) => element("div", "line", element("span", "", element("span", "note", name), element("br"), value), change(name, work))));
+}
+
+/** Goes to the first field that is not right and says what is wrong. ids: the panels to look in, or all. */
+function allRight(ids) {
+  const wrong = [...$("agent-form").elements].find((field) => field.willValidate && !field.checkValidity()
+    && (!ids || ids.includes(field.closest("#form-parts > *").id)));
+  if (!wrong) return true;
+  const panel = wrong.closest("#form-parts > *").id;
+  if (panel === "part-finer" && !wrong.options?.length) {
+    if (shownPart !== "search") showPart("search");
+    say($("form-problem"), "Search by meaning needs an embedding model, and no provider here has one. Choose By words, or have an administrator add one under Model providers.");
+    return false;
+  }
+  if ($(panel).hidden) {
+    const parts = editing ? EDIT_TABS : STEPS;
+    if (!editing && FINER.includes(panel)) more = true;
+    showPart(Object.keys(parts).find((name) => parts[name].includes(panel)) ?? "check");
+  }
+  wrong.reportValidity();
+  return false;
+}
+
+const stepFromHere = (by) => goToStep(Object.keys(STEPS)[Object.keys(STEPS).indexOf(shownPart) + by]);
+$("form-back").onclick = () => stepFromHere(-1);
+$("form-more").onclick = () => { more = !more; showPart("check"); };
+
+function suitWhere() {
+  const store = chosenKind("f-where") === "store" ? $("f-store").value : "";
+  $("f-store-label").hidden = !store;
+  $("f-sources").replaceChildren(drawSourceRow("documents", store)); // what is sent
+}
+$("f-store").onchange = suitWhere;
 
 function showUsualModel() {
   const usual = providers.find((one) => one.name === $("f-provider").value)?.usual_model;
   $("f-model").placeholder = usual ? `Usual: ${usual}` : "Needed for this provider";
   $("f-model").required = !usual;
+  if (shownPart === "check") drawChosen();
 }
 $("f-provider").onchange = showUsualModel;
 
 function suitSearch() {
   const byMeaning = chosenKind("f-search") === "meaning";
-  $("f-embedding").hidden = !byMeaning;
   $("f-embedding_provider").required = byMeaning; // empty if no provider has such models
   const finder = providers.find((one) => one.name === $("f-embedding_provider").value);
   const model = $("f-embedding_model").value;
-  $("f-embedding-note").textContent = !finder ? "No provider here has embedding models. An administrator can add some under Model providers."
+  $("f-embedding-note").textContent = !byMeaning ? "Needs nothing else."
+    : !finder ? "No provider here has embedding models. An administrator can add some under Model providers."
     : finder.kind === "ollama" ? `Ollama needs the model first: ollama pull ${model}. Your documents stay on that machine.`
       : `The text of your documents is sent to ${finder.name}.`;
   $("f-search-change").hidden = !editing || !byMeaning;
+  if (editing) $("part-finer").hidden = shownPart !== "search" || !byMeaning;
   const sorter = $("f-rerank_provider").value;
   $("f-rerank_model-label").hidden = !sorter;
   $("f-rerank-note").textContent = sorter ? `The question and the text of the pages it found are sent to ${sorter}.`
@@ -1474,8 +1573,8 @@ function formData() {
 }
 
 async function save(restart) {
-  if (!$("agent-form").reportValidity()) return;
-  $("save").disabled = $("save-restart").disabled = true;
+  if (!allRight()) return;
+  for (const id of ["save", "save-restart", "form-next"]) $(id).disabled = true;
   const good = await attempt($("form-problem"), async () => {
     if (editing) {
       await api(`/api/agents/${editing.id}`, "PUT", { ...formData(), version: editing.version });
@@ -1488,10 +1587,16 @@ async function save(restart) {
       if (start) await api(`/api/agents/${made.id}/start`, "POST").catch((error) => say($("problem"), error.message));
     }
   });
-  $("save").disabled = $("save-restart").disabled = false;
+  for (const id of ["save", "save-restart", "form-next"]) $(id).disabled = false;
   if (!good) scrollTo(0, 0);
 }
-$("agent-form").onsubmit = (event) => { event.preventDefault(); save(false); };
+$("agent-form").onsubmit = (event) => {
+  event.preventDefault();
+  if (editing || shownPart === "check") return save(false);
+  if (allRight([STEPS[shownPart][1], ...(shownPart === "search" ? ["part-finer"] : [])])) stepFromHere(1);
+};
+$("save").onclick = () => save(false);
+$("f-model").addEventListener("input", () => { if (shownPart === "check") drawChosen(); });
 $("save-restart").onclick = () => save(true);
 
 // --- providers and document stores
@@ -1507,7 +1612,7 @@ function drawUsers(node, heads, rows) {
     const list = element("table", "list");
     drawRows(list, ["Monkey", ...heads, "State"], seen.map(({ id, name, cells, state }) => ({
       href: `#agent/${id}`, cells: [name, ...cells, state ? stateText({ state }) : ""] })));
-    return [list];
+    return [element("p", "note what", "The monkeys that would be affected by a change here."), list];
   });
 }
 

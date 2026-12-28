@@ -38,6 +38,9 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .panel > .head { min-height: 48px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr)); gap: 12px; margin: 12px 0; align-items: start; }
 .note { color: var(--soft); overflow-wrap: anywhere; }
+/* What a page, a section or a small form is for. Each has one. */
+.what { max-width: 90ch; }
+.head + .what { margin-bottom: 12px; }
 .empty { padding: 10px 0; color: var(--soft); max-width: 64ch; }
 .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 p.bad:empty, .note:empty, #run-note:empty { display: none; }

@@ -12,6 +12,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -477,6 +478,39 @@ def test_the_pages_define_nothing_twice():
         ids = re.findall(r'\sid="([^"]+)"', page)
         assert sorted(ids) == sorted(set(ids))
         assert set(re.findall(r'\$\("([\w-]+)"\)', code)) <= set(ids)
+
+
+class Panels(HTMLParser):
+    """The panels of a page: their heading, and whether a line says what they are for."""
+
+    def __init__(self):
+        super().__init__()
+        self.open, self.found = [], []
+
+    def handle_starttag(self, tag, attrs):
+        about = dict(attrs)
+        classes = (about.get("class") or "").split()
+        if tag in ("section", "form"):
+            self.open.append({"id": about.get("id"), "heading": False, "what": False, "counts": "panel" in classes and "danger-zone" not in classes})
+        elif self.open and tag == "h2":
+            self.open[-1]["heading"] = True
+        elif self.open and "what" in classes:
+            self.open[-1]["what"] = True
+
+    def handle_endtag(self, tag):
+        if tag in ("section", "form"):
+            self.found.append(self.open.pop())
+
+
+def test_each_section_says_what_it_is_for():
+    package = Path(server_app.__file__).parents[1]
+    for folder in ("server", "control"):
+        page = Panels()
+        page.feed((package / folder / "static" / "index.html").read_text())
+        silent = [one["id"] for one in page.found if one["counts"] and one["heading"] and not one["what"]]
+        # These say it in words of their own.
+        assert set(silent) <= {"password-made", "token-made", "keep"}
+        assert len(page.found) > 5
 
 
 SAM, ANA, PROXY = "s" * 32, "a" * 32, "p" * 32

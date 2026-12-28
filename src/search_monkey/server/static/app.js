@@ -510,6 +510,8 @@ function drawAbout() {
   const asked = about.manage ? "Users' questions" : "My questions";
   setLabel(document.querySelector("nav [data-view=questions]"), asked);
   document.querySelector("#questions h1").textContent = asked;
+  setText("questions-what", about.manage ? "What people asked this monkey, and what it answered. Read them to see what people need, and where it falls short."
+    : "What you asked this monkey, and what it answered.");
   const names = about.datasources.map((source) => source.name).join(", ");
   setText("who", about.user ? `Signed in as ${about.user}. Answers come from: ${names}.` : "");
   problem("access-problem", about.access_error);
@@ -863,7 +865,7 @@ const NAMES = {
 
 function drawSetup(run) {
   const setup = run.setup_details;
-  const nodes = [heading(setup ? `Setup ${setup.id}` : "Setup")];
+  const nodes = [heading(setup ? `Setup ${setup.id}` : "Setup"), element("p", "note what", "The model, prompt, settings and documents that the monkey had for this run.")];
   if (!setup) nodes.push(element("p", "empty", "The check ended before the monkey was asked anything."));
   else {
     const { settings, documents } = setup;
@@ -891,7 +893,8 @@ function drawSetup(run) {
 function drawChanges(run) {
   const { changes } = run;
   const title = run.trial ? "Against the live monkey" : "Since the check before";
-  const nodes = [changes ? heading(title, buttonTo(compareLink(changes.previous, run.id), "Compare the two")) : heading(title)];
+  const nodes = [changes ? heading(title, buttonTo(compareLink(changes.previous, run.id), "Compare the two")) : heading(title),
+    element("p", "note what", "Which answers got better or worse, and what was changed in between.")];
   if (!changes) {
     nodes.push(element("p", "empty", run.outcome === "finished" ? "There is no earlier check of the live monkey to compare with." : "It did not finish."));
     return $("changes").replaceChildren(...nodes);
@@ -1184,7 +1187,8 @@ function drawWords(parts) {
 }
 
 function drawSetupChanges({ before, after, setup }) {
-  const nodes = [heading("What was different", buttonTo(runLink(before.id), "Open first run"), buttonTo(runLink(after.id), "Open second run"))];
+  const nodes = [heading("What was different", buttonTo(runLink(before.id), "Open first run"), buttonTo(runLink(after.id), "Open second run")),
+    element("p", "note what", "The settings and documents that were changed between the two runs.")];
   if (setup.settings.length) {
     const table = element("table");
     for (const { name, before: was, after: now } of setup.settings) {

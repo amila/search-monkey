@@ -31,6 +31,8 @@ What must stay true. If a change seems to need an exception, ask first.
 
 - The web page and the messages it shows say **monkey**. Code, API, commands and docs say **agent**. The product is **Search Monkey**.
 - Messages say what is wrong and what to do about it, in plain words.
+- **Each page, section and form says what it is for**, also the small ones, for someone who has never seen it. In the pages it is a line with the
+  class `what`, below the heading. Explain a technical word where it is first needed, or leave it out.
 
 ## Style
 
