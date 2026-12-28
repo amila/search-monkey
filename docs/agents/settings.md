@@ -136,8 +136,8 @@ search:
 | Setting | Default | What it connects to |
 |---|---|---|
 | `by` | `words` | `words` or `meaning`. The settings below are only for `meaning`. |
-| `provider` | `ollama` | Who runs the embedding model: `ollama`, `gemini` or `openai`. It can be another than `llm.provider`. With a hosted one, the text of all pages is sent to it. |
-| `model` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) | The embedding model. After a change, all documents are embedded again. |
+| `provider` | `ollama` | Who runs the embedding model: `ollama`, `gemini`, `openai` or `cohere`. It can be another than `llm.provider`. With a hosted one, the text of all pages is sent to it. |
+| `model` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI), `embed-v5.0-fast` (Cohere) | The embedding model. After a change, all documents are embedded again. |
 | `api_key_env`, `api_key` | as for `llm` | The key. If the provider is that of `llm`, its key is used. |
 | `base_url` | that of `llm` if the provider is the same, or else the provider's own | Another server. The key of `llm` is not sent to an address given here. |
 | `chunks` | `passages` | How pages are cut up before they are embedded: `passages`, `sentences`, `pages` or `custom`, which a model works out for these documents. [Which to choose](../use/search.md#how-pages-are-cut-up). After a change, all documents are embedded again. |

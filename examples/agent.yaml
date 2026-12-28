@@ -21,7 +21,7 @@ agent_workspace: ../data/agents/finance
 # How it finds pages: by the words on them, or by what they mean.
 search:
   by: words                   # words | meaning
-  # provider: ollama          # with meaning: ollama | gemini | openai, who runs the embedding model
+  # provider: ollama          # with meaning: ollama | gemini | openai | cohere, who runs the embedding model
   # model: embeddinggemma
   # base_url:                 # default: that of llm, if the provider is the same
   # chunks: passages          # passages | sentences | pages | custom: what is compared with a question

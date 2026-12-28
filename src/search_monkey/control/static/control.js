@@ -1383,7 +1383,7 @@ async function openForm({ id }) {
   $("f-start").checked = true;
   $("cancel").href = editing ? `#agent/${id}/settings` : "#";
   say($("form-problem"), "");
-  $("f-provider").replaceChildren(...providers.filter((one) => PROVIDER_KINDS[one.kind][2] !== "ranks").map((one) => new Option(one.name)));
+  $("f-provider").replaceChildren(...providers.filter((one) => PROVIDER_KINDS[one.kind][2] !== "finds").map((one) => new Option(one.name)));
   const finders = providers.filter((one) => one.embedding_models.length);
   $("f-embedding_provider").replaceChildren(...finders.map((one) => new Option(one.name)));
   $("f-rerank_provider").replaceChildren(new Option("None", ""), ...providers.filter((one) => one.rerank_models.length).map((one) => new Option(one.name)));
@@ -1623,7 +1623,7 @@ const PROVIDER_KINDS = {
   gemini: ["Google Gemini", "Hosted. Needs a key."],
   openai: ["OpenAI", "Or anything that speaks its API."],
   anthropic: ["Anthropic", "Hosted. Needs a key."],
-  cohere: ["Cohere", "Only re-sorts search results. Hosted. Needs a key.", "ranks"], // it answers nothing
+  cohere: ["Cohere", "Finds pages by meaning and re-sorts them. Does not write answers. Hosted. Needs a key.", "finds"], // only for search
 };
 let provider = null; // whose page is open; null for a new one
 let allProviders = [];
@@ -1712,8 +1712,10 @@ async function testModel(what, model) {
 }
 
 const USUAL = {}; // the usual model of each kind that answers, as far as one is known
-const ranksOnly = (kind) => PROVIDER_KINDS[kind][2] === "ranks";
-const usualOf = (kind) => (ranksOnly(kind) ? MODELS.rerank.known[kind]?.[0] : USUAL[kind]);
+const findsOnly = (kind) => PROVIDER_KINDS[kind][2] === "finds";
+const usualOf = (kind) => (findsOnly(kind) ? MODELS.embedding.known[kind]?.[0] : USUAL[kind]);
+/** What to ask a model of a provider that does not answer: to re-sort if it is in that list, or else for a vector. */
+const testOf = (kind, model) => (modelRows("rerank", kind).includes(model) ? "rerank" : "search");
 function showAddress(shown) {
   $("provider-url-label").hidden = !shown;
   $("provider-other").hidden = shown;
@@ -1741,7 +1743,7 @@ async function openProvider({ id }) {
   $("provider-away").hidden = $("provider-test").hidden = !one;
   $("provider-url").value = one?.base_url ?? "";
   $("provider-name").value = "";
-  $("provider-model").value = tested || (one?.used_by.find((use) => use.for === (ranksOnly(one.kind) ? "rerank" : "answers"))?.model ?? "");
+  $("provider-model").value = tested || (one?.used_by.find((use) => findsOnly(one.kind) || use.for === "answers")?.model ?? "");
   tested = "";
   drawKinds("provider-kind", PROVIDER_KINDS, one?.kind ?? "gemini", () => {
     $("provider-url").value = ""; // it was for the other kind
@@ -1764,8 +1766,9 @@ let tested = ""; // the model that was asked, for the page that a new provider t
 async function testProvider(name, kind) {
   $("provider-said").className = "";
   say($("provider-said"), `Asking ${name}. A model on your own machine may have to be loaded first…`);
+  const model = $("provider-model").value.trim() || usualOf(kind) || "";
   try {
-    return (await api(`/api/providers/${encodeURIComponent(name)}/test`, "POST", { model: $("provider-model").value.trim(), ...(ranksOnly(kind) && { for: "rerank" }) })).said;
+    return (await api(`/api/providers/${encodeURIComponent(name)}/test`, "POST", { model, ...(findsOnly(kind) && { for: testOf(kind, model) }) })).said;
   } finally {
     say($("provider-said"), "");
   }

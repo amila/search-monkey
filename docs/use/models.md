@@ -9,7 +9,7 @@ another Ollama, or any server that speaks OpenAI's language, each with its addre
   kind `openai` there is no usual one: without a name, the provider is saved and not tested.
 - **Embedding models** is the list that people choose from for a monkey that [searches by meaning](search.md#the-embedding-model). It is filled in from the start. Add or remove
   models, and **Test** each one. The first is chosen unless they pick another. A model that a monkey searches with cannot be removed.
-- **Reranking models** is the same kind of list, for a second model that [re-sorts the results](search.md#re-sorting-the-results). Cohere is only for this. A provider of the kind OpenAI can have some if it has an address
+- **Reranking models** is the same kind of list, for a second model that [re-sorts the results](search.md#re-sorting-the-results). Cohere has models for both lists, and none that answer. A provider of the kind OpenAI can have some if it has an address
   of its own, such as one of vLLM, llama.cpp or OpenRouter.
 - Click a provider to change it. An empty key keeps the present one, but with another address it has to be entered again.
 - Its tab *Monkeys* shows which agents use it, with their models, whether these write answers, read pictures, [search by meaning](search.md) or re-sort results, and the agents' states.

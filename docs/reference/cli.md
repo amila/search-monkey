@@ -85,8 +85,8 @@ Put your PDFs in `pdfs/`, then:
 | `SEARCH_MONKEY_KEYWORDS` | off; `1` also searches for terms the model suggests once per question. Only for search by words |
 | `SEARCH_MONKEY_VISION_MODEL` | off; an Ollama model that reads scanned pages, charts and diagrams |
 | `SEARCH_MONKEY_SEARCH` | `words`; `meaning` searches [by meaning](../use/search.md) |
-| `SEARCH_MONKEY_EMBEDDING_PROVIDER` | `ollama`; `gemini` and `openai` use the keys above |
-| `SEARCH_MONKEY_EMBEDDING_MODEL` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI) |
+| `SEARCH_MONKEY_EMBEDDING_PROVIDER` | `ollama`; `gemini`, `openai` and `cohere` use the keys above |
+| `SEARCH_MONKEY_EMBEDDING_MODEL` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI), `embed-v5.0-fast` (Cohere) |
 | `SEARCH_MONKEY_EMBEDDING_URL` | `SEARCH_MONKEY_LLM_URL` if the provider is the same, or else the provider's own |
 | `SEARCH_MONKEY_CHUNKS` | `passages`; also `sentences` and `pages`, for search by meaning. `custom` needs an agent that runs |
 | `SEARCH_MONKEY_RERANK_PROVIDER` | off; `cohere`, or `openai` for a server with a path `/rerank`, [re-sorts the results](../use/search.md#re-sorting-the-results) of search by meaning |

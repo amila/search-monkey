@@ -46,7 +46,7 @@ A hosted model needs its provider first. The key is stored encrypted, and agents
 `PUT /api/providers/gemini` with `{"kind": "gemini", "key": "..."}`, then `"provider": "gemini"` in the agent. For [search by meaning](../use/search.md), an agent has `"search": "meaning"`, with
 `embedding_provider` and, unless it is the usual one, `embedding_model`, which must be in the list of that provider. `chunks` is `passages`, `sentences`, `pages` or `custom`. For `custom`, `GET /agents/ID/api/chunking` says what was worked out, and `POST` has it done again.
 `rerank_provider`, and unless it is the usual one `rerank_model`, name a model that [re-sorts the results](../use/search.md#re-sorting-the-results); empty means none.
-The kinds are `ollama`, `gemini`, `openai`, `anthropic` and `cohere`, which only re-sorts.
+The kinds are `ollama`, `gemini`, `openai`, `anthropic` and `cohere`, which finds and re-sorts but does not answer.
 
 Upload a document like this:
 
