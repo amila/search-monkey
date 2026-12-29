@@ -40,7 +40,8 @@ let halted = false; // whether the launcher was last said to be out of reach
 
 async function api(path, method = "GET", data) {
   const body = data instanceof Blob ? data : data && JSON.stringify(data);
-  const response = await fetch(path, { method, body });
+  const response = await fetch(path, { method, body })
+    .catch(() => { throw Object.assign(new Error("The control plane does not answer."), { away: true }); });
   const reply = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw Object.assign(new Error(reply.error || `The server answered with status ${response.status}.`), { status: response.status });
@@ -2386,7 +2387,7 @@ const writeKey = () => $("store-fields").querySelector("#store-write_key_id");
 /** Which groups may put documents in a bucket. A new one is open to all who set up connectors, until someone chooses here. */
 function drawFillers() {
   const service = Boolean(serviceKind());
-  const shown = me.accounts && atLeast("admin") && (service || (store?.kind === "s3" && writeKey().value.trim()));
+  const shown = me.accounts && atLeast("admin") && (service || (store?.kind === "s3" && writeKey()?.value.trim())); // not there until its fields are drawn
   $("store-fillers-title").textContent = service ? "Who may use this service?" : "Who may put documents here";
   $("store-fillers-what").textContent = service ? "Those who may choose it when they set up a monkey or a connector, and with it all that its key can read. They never see the key. What uses it already goes on."
     : "Those who may choose this bucket when they set up a connector. Connectors that use it already go on.";
@@ -3613,7 +3614,9 @@ async function poll() {
   } catch (error) {
     if (error.status === 401) return signedOut();
     lost = true;
-    say($("problem"), error.status ? error.message : "The control plane does not answer. This page tries again by itself.");
+    if (!error.status && !error.away) console.error(error);
+    say($("problem"), error.status ? error.message : error.away ? `${error.message} This page tries again by itself.`
+      : "This page has a fault and cannot be shown. The control plane itself answers. Load the page again, and if it stays like this, please report it.");
   }
   timer = setTimeout(poll, POLL_MS);
 }
