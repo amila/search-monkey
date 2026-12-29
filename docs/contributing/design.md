@@ -62,4 +62,6 @@ in December 2026, since it shows at a glance how documents travel. Do not take i
 - What people come to do with a thing, such as **Edit**, is a button beside its name, on the list and on its page. Do not leave it only inside a tab.
   Show it only to those whose role allows it. A name that opens something looks like a link.
 - Beside **Save** it says how things are: *Not saved yet*, *Saving…*, or *Saved. Testing…*. A button is off only while it is saving, never while something that is saved already is being tested. Only the last button of a guided flow waits for its test.
+- Tabs look like the tabs of folders: each has a box, and the open one joins the page below. Amila chose this in December 2026, since words with a line
+  under them did not look clickable. Give the `nav` the class `tabs`, in `style.css`, for the control plane and the agent's own pages alike.
 - A list is only a list. [Adding a screen](recipes.md#add-a-screen-to-the-control-plane) has the parts that a list and a page are made of.
