@@ -80,7 +80,7 @@ def test_a_server_that_refuses_is_asked_less_and_less(plane):
 
 def test_a_website_cannot_be_watched(plane, operator):
     reply = operator.post("/api/connectors", json={"flow": simple([SITE], {"kind": "appears"})})
-    assert reply.status_code == 400 and "SFTP servers and buckets" in reply.json()["error"]
+    assert reply.status_code == 400 and "cloud drives" in reply.json()["error"]
 
 
 # --- when another system calls

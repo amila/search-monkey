@@ -21,13 +21,14 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import httpx
 from cryptography.hazmat.primitives.serialization import load_pem_private_key, load_ssh_private_key
 
 from search_monkey_connectors import collect, convert, flow
 from search_monkey_connectors.bucket import check_key
+from search_monkey_connectors.drive import check_drive_key
 
 from .alerts import Alerts
 from .db import Database
@@ -63,6 +64,8 @@ def check_secret(step: dict, given) -> str:
     """A password or a key. Raises ValueError, without any of it."""
     if step["kind"] == "bucket":
         return check_key(step["service"], given)
+    if step["kind"] == "drive":
+        return check_drive_key(step, given)
     if not isinstance(given, str) or not 0 < len(given) <= 20_000:
         raise ValueError("Enter a password, or a private key")
     if not given.strip().startswith("-----BEGIN"):
@@ -83,6 +86,9 @@ def check_secret(step: dict, given) -> str:
 
 def usual_title(found: dict) -> str:
     source = next(one for one in found["steps"] if one["kind"] in flow.SOURCES)
+    if source["kind"] == "drive":
+        inside = "" if "/:" in source["address"] else flow.drive_site(source["address"])[1].strip("/")
+        return (unquote(inside.rpartition("/")[2]) if source["service"] == "microsoft" and inside else flow.DRIVES[source["service"]])[:100]
     if source["kind"] in ("sftp", "bucket"):
         return f"{source.get('bucket') or source['address']}/{source['folder'].strip('/')}".rstrip("/")[:100]
     parts = urlsplit(source.get("address") or source["addresses"][0])

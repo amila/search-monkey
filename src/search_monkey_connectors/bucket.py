@@ -5,59 +5,31 @@ see reach.py. The key is one that may only read.
 """
 
 import base64
-import hashlib
 import json
 import re
 import time
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
-from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import NamedTuple
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode
 
 import httpx
 
-from .clouds import READ, TOKEN_SECONDS, TOKENS, for_azure, google_claim
+from .asker import Asker, File, number, when
+from .clouds import READ, for_azure
 from .flow import bucket_host
-from .reach import Refused, look_up, near, public
+from .reach import Refused, look_up
 from .s3 import NOTHING, reason, signed
 
-MAX_LISTING = 20 * 1024**2  # one page of it
-GIVE_UP = 5  # connections that fail in a row
 
-
-class File(NamedTuple):
-    path: str
-    size: int
-    modified: int  # seconds since 1970
-    tag: str  # of this version of it
-
-
-class Bucket:
+class Bucket(Asker):
     """The bucket of a step. All of it raises Refused, in words for people."""
-
-    host_key = ""  # an SFTP server has one. Here the certificate says who it is
 
     def __init__(self, step: dict, secret: str = "", allowed: bool = False, look_up=look_up, transport=None, clock=time.time):
         """secret: as check_key() left it, empty if the bucket is open to everyone. allowed: it may be in a private network."""
-        self._step, self._secret, self._allowed, self._look_up, self._clock = step, secret, allowed, look_up, clock
-        self._http = httpx.Client(transport=transport, trust_env=False, follow_redirects=False, timeout=httpx.Timeout(60, connect=10),
-                                  headers={"accept-encoding": "identity"})
-        self._region, self._token, self._until, self._broken = "us-east-1", "", 0.0, 0
-        self.failed: dict[str, str] = {}
-
-    def __enter__(self) -> "Bucket":
-        return self
-
-    def __exit__(self, *_) -> None:
-        self._http.close()
-
-    @property
-    def alive(self) -> bool:
-        return self._broken < GIVE_UP
+        super().__init__("The storage", allowed, look_up, transport, clock)
+        self._step, self._secret, self._region = step, secret, "us-east-1"
 
     # --- files
 
@@ -80,36 +52,27 @@ class Bucket:
 
     def fetch(self, file: File, to: Path, most: int, seconds: float) -> tuple[str, int]:
         """Its SHA-256 and size."""
-        hashed, got, until = hashlib.sha256(), 0, time.monotonic() + seconds
         name = quote(file.path, safe="")
         path, query, more = {
             "azure": (f"/{self._step['bucket']}/{file.path}", {}, {"if-match": f'"{file.tag}"'}),
             "google": (f"/storage/v1/b/{self._step['bucket']}/o/{name}", {"alt": "media", "ifGenerationMatch": file.tag}, {}),
         }.get(self._step["service"], (f"/{self._step['bucket']}/{file.path}", {}, {"if-match": file.tag} if file.tag else {}))
-        with self._ask(path, query, more) as response, to.open("wb") as target:
-            for piece in response.iter_bytes():
-                got += len(piece)
-                if got > most:
-                    raise Refused(f"It is larger than {most // 1024**2} MB")
-                if time.monotonic() > until:
-                    raise Refused("The storage sends it too slowly")
-                hashed.update(piece)
-                target.write(piece)
-        return hashed.hexdigest(), got
+        with self._ask(path, query, more) as response:
+            return self.save(response, to, most, seconds)
 
     # --- lists
 
     def _s3_page(self, prefix: str, after: str) -> tuple[list[File], str]:
         page = self._xml(f"/{self._step['bucket']}", {"list-type": "2", "max-keys": "1000", "prefix": prefix} | (
             {"continuation-token": after} if after else {}), "ListBucketResult")
-        found = [File(one.findtext("Key") or "", _number(one.findtext("Size")), _when(one.findtext("LastModified")), one.findtext("ETag") or "")
+        found = [File(one.findtext("Key") or "", number(one.findtext("Size")), when(one.findtext("LastModified")), one.findtext("ETag") or "")
                  for one in page.iter("Contents")]
         return found, page.findtext("NextContinuationToken") or "" if page.findtext("IsTruncated") == "true" else ""
 
     def _azure_page(self, prefix: str, after: str) -> tuple[list[File], str]:
         page = self._xml(f"/{self._step['bucket']}", {"restype": "container", "comp": "list", "prefix": prefix} | (
             {"marker": after} if after else {}), "EnumerationResults")
-        found = [File(one.findtext("Name") or "", _number(one.findtext("Properties/Content-Length")), _when(one.findtext("Properties/Last-Modified")),
+        found = [File(one.findtext("Name") or "", number(one.findtext("Properties/Content-Length")), when(one.findtext("Properties/Last-Modified")),
                       (one.findtext("Properties/Etag") or "").strip('"'))
                  for one in page.iter("Blob") if (one.findtext("Properties/ResourceType") or "file") == "file"]
         return found, page.findtext("NextMarker") or ""
@@ -118,15 +81,15 @@ class Bucket:
         with self._ask(f"/storage/v1/b/{self._step['bucket']}/o", {"prefix": prefix, "fields": "items(name,size,updated,generation),nextPageToken"} | (
                 {"pageToken": after} if after else {})) as response:
             try:
-                page = json.loads(self._all_of(response))
-                return ([File(one["name"], _number(one.get("size")), _when(one.get("updated")), str(one["generation"])) for one in page.get("items", [])],
+                page = json.loads(self.all_of(response))
+                return ([File(one["name"], number(one.get("size")), when(one.get("updated")), str(one["generation"])) for one in page.get("items", [])],
                         str(page.get("nextPageToken") or ""))
             except (ValueError, KeyError, TypeError, AttributeError):
                 raise Refused("The storage sent a list that cannot be read") from None
 
     def _xml(self, path: str, query: dict[str, str], root: str) -> ElementTree.Element:
         with self._ask(path, query) as response:
-            text = self._all_of(response)
+            text = self.all_of(response)
         try:
             page = ElementTree.fromstring(text)
         except ElementTree.ParseError:
@@ -137,55 +100,21 @@ class Bucket:
             raise Refused("The storage sent something else than a list. Look at the address again")
         return page
 
-    @staticmethod
-    def _all_of(response: httpx.Response, most: int = MAX_LISTING) -> bytes:
-        found = b""
-        for piece in response.iter_bytes():
-            found += piece
-            if len(found) > most:
-                raise Refused("The storage sent too much")
-        return found
-
     # --- requests
 
     @contextmanager
     def _ask(self, path: str, query: dict[str, str], more: dict[str, str] | None = None):
         for again in (True, False):
             address, headers = self._signed(path, query, more or {})
-            with self._send("GET", address, headers) as response:
+            with self.send("GET", address, headers) as response:
                 if response.status_code == 200:
                     yield response
                     return
-                body = self._all_of(response, 100_000)
+                body = self.all_of(response, 100_000)
                 region = self._other_region(response, body)
                 if not (again and region):
                     raise self._refusal(response.status_code, body)
                 self._region = region
-
-    @contextmanager
-    def _send(self, method: str, address: str, headers: dict[str, str], content: bytes | None = None):
-        parts = urlsplit(address)
-        port = parts.port or (443 if parts.scheme == "https" else 80)
-        found = self._look_up(parts.hostname, port)
-        if not found or not all(public(ip) or (self._allowed and near(ip)) for ip in found):
-            raise Refused(f"{parts.hostname} is inside a private network. An administrator can allow it on the page Connectors")
-        ip = next((one for one in found if ":" not in one), found[0])  # to the very address that was checked
-        there = f"[{ip}]" if ":" in ip else ip
-        try:
-            request = self._http.build_request(
-                method, f"{parts.scheme}://{there}:{port}{address.removeprefix(f'{parts.scheme}://{parts.netloc}')}",
-                headers={"host": parts.netloc} | headers, content=content, extensions={"sni_hostname": parts.hostname} | {
-                    "timeout": httpx.Timeout(60, connect=10).as_dict()})
-            response = self._http.send(request, stream=True)
-            try:
-                yield response
-                self._broken = 0
-            finally:
-                response.close()
-        except (httpx.HTTPError, httpx.InvalidURL) as exc:
-            self._broken += 1
-            why = "its certificate is not valid" if "CERTIFICATE" in str(exc).upper() else type(exc).__name__
-            raise Refused(f"The storage cannot be reached ({why})") from None
 
     def _signed(self, path: str, query: dict[str, str], more: dict[str, str]) -> tuple[str, dict[str, str]]:
         service = self._step["service"]
@@ -193,24 +122,12 @@ class Bucket:
             return for_azure("GET", self._step["address"], self._secret, path, query, more, self._clock())
         if service == "google":
             line = f"?{urlencode(query, quote_via=quote)}"
-            return f"https://{bucket_host(self._step)}{path}{line}", more | ({"authorization": f"Bearer {self._google_token()}"} if self._secret else {})
+            return f"https://{bucket_host(self._step)}{path}{line}", more | ({"authorization": f"Bearer {self.google_token(self._secret, READ)}"} if self._secret else {})
         endpoint = self._step["address"] or f"https://s3.{self._region}.amazonaws.com"
         if not self._step["key_id"]:  # open to everyone
             line = urlencode(sorted(query.items()), quote_via=quote)
             return f"{endpoint}{quote(path, safe='/-_.~')}" + (f"?{line}" if line else ""), more
         return signed("GET", endpoint, path, query, self._region, self._step["key_id"], self._secret, self._clock(), more, NOTHING)
-
-    def _google_token(self) -> str:
-        if self._clock() < self._until:
-            return self._token
-        content = google_claim(self._secret, READ, self._clock())
-        with self._send("POST", TOKENS, {"content-type": "application/x-www-form-urlencoded"}, content) as response:
-            try:
-                self._token = str(json.loads(self._all_of(response, 100_000))["access_token"])
-            except (ValueError, KeyError, TypeError):
-                raise Refused("Google does not accept this key file. It may have been deleted there") from None
-        self._until = self._clock() + TOKEN_SECONDS
-        return self._token
 
     def _other_region(self, response: httpx.Response, body: bytes) -> str:
         """Where the bucket is, if it is not where it was asked for. Amazon says so, and most others too."""
@@ -232,21 +149,6 @@ class Bucket:
         if opened and status in (401, 403):
             why = "it is not open to everyone, so a key is needed"
         return Refused(f"The storage refused: {why}")
-
-
-def _number(text) -> int:
-    try:
-        return max(0, int(text))
-    except (ValueError, TypeError):
-        raise Refused("The storage sent a list that cannot be read") from None
-
-
-def _when(text) -> int:
-    try:
-        found = datetime.fromisoformat(text.replace("Z", "+00:00")) if "T" in text[8:12] else parsedate_to_datetime(text)
-        return int((found if found.tzinfo else found.replace(tzinfo=timezone.utc)).timestamp())
-    except (ValueError, TypeError, AttributeError):
-        return 0
 
 
 def check_key(service: str, given) -> str:

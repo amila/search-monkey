@@ -14,13 +14,15 @@ MAX_DESCRIPTION = 4000
 TOLD = 500  # of what the model says that it left out
 UNSET = "https://not-set.example.com/"  # stands in for an address that people still have to enter
 UNSET_ON = {"address": "not-set.example.com", "user": "not-set", "bucket": "not-set", "key_id": "not-set"}  # the same for a server or a bucket
+UNSET_DRIVE = {"google": {"address": "https://drive.google.com/drive/folders/not-set-yet", "user": "not@set.example.com"},
+               "microsoft": {"address": "https://not-set.sharepoint.com", "user": "00000000-0000-0000-0000-000000000000", "tenant": "not-set.example.com"}}
 
 FORM = """You draw flows that collect documents, for people who do not program. Fill in the form from their description, with these steps.
 
 Start, exactly one:
 {"id", "kind": "timed", "every": "hour" or "day" or "week" or "month", "at": "03:00", "day"}
   "day" is 0 (Monday) to 6 (Sunday) for week, and 1 to 28 for month. Leave it out for hour and day.
-{"id", "kind": "appears"} runs within minutes after a new file appears. Only if all sources are "sftp" or "bucket", and the description asks for that.
+{"id", "kind": "appears"} runs within minutes after a new file appears. Only if all sources are "sftp", "bucket" or "drive", and the description asks for that.
 {"id", "kind": "called"} runs whenever another system or program calls an address. Only if the description asks for that.
 {"id", "kind": "asked"} runs once, and then only when a person asks.
 Source, one or more:
@@ -31,6 +33,8 @@ Source, one or more:
 {"id", "kind": "bucket", "service", "bucket", "folder", "next"} takes the documents out of a bucket or container in the cloud, but only if the
   description says that they come from there. "service" is "amazon" (S3), "azure" (Blob Storage), "google" (Cloud Storage) or "other". "folder" may be "".
   The person enters the key later. A bucket where the documents are to be kept is a storage step and not this.
+{"id", "kind": "drive", "service", "address", "next"} takes the documents in a folder of a cloud drive, and in the folders below it. "service" is
+  "google" (Google Drive) or "microsoft" (OneDrive, SharePoint, Teams). "address" is the link to the folder. The person enters the key later.
 On the way, only if the description asks for it:
 {"id", "kind": "keep", "kinds": [], "words": "", "next"} lets only the documents through that fit, and drops all others.
 {"id", "kind": "sort", "kinds": [], "words": "", "fits", "others"} drops nothing: those that fit go to the step "fits", the rest to the step "others".
@@ -49,7 +53,7 @@ Rules:
   {name} {number}, with other words and slashes for folders between them. Only if it says what to do when two files have the same name, the
   step also has "same": "number", "replace" (keep the newer), "skip" (keep the first) or "stop".
 - "cannot" comes first. In it, tell the person in one or two short sentences, in the language of the description, what they asked for that these
-  steps cannot do. Not possible are: sending e-mails or messages, plain FTP, shared folders and cloud drives, websites with a sign-in, noticing
+  steps cannot do. Not possible are: sending e-mails or messages, plain FTP, shared folders of an office, Dropbox and other drives, websites with a sign-in, noticing
   at once when a website changes, some weekdays only, and translating or summarising documents. Still draw the rest. If all is possible, it is "".
 - "title" is a short name of two to five words.
 
@@ -141,11 +145,11 @@ def read(reply: str, description: str, places: list[str], zone: str) -> dict:
             waiting.append(to)
     # What the steps are called does not matter to people, and models use all sorts of letters.
     ids = {name: f"step-{i}" for i, name in enumerate(used, 1)}
-    unset = [(ids[name], key) for name in used for key in ("address", "addresses", "user", "bucket", "key_id") if by_id[name].get(key) in ("", [])]
+    unset = [(ids[name], key) for name in used for key in ("address", "addresses", "user", "tenant", "bucket", "key_id") if by_id[name].get(key) in ("", [])]
     given = [{key: value for key, value in by_id[name].items() if key not in ("next", "fits", "others")} | {"id": ids[name]} for name in used]
     for one in given:
         for key in (key for step, key in unset if step == one["id"]):
-            one[key] = "notset" if one.get("service") == "azure" else UNSET_ON[key] if one["kind"] in ("sftp", "bucket") else UNSET if key == "address" else [UNSET]
+            one[key] = UNSET_DRIVE[one["service"]][key] if one["kind"] == "drive" else "notset" if one.get("service") == "azure" else UNSET_ON[key] if one["kind"] in ("sftp", "bucket") else UNSET if key == "address" else [UNSET]
     drawn = flow.check({"steps": given, "lines": [line | {"from": ids[line["from"]], "to": ids[line["to"]]} for line in lines]})
     for one in drawn["steps"]:
         for key in (key for step, key in unset if step == one["id"]):
@@ -173,6 +177,14 @@ def _step(given, description: str, places: list[str], zone: str) -> dict:
         service = step["service"] if step.get("service") in flow.SERVICES else "amazon"
         step = {"id": step["id"], "kind": "bucket", "next": step.get("next"), "service": service, "address": "", "key_id": "", "open": False,
                 "bucket": _said_by(description, step.get("bucket")), "folder": _said_by(description, str(step.get("folder") or "").strip("/ "))}
+    elif step["kind"] == "drive":
+        service, link = "microsoft" if step.get("service") == "microsoft" else "google", _said_by(description, step.get("address"))
+        try:
+            flow.drive_folder(service, link)
+        except ValueError:
+            link = ""
+        step = {"id": step["id"], "kind": "drive", "next": step.get("next"), "service": service, "address": link, "user": ""} | (
+            {"tenant": ""} if service == "microsoft" else {})
     elif step["kind"] == "storage":
         step["store"] = _store(step.get("store", SERVER), places)
     return step
