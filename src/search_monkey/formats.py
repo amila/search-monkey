@@ -156,8 +156,28 @@ def read_text(path: Path) -> list[str]:
     return parts(_paragraphs(decoded(path)))
 
 
+# What a connector writes above each page when it converts a document. See convert.py of search_monkey_connectors.
+PAGE = re.compile(r"^<!-- search-monkey-(page|slide): \d+ -->$", re.M)
+OURS = re.compile(r"\s*(?:<!-- search-monkey-source: [^\n]*-->\s*)?")
+
+
 def read_markdown(path: Path) -> list[str]:
-    return parts(_markdown(decoded(path)))
+    text = decoded(path)
+    text = text[OURS.match(text).end():]
+    if not PAGE.match(text):
+        return parts(_markdown(text))
+    # Parts are then the pages of the original, so that a citation leads to the right one. Each is under the heading before it.
+    _, *split = PAGE.split(text)
+    found, above = [], ""
+    for number, (word, page) in enumerate(zip(split[::2], split[1::2]), 1):
+        page = page.strip()
+        first = "" if page.startswith("#") else above  # else it begins with a heading of its own
+        found.append(f"{word.capitalize()} {number}{f' > {first}' if first else ''}\n\n{page}" if page else "")
+        if headings := [block.text for block in _markdown(page) if block.level]:
+            above = _short(headings[-1], MAX_HEADING)
+    if not any(found):
+        raise NoText("There is no text in this file")
+    return found
 
 
 def _markdown(text: str) -> Iterator[Block]:
@@ -427,8 +447,8 @@ SAVED_FROM = re.compile(r"<!--\s*(?:search-monkey-source:|saved from url=\(\d+\)
 
 
 def web_address(path: Path) -> str | None:
-    """Where a saved web page is from. Not what the page says of itself, which could be any address."""
-    if path.suffix.lower() not in (".html", ".htm"):
+    """Where a saved web page is from, or a document that a connector converted. Not what the page says of itself, which could be any address."""
+    if path.suffix.lower() not in (".html", ".htm", ".md"):
         return None
     with path.open("rb") as file:
         start = file.read(4096).decode("utf-8", "replace").lstrip("\ufeff \r\n\t")

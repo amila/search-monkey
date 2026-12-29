@@ -58,6 +58,13 @@ services:
     build: {context: .., dockerfile: deploy/connectors/Dockerfile}
     network_mode: none
 
+  # The same, for the step "Convert to Markdown". Only ./monkey up --with-converter builds it.
+  converter:
+    profiles: [build]
+    image: &converter search-monkey-converter:${MONKEY_VERSION:-local}
+    build: {context: .., dockerfile: deploy/converter/Dockerfile}
+    network_mode: none
+
   launcher:
     <<: *hardened
     image: *image
@@ -68,6 +75,7 @@ services:
     environment:
       AGENT_IMAGE: *image
       CONNECTOR_IMAGE: *connectors
+      CONVERTER_IMAGE: *converter # which may not be there
       DATA_VOLUME: monkey-data
       CONTROL_CONTAINER: monkey-control
       AGENT_SUBNETS:

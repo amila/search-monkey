@@ -24,11 +24,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from search_monkey_connectors import collect, flow
+from search_monkey_connectors import collect, convert, flow
 
 from .alerts import Alerts
 from .db import Database
-from .launcher import NO_CONNECTORS, Driver, LaunchError
+from .launcher import NO_CONNECTORS, NO_CONVERTER, Driver, LaunchError
 from .passwords import VaultError
 from .settings import ControlSettings, is_agent_id
 from .stores import MAX_FILE, MAX_FILES, StoreError, Stores, names_of
@@ -39,6 +39,8 @@ RUN_SECONDS = collect.MAX_SECONDS + 1800  # by itself it stops before that
 RETRY = (3600, 6 * 3600)  # after a run that brought nothing
 FEW = 10  # with fewer documents than this, half of them can well go at once
 MAX_RESULT = 100 * 1024**2
+CONVERT_SECONDS = convert.SECONDS + convert.FILE_SECONDS + 600  # by itself it stops before that
+CONVERT_TRIES = 20  # containers for one run, each of which leaves out the document that ended the one before
 TICK = 2.0
 
 
@@ -249,11 +251,12 @@ def _files(found, stores: list[str]) -> dict[str, dict]:
                 and (one["store"], one["name"].casefold()) not in names
                 and re.fullmatch(r"[0-9a-f]{64}", str(one.get("digest"))) and type(one.get("size")) is int
                 and 0 <= one["size"] <= MAX_FILE
-                and (one.get("file") is None or re.fullmatch(r"\d{6}", str(one["file"]))))
+                and (one.get("file") is None or re.fullmatch(r"\d{6}", str(one["file"])))
+                and (one.get("was") is None or (one["was"] in convert.CONVERTED and one["name"].endswith(".md"))))
         if not good:
             raise ValueError
         names.add((one["store"], one["name"].casefold()))
-        files[address] = {"name": one["name"], "store": one["store"], "number": _count(one.get("number")), "digest": one["digest"], "size": one["size"], "file": one.get("file"),
+        files[address] = {"name": one["name"], "store": one["store"], "number": _count(one.get("number")), "digest": one["digest"], "size": one["size"], "file": one.get("file"), "was": one.get("was"),
                           **{key: _text(one.get(key)) for key in ("fetched", "etag", "modified")}}
     return files
 
@@ -269,6 +272,7 @@ class Connectors:
         self._looks: dict[str, dict] = {}
         self._progress: dict[str, dict] = {}
         self._lock = threading.RLock()  # of _looks
+        self._converting = ""  # the connector whose documents are being converted. It takes much memory, so there is one at a time
         self._wake, self._stopping = threading.Event(), threading.Event()
         self.problem = ""
 
@@ -301,11 +305,22 @@ class Connectors:
             "state": "stopped" if row["stopped"] else "collecting" if row["run"] else "waiting" if due else row["state"],
             "progress": self._progress.get(row["name"]) if row["run"] else None}
 
+    def can_convert(self) -> bool:
+        try:
+            return self._driver.can_convert()
+        except LaunchError:
+            return False
+
+    def _may_convert(self, drawn: dict) -> None:
+        if flow.converts(drawn) and not self.can_convert():
+            raise ValueError(NO_CONVERTER)
+
     def create(self, given: dict, taken, who: str, owner: str, groups=None) -> dict:
         """taken: names that folders and stores have. groups: the owner's, if they matter. Raises ValueError and StoreError."""
         found = check(given)
         stores = flow.stores_of(found["flow"])
         self._may_fill(stores, groups)
+        self._may_convert(found["flow"])
         slug = re.sub(r"[^a-z0-9]+", "-", found["title"].lower()).strip("-")[:40].strip("-") or "documents"
         used, name, number = {*taken, *self.names()}, slug, 2
         while name in used:
@@ -333,6 +348,8 @@ class Connectors:
         before = self.get(name)
         found = check({"title": before["title"], "flow": before["flow"]} | given)
         was, now_is = before["flow"], found["flow"]
+        if not flow.converts(was):  # one that converts already can still be changed, such as to leave that out
+            self._may_convert(now_is)
         self._may_fill([one for one in flow.stores_of(now_is) if one not in flow.stores_of(was)], groups)
         self._must_be_empty([one for one in flow.stores_of(now_is) if one not in before["stores"]], name)
         again = flow.content_of(now_is) != flow.content_of(was)
@@ -478,6 +495,7 @@ class Connectors:
     def _prepare(self, name: str, job: dict) -> None:
         folder = self._folder(name)
         shutil.rmtree(folder / "out", ignore_errors=True)
+        shutil.rmtree(folder / "made", ignore_errors=True)
         for part in ("job", "out"):
             (folder / part).mkdir(parents=True, exist_ok=True)
         collect.write_json(folder / "job" / "job.json", job)
@@ -491,6 +509,7 @@ class Connectors:
 
     def tick(self) -> None:
         there = {one["id"]: one for one in self._driver.collectors()}
+        self._converting = next((name for name, one in there.items() if one.get("converts") and one["running"]), "")
         rows = {row["name"]: row for row in self._db.rows("SELECT * FROM connectors ORDER BY next_at")}
         for name, one in there.items():
             if name not in self._looks and (name not in rows or rows[name]["run"] != one["run"] or rows[name]["deleted"]):
@@ -524,6 +543,8 @@ class Connectors:
         name, run = row["name"], secrets.token_hex(8)
         try:
             drawn, known = json.loads(row["flow"]), {}
+            if flow.converts(drawn) and not self._driver.can_convert():
+                raise LaunchError(NO_CONVERTER)
             if row["drawn"] == flow.drawn_by(drawn):  # otherwise all of it gets a new name or place
                 there = asyncio.run(self._listed(flow.stores_of(drawn), name))
                 known = {address: one for address, one in read_known(self._folder(name)).items() if (one["store"], one["name"]) in there}
@@ -539,8 +560,11 @@ class Connectors:
         return True
 
     def _watch(self, row: dict, container: dict | None) -> bool:
-        """Whether it is still at work."""
+        """Whether it is still collecting. Converting can take hours, so the others do not wait for that."""
         name = row["name"]
+        if (self._folder(name) / "made").exists():
+            self._convert(row, container)
+            return False
         if container and container["run"] == row["run"] and container["running"]:
             if self._clock() - row["run_at"] <= RUN_SECONDS:
                 found = _json(self._folder(name) / "out" / "progress.json", 10**5) or {}
@@ -557,12 +581,72 @@ class Connectors:
                    "It ran out of memory" if container.get("out_of_memory") else "It was cut short")
             self._ended(row, f"{why}. The documents from before are still there.", failed=True)
         else:
+            if todo := [{"file": one["file"], "suffix": one["was"], "address": address} for address, one in files.items() if one["file"] and one["was"]]:
+                collect.write_json(self._folder(name) / "job" / "convert.json", {"files": todo, "tries": 0, "until": self._clock() + CONVERT_SECONDS})
+                (self._folder(name) / "made").mkdir()
+                self._progress[name] = {"done": 0, "total": len(todo), "converts": True}
+                return False
             self._take(row, job, result, files)
         shutil.rmtree(self._folder(name) / "out", ignore_errors=True)
         return False
 
-    def _take(self, row: dict, job: dict, result: dict, files: dict[str, dict]) -> None:
-        """Puts what is new in its place, and removes what the site no longer has, unless that is most of it."""
+    def _convert(self, row: dict, container: dict | None) -> None:
+        """Between collecting and putting in place: waits for its turn, and for the container that turns what came into Markdown."""
+        name, folder = row["name"], self._folder(row["name"])
+        plan = _json(folder / "job" / "convert.json") or {"files": [], "tries": 0, "until": 0}
+        made = _json(folder / "made" / "result.json") or {}
+        done = {one for one in made["done"] if isinstance(one, str)} if isinstance(made.get("done"), list) else set()
+        why = made["failed"] if isinstance(made.get("failed"), dict) else {}
+        self._progress[name] = {"done": len(done) + len(why), "total": len(plan["files"]), "converts": True}
+        begun, late = bool(container and container.get("converts")), plan["tries"] and self._clock() > plan["until"]
+        if begun and container["running"] and not late:
+            return
+        problem = NO_CONVERTER if begun and container.get("no_image") else ""
+        if not problem and not late and made.get("over") is not True and plan["tries"] < CONVERT_TRIES:
+            if self._converting not in ("", name):
+                return
+            if not plan["tries"]:
+                plan["until"] = self._clock() + CONVERT_SECONDS
+            collect.write_json(folder / "job" / "convert.json", plan | {"tries": plan["tries"] + 1})
+            try:
+                self._driver.convert(name, row["run"])
+                self._converting = name
+                return
+            except LaunchError as exc:
+                problem = str(exc)
+        if problem:
+            self._driver.drop_collector(name)
+            self._ended(row, f"{problem.removesuffix('.')}. The documents from before are still there.", failed=True)
+            for part in ("out", "made"):
+                shutil.rmtree(folder / part, ignore_errors=True)
+            return
+        self._driver.drop_collector(name)  # before anything is read, so that it cannot change meanwhile
+        result, job = _json(folder / "out" / "result.json"), _json(folder / "job" / "job.json") or {}
+        files = _files((result or {}).get("files"), flow.stores_of(job.get("flow") or {"steps": []}))
+        known, later = read_known(folder), 0
+        failed = dict(result["failed"]) if isinstance(result.get("failed"), dict) else {}
+        count = _count(result.get("failures"))
+        for one in plan["files"]:
+            address, file = one["address"], one["file"]
+            if file in done:
+                files[address]["made"] = True
+                continue
+            if file in why:
+                failed[address], count = _text(why[file]), count + 1
+            else:
+                later += 1
+            if address in known:
+                files[address] = known[address] | {"file": None}  # the version from before stays
+            else:
+                del files[address]
+        self._take(row, job, result | {"failed": failed, "failures": count}, files, later if done else 0,
+                   "" if done or not plan["files"] or known else "Nothing could be converted to Markdown")
+        for part in ("out", "made"):
+            shutil.rmtree(folder / part, ignore_errors=True)
+
+    def _take(self, row: dict, job: dict, result: dict, files: dict[str, dict], later: int = 0, problem: str = "") -> None:
+        """Puts what is new in its place, and removes what the site no longer has, unless that is most of it. later: how many
+        there was no time to convert, for which it runs again at once."""
         folder = self._folder(row["name"])
         known = read_known(folder)
         if clash := _text(result.get("clash"), 900):
@@ -573,7 +657,7 @@ class Connectors:
         note, held = "", 0
         if not files:
             filtered = _count(result.get("filtered"))
-            why = "No document fits the steps on the way" if filtered else "No documents were found there"
+            why = problem or ("No document fits the steps on the way" if filtered else "No documents were found there")
             note = f"Nothing could be collected. {next(iter(failed.values()), why)}."
         elif stopped:
             note = f"{stopped}."
@@ -595,7 +679,9 @@ class Connectors:
         self._ended(row, note, failed=not files and not job.get("trim"), last=counts | {
             "held": held, "failed": failed, "failures": _count(result.get("failures")),
             "left_out": _counts(result.get("left_out")), "filtered": _count(result.get("filtered")),
-            "clashes": _count(result.get("clashes")), "clashed": _reasons(result.get("clashed"))})
+            "clashes": _count(result.get("clashes")), "clashed": _reasons(result.get("clashed")), "later": later})
+        if later:
+            self._db.write("UPDATE connectors SET next_at = ? WHERE name = ?", self._clock(), row["name"])
 
     async def _put(self, row: dict, stores: list[str], folder: Path, known: dict, files: dict, gone: list[str]) -> dict:
         now, added, changed = dict(known), 0, 0
@@ -610,9 +696,12 @@ class Connectors:
                             raise StoreError("What was collected does not fit together")
                         now[address] = one | {"name": before["name"], "store": before["store"]}
                         continue
-                    path = folder / "out" / file
+                    converted = one.pop("made", False)
+                    path = folder / ("made" if converted else "out") / file
                     about = path.lstat()
-                    if not stat.S_ISREG(about.st_mode) or about.st_size != one["size"]:
+                    if converted:
+                        one["size"] = about.st_size
+                    if not stat.S_ISREG(about.st_mode) or about.st_size != one["size"] or one["size"] > MAX_FILE:
                         raise StoreError("What was collected does not fit together")
                     # A page's digest is of its text, and the storage wants that of the file.
                     await places[one["store"]].put(one["name"], path, one["size"], await asyncio.to_thread(_digest, path))

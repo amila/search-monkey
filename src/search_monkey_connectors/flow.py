@@ -12,10 +12,11 @@ from datetime import datetime, timedelta
 from pathlib import PurePosixPath
 from zoneinfo import ZoneInfo
 
+from .convert import CONVERTED
 from .names import KINDS, folder_part, part, plain
 
 MAX_STEPS, MAX_SOURCES, MAX_LINKS = 60, 20, 500
-STARTS, SOURCES, MIDDLES = ("timed", "asked"), ("website", "links"), ("keep", "sort")
+STARTS, SOURCES, MIDDLES = ("timed", "asked"), ("website", "links"), ("keep", "sort", "markdown")
 EVERY = ("hour", "day", "week", "month")
 SAME = ("number", "pattern", "replace", "skip", "stop")  # what to do if a name is taken
 USUAL = "{site}/{folder}/{name}"
@@ -24,7 +25,7 @@ CHANGES = {"upper": str.upper, "lower": str.lower, "short": lambda text: text if
 DOCUMENTS = {"pdf": (".pdf",), "word": (".docx",), "slides": (".pptx",), "pages": (".html", ".htm"), "text": (".md", ".markdown", ".txt")}
 ONWARD = {"start": ("source",), "source": ("middle", "storage"), "middle": ("middle", "storage"), "storage": ()}
 CALLED = {"timed": "On a schedule", "asked": "When I ask", "website": "Website", "links": "List of links",
-          "keep": "Keep only some", "sort": "Choose a path", "storage": "Storage"}
+          "keep": "Keep only some", "sort": "Choose a path", "markdown": "Convert to Markdown", "storage": "Storage"}
 
 
 def role(kind: str) -> str:
@@ -46,6 +47,10 @@ def simple(sources: list[dict], start: dict | None = None, store: str = "", **st
 
 def stores_of(flow: dict) -> list[str]:
     return sorted({one["store"] for one in flow["steps"] if one["kind"] == "storage"})
+
+
+def converts(flow: dict) -> bool:
+    return any(one["kind"] == "markdown" for one in flow["steps"])
 
 
 def start_of(flow: dict) -> dict:
@@ -234,7 +239,7 @@ def _storage(store="", pattern=USUAL, same="number", second="") -> dict:
 
 
 SETTINGS = {"timed": _timed, "asked": lambda: {}, "website": lambda address: {"address": _address(address)}, "links": _links,
-            "keep": _some, "sort": _some, "storage": _storage}
+            "keep": _some, "sort": _some, "markdown": lambda: {}, "storage": _storage}
 _address = address  # which the setting of a website hides
 
 
@@ -312,15 +317,21 @@ class Way:
         self.sources = [one for one in flow["steps"] if role(one["kind"]) == "source"]
         self.storages = [one for one in flow["steps"] if one["kind"] == "storage"]
 
-    def end(self, source: str, facts: dict, suffix: str) -> dict | None:
-        """Where a document of this source is kept; None: a step on the way leaves it out."""
+    def end(self, source: str, facts: dict, suffix: str) -> tuple[dict | None, str]:
+        """Where a document of this source is kept, or None if a step on the way leaves it out; and its suffix by then, which is
+        another one if it is converted."""
         step = self._steps[self._onward[source, ""]]
         while step["kind"] != "storage":
-            fit = fits(step, facts, suffix)
-            if step["kind"] == "keep" and not fit:
-                return None
-            step = self._steps[self._onward[step["id"], "" if step["kind"] == "keep" else "fits" if fit else "others"]]
-        return step
+            if step["kind"] == "markdown":
+                suffix, way = ".md" if suffix in CONVERTED else suffix, ""
+            elif fits(step, facts, suffix):
+                way = "" if step["kind"] == "keep" else "fits"
+            elif step["kind"] == "keep":
+                return None, suffix
+            else:
+                way = "others"
+            step = self._steps[self._onward[step["id"], way]]
+        return step, suffix
 
 
 assert set(KINDS) == {suffix for some in DOCUMENTS.values() for suffix in some}

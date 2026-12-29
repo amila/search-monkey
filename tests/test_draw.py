@@ -187,3 +187,9 @@ def test_a_choice_stays_when_a_later_version_no_longer_lists_it(tmp_path):
     plane.db.write("INSERT INTO choices VALUES ('own_model', ?)", json.dumps({"provider": "ollama", "model": "old"}))
     assert "old" in plane.client("operator").get("/api/providers").json()["providers"][0]["answer_models"]
     assert plane.client("operator").get("/api/drawings").json() == {"provider": "ollama", "model": "old"}
+
+
+def test_a_step_that_converts():
+    drawn = read(small({"kind": "website", "address": ""}) | {"steps": [
+        {"id": "a", "kind": "website", "address": "", "next": "b"}, {"id": "b", "kind": "markdown", "next": "c"}, {"id": "c", "kind": "storage"}]})["flow"]
+    assert [one["kind"] for one in drawn["steps"]] == ["timed", "website", "markdown", "storage"] and len(drawn["lines"]) == 3

@@ -103,8 +103,8 @@ def test_what_fits():
 
 def test_the_way_of_a_document():
     way = Way(check(SORTED))
-    assert way.end("s0", FACTS | {"folder": "homes"}, ".pdf")["store"] == "homes"
-    assert way.end("s0", FACTS, ".docx")["store"] == "rest" and way.end("s0", FACTS, ".html") is None
+    assert way.end("s0", FACTS | {"folder": "homes"}, ".pdf")[0]["store"] == "homes"
+    assert way.end("s0", FACTS, ".docx")[0]["store"] == "rest" and way.end("s0", FACTS, ".html")[0] is None
 
 
 def collected(flow, sites, out, known=None):

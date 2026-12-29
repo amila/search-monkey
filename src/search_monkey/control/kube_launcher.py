@@ -16,8 +16,8 @@ from pathlib import Path
 import httpx
 
 from .launcher import (
-    AGENT_PORT, CONNECTOR, CONNECTOR_COMMAND, CONNECTOR_MEMORY_MB, CONNECTOR_PREFIX, INTERNAL_PORT, KEPT, LABEL, LAUNCH,
-    RUN, STOP_SECONDS, USER, LaunchError, Names, Things, container_name, create_app,
+    AGENT_PORT, CONNECTOR, CONNECTOR_COMMAND, CONNECTOR_MEMORY_MB, CONNECTOR_PREFIX, CONVERTER, CONVERTER_COMMAND, CONVERTER_CPUS, CONVERTER_MEMORY_MB, INTERNAL_PORT, KEPT,
+    LABEL, LAUNCH, NO_CONVERTER, RUN, STOP_SECONDS, USER, LaunchError, Names, Things, container_name, create_app,
 )
 
 ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
@@ -129,11 +129,11 @@ class KubernetesDriver:
     """One pod and one service for each agent, in the namespace of the control plane."""
 
     def __init__(self, http: httpx.Client, registry: Registry | Pulled, namespace: str, image: str, claim: str,
-                 connector_image: str, control: str = "control", wait=time.sleep, clock=time.monotonic):
+                 connector_image: str, control: str = "control", converter_image: str = "", wait=time.sleep, clock=time.monotonic):
         self._http, self._registry = http, registry
         self._root = f"/api/v1/namespaces/{namespace}"
         self._image, self._claim, self._control = image, claim, control
-        self._connector_image = connector_image
+        self._connector_image, self._converter_image = connector_image, converter_image
         self._sleep, self._clock = wait, clock
         self._last: dict[str, str] = {}  # what stopped agents had logged, since that goes with the pod
 
@@ -319,21 +319,34 @@ class KubernetesDriver:
     # --- connectors, which the policy "connectors" lets reach the internet
 
     def collect(self, name: str, run: str) -> None:
+        self._run_for(name, self._connector_image, CONNECTOR_COMMAND, {RUN: run}, {"job": True, "out": False}, CONNECTOR_MEMORY_MB, 1)
+
+    def can_convert(self) -> bool:
+        return bool(self._converter_image)
+
+    def convert(self, name: str, run: str) -> None:
+        """The policy "converters" keeps it from any network."""
+        if not self._converter_image:
+            raise LaunchError(NO_CONVERTER)
+        self._run_for(name, self._converter_image, CONVERTER_COMMAND, {RUN: run, CONVERTER: ""}, {"job": True, "out": True, "made": False},
+                      CONVERTER_MEMORY_MB, CONVERTER_CPUS, tmp_mb=512)
+
+    def _run_for(self, name: str, image: str, command: Names, labels: dict, parts: dict[str, bool], memory_mb: int, cpus: int,
+                 tmp_mb: int = 64) -> None:
+        """parts: the folders of the connector that it sees, and whether it may only read them."""
         self.drop_collector(name)
-
-        def mount(part: str, read_only: bool) -> dict:
-            return {"name": "data", "mountPath": f"/collect/{part}", "subPath": f"connectors/{name}/{part}",
-                    "readOnly": read_only}
-
-        pod = self._agent(name, run, CONNECTOR_MEMORY_MB, 1, "", "")
-        pod["metadata"] = {"name": CONNECTOR_PREFIX + name, "labels": {CONNECTOR: name, RUN: run}}
+        mounts = [{"name": "data", "mountPath": f"/collect/{part}", "subPath": f"connectors/{name}/{part}", "readOnly": read_only}
+                  for part, read_only in parts.items()]
+        pod = self._agent(name, "", memory_mb, cpus, "", "")
+        pod["metadata"] = {"name": CONNECTOR_PREFIX + name, "labels": {CONNECTOR: name} | labels}
         spec = pod["spec"]
         for only_agents in ("hostAliases", "dnsConfig"):
             del spec[only_agents]
+        spec["volumes"][-1]["emptyDir"]["sizeLimit"] = f"{tmp_mb}Mi"
         spec |= {"dnsPolicy": "ClusterFirst", "terminationGracePeriodSeconds": 1}
         spec["containers"][0] |= {
-            "name": "connector", "image": self._connector_image, "imagePullPolicy": "Always", "command": CONNECTOR_COMMAND, "env": [{"name": "HOME", "value": "/tmp"}],
-            "volumeMounts": [mount("job", True), mount("out", False), {"name": "tmp", "mountPath": "/tmp"}]}
+            "name": "connector", "image": image, "imagePullPolicy": "Always", "command": command, "env": [{"name": "HOME", "value": "/tmp"}],
+            "volumeMounts": [*mounts, {"name": "tmp", "mountPath": "/tmp"}]}
         self._call("POST", "/pods", json=pod)
 
     def collectors(self) -> Things:
@@ -343,7 +356,7 @@ class KubernetesDriver:
             # Kubernetes would try for ever.
             no_image = self._state(pod).get("waiting", {}).get("reason") in ("ImagePullBackOff", "InvalidImageName")
             over = bool(ended) or no_image or pod["status"].get("phase") in ("Succeeded", "Failed")
-            found.append({"id": labels[CONNECTOR], "run": labels.get(RUN, ""), "running": not over, "no_image": no_image,
+            found.append({"id": labels[CONNECTOR], "run": labels.get(RUN, ""), "running": not over, "no_image": no_image, "converts": CONVERTER in labels,
                           "out_of_memory": (ended or {}).get("reason") == "OOMKilled"})
         return found
 
@@ -395,7 +408,8 @@ def main() -> None:
             return response.json()
 
         registry = Pulled(own_pod, Path(os.environ["VERSIONS_FILE"]))
-    driver = KubernetesDriver(api, registry, namespace, image, os.environ["DATA_CLAIM"], os.environ["CONNECTOR_IMAGE"])
+    driver = KubernetesDriver(api, registry, namespace, image, os.environ["DATA_CLAIM"], os.environ["CONNECTOR_IMAGE"],
+                              converter_image=os.environ.get("CONVERTER_IMAGE", ""))
     uvicorn.run(create_app(driver), uds=os.environ.get("LAUNCHER_SOCKET", "/run/launcher/launcher.sock"),
                 log_level="warning", access_log=False)
 

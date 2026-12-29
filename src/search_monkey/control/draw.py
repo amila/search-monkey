@@ -26,6 +26,7 @@ Source, one or more:
 On the way, only if the description asks for it:
 {"id", "kind": "keep", "kinds": [], "words": "", "next"} lets only the documents through that fit, and drops all others.
 {"id", "kind": "sort", "kinds": [], "words": "", "fits", "others"} drops nothing: those that fit go to the step "fits", the rest to the step "others".
+{"id", "kind": "markdown", "next"} converts documents to Markdown and reads the text of scanned ones.
   "kinds" are of: pdf, word, slides, pages (web pages), text. "words" are separated by commas, and one of them is enough: "safety, audit".
 Storage, one or more:
 {"id", "kind": "storage", "store"} where "store" is one of STORES. Use the first unless the description names another.
@@ -41,7 +42,7 @@ Rules:
   step also has "same": "number", "replace" (keep the newer), "skip" (keep the first) or "stop".
 - "cannot" comes first. In it, tell the person in one or two short sentences, in the language of the description, what they asked for that these
   steps cannot do. Not possible are: sending e-mails or messages, SFTP, FTP, shared folders and cloud drives, sites with a sign-in, starting when
-  a file appears, some weekdays only, and converting, translating or summarising documents. Still draw the rest. If all is possible, it is "".
+  a file appears, some weekdays only, and translating or summarising documents. Still draw the rest. If all is possible, it is "".
 - "title" is a short name of two to five words.
 
 Example 1. Every night get the PDFs from town.example/plans, and put those about housing in the bucket Homes.
@@ -108,7 +109,7 @@ def read(reply: str, description: str, places: list[str], zone: str) -> dict:
     def onward(one: dict, way: str, passed=()) -> str:
         """Where a way out leads. A step without conditions sends all documents on, so it is left out."""
         to = _meant(one.get(way or "next"), by_id) or next(other["id"] for other in steps if other["kind"] == "storage")
-        if flow.role(by_id[to]["kind"]) == "middle" and not by_id[to].get("kinds") and not by_id[to].get("words"):
+        if by_id[to]["kind"] in ("keep", "sort") and not by_id[to].get("kinds") and not by_id[to].get("words"):
             if to in passed:
                 raise ValueError("a flow cannot go in a circle")
             return onward(by_id[to], flow.ways_out(by_id[to]["kind"])[0], (*passed, to))

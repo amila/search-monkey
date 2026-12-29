@@ -24,6 +24,9 @@ named by page, such as in [check questions](checks.md), the number of the part g
 - **PowerPoint:** tables and the speaker's notes are read too. Charts are not.
 - Pictures in these files are not read. Save the file as a PDF for that, and see [below](#pictures-in-pdfs).
 
+**Markdown with pages.** If a line `<!-- search-monkey-page: 1 -->` stands before the text of each page, or `search-monkey-slide`, the file is divided there and cited by page. The step
+[Convert to Markdown](../use/connectors.md#convert-to-markdown) of a connector writes them.
+
 ## Web pages
 
 Menus, sidebars, comments and footers are left out where the page marks or names them as such. Some still get through, since every site is built

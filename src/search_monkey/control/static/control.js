@@ -2409,6 +2409,7 @@ const STEPS = {
   links: ["source", "List of links", "links", "Collects exactly the pages and files you name, and nothing else.", () => ({ addresses: [] })],
   keep: ["middle", "Keep only some", "keep", "Lets the documents through that fit, and leaves out all others.", () => ({ kinds: [], words: "" })],
   sort: ["middle", "Choose a path", "sort", "Sends the documents that fit one way, and all others the other way.", () => ({ kinds: [], words: "" })],
+  markdown: ["middle", "Convert to Markdown", "markdown", "Turns PDFs, Word, PowerPoint and web pages into Markdown, a simple kind of text. It also reads scanned documents, and keeps complicated tables in order.", () => ({})],
   storage: ["storage", "", "store", "", () => ({ store: "", pattern: USUAL_NAME, same: "number", second: "" })],
 };
 const GROUPS = { start: ["Start", "Start"], source: ["Source", "Source"], middle: ["In between", "In between"], storage: ["Your storage", "Storage"] };
@@ -2423,6 +2424,7 @@ const CONNECTOR_STATE = { good: ["good", "Up to date"], look: ["bad", "Needs a l
 const FILE_KINDS = { ".html": "web page", ".pdf": "PDF", ".docx": "Word document", ".pptx": "PowerPoint file", ".md": "Markdown file", ".txt": "text file" };
 let connectors = []; // those that this person can open
 let othersConnectors = []; // of which an administrator only knows that they are there
+let canConvert = false; // whether this server has what turns documents into Markdown
 let connectorPlaces = []; // buckets that connectors may put documents in
 let connector = null; // whose page is open; null for a new one
 let dragged = null;
@@ -2443,6 +2445,7 @@ function keepConnectors(found) {
   connectors = found.connectors.filter((one) => one.open);
   othersConnectors = found.connectors.filter((one) => !one.open);
   connectorPlaces = found.places;
+  canConvert = found.converts;
 }
 
 /** Stops a connector, or starts it again. */
@@ -2590,16 +2593,18 @@ function drawConnectorNow() {
   const busy = one.state === "collecting" || one.state === "waiting";
   const kept = one.stopped === "admin" && !atLeast("admin"); // stopped, for others to start
   const { done = 0, total } = one.progress ?? {};
-  $("connector-now-title").textContent = one.state === "collecting" ? `Collecting: ${total ? `${number(done)} of ${plural(total, "document")}` : `${plural(done, "document")} so far`}`
+  $("connector-now-title").textContent = one.state === "collecting" && one.progress?.converts ? `Converting to Markdown: ${number(done)} of ${plural(total, "document")}`
+    : one.state === "collecting" ? `Collecting: ${total ? `${number(done)} of ${plural(total, "document")}` : `${plural(done, "document")} so far`}`
     : one.state === "waiting" ? "It starts in a moment" : one.documents === 1 ? "1 document is here" : `${number(one.documents)} documents are here`;
-  paint($("connector-about"), [one.state, one.stopped, one.note, one.last, one.last_at, one.next_at, one.documents, done, total], () => {
+  paint($("connector-about"), [one.state, one.stopped, one.note, one.last, one.last_at, one.next_at, one.documents, done, total, one.progress?.converts], () => {
     const { last } = one;
     const shown = [];
     if (busy) shown.push(element("p", "note", `You can leave this page. ${startOf(one).kind === "asked" ? "It collects once." : `New and changed documents arrive by themselves, ${EVERY[startOf(one).every].toLowerCase()}.`}`));
     if (one.state === "collecting" && total) {
       const bar = element("progress", "far");
       [bar.max, bar.value] = [total, done];
-      bar.setAttribute("aria-label", "Documents collected");
+      bar.setAttribute("aria-label", one.progress.converts ? "Documents converted" : "Documents collected");
+      if (one.progress.converts) shown.push(element("p", "note", "This takes about ten seconds for each page. The documents are in the storage when all of them are done."));
       shown.push(bar);
     }
     if (one.stopped) shown.push(element("p", "note", `It is stopped${one.stopped === "admin" ? " by an administrator" : ""}, and collects nothing until ${kept ? "an administrator starts it again" : "it is started again"}. Monkeys can still answer from what is here.`));
@@ -2607,6 +2612,7 @@ function drawConnectorNow() {
       if (one.note) shown.push(element("p", "trouble", one.note));
       const more = last.added === undefined ? "" : ` ${number(last.added)} new, ${number(last.changed)} changed, ${number(last.removed)} removed.`;
       if (one.last_at) shown.push(element("p", "note", `Last looked: ${ago(one.last_at)}.${more}${one.next_at && !one.stopped ? ` It looks again on ${date(one.next_at)}.` : ""}`));
+      if (last.later) shown.push(element("p", "note", `There was no time to convert ${plural(last.later, "document")}. The next time does those.`));
       if (last.filtered) shown.push(element("p", "note", `${plural(last.filtered, "document")} did not fit the steps on the way.`));
       shown.push(...leftOut(last.left_out), ...failures(last), ...failures({ failed: last.clashed, failures: last.clashes }, "left out, because another document has the name"));
     }
@@ -2708,15 +2714,17 @@ const isReady = (step) => !troubleOf(step);
 function troubleOf({ kind, ...step }) {
   if (kind === "website") return step.address.trim() ? "" : "Enter the address of the website.";
   if (kind === "links") return step.addresses.length ? "" : "Enter the links.";
+  if (kind === "markdown") return canConvert ? "" : "This server cannot convert yet. Whoever runs it can add that with ./monkey up --with-converter.";
   if (kind === "keep" || kind === "sort") return step.kinds.length || step.words.replace(/[\s,;]/g, "") ? "" : "Say which documents fit.";
   return kind === "storage" ? wrongName(step.pattern) || (step.same === "pattern" ? wrongName(step.second) : "") : "";
 }
 const stepTitle = (step) => (groupOf(step) === "storage" ? storeTitle(step.store) : STEPS[step.kind][1]);
 function stepNote(step) {
-  if (!isReady(step)) return groupOf(step) === "storage" ? "Look at the name of the files" : "Not set up yet";
+  if (!isReady(step)) return groupOf(step) === "storage" ? "Look at the name of the files" : step.kind === "markdown" ? "Not on this server yet" : "Not set up yet";
   if (groupOf(step) === "start") return startText(step);
   if (groupOf(step) === "storage") return step.pattern;
   if (step.kind === "website") return step.address.trim().replace(/^https?:\/\//, "");
+  if (step.kind === "markdown") return "Also scanned documents";
   if (step.kind === "links") return plural(step.addresses.length, "link");
   return [step.kinds.map((kind) => DOCUMENTS[kind]).join(", "), step.words.trim()].filter(Boolean).join(": ");
 }
@@ -2834,7 +2842,7 @@ function drawStep(step) {
     drawHint();
     if (again) drawStep(step);
   };
-  const fields = { timed: timedFields, website: sourceFields, links: sourceFields, keep: fitFields, sort: fitFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
+  const fields = { timed: timedFields, website: sourceFields, links: sourceFields, keep: fitFields, sort: fitFields, markdown: convertFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
   $("part-fields").replaceChildren(...fields, ...onwardFields(step));
 }
 $("part-remove").onclick = () => { canvas.remove(canvas.chosen); drawHint(); };
@@ -2870,6 +2878,12 @@ function fitFields(step, set) {
   return [element("fieldset", "", element("legend", "", "Documents that fit are of one of these kinds"), ticks),
     labelled("And their name, title or folder has one of these words (optional)", typed("input", step.words, "housing, homes", (words) => set({ words }))),
     element("p", "note", "Without a tick, every kind fits. Words also find longer ones that begin with them: house finds houses.")];
+}
+
+function convertFields() {
+  return [element("p", canConvert ? "note" : "trouble", canConvert
+    ? "Use it for scanned documents and for complicated tables. Monkeys read ordinary documents just as well without it. It is slow: count on about ten seconds for each page, the first time only. Only the Markdown is kept, not the original. Text and Markdown files pass through as they are."
+    : "This server cannot convert yet. Whoever runs it can add that with ./monkey up --with-converter. It takes a few GB of disk, and 4 GB of memory while it works.")];
 }
 
 function storageFields(step, set) {

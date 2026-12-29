@@ -59,6 +59,7 @@ class FakeDriver:
         self.containers, self.done, self.broken, self.attached = {}, [], "", True
         self.shares, self.silent = {}, set()  # hosts of shares that do not answer
         self.at_work = {}  # containers of connectors
+        self.converts = True
         self.image, self.built, self.ran = "one", {"one": "2026-01-01"}, []
 
     def _do(self, *what):
@@ -128,7 +129,14 @@ class FakeDriver:
 
     def collect(self, name, run):
         self._do("collect", name)
-        self.at_work[name] = {"id": name, "run": run, "running": True, "out_of_memory": False}
+        self.at_work[name] = {"id": name, "run": run, "running": True, "converts": False, "out_of_memory": False}
+
+    def can_convert(self):
+        return self.converts
+
+    def convert(self, name, run):
+        self._do("convert", name)
+        self.at_work[name] = {"id": name, "run": run, "running": True, "converts": True, "out_of_memory": False}
 
     def collectors(self):
         if self.broken:

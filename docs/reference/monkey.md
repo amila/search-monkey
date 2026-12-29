@@ -28,6 +28,7 @@ says how it is found, and how to manage it from another computer.
 | `--with-ollama` | Also runs Ollama there, and fetches a model |
 | `--model NAME` | Which one. `qwen3.5:9b` unless you say otherwise |
 | `--ollama-url URL` | An Ollama that you have. It counts at the very first start; after that, change it under **Model providers** |
+| `--with-converter` | Adds what the step [Convert to Markdown](../use/connectors.md#convert-to-markdown) needs. It stays, and is renewed with each `up`. `--no-converter` removes it |
 | `--no-accounts` | Runs [without accounts](../deploy/sign-in.md#without-accounts): only links and API tokens let people in |
 | `--accounts` | Adds them again |
 | `--no-build` | Uses the version that was built last |
@@ -38,8 +39,8 @@ says how it is found, and how to manage it from another computer.
 | Option | What it does |
 |---|---|
 | `--context NAME` | The cluster, as `kubectl` calls it |
-| `--push NAME:TAG` | Builds the image on this computer and pushes it to your registry, and the one for connectors as `NAME-connectors:TAG` |
-| `--image NAME:TAG` | Uses an image that is in a registry already, and `NAME-connectors:TAG` for connectors |
+| `--push NAME:TAG` | Builds the image on this computer and pushes it to your registry, the one for connectors as `NAME-connectors:TAG`, and with `--with-converter` also `NAME-converter:TAG` |
+| `--image NAME:TAG` | Uses an image that is in a registry already, `NAME-connectors:TAG` for connectors, and with `--with-converter` `NAME-converter:TAG` |
 | `--pull-secret NAME` | The secret in the namespace `search-monkey` for a private registry |
 | `--storage-class NAME`, `--data-size SIZE` | Where volumes come from, and room for documents. Only at the first start |
 | `--ingress-class NAME` | Which ingress controller serves `--url` |

@@ -12,7 +12,7 @@
 | `monkey-vault` | Keeps [passwords and keys](../how/security.md#passwords-and-keys), with OpenBao. It runs by itself, and only the control plane can reach it |
 | `monkey-keycloak`, `monkey-keycloak-db` | [Accounts and sign-in](sign-in.md), and their database. Not with `--no-accounts` |
 | `monkey-agent-...` | One for each agent |
-| `monkey-connector-...` | One for each [connector](../use/connectors.md) that is collecting right now. It is in the network `monkey-connectors`, away from agents |
+| `monkey-connector-...` | One for each [connector](../use/connectors.md) that is collecting right now. It is in the network `monkey-connectors`, away from agents. While it converts to Markdown it has no network |
 | `monkey-ollama` | Only with `--with-ollama` |
 
 Everything is kept in Docker volumes whose names start with `monkey-`. Settings are in `deploy/.env`, and secrets in `deploy/secrets`.

@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+from pathlib import Path
 
 import pytest
 from control_fakes import Plane
@@ -457,3 +458,138 @@ def test_documents_from_before_flows(plane, operator, made):
 
 def test_a_shared_flow_cannot_go_where_someone_may_not(plane, operator, made):
     assert operator.put(f"/api/connectors/{made}", json=into("docs")).status_code == 400
+
+
+MARKDOWN = {"flow": {
+    "steps": [{"id": "a", "kind": "timed", "every": "day"}, SITE | {"id": "b"}, {"id": "c", "kind": "markdown"}, {"id": "d", "kind": "storage"}],
+    "lines": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}, {"from": "c", "to": "d"}]}}
+
+
+def collected(plane, name, documents, same=()):
+    """As the container leaves it when the flow converts: the names end in .md, the files are still as they came."""
+    out, files = folder(plane, name) / "out", {}
+    known = json.loads((folder(plane, name) / "job" / "job.json").read_text())["known"]
+    for i, (address, content) in enumerate(documents.items()):
+        (out / f"{i:06d}").write_bytes(content)
+        files[address] = {"name": f"town.example/{Path(address).stem}.md", "digest": hashlib.sha256(content).hexdigest(), "size": len(content),
+                          "fetched": "2026-12-28T00:00:00Z", "file": f"{i:06d}", "store": "", "was": Path(address).suffix}
+    files |= {address: known[address] | {"file": None} for address in same}
+    (out / "result.json").write_text(json.dumps(
+        {"files": files, "failed": {}, "failures": 0, "left_out": {}, "whole": True, "stopped": ""}))
+    plane.driver.at_work[name]["running"] = False
+    plane.connectors.tick()
+
+
+def convert(plane, name, texts, failed=None, now="", over=True, running=False):
+    """What the converter's container has done so far. texts: by number."""
+    folder_made = folder(plane, name) / "made"
+    for file, text in texts.items():
+        (folder_made / file).write_text(text)
+    (folder_made / "result.json").write_text(json.dumps({"done": list(texts), "failed": failed or {}, "now": now, "over": over}))
+    plane.driver.at_work[name]["running"] = running
+    plane.connectors.tick()
+
+
+@pytest.fixture
+def converts(plane, operator):
+    reply = operator.post("/api/connectors", json=MARKDOWN)
+    assert reply.status_code == 201, reply.text
+    plane.connectors.tick()
+    return reply.json()["name"]
+
+
+def kept(plane, name):
+    place = folder(plane, name) / "kept" / "town.example"
+    return {one.name: one.read_text() for one in place.iterdir()} if place.exists() else {}
+
+
+def test_documents_are_converted_before_they_are_kept(plane, operator, converts):
+    collected(plane, converts, {"a.pdf": b"%PDF a", "b.docx": b"PK b"})
+    assert not kept(plane, converts) and connector(plane, converts)["state"] == "collecting"
+    plane.connectors.tick()
+    assert plane.driver.at_work[converts]["converts"]
+    convert(plane, converts, {"000000": "# A"}, now="000001", over=False, running=True)
+    assert connector(plane, converts)["progress"] == {"done": 1, "total": 2, "converts": True}
+    convert(plane, converts, {"000000": "# A", "000001": "# B"})
+    assert kept(plane, converts) == {"a.md": "# A", "b.md": "# B"}
+    assert connector(plane, converts)["last"]["added"] == 2 and converts not in plane.driver.at_work
+    assert not (folder(plane, converts) / "made").exists() and not (folder(plane, converts) / "out").exists()
+    # One that cannot be converted any more leaves its last good version.
+    assert operator.post(f"/api/connectors/{converts}/collect").status_code == 202
+    plane.connectors.tick()
+    collected(plane, converts, {"a.pdf": b"%PDF new"}, same=["b.docx"])
+    plane.connectors.tick()
+    convert(plane, converts, {}, failed={"000000": "It may be damaged"})
+    now = connector(plane, converts)
+    assert kept(plane, converts) == {"a.md": "# A", "b.md": "# B"}
+    assert now["last"]["failed"] == {"a.pdf": "It may be damaged"} and now["last"]["changed"] == 0 and now["documents"] == 2
+
+
+def test_a_document_that_ends_the_converter_is_left_out(plane, converts):
+    collected(plane, converts, {"a.pdf": b"%PDF a", "b.pdf": b"%PDF b"})
+    plane.connectors.tick()
+    convert(plane, converts, {}, now="000000", over=False)  # it died, and the next one starts at once
+    again = plane.driver.at_work[converts]
+    assert again["running"] and again["converts"]
+    convert(plane, converts, {"000001": "# B"}, failed={"000000": "It may be too large"})
+    assert kept(plane, converts) == {"b.md": "# B"} and connector(plane, converts)["last"]["failures"] == 1
+
+
+def test_a_converter_that_never_gets_going(plane, converts, monkeypatch):
+    monkeypatch.setattr("search_monkey.control.connectors.CONVERT_TRIES", 2)
+    collected(plane, converts, {"a.pdf": b"%PDF a"})
+    for _ in range(4):
+        plane.connectors.tick()
+        if converts in plane.driver.at_work:
+            plane.driver.at_work[converts]["running"] = False
+    now = connector(plane, converts)
+    assert now["state"] == "look" and "Nothing could be converted to Markdown" in now["note"] and converts not in plane.driver.at_work
+
+
+def test_what_there_was_no_time_for_comes_next(plane, converts):
+    collected(plane, converts, {"a.pdf": b"%PDF a", "b.pdf": b"%PDF b"})
+    plane.connectors.tick()
+    convert(plane, converts, {"000000": "# A"})
+    now = connector(plane, converts)
+    assert now["last"]["later"] == 1 and now["state"] in ("waiting", "collecting") and kept(plane, converts) == {"a.md": "# A"}
+    plane.connectors.tick()
+    assert connector(plane, converts)["state"] == "collecting"
+
+
+def test_one_is_converted_at_a_time(plane, operator, converts):
+    other = operator.post("/api/connectors", json={"title": "Other"} | MARKDOWN).json()["name"]
+    plane.connectors.tick()
+    for name in (converts, other):
+        collected(plane, name, {"a.pdf": b"%PDF a"})
+    plane.connectors.tick()
+    at_work = [name for name, one in plane.driver.at_work.items() if one["converts"] and one["running"]]
+    assert len(at_work) == 1
+    convert(plane, at_work[0], {"000000": "# A"})
+    plane.connectors.tick()
+    assert ({converts, other} - set(at_work)).pop() in plane.driver.at_work
+
+
+def test_a_link_that_the_converter_left_is_not_followed(plane, converts, tmp_path):
+    collected(plane, converts, {"a.pdf": b"%PDF a"})
+    plane.connectors.tick()
+    (tmp_path / "secret").write_text("secret")
+    (folder(plane, converts) / "made" / "000000").symlink_to(tmp_path / "secret")
+    (folder(plane, converts) / "made" / "result.json").write_text(json.dumps({"done": ["000000"], "failed": {}, "now": "", "over": True}))
+    plane.driver.at_work[converts]["running"] = False
+    plane.connectors.tick()
+    assert not kept(plane, converts) and "does not fit together" in connector(plane, converts)["note"]
+
+
+def test_a_server_that_cannot_convert(plane, operator, converts, made):
+    assert operator.get("/api/connectors").json()["converts"] is True
+    plane.driver.converts = False
+    assert operator.get("/api/connectors").json()["converts"] is False
+    for reply in (operator.post("/api/connectors", json=MARKDOWN), operator.put(f"/api/connectors/{made}", json=MARKDOWN)):
+        assert reply.status_code == 400 and "--with-converter" in reply.json()["error"]
+    assert operator.put(f"/api/connectors/{converts}", json={"title": "Still mine"}).status_code == 200
+    assert connector(plane, converts)["title"] == "Still mine"
+    collected(plane, converts, {"a.pdf": b"%PDF a"})
+    plane.driver.at_work[converts] = {"id": converts, "running": False, "converts": True, "no_image": True, "out_of_memory": False,
+                                      "run": plane.connectors._db.row("SELECT run FROM connectors WHERE name = ?", converts)["run"]}
+    plane.connectors.tick()
+    assert "--with-converter" in connector(plane, converts)["note"] and not (folder(plane, converts) / "made").exists()
