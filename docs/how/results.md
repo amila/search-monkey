@@ -349,8 +349,8 @@ that the scanning tool was not missed much, not that exact search does the same 
 
 ## Reading other kinds of file
 
-Run on 2026-12-28, on the readers of Word, PowerPoint and web pages alone. No model was asked, so this says whether the text arrives, not whether answers
-are right.
+Run on 2026-12-28. The first two tests are of the readers of Word, PowerPoint and web pages alone, with no model: they say whether the text arrives. The last one asks
+an agent.
 
 **Web pages: text kept and menus left out.** The 1,018 pages of
 [Trafilatura's evaluation](https://trafilatura.readthedocs.io/en/latest/evaluation.html) have short pieces of text that a reader should keep, and others that it
@@ -374,3 +374,16 @@ that answer them. Six of the files that could be fetched have questions, 66 in a
 | A page or part with it is in the first 5 results for the question's words, in that document alone | 63 of 66 |
 
 The web pages that the set links to at other sites were not fetched. Its own scores use another search, so these cannot be compared with them.
+
+**Are the answers right?** One agent that searches by words was given 24 files of the set, the six among them, and asked the same questions. The model was Qwen3.5
+4B (`Q4_K_M`, without thinking), on 4 processor cores. It also graded the answers, and then every answer was checked by hand.
+
+| | Questions | A page with the evidence was read | Right, by hand | Right, by the model |
+|---|---|---|---|---|
+| The question names its document | 66 | 65 | 64 | 63 |
+| The question does not | 20 | 19 | 19 | 19 |
+
+- The set asks about one document at a time ("Who wrote this?"), so the document's name was put before each question. The 20 are questions that can be understood without it.
+- In two of the three misses the search had listed the right page, and the model read others or stopped. In the third it gave half of the answer.
+- An answer took 70 seconds on average, and 2.6 searches and readings.
+- All the questions have an answer in the files, so this does not say how often an agent makes one up. Search by meaning was not tried.
