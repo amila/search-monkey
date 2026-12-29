@@ -76,6 +76,9 @@ main form .panel .model .note { margin: 0; }
 .ready { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
 main form .panel .ready .note { margin: 0; }
 .adding { display: grid; grid-template-columns: minmax(0, 340px) auto; justify-content: start; gap: 8px; margin: 12px 0 8px; }
+.pairs.hinted { align-items: start; }
+.pairs .wide { grid-column: 1 / -1; }
+.pairs.hinted .note { display: block; margin-top: 4px; }
 .pairs select, .group select, .source select { min-height: 43px; }
 .mapped { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 8px 0; }
 .mapped select { min-height: 43px; }
@@ -108,6 +111,7 @@ button.plain { padding: 0; border: 0; }
 button.plain:hover:not(:disabled) { background: none; text-decoration: underline; }
 .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; }
 .kinds ~ h3 { margin-top: 24px; }
+#store-kind h3 + .note { margin: 2px 0 10px; }
 .kind { position: relative; display: block; min-width: 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 4px; color: var(--ink); cursor: pointer; }
 .kind input { position: absolute; opacity: 0; }
 .kind .note { display: block; }

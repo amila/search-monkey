@@ -175,8 +175,9 @@ function drawRows(node, heads, rows) {
 }
 
 /** The kinds of a thing to choose from, as boxes. kinds: name to [title, note, ...]. */
-function drawKinds(id, kinds, chosen, changed) {
-  $(id).replaceChildren(...Object.entries(kinds).map(([name, [title, note]]) => {
+const drawKinds = (id, kinds, chosen, changed) => $(id).replaceChildren(...kindTiles(id, kinds, chosen, changed));
+function kindTiles(id, kinds, chosen, changed) {
+  return Object.entries(kinds).map(([name, [title, note]]) => {
     const box = element("input");
     box.type = "radio";
     box.name = id;
@@ -184,7 +185,7 @@ function drawKinds(id, kinds, chosen, changed) {
     box.checked = name === chosen;
     box.onchange = changed;
     return element("label", "kind", box, element("strong", "", title), element("span", "note", note));
-  }));
+  });
 }
 const chosenKind = (id) => $(id).querySelector("input:checked").value;
 
@@ -197,11 +198,11 @@ const inARow = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} 
     steps: for each, its short name and the panels with its question.
     tabs: the same for changing the thing later. Without them, a change shows the panels in change, all at once.
     finer: panels with usual values, in the last step once someone asks for them. opens: whether to show them unasked.
-    hides: the panels that make no sense with what was chosen.
+    hides: the panels that make no sense with what was chosen. skips: the steps of which that is true.
     checks: for a step, what the browser cannot tell: [the field, what is wrong with it, or ""].
     lines: the summary: [what, its value, the step that asks for it, or what to do to change it].
     yes: what the last button says. */
-function guided(form, name, { steps, tabs, change = [], finer = [], opens = () => false, hides = () => [], checks = {}, lines, yes }) {
+function guided(form, name, { steps, tabs, change = [], finer = [], opens = () => false, hides = () => [], skips = () => [], checks = {}, lines, yes }) {
   const at = (part) => $(`${name}-${part}`);
   const panels = new Set([...Object.values({ ...steps }), ...Object.values({ ...tabs })].flatMap((one) => one.slice(1)).concat(change, finer));
   const moving = form.querySelectorAll(".head button, .moves button");
@@ -211,7 +212,8 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
   let busy = false;
   let turn = 0; // of saving, and of opening the form: what an earlier one still waits for is no longer about what is shown
   let faulted = null; // the field that a check found wrong
-  const parts = () => (adding ? steps : tabs ?? {});
+  const parts = () => (adding ? Object.fromEntries(Object.entries(steps).filter(([one]) => !skips().includes(one))) : tabs ?? {});
+  const beside = (way) => Object.keys(parts())[Object.keys(parts()).indexOf(shown) + way];
   const isLast = (step) => adding && step === Object.keys(steps).at(-1);
   const inStep = (step) => [...parts()[step].slice(1), ...(isLast(step) ? finer : [])];
 
@@ -292,7 +294,7 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
     for (const node of moving) node.disabled = shut;
   }
 
-  at("back").onclick = () => goTo(Object.keys(steps)[Object.keys(steps).indexOf(shown) - 1]);
+  at("back").onclick = () => goTo(beside(-1));
   if (finer.length) at("more").onclick = () => { more = !more; show(shown); };
 
   return {
@@ -324,7 +326,7 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
     /** When the form is sent: goes on to the next step, or says that there is none left and all is right. */
     done() {
       if (!adding || isLast(shown)) return right();
-      if (right([shown])) goTo(Object.keys(steps)[Object.keys(steps).indexOf(shown) + 1]);
+      if (right([shown])) goTo(beside(1));
       return false;
     },
     /** Saves, once at a time. If work goes on after that, such as with a test, it calls saved() in between: from then on people can leave
@@ -2343,40 +2345,109 @@ let place = ""; // what to say of folders on this server
 let store = null; // whose page is open; null for a new one
 let allTheStores = [];
 
+// Services that connectors collect from, such as SharePoint. The server says which there are, and what each asks for.
+let serviceKinds = {};
+/** The service whose page is open, or that was chosen for a new one; undefined: it is a folder, bucket or share. */
+const serviceKind = () => serviceKinds[store ? store.service && store.kind : $("store-kind").querySelector("input:checked")?.value.match(/^service:(.+)/)?.[1]];
+const kindName = (one) => (one.service ? one.title : KINDS[one.kind]);
+const serviceValue = (field) => { const node = $("store-fields").querySelector(`[name="${field.name}"]`); return field.secret && !field.long ? node.value : node.value.trim(); };
+const mayBeNear = () => serviceKind()?.own && $("store-near").checked;
+
 const storeFlow = guided($("store-form"), "store", {
-  steps: { kind: ["Place", "store-kinds"], where: ["Connection", "store-where"], check: ["Add", "store-check"] },
+  steps: { kind: ["Place", "store-kinds"], where: ["Connection", "store-where"], who: ["Who", "store-fillers"], check: ["Add", "store-check"] },
   change: ["store-where"],
+  skips: () => (serviceKind() && me?.accounts ? [] : ["who"]),
   checks: { where() {
     const name = $("store-name").value.trim();
     return [$("store-name"), allTheStores.some((one) => one.name === name) ? `There is a store called ${name} already. Choose another name.` : ""];
   } },
   lines() {
+    if (serviceKind()) {
+      const { title, fields, own } = serviceKind();
+      const shown = (field) => (field.secret ? "Entered" : field.choices?.[serviceValue(field)] ?? serviceValue(field).split("\n").join(", "));
+      return [["Service", title, "kind"], ["Name here", $("store-name").value.trim(), "where"],
+        ...fields.filter(serviceValue).map((field) => [field.label, shown(field), "where"]),
+        ...(own && mayBeNear() ? [["Where it is", "In our own network", "where"]] : []),
+        ...(me.accounts ? [["Who may collect from it", chosenKind("store-filled-by") === "all" ? FILLERS.all[0] : ticked($("store-groups")).join(", ") || "No group yet", "who"]] : [])];
+    }
     const kind = chosenKind("store-kind");
     return [["Place", KINDS[kind], "kind"], ["Name here", $("store-name").value.trim(), "where"],
       ...STORE_FIELDS[kind].map(([name, label, , , type]) => [label, type === "password" ? $(`store-${name}`).value && "Entered" : $(`store-${name}`).value.trim(), "where"])
         .filter(([, value]) => value)];
   },
-  yes: () => (chosenKind("store-kind") === "folder" ? "Add store" : "Add and test"),
+  yes: () => (chosenKind("store-kind") === "folder" && !serviceKind() ? "Add store" : "Add and test"),
 });
 
 const FILLERS = { all: ["Everyone who sets up connectors", "Operators and administrators."], some: ["Only some groups", "And administrators."] };
 const writeKey = () => $("store-fields").querySelector("#store-write_key_id");
 /** Which groups may put documents in a bucket. A new one is open to all who set up connectors, until someone chooses here. */
 function drawFillers() {
-  const shown = store?.kind === "s3" && me.accounts && atLeast("admin") && writeKey().value.trim();
-  $("store-fillers").hidden = !shown;
+  const service = Boolean(serviceKind());
+  const shown = me.accounts && atLeast("admin") && (service || (store?.kind === "s3" && writeKey().value.trim()));
+  $("store-fillers-title").textContent = service ? "Whose connectors may collect from here?" : "Who may put documents here";
+  $("store-fillers-what").textContent = service ? "They see its name when they set up a connector, and never its key. Connectors that use it already go on."
+    : "Those who may choose this bucket when they set up a connector. Connectors that use it already go on.";
+  if (store) $("store-fillers").hidden = !shown;
   $("store-groups").hidden = $("store-no-groups").hidden = true;
   if (!shown || chosenKind("store-filled-by") !== "some") return;
   $("store-groups").hidden = false;
   $("store-no-groups").hidden = $("store-groups").children.length > 0;
 }
 
+function drawServiceFields() {
+  const { title, fields, help, own, tried } = serviceKind();
+  const settings = store?.settings ?? {};
+  $("store-kind-title").textContent = title;
+  $("store-save").textContent = "Save and test";
+  $("store-test").hidden = !store;
+  $("store-fields").classList.add("hinted");
+  $("store-fields").replaceChildren(...fields.map((field) => {
+    const { name, label, hint, choices, secret } = field;
+    const several = field.long || field.several;
+    const node = element(choices ? "select" : several ? "textarea" : "input", "", ...(choices ? Object.entries(choices).map(([one, text]) => new Option(text, one)) : []));
+    node.name = name;
+    node.value = settings[name] || field.usual || "";
+    node.required = !field.free && !(secret && store);
+    if (!choices) {
+      if (several) node.rows = field.long ? 6 : 3;
+      else node.type = secret ? "password" : "text";
+      node.maxLength = field.long ? 20000 : several ? 4000 : 1000;
+      node.autocomplete = secret ? "new-password" : "off";
+      node.spellcheck = false;
+      node.placeholder = secret && store ? "Empty: it stays" : field.example ?? "";
+    }
+    const box = element("label", several ? "wide" : "", field.free ? `${label} (optional)` : label, node);
+    if (hint) box.append(element("span", "note", hint));
+    return box;
+  }));
+  $("store-help").textContent = help;
+  $("store-help").hidden = false;
+  $("store-note").textContent = tried ? "" : `Nobody has tried ${title} with a real account yet, so look closely at what the test finds.`;
+  $("store-near-row").hidden = !own;
+  $("store-near").checked = Boolean(store?.near);
+}
+
+/** Folders on this server first, then what only connectors can use. */
+function drawStoreKinds(chosen) {
+  const of = (group) => Object.fromEntries(Object.values(serviceKinds).filter((one) => one.group === group)
+    .map((one) => [`service:${one.kind}`, [one.title, `${one.about}${one.tried ? "" : " Not tried yet."}`]]));
+  const shelf = (title, note, kinds) => (Object.keys(kinds).length ? [element("h3", "", title), element("p", "note", note),
+    element("div", "kinds", ...kindTiles("store-kind", kinds, chosen, drawStoreFields))] : []);
+  $("store-kind").replaceChildren(...shelf("Monkeys read there directly", "Choose the place as a datasource of a monkey.", STORE_KINDS),
+    ...shelf("Files that a connector brings here", "Choose the service as the source of a connector, which keeps a copy up to date.", of("files")),
+    ...shelf("Pages and messages that a connector brings here", "The same, for what is written in the service itself.", of("pages")));
+}
+
 function drawStoreFields() {
+  $("store-near-row").hidden = $("store-help").hidden = true;
+  drawFillers();
+  if (serviceKind()) return drawServiceFields();
   const kind = store ? store.kind : chosenKind("store-kind");
   const settings = store?.settings ?? {};
   $("store-kind-title").textContent = KINDS[kind];
   $("store-save").textContent = kind === "folder" ? "Save" : "Save and test";
   $("store-test").hidden = !store || kind === "folder";
+  $("store-fields").classList.remove("hinted");
   $("store-fields").replaceChildren(...STORE_FIELDS[kind].map(([name, label, example, needed, type]) => {
     const choices = Array.isArray(type);
     const field = element(choices ? "select" : "input", "", ...(choices ? type.map((one) => new Option(one)) : []));
@@ -2408,6 +2479,7 @@ const STEPS = {
   asked: ["start", "When I ask", "play", "Collects once, and again whenever you press Collect now.", () => ({})],
   website: ["source", "Website", "web", "Follows the links of a website, and collects its pages and the documents they lead to.", () => ({ address: "" })],
   links: ["source", "List of links", "links", "Collects exactly the pages and files you name, and nothing else.", () => ({ addresses: [] })],
+  service: ["source", "Service", "service", "Collects all documents of a service that an administrator has set up, such as SharePoint or Slack.", () => ({ service: "", folder: "" })],
   keep: ["middle", "Keep only some", "keep", "Lets the documents through that fit, and leaves out all others.", () => ({ kinds: [], words: "" })],
   sort: ["middle", "Choose a path", "sort", "Sends the documents that fit one way, and all others the other way.", () => ({ kinds: [], words: "" })],
   markdown: ["middle", "Convert to Markdown", "markdown", "Turns PDFs, Word, PowerPoint and web pages into Markdown, a simple kind of text. It also reads scanned documents, and keeps complicated tables in order.", () => ({})],
@@ -2427,6 +2499,7 @@ let connectors = []; // those that this person can open
 let othersConnectors = []; // of which an administrator only knows that they are there
 let canConvert = false; // whether this server has what turns documents into Markdown
 let connectorPlaces = []; // buckets that connectors may put documents in
+let connectorServices = []; // services that this person's connectors may collect from
 let connector = null; // whose page is open; null for a new one
 let dragged = null;
 let lookingAt = 0; // which look the page waits for
@@ -2440,12 +2513,14 @@ const startOf = ({ flow }) => flow.steps.find((one) => STEPS[one.kind][0] === "s
 /** When it starts, in short. */
 const startText = ({ kind, every, at, day }) => ({ asked: "Only when asked", called: "When its address is called" }[kind]
   ?? `${every === "week" && at ? `Every ${DAYS[day]}` : EVERY[every]}${every === "month" && at ? ` on day ${day}` : ""}${at && every !== "hour" ? ` at ${at}` : ""}`);
-const cameFrom = (one) => sourcesOf(one).map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : plural(source.addresses.length, "link"))).join(", ");
+const serviceText = ({ service, folder }) => `${service}${folder ? `/${folder}` : ""}`;
+const cameFrom = (one) => sourcesOf(one).map((source) => (source.kind === "service" ? serviceText(source) : source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : plural(source.addresses.length, "link"))).join(", ");
 
 function keepConnectors(found) {
   connectors = found.connectors.filter((one) => one.open);
   othersConnectors = found.connectors.filter((one) => !one.open);
   connectorPlaces = found.places;
+  connectorServices = found.services;
   canConvert = found.converts;
 }
 
@@ -2737,18 +2812,21 @@ const isReady = (step) => !troubleOf(step);
 /** What a step still needs, or "". */
 function troubleOf({ kind, ...step }) {
   if (kind === "website") return step.address.trim() ? "" : "Enter the address of the website.";
+  if (kind === "service") return step.service ? "" : "Choose the service.";
   if (kind === "links") return step.addresses.length ? "" : "Enter the links.";
   if (kind === "markdown") return canConvert ? "" : "This server cannot convert yet. Whoever runs it can add that with ./monkey up --with-converter.";
   if (kind === "keep" || kind === "sort") return step.kinds.length || step.words.replace(/[\s,;]/g, "") ? "" : "Say which documents fit.";
   return kind === "storage" ? wrongName(step.pattern) || (step.same === "pattern" ? wrongName(step.second) : "") : "";
 }
-const stepTitle = (step) => (groupOf(step) === "storage" ? storeTitle(step.store) : STEPS[step.kind][1]);
+const serviceTitle = (name) => { const one = connectorServices.find((some) => some.name === name); return one ? `${one.title} “${name}”` : name ? `Service “${name}”` : STEPS.service[1]; };
+const stepTitle = (step) => (groupOf(step) === "storage" ? storeTitle(step.store) : step.kind === "service" ? serviceTitle(step.service) : STEPS[step.kind][1]);
 function stepNote(step) {
   if (!isReady(step)) return groupOf(step) === "storage" ? "Look at the name of the files" : step.kind === "markdown" ? "Not on this server yet" : "Not set up yet";
   if (groupOf(step) === "start") return startText(step);
   if (groupOf(step) === "storage") return step.pattern;
   if (step.kind === "website") return step.address.trim().replace(/^https?:\/\//, "");
   if (step.kind === "markdown") return "Also scanned documents";
+  if (step.kind === "service") return step.folder.trim() || connectorServices.find((one) => one.name === step.service)?.where || "All of it";
   if (step.kind === "links") return plural(step.addresses.length, "link");
   return [step.kinds.map((kind) => DOCUMENTS[kind]).join(", "), step.words.trim()].filter(Boolean).join(": ");
 }
@@ -2763,14 +2841,17 @@ $("canvas-tidy").onclick = () => { canvas.tidy(); canvas.draw(); drawHint(); };
 
 function drawLibrary() {
   const tiles = (group) => (group === "storage" ? ["", ...connectorPlaces].map((store) => ({ kind: "storage", title: storeTitle(store), more: { store } }))
-    : Object.keys(STEPS).filter((kind) => STEPS[kind][0] === group).map((kind) => ({ kind, title: STEPS[kind][1] })));
+    : Object.keys(STEPS).filter((kind) => STEPS[kind][0] === group && kind !== "service").map((kind) => ({ kind, title: STEPS[kind][1] }))
+      .concat(group === "source" ? connectorServices.map(({ name }) => ({ kind: "service", title: serviceTitle(name), more: { service: name } })) : []));
+  const more = element("p", "note", ...(atLeast("admin") ? [link("Add a service", "#add-store", "", ""), ", such as SharePoint, Google Drive, SFTP or Slack."]
+    : connectorServices.length ? [] : ["An administrator can add services here, such as SharePoint or Slack."]));
   $("library").replaceChildren(...Object.entries(GROUPS).map(([group, [title]]) => element("div", "shelf", element("h3", "", title), ...tiles(group).map((tile) => {
     const node = button(tile.title, STEPS[tile.kind][2], () => addStep(tile), "part");
     node.draggable = true;
     node.ondragstart = (event) => { dragged = tile; event.dataTransfer.setData("text/plain", tile.title); event.dataTransfer.effectAllowed = "copy"; };
     node.ondragend = () => { dragged = null; $("canvas").classList.remove("over"); };
     return node;
-  }))));
+  }), ...(group === "source" && more.childNodes.length ? [more] : []))));
 }
 
 /** at: where it was dropped. A click puts it where it most likely belongs. */
@@ -2866,7 +2947,7 @@ function drawStep(step) {
     drawHint();
     if (again) drawStep(step);
   };
-  const fields = { timed: timedFields, called: calledFields, website: sourceFields, links: sourceFields, keep: fitFields, sort: fitFields, markdown: convertFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
+  const fields = { timed: timedFields, called: calledFields, website: sourceFields, links: sourceFields, service: serviceFields, keep: fitFields, sort: fitFields, markdown: convertFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
   $("part-fields").replaceChildren(...fields, ...onwardFields(step));
 }
 $("part-remove").onclick = () => { canvas.remove(canvas.chosen); drawHint(); };
@@ -2895,6 +2976,16 @@ function sourceFields(step, set) {
   return [labelled(website ? "Address" : "Links, one on each line", field),
     element("p", "note", website ? "Only pages below this address are collected, and the documents they lead to on the same site."
       : "Links to pages work too. Only that page is then collected, and not what it leads to.")];
+}
+
+function serviceFields(step, set) {
+  const one = connectorServices.find(({ name }) => name === step.service);
+  const names = Object.fromEntries([...(step.service && !one ? [step.service] : []), ...connectorServices.map(({ name }) => name)].map((name) => [name, serviceTitle(name)]));
+  const again = () => { lookingAt += 1; forgetLook(); };
+  return [labelled("Service", chooser(names, step.service, (service) => set({ service, folder: "" }, true))),
+    ...(one?.folders || step.folder ? [labelled("Only this folder (optional)", typed("input", step.folder, "Reports/2026", (folder) => { set({ folder }); again(); }))] : []),
+    element("p", "note", one ? `It collects from: ${one.where}. Folders below come too, and only documents that monkeys can read. ${one.folders ? "" : "What is collected there is chosen where the service was added. "}`
+      : "This service is not open to you. The flow still works, but you cannot choose another folder in it.")];
 }
 
 function fitFields(step, set) {
@@ -2962,8 +3053,9 @@ function wrongName(pattern) {
 
 function exampleName(pattern) {
   const now = new Date();
+  const [service] = canvas.steps.filter((one) => one.kind === "service");
   const [address] = canvas.steps.flatMap((one) => (one.kind === "website" ? one.address : one.addresses?.[0]) || []);
-  const site = (address ?? "").trim().replace(/^https?:\/\//, "").split("/")[0].replace(/^www\./, "") || "example.com";
+  const site = service?.service || (address ?? "").trim().replace(/^https?:\/\//, "").split("/")[0].replace(/^www\./, "") || "example.com";
   const two = (value) => String(value).padStart(2, "0");
   const sample = { year: now.getFullYear(), month: two(now.getMonth() + 1), day: two(now.getDate()), site, folder: "planning/2026", title: "Rules for new houses", name: "houses", number: "001" };
   const name = pattern.replace(/\{([^{}]*)\}/g, (_, inside) => {
@@ -2997,7 +3089,7 @@ function drawHint() {
   $("connector-hint").textContent = missing || (connector ? "" : "Ready.");
   $("connector-start").disabled = Boolean(missing);
   const [source] = canvas.steps.filter((one) => groupOf(one) === "source");
-  $("connector-name").placeholder = source && isReady(source) ? (source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Town planning";
+  $("connector-name").placeholder = source && isReady(source) ? (source.kind === "service" ? serviceText(source) : source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Town planning";
 }
 $("connector-may").onchange = drawHint;
 
@@ -3009,7 +3101,7 @@ function forgetLook() {
 
 $("look").onclick = async () => {
   const source = canvas.step(canvas.chosen);
-  if (!source || !isReady(source)) return say($("look-found"), source?.kind === "website" ? "Enter the address first." : "Enter a link first.");
+  if (!source || !isReady(source)) return say($("look-found"), troubleOf(source ?? { kind: "links", addresses: [] }));
   const mine = lookingAt += 1;
   $("look").disabled = true;
   $("look").textContent = "Looking…";
@@ -3043,7 +3135,7 @@ function drawFound(found) {
     ...(found.filtered ? [element("p", "note", `The steps on the way would leave out ${plural(found.filtered, "document")} of these.`)] : []),
     ...(found.clashes ? [element("p", "trouble", `${plural(found.clashes, "document")} would get a name that another one has. What happens then is set in the storage step.`)] : []),
     ...leftOut(found.left_out), ...failures(found),
-    element("p", "note", "Nothing is collected yet. If this is not what you expected, change the address.")];
+    element("p", "note", "Nothing is collected yet. If this is not what you expected, change this step.")];
 }
 
 $("connector-form").onsubmit = async (event) => {
@@ -3074,28 +3166,33 @@ $("connector-delete").onclick = async () => {
   });
 };
 
-/** Server folders, buckets and shares, as one list. */
+/** Server folders, buckets, shares and services, as one list. */
 async function allStores() {
-  const [{ folders: found }, { stores }] = await Promise.all([api("/api/folders"), api("/api/stores")]);
-  return [...found.map((one) => ({ name: one.name, kind: "folder", where: one.path || "All of it", settings: { path: one.path } })), ...stores]
+  const [{ folders: found }, { stores }, { services, kinds = [] }] = await Promise.all([api("/api/folders"), api("/api/stores"), api("/api/services")]);
+  serviceKinds = Object.fromEntries(kinds.map((one) => [one.kind, one]));
+  return [...found.map((one) => ({ name: one.name, kind: "folder", where: one.path || "All of it", settings: { path: one.path } })), ...stores, ...services.map((one) => ({ ...one, service: true }))]
     .sort((one, other) => one.name.localeCompare(other.name));
 }
 
 /** What a datasource can be instead of uploads. */
 async function allPlaces() {
   const [stores, { connectors: found }] = await Promise.all([allStores(), api("/api/connectors")]);
-  return [...found.filter((one) => one.open).map((one) => ({ name: one.name, title: one.title, kind: "connector" })), ...stores];
+  return [...found.filter((one) => one.open).map((one) => ({ name: one.name, title: one.title, kind: "connector" })), ...stores.filter((one) => !one.service)]; // which a monkey reaches only through a connector
 }
 
-const storeAt = (one) => `/api/${one.kind === "folder" ? "folders" : "stores"}/${encodeURIComponent(one.name)}`;
+const storeAt = (one) => `/api/${one.service ? "services" : one.kind === "folder" ? "folders" : "stores"}/${encodeURIComponent(one.name)}`;
 const usersOfStore = (name) => agents.map((agent) => ({
   id: agent.id, name: agent.name, cells: [Object.entries(agent.definition.folders).filter(([, from]) => from === name).map(([source]) => source).join(", ")] }))
   .filter(({ cells: [sources] }) => sources);
 
+const usersOfService = (name) => connectors.filter((one) => sourcesOf(one).some(({ service }) => service === name));
+const collectors = (count) => (count ? plural(count, "connector") : element("span", "note", "No connectors"));
+
 async function openFolders() {
-  const found = await allStores();
+  const [found, collecting] = await Promise.all([allStores(), api("/api/connectors")]);
+  keepConnectors(collecting);
   drawRows($("store-list"), ["Name", "Kind", "Where", "Used by"], found.map((one) => ({
-    key: one.name, href: `#folders/${one.name}`, cells: [one.name, KINDS[one.kind], one.where, monkeys(usersOfStore(one.name).length)] })));
+    key: one.name, href: `#folders/${one.name}`, cells: [one.name, kindName(one), one.where, one.service ? collectors(usersOfService(one.name).length) : monkeys(usersOfStore(one.name).length)] })));
   $("no-stores").hidden = found.length > 0;
 }
 
@@ -3111,12 +3208,13 @@ async function openStore({ id }) {
   place = choices instanceof Error ? choices.message : "The path starts from the place set as SERVER_FOLDERS on the server.";
   $("store-title").textContent = one ? one.name : "Add a document store";
   $("store-crumb").textContent = `› ${one ? one.name : "Add"}`;
-  $("store-about").textContent = one ? `${KINDS[one.kind]}, ${one.where}` : "";
+  $("store-about").textContent = one ? `${kindName(one)}, ${one.where}` : "";
   $("store-name-row").hidden = Boolean(one);
   $("store-name").disabled = Boolean(one);
   $("store-name").value = "";
   $("store-away").hidden = !one;
-  drawKinds("store-kind", STORE_KINDS, one?.kind ?? "folder", drawStoreFields);
+  drawKinds("store-filled-by", FILLERS, (one?.service ? one.groups : one?.connector_groups) ? "some" : "all", () => { drawFillers(); storeFlow.redraw(); });
+  drawStoreKinds("folder");
   if (atLeast("admin")) drawStoreFields();
   say($("store-problem"), "");
   say($("store-said"), "");
@@ -3124,21 +3222,34 @@ async function openStore({ id }) {
   testing = null;
   $("store-test").disabled = false;
   drawStoreUsers();
-  drawKinds("store-filled-by", FILLERS, one?.connector_groups ? "some" : "all", drawFillers);
   $("store-groups").replaceChildren();
-  if (one?.kind === "s3" && me.accounts && atLeast("admin")) {
-    const { groups } = await api("/api/known-names");
+  if ((!one || one.service || one.kind === "s3") && me.accounts && atLeast("admin")) {
+    // A folder or bucket can be added without them, so that one does not wait for the accounts.
+    const { groups } = await api("/api/known-names").catch((error) => { if (one || error.status === 401) throw error; return { groups: [] }; });
     if (here !== shownPlace) return false;
-    const chosen = one.connector_groups ?? [];
+    const chosen = (one?.service ? one.groups : one?.connector_groups) ?? [];
     $("store-groups").replaceChildren(...sourceTicks([...new Set([...groups, ...chosen])], chosen).children);
-    writeKey().oninput = drawFillers;
+    if (one?.kind === "s3" && !one.service) writeKey().oninput = drawFillers;
   }
-  drawFillers();
   storeFlow.start(!one);
+  drawFillers();
   watch($("store-form"));
 }
 
 const drawStoreUsers = () => drawUsers($("store-view-monkeys"), ["As datasource"], store ? usersOfStore(store.name) : []);
+
+/** What a look at all of a service finds, as a sentence. */
+async function lookAt({ name }) {
+  const { id } = await api("/api/looks", "POST", { flow: { steps: [{ id: "source", kind: "service", service: name, folder: "" }], lines: [] }, source: "source" });
+  let found = null;
+  while (!found && me) {
+    await new Promise((done) => { setTimeout(done, 1500); });
+    ({ found } = await api(`/api/looks/${id}`));
+  }
+  const why = found?.problem ?? (found?.count ? "" : Object.values(found?.failed ?? {})[0]);
+  if (why) throw new Error(`${why.replace(/\.$/, "")}.`);
+  return `It can be read. Documents in it: ${found.more ? "at least " : ""}${number(found.count)}`;
+}
 
 let testing = null; // the last test of a store, which is the one that the page tells about
 async function testStore(one) {
@@ -3147,7 +3258,7 @@ async function testStore(one) {
   said.className = "note";
   say(said, `Testing ${one.name}…`);
   try {
-    return (await api(`${storeAt(one)}/test`, "POST")).said;
+    return one.service ? await lookAt(one) : (await api(`${storeAt(one)}/test`, "POST")).said;
   } finally {
     if (mine === testing) say(said, "");
   }
@@ -3168,14 +3279,21 @@ $("store-form").onsubmit = async (event) => {
   event.preventDefault();
   if (!storeFlow.done()) return;
   await storeFlow.run(async ({ here, saved }) => {
-    const kind = store ? store.kind : chosenKind("store-kind");
-    const one = { kind, name: store ? store.name : $("store-name").value.trim() };
+    const service = serviceKind();
+    const kind = service ? service.kind : store ? store.kind : chosenKind("store-kind");
+    const one = { kind, service: Boolean(service), name: store ? store.name : $("store-name").value.trim() };
     const data = kind === "folder" ? {} : { kind };
-    for (const [name, , , , type] of STORE_FIELDS[kind]) {
+    for (const field of service?.fields ?? []) if (serviceValue(field) || !field.secret) data[field.name] = serviceValue(field);
+    if (service) {
+      data.near = Boolean(mayBeNear());
+      data.groups = !me.accounts || chosenKind("store-filled-by") === "all" ? null : ticked($("store-groups"));
+      if (data.groups?.length === 0) throw new Error("Tick at least one group that may collect from here, or choose everyone.");
+    }
+    for (const [name, , , , type] of service ? [] : STORE_FIELDS[kind]) {
       const value = type === "password" ? $(`store-${name}`).value : $(`store-${name}`).value.trim();
       if (value || type !== "password") data[name] = value;
     }
-    if (!$("store-fillers").hidden) {
+    if (!service && !$("store-fillers").hidden) {
       data.connector_groups = chosenKind("store-filled-by") === "all" ? null : ticked($("store-groups"));
       if (data.connector_groups?.length === 0) throw new Error("Tick at least one group that may put documents here, or choose everyone.");
     }

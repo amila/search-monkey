@@ -1,39 +1,45 @@
-"""Fetches documents from lists of links and from websites. Runs once, in a container of its own.
+"""Fetches documents from lists of links, from websites and from services such as SharePoint. Runs once, in a container of its own.
 
     python -m search_monkey_connectors /collect
 
 It reads job/job.json, and writes what it fetched to out/: a numbered file for each document that is new or has
 changed, and result.json, which says what each is. The control plane checks that and puts the documents where they
-belong; see control/connectors.py of search_monkey. Nothing here knows a monkey, a key or a store.
+belong; see control/connectors.py of search_monkey. Nothing here knows a monkey or a store. The passwords of the services that
+the flow uses, and no others, are in job/passwords.json. The control plane deletes that once progress.json is there.
 
 What comes from a site is never trusted. Only public addresses are asked, also after a redirect: the name is looked
 up here, and the connection goes to the very address that was checked.
 """
 
 import hashlib
-import ipaddress
 import json
 import mimetypes
+import os
 import re
+import resource
 import shutil
-import socket
 import sys
+import tempfile
 import time
 from collections import Counter, deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from html import escape
 from html.parser import HTMLParser
 from itertools import chain
 from pathlib import Path, PurePosixPath
-from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
 
-from .convert import write_json
+from .convert import source_of, write_json
 from .flow import Way, named, numbered, simple
 from .names import KINDS, folder_part, part, plain
+from .reach import Guard, Refused, look_up, own, public
+from .services import about, hosts
+from .texts import MADE, MOST, heading, made, words_of
 
 NAME = "SearchMonkey"  # to sites, and in their robots.txt
 PAGES = ("text/html", "application/xhtml+xml")
@@ -46,39 +52,14 @@ KEEP_FREE = 1024**3
 PAUSE, LONGEST_PAUSE = 0.5, 10.0  # seconds between two requests to one site
 REDIRECTS = 5
 LOOK_PAGES, LOOK_SECONDS, LOOK_SHOWN = 12, 40, 8
+LOOK_ENTRIES = 500  # of a service, which are only listed
 LEAST_TEXT = 40  # letters of a page. One with less shows its text only in a browser, or has none
 # Links to these are not documents, so they are not worth a word.
 NOT_DOCUMENTS = {".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".ico", ".css", ".js", ".json", ".xml", ".rss", ".mp3",
                  ".mp4", ".mov", ".avi", ".webm", ".woff", ".woff2", ".ics", ".vcf"}
 
 
-class Refused(Exception):
-    """Why something was not fetched, for people. gone: the site says that it is there no more."""
-
-    def __init__(self, why: str, gone: bool = False):
-        super().__init__(why)
-        self.gone = gone
-
-
 # --- addresses
-
-
-def public(ip: str) -> bool:
-    found = ipaddress.ip_address(ip.partition("%")[0])
-    if found.version == 6:
-        # These hold an IPv4 address, which may be a private one.
-        if inner := found.ipv4_mapped or found.sixtofour or (found.teredo and found.teredo[1]):
-            return public(str(inner))
-        if found in ipaddress.ip_network("64:ff9b::/96"):
-            return public(str(ipaddress.IPv4Address(int(found) & 0xFFFFFFFF)))
-    return found.is_global and not found.is_multicast
-
-
-def look_up(host: str, port: int) -> list[str]:
-    try:
-        return list(dict.fromkeys(found[4][0] for found in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
-    except (OSError, UnicodeError):
-        raise Refused(f"There is no site called {host}") from None
 
 
 def below(address: str) -> str:
@@ -125,6 +106,34 @@ def facts_of(address: str, suffix: str, given: str = "", title: str = "", modifi
         day = datetime.now(timezone.utc)
     return {"site": site.removeprefix("www."), "folder": "/".join(folders), "name": name, "title": title or name,
             "year": f"{day.year:04d}", "month": f"{day.month:02d}", "day": f"{day.day:02d}"}
+
+
+def address_in(kind: str, service: str, path: str) -> str:
+    """What a document of a service is known by."""
+    return f"{kind}://{service}/{quote(path)}"
+
+
+def suffix_in(path: str) -> str:
+    """Empty for a name that only has a dot in it, such as Plan 2.0"""
+    suffix = PurePosixPath(path).suffix.lower()
+    return suffix if re.fullmatch(r"\.[a-z][a-z0-9]{0,8}", suffix) else ""
+
+
+def readable(suffix: str, group: str) -> bool:
+    """XML is only what a service writes itself; in a folder it can be anything."""
+    return suffix in KINDS or (suffix in MADE and (suffix != ".xml" or group == "pages"))
+
+
+def facts_in(service: str, path: str, title: str = "", modified: str = "", by_title: bool = False) -> dict:
+    """Like facts_of(), for a document of a service. The name of the service stands where that of the site would."""
+    *folders, last = path.split("/")
+    name = part(last.removesuffix(PurePosixPath(last).suffix) if suffix_in(last) else last) or "document"
+    try:
+        day = parsedate_to_datetime(modified)
+    except (ValueError, TypeError):
+        day = datetime.now(timezone.utc)
+    return {"site": folder_part(service), "folder": "/".join(folder_part(one) for one in folders), "name": part(title) or name if by_title else name,
+            "title": title or name, "year": f"{day.year:04d}", "month": f"{day.month:02d}", "day": f"{day.day:02d}"}
 
 
 # --- web pages
@@ -318,7 +327,10 @@ class Clash(Exception):
 
 
 class Collector:
-    def __init__(self, job: dict, out: Path, fetcher: Fetcher):
+    def __init__(self, job: dict, out: Path, fetcher: Fetcher, open_service=None):
+        """open_service(name, folder, room) gives something like a Service of layer.py."""
+        self._open = open_service
+        self.host_keys: dict[str, str] = {}
         self._way, self._out, self._web = Way(job["flow"]), out, fetcher
         self._known: dict[str, dict] = job.get("known", {})
         # Whose each name is. Names that differ only in capitals are one, as they are on some disks.
@@ -493,7 +505,101 @@ class Collector:
             part.unlink(missing_ok=True)
             return final, None
 
+    # --- one document of a service
+
+    def _entry(self, service: str, kind: str, entry, opened) -> None:
+        """Raises Refused."""
+        group, suffix = about(kind)["group"], suffix_in(entry.path)
+        address = address_in(kind, service, entry.path)
+        if address in self.files:  # some have two documents of one name in one folder
+            address += f"#{quote(entry.id)}"
+        if suffix and not readable(suffix, group):
+            self.left_out[suffix] += 1
+            return
+        facts = facts_in(service, entry.path, modified=entry.modified)
+        # Of a page, the title is not known yet, and it may be what a step looks for.
+        if suffix and group == "files" and self._way.end(self._source, facts, MADE.get(suffix, suffix))[0] is None:
+            self.filtered += 1
+            return
+        if entry.size > MAX_FILE:
+            raise Refused(f"It is larger than {MAX_FILE // 1024**2} MB")
+        before = self._known.get(address)
+        if before and entry.mark and before.get("etag") == entry.mark:
+            self._unchanged(address, before)
+            return
+        found = opened.get(entry)
+        mark = entry.mark if len(found) == 1 else ""  # what belongs to it may have changed as well
+        for i, (path, file) in enumerate(found):
+            suffix = suffix_in(path) or (".txt" if group == "pages" else "")
+            if not readable(suffix, group):
+                self.left_out[suffix or "other files"] += 1
+                continue
+            self._file(address if i == 0 else f"{address}/{quote(PurePosixPath(path).name)}", service, group, path, suffix, file, mark, entry)
+
+    def _file(self, address: str, service: str, group: str, path: str, suffix: str, file: Path, mark: str, entry) -> None:
+        size, title, content = file.stat().st_size, "", None
+        if not size:
+            self.left_out["empty files"] += 1
+            return
+        if size > (MOST if suffix in MADE or suffix in (".html", ".htm") else MAX_FILE):
+            raise Refused("It is too large")
+        if suffix in MADE:
+            try:
+                title, text = made(file.read_bytes(), suffix)
+            except ValueError:
+                raise Refused("It is damaged, or not what its name says") from None
+            digest = hashlib.sha256(f"{title}\n{text}".encode(errors="replace")).hexdigest()
+            content = "".join((source_of(entry.url) if entry.url else "", f"# {title}\n\n" if title else "", text, "\n")) if text else ""
+            suffix = MADE[suffix]
+        elif suffix in (".html", ".htm"):
+            page = decoded(file.read_bytes(), "")
+            title, text, suffix = heading(page), words_of(page), ".html"
+            digest = hashlib.sha256(f"{title}\n{text}".encode(errors="replace")).hexdigest()
+            content = page if text else ""
+            if text and title and not re.search(r"<title", page, re.I):
+                content = f"<title>{escape(title)}</title>\n{page}"
+        else:
+            with file.open("rb") as opened:
+                digest = hashlib.file_digest(opened, "sha256").hexdigest()
+        if content == "":
+            self.left_out["pages without text"] += 1
+            return
+
+        def write(place: Path, when: str) -> int:
+            if content is None:
+                file.rename(place)
+                return size
+            told = with_source(content, entry.url, when) if suffix == ".html" and entry.url else content.encode("utf-8", errors="replace")
+            place.write_bytes(told)
+            return len(told)
+
+        # What a service writes itself is often called by a number, which tells people nothing.
+        facts = facts_in(service, path, title, entry.modified, by_title=group == "pages")
+        self._keep(address, suffix, facts, digest, write, etag=mark, modified=entry.modified)
+
     # --- a source
+
+    def service(self, name: str, below: str) -> None:
+        """All of a service, or a folder of it. Once its list breaks off, nothing is taken for gone."""
+        kind, opened = "", None
+        try:
+            kind, opened = self._open(name, below, self._out / "room")
+            self.host_keys |= {name: opened.host_key} if opened.host_key else {}
+            for entry in opened.entries():
+                if self._full():
+                    return
+                self._tell(entry.path)
+                try:
+                    self._entry(name, kind, entry, opened)
+                except Refused as exc:
+                    self.failed[address_in(kind, name, entry.path)] = str(exc)
+                    self.whole &= exc.gone
+        except Refused as exc:
+            self.failed[f"{name}/{below}".rstrip("/")] = str(exc)
+            self.whole = False
+        finally:
+            if opened:
+                opened.clear()
 
     def links(self, addresses: list[str]) -> None:
         for address in addresses:
@@ -559,11 +665,14 @@ class Collector:
         try:
             for source in self._way.sources:
                 self._source = source["id"]
-                self.links(source["addresses"]) if source["kind"] == "links" else self.website(source["address"])
+                if source["kind"] == "service":
+                    self.service(source["service"], source["folder"])
+                else:
+                    self.links(source["addresses"]) if source["kind"] == "links" else self.website(source["address"])
         except Clash as exc:
             clash = str(exc)
         return {
-            "files": {} if clash else self.files, "clash": clash, "filtered": self.filtered,
+            "host_keys": self.host_keys, "files": {} if clash else self.files, "clash": clash, "filtered": self.filtered,
             "clashed": dict(list(self.clashed.items())[:200]), "clashes": len(self.clashed), "failed": dict(list(self.failed.items())[:200]), "failures": len(self.failed),
             "left_out": dict(self.left_out.most_common(20)), "whole": self.whole, "stopped": self.stopped}
 
@@ -601,7 +710,7 @@ def kind_of(address: str, content_type: str, head: bytes, given: str = "") -> tu
 # --- a first look
 
 
-def look(job: dict, out: Path, fetcher: Fetcher) -> dict:
+def look(job: dict, out: Path, fetcher: Fetcher, open_service=None) -> dict:
     """What a run would find, from the first pages of it, and what it would be called. Nothing of it is kept."""
     way, more, began = Way(job["flow"]), False, fetcher.clock()
     sources = [one for one in way.sources if job.get("source") in (None, one["id"])]
@@ -618,18 +727,42 @@ def look(job: dict, out: Path, fetcher: Fetcher) -> dict:
         suffix = PurePosixPath(kept["name"]).suffix if kept else suffix_of(address)
         kind = suffix if suffix in KINDS - {".htm"} else ".html"
         title = page.title if page else ""
-        facts = facts_of(address, kind, title=title, modified=(kept or {}).get("modified", ""))
+        name = title or unquote(urlsplit(address).path.rstrip("/").rpartition("/")[2]) or address
+        note(address, name, kind, facts_of(address, kind, title=title, modified=(kept or {}).get("modified", "")))
+
+    def note(address: str, name: str, kind: str, facts: dict) -> None:
         end, suffix = way.end(source["id"], facts, kind)
         saved = named(end["pattern"], facts | {"number": f"{len(found) + 1:03d}"}, suffix) if end else ""
         if end:
             names[end["store"], saved.casefold()] += 1
-        name = title or unquote(urlsplit(address).path.rstrip("/").rpartition("/")[2]) or address
         found[address] = {"name": name[:200], "kind": kind, "saved": saved, "store": end["store"] if end else None}
 
     def tired() -> bool:
         return fetcher.clock() - began > LOOK_SECONDS
 
+    def listed(name: str, below: str) -> bool:
+        """What a service has, of which nothing is fetched. Whether there is more."""
+        try:
+            kind, opened = open_service(name, below, out / "room")
+            collector.host_keys |= {name: opened.host_key} if opened.host_key else {}
+            group = about(kind)["group"]
+            for number, entry in enumerate(opened.entries()):
+                if number >= LOOK_ENTRIES or tired():
+                    return True
+                suffix = suffix_in(entry.path)
+                if suffix and not readable(suffix, group):
+                    collector.left_out[suffix] += 1
+                    continue
+                suffix = MADE.get(suffix, suffix) or (".txt" if group == "pages" else ".docx")
+                note(f"{address_in(kind, name, entry.path)}#{number}", entry.path, suffix, facts_in(name, entry.path, modified=entry.modified))
+        except Refused as exc:
+            collector.failed[f"{name}/{below}".rstrip("/")] = str(exc)
+        return False
+
     for source in sources:
+        if source["kind"] == "service":
+            more |= listed(source["service"], source["folder"])
+            continue
         if source["kind"] == "links":
             for i, address in enumerate(source["addresses"]):
                 if i >= LOOK_PAGES or tired():
@@ -661,7 +794,7 @@ def look(job: dict, out: Path, fetcher: Fetcher) -> dict:
         more |= bool(waiting)
     stored = [one for one in found.values() if one["store"] is not None]
     return {
-        "count": len(found), "more": more, "kinds": dict(Counter(one["kind"] for one in found.values())),
+        "host_keys": collector.host_keys, "count": len(found), "more": more, "kinds": dict(Counter(one["kind"] for one in found.values())),
         "first": [*stored, *(one for one in found.values() if one["store"] is None)][:LOOK_SHOWN],
         "stores": dict(Counter(one["store"] for one in stored)), "filtered": len(found) - len(stored),
         "clashes": sum(count - 1 for count in names.values()),
@@ -669,10 +802,35 @@ def look(job: dict, out: Path, fetcher: Fetcher) -> dict:
         "left_out": dict(collector.left_out.most_common(20))}
 
 
+def opener(services: dict[str, dict], guard: Guard):
+    """Opens the services of a job, each of which has a kind, what was entered for it, the key of its server, and whether that may
+    be in the company's own network."""
+    def open_service(name: str, below: str, room: Path):
+        from .layer import Service  # only here, since it takes a while and most jobs do without
+
+        one = services.get(name)
+        if one is None:
+            raise Refused("This service is no longer set up")
+        if one.get("near"):
+            guard.allowed |= own(hosts(one["kind"], one["given"]))
+        return one["kind"], Service(one["kind"], one["given"], room, below, one.get("host_key", ""), guard)
+
+    return open_service
+
+
 def main() -> None:
     root = Path(sys.argv[1])
-    job = json.loads((root / "job" / "job.json").read_text(encoding="utf-8"))
-    out = root / "out"
-    result = look(job, out, Fetcher()) if job.get("look") else Collector(job, out, Fetcher()).run()
+    job, out = json.loads((root / "job" / "job.json").read_text(encoding="utf-8")), root / "out"
+    open_service = None
+    if services := job.get("services"):
+        passwords = json.loads((root / "job" / "passwords.json").read_text(encoding="utf-8"))
+        write_json(out / "progress.json", {"done": 0, "total": None, "now": ""})  # they are read, so they can go
+        for name, one in services.items():
+            one["given"] |= passwords.get(name, {})
+        open_service = opener(services, Guard())
+        # No library can write more than a document may have, and /tmp is small.
+        resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE + 1024**2,) * 2)
+        os.environ["TMPDIR"] = tempfile.tempdir = str(out / "tmp")
+        (out / "tmp").mkdir(exist_ok=True)
+    result = look(job, out, Fetcher(), open_service) if job.get("look") else Collector(job, out, Fetcher(), open_service).run()
     write_json(out / "result.json", result)
-

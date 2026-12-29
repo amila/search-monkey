@@ -1,0 +1,1248 @@
+{
+ "airtable": {
+  "fields": [
+   {
+    "name": "personal_access_token",
+    "place": "access",
+    "type": "string",
+    "needed": true,
+    "about": "Personal access token to authenticate into Airtable. Check: https://support.airtable.com/docs/creating-and-using-api-keys-and-access-tokens for more info"
+   },
+   {
+    "name": "list_of_paths",
+    "place": "index",
+    "type": "array",
+    "needed": false,
+    "about": "A list of paths that specify the locations to ingest data from within Airtable. If this argument is not set, the connector ingests all tables within each and every base. --list-of-paths: path1 path2 p"
+   }
+  ]
+ },
+ "azure": {
+  "fields": [
+   {
+    "name": "account_name",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "The storage account name. This is used to authenticate requests signed with an account key and to construct the storage endpoint. It is required unless a connection string is given, or if a custom dom"
+   },
+   {
+    "name": "account_key",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "The storage account key. This is used for shared key authentication. If any of account key, sas token or client_id are not specified, anonymous access will be used."
+   },
+   {
+    "name": "connection_string",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "If specified, this will override all other parameters. See http://azure.microsoft.com/en-us/documentation/articles/storage-configure-connection-string/ for the connection string format."
+   },
+   {
+    "name": "sas_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "A shared access signature token to use to authenticate requests instead of the account key. If account key and sas token are both specified, account key will be used to sign. If any of account key, sa"
+   },
+   {
+    "name": "remote_url",
+    "place": "index",
+    "type": "string",
+    "needed": true,
+    "about": "Remote fsspec URL formatted as `protocol://dir/path`"
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": ""
+   }
+  ]
+ },
+ "box": {
+  "fields": [
+   {
+    "name": "box_app_config",
+    "place": "access",
+    "type": "object",
+    "needed": false,
+    "about": "Box app credentials as a JSON string."
+   },
+   {
+    "name": "access_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Box OAuth 2.0 access token."
+   },
+   {
+    "name": "refresh_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Box OAuth 2.0 refresh token."
+   },
+   {
+    "name": "remote_url",
+    "place": "index",
+    "type": "string",
+    "needed": true,
+    "about": "Remote fsspec URL formatted as `protocol://dir/path`"
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": ""
+   },
+   {
+    "name": "max_num_metadata_permissions",
+    "place": "index",
+    "type": "integer",
+    "needed": false,
+    "about": "Approximate maximum number of permissions included in metadata"
+   },
+   {
+    "name": "permissions_cache_max_size",
+    "place": "index",
+    "type": "integer",
+    "needed": false,
+    "about": "Max entries in the ancestor-folder collaborations LRU cache"
+   },
+   {
+    "name": "max_num_metadata_permissions",
+    "place": "download",
+    "type": "integer",
+    "needed": false,
+    "about": "Approximate maximum number of permissions included in metadata"
+   },
+   {
+    "name": "permissions_cache_max_size",
+    "place": "download",
+    "type": "integer",
+    "needed": false,
+    "about": "Max entries in the ancestor-folder collaborations LRU cache"
+   }
+  ]
+ },
+ "confluence": {
+  "fields": [
+   {
+    "name": "password",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Confluence password"
+   },
+   {
+    "name": "api_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Confluence Cloud API token"
+   },
+   {
+    "name": "token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Confluence Personal Access Token"
+   },
+   {
+    "name": "oauth_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Atlassian OAuth 2.0 access token"
+   },
+   {
+    "name": "refresh_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Atlassian OAuth 2.0 refresh token. Used by the platform to refresh expired access tokens before each job run."
+   },
+   {
+    "name": "url",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": "URL of the Confluence instance"
+   },
+   {
+    "name": "cloud_id",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Atlassian Cloud ID for OAuth 2.0 API gateway requests"
+   },
+   {
+    "name": "username",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Username or email for authentication"
+   },
+   {
+    "name": "cloud",
+    "place": "connection",
+    "type": "boolean",
+    "needed": false,
+    "about": "Authenticate to Confluence Cloud"
+   },
+   {
+    "name": "max_num_of_spaces",
+    "place": "index",
+    "type": "integer",
+    "needed": false,
+    "about": "Maximum number of spaces to index"
+   },
+   {
+    "name": "max_num_of_docs_from_each_space",
+    "place": "index",
+    "type": "integer",
+    "needed": false,
+    "about": "Maximum number of documents to fetch from each space"
+   },
+   {
+    "name": "spaces",
+    "place": "index",
+    "type": "array",
+    "needed": false,
+    "about": "List of specific space keys to index"
+   },
+   {
+    "name": "max_num_metadata_permissions",
+    "place": "index",
+    "type": "integer",
+    "needed": false,
+    "about": "Approximate maximum number of permissions included in metadata"
+   },
+   {
+    "name": "extract_images",
+    "place": "download",
+    "type": "boolean",
+    "needed": false,
+    "about": "if true, will download images and replace the html content with base64 encoded images"
+   },
+   {
+    "name": "extract_files",
+    "place": "download",
+    "type": "boolean",
+    "needed": false,
+    "about": "if true, will download any embedded files"
+   },
+   {
+    "name": "force_download",
+    "place": "download",
+    "type": "boolean",
+    "needed": false,
+    "about": "if true, will redownload extracted files even if they already exist locally"
+   },
+   {
+    "name": "allow_list",
+    "place": "download",
+    "type": "array",
+    "needed": false,
+    "about": "list of allowed urls to download, if not set, will default to the base url the original HTML came from"
+   },
+   {
+    "name": "max_num_metadata_permissions",
+    "place": "download",
+    "type": "integer",
+    "needed": false,
+    "about": "Approximate maximum number of permissions included in metadata"
+   }
+  ]
+ },
+ "databricks_volumes": {
+  "fields": [
+   {
+    "name": "token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Databricks Personal Access Token"
+   },
+   {
+    "name": "client_id",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Client ID of the OAuth app."
+   },
+   {
+    "name": "client_secret",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Client Secret of the OAuth app."
+   },
+   {
+    "name": "azure_workspace_resource_id",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "The Azure Resource Manager ID for the Azure Databricks workspace, which is exchanged for a Databricks host URL."
+   },
+   {
+    "name": "host",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "The Databricks host URL for either the Databricks workspace endpoint or the Databricks accounts endpoint."
+   },
+   {
+    "name": "volume",
+    "place": "index",
+    "type": "string",
+    "needed": true,
+    "about": "Name of volume in the Unity Catalog"
+   },
+   {
+    "name": "catalog",
+    "place": "index",
+    "type": "string",
+    "needed": true,
+    "about": "Name of the catalog in the Databricks Unity Catalog service"
+   },
+   {
+    "name": "volume_path",
+    "place": "index",
+    "type": "string",
+    "needed": false,
+    "about": "Optional path within the volume to write to"
+   },
+   {
+    "name": "schema",
+    "place": "index",
+    "type": "string",
+    "needed": false,
+    "about": "Schema associated with the volume to write to in the Unity Catalog service"
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": ""
+   }
+  ]
+ },
+ "discord": {
+  "fields": [
+   {
+    "name": "token",
+    "place": "access",
+    "type": "string",
+    "needed": true,
+    "about": "Discord API token"
+   },
+   {
+    "name": "channels",
+    "place": "index",
+    "type": "array",
+    "needed": false,
+    "about": "List of Discord channel IDs to process"
+   },
+   {
+    "name": "limit",
+    "place": "download",
+    "type": "integer",
+    "needed": false,
+    "about": "Limit on how many messages per channel to pull in"
+   }
+  ]
+ },
+ "dropbox": {
+  "fields": [
+   {
+    "name": "token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Dropbox access token."
+   },
+   {
+    "name": "app_key",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Dropbox app key."
+   },
+   {
+    "name": "app_secret",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Dropbox app secret."
+   },
+   {
+    "name": "refresh_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Dropbox refresh token."
+   },
+   {
+    "name": "remote_url",
+    "place": "index",
+    "type": "string",
+    "needed": true,
+    "about": "Remote fsspec URL formatted as `protocol://dir/path`"
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": ""
+   }
+  ]
+ },
+ "gcs": {
+  "fields": [
+   {
+    "name": "service_account_key",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Options: - ``None``, GCSFS will attempt to guess your credentials in the following order: gcloud CLI default, gcsfs cached token, google compute metadata service, anonymous. - ``'google_default'``, yo"
+   },
+   {
+    "name": "token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": ""
+   },
+   {
+    "name": "refresh_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "OAuth 2.0 refresh token for obtaining new access tokens. Long-lived; used by the platform to refresh expired access tokens before each job run."
+   },
+   {
+    "name": "remote_url",
+    "place": "index",
+    "type": "string",
+    "needed": true,
+    "about": "Remote fsspec URL formatted as `protocol://dir/path`"
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": ""
+   }
+  ]
+ },
+ "github": {
+  "fields": [
+   {
+    "name": "access_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Github personal access token (PAT)"
+   },
+   {
+    "name": "oauth_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "GitHub OAuth 2.0 access token"
+   },
+   {
+    "name": "refresh_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "GitHub OAuth 2.0 refresh token. Used by the platform to refresh expired access tokens before each job run; the connector never uses it directly."
+   },
+   {
+    "name": "url",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": "Github url or repository owner/name pair"
+   },
+   {
+    "name": "branch",
+    "place": "index",
+    "type": "string",
+    "needed": false,
+    "about": "Branch to index, use the default if one isn't provided"
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": "Recursively index all files in the repository"
+   },
+   {
+    "name": "max_retries",
+    "place": "index",
+    "type": "integer",
+    "needed": false,
+    "about": "Max attempts for a GitHub API call before giving up on a throttle / transient 5xx / network error"
+   },
+   {
+    "name": "max_retries",
+    "place": "download",
+    "type": "integer",
+    "needed": false,
+    "about": "Max attempts for a GitHub API call before giving up on a throttle / transient 5xx / network error"
+   }
+  ]
+ },
+ "gitlab": {
+  "fields": [
+   {
+    "name": "access_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Optional personal access token for authenticating with the GitLab API."
+   },
+   {
+    "name": "url",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": "The full URL to the GitLab project or repository."
+   },
+   {
+    "name": "base_url",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "The base URL for the GitLab instance (default is GitLab's public domain)."
+   },
+   {
+    "name": "repo_path",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "The normalized path extracted from the repository URL."
+   },
+   {
+    "name": "path",
+    "place": "index",
+    "type": "string",
+    "needed": false,
+    "about": "Path to the location in the repository that will be processed."
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": "Flag to control recursive operations when indexing. If True, the indexer will traverse directories recursively."
+   },
+   {
+    "name": "git_branch",
+    "place": "index",
+    "type": "string",
+    "needed": false,
+    "about": "The name of the branch to interact with."
+   }
+  ]
+ },
+ "google_drive": {
+  "fields": [
+   {
+    "name": "service_account_key",
+    "place": "access",
+    "type": "object",
+    "needed": false,
+    "about": "Credentials values to use for authentication"
+   },
+   {
+    "name": "oauth_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "OAuth 2.0 access token for user authentication. Obtain via Google OAuth Playground or your OAuth application. Tokens typically expire after 1 hour."
+   },
+   {
+    "name": "refresh_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "OAuth 2.0 refresh token for obtaining new access tokens. Long-lived; used by the platform to refresh expired access tokens before each job run."
+   },
+   {
+    "name": "drive_id",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": "Google Drive File or Folder ID."
+   },
+   {
+    "name": "extensions",
+    "place": "index",
+    "type": "array",
+    "needed": false,
+    "about": ""
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": ""
+   },
+   {
+    "name": "lro_max_tries",
+    "place": "download",
+    "type": "integer",
+    "needed": false,
+    "about": ""
+   },
+   {
+    "name": "lro_max_time",
+    "place": "download",
+    "type": "integer",
+    "needed": false,
+    "about": ""
+   }
+  ]
+ },
+ "jira": {
+  "fields": [
+   {
+    "name": "password",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Jira password or Cloud API token"
+   },
+   {
+    "name": "token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Jira Personal Access Token"
+   },
+   {
+    "name": "oauth_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Atlassian OAuth 2.0 access token"
+   },
+   {
+    "name": "refresh_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Atlassian OAuth 2.0 refresh token. Used by the platform to refresh expired access tokens before each job run."
+   },
+   {
+    "name": "url",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": "URL of the Jira instance"
+   },
+   {
+    "name": "cloud_id",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Atlassian Cloud ID for OAuth 2.0 API gateway requests"
+   },
+   {
+    "name": "username",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Username or email for authentication"
+   },
+   {
+    "name": "cloud",
+    "place": "connection",
+    "type": "boolean",
+    "needed": false,
+    "about": "Authenticate to Jira Cloud"
+   },
+   {
+    "name": "projects",
+    "place": "index",
+    "type": "array",
+    "needed": false,
+    "about": "List of project keys"
+   },
+   {
+    "name": "boards",
+    "place": "index",
+    "type": "array",
+    "needed": false,
+    "about": "List of board IDs"
+   },
+   {
+    "name": "issues",
+    "place": "index",
+    "type": "array",
+    "needed": false,
+    "about": "List of issue keys or IDs"
+   },
+   {
+    "name": "status_filters",
+    "place": "index",
+    "type": "array",
+    "needed": false,
+    "about": "List of status filters, if provided will only return issues that have these statuses"
+   },
+   {
+    "name": "download_attachments",
+    "place": "download",
+    "type": "boolean",
+    "needed": false,
+    "about": "If True, will download any attachments and process as well"
+   }
+  ]
+ },
+ "notion": {
+  "fields": [
+   {
+    "name": "notion_api_key",
+    "place": "access",
+    "type": "string",
+    "needed": true,
+    "about": "Notion API key"
+   },
+   {
+    "name": "page_ids",
+    "place": "index",
+    "type": "array",
+    "needed": false,
+    "about": "List of Notion page IDs to process"
+   },
+   {
+    "name": "database_ids",
+    "place": "index",
+    "type": "array",
+    "needed": false,
+    "about": "List of Notion database IDs to process"
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": "Recursively process child pages and databases"
+   }
+  ]
+ },
+ "onedrive": {
+  "fields": [
+   {
+    "name": "client_cred",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Microsoft App client secret"
+   },
+   {
+    "name": "password",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Service account password"
+   },
+   {
+    "name": "oauth_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "OAuth 2.0 access token for delegated user authentication. Tokens typically expire after ~1 hour."
+   },
+   {
+    "name": "refresh_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "OAuth 2.0 refresh token for obtaining new access tokens. Long-lived; used by the platform to refresh expired access tokens before each job run."
+   },
+   {
+    "name": "client_id",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Microsoft app client ID. Required for app-only and password-grant authentication; not required when using oauth_token."
+   },
+   {
+    "name": "user_pname",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": "User principal name or service account, usually your Azure AD email."
+   },
+   {
+    "name": "tenant",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": "ID or domain name associated with your Azure AD instance"
+   },
+   {
+    "name": "authority_url",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Authentication token provider for Microsoft apps"
+   },
+   {
+    "name": "path",
+    "place": "index",
+    "type": "string",
+    "needed": false,
+    "about": ""
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": ""
+   }
+  ]
+ },
+ "outlook": {
+  "fields": [
+   {
+    "name": "client_cred",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Azure AD App client secret"
+   },
+   {
+    "name": "oauth_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "OAuth 2.0 access token for delegated user authentication. Tokens typically expire after ~1 hour."
+   },
+   {
+    "name": "refresh_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "OAuth 2.0 refresh token for obtaining new access tokens. Long-lived; used by the platform to refresh expired access tokens before each job run."
+   },
+   {
+    "name": "client_id",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Azure AD App client ID. Required for app-only authentication; not required when using oauth_token."
+   },
+   {
+    "name": "tenant",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "ID or domain name associated with your Azure AD instance"
+   },
+   {
+    "name": "authority_url",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Authentication token provider for Microsoft apps"
+   },
+   {
+    "name": "outlook_folders",
+    "place": "index",
+    "type": "array",
+    "needed": true,
+    "about": "Folders to download email messages from. Do not specify subfolders. Use quotes if there are spaces in folder names."
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": "Recursively download files in their respective folders otherwise stop at the files in provided folder level."
+   },
+   {
+    "name": "user_email",
+    "place": "index",
+    "type": "string",
+    "needed": true,
+    "about": "Outlook email to download messages from."
+   },
+   {
+    "name": "exclude_quoted_history",
+    "place": "download",
+    "type": "boolean",
+    "needed": false,
+    "about": "Keep only the text unique to each message, dropping the quoted history of earlier messages in the same conversation. Headers and attachments are unchanged. Costs one extra Graph request per downloaded"
+   }
+  ]
+ },
+ "s3": {
+  "fields": [
+   {
+    "name": "key",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "If not anonymous, use this access key ID, if specified. Takes precedence over `aws_access_key_id` in client_kwargs."
+   },
+   {
+    "name": "secret",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "If not anonymous, use this secret access key, if specified."
+   },
+   {
+    "name": "token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "If not anonymous, use this security token, if specified."
+   },
+   {
+    "name": "endpoint_url",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Use this endpoint_url, if specified. Needed for connecting to non-AWS S3 buckets."
+   },
+   {
+    "name": "anonymous",
+    "place": "connection",
+    "type": "boolean",
+    "needed": false,
+    "about": "Connect to s3 without local AWS credentials."
+   },
+   {
+    "name": "remote_url",
+    "place": "index",
+    "type": "string",
+    "needed": true,
+    "about": "Remote fsspec URL formatted as `protocol://dir/path`"
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": ""
+   }
+  ]
+ },
+ "salesforce": {
+  "fields": [
+   {
+    "name": "consumer_key",
+    "place": "access",
+    "type": "string",
+    "needed": true,
+    "about": ""
+   },
+   {
+    "name": "private_key",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Contents of the private key"
+   },
+   {
+    "name": "username",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": ""
+   },
+   {
+    "name": "categories",
+    "place": "index",
+    "type": "array",
+    "needed": true,
+    "about": ""
+   }
+  ]
+ },
+ "sftp": {
+  "fields": [
+   {
+    "name": "password",
+    "place": "access",
+    "type": "string",
+    "needed": true,
+    "about": "Password for sftp connection"
+   },
+   {
+    "name": "username",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": "Username for sftp connection"
+   },
+   {
+    "name": "host",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Hostname for sftp connection"
+   },
+   {
+    "name": "port",
+    "place": "connection",
+    "type": "integer",
+    "needed": false,
+    "about": "Port for sftp connection"
+   },
+   {
+    "name": "host_public_key",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Server host public key used to verify the server's identity. Accepts a base64 blob (e.g. 'AAAAC3Nza...'), an OpenSSH '.pub' line, or an ssh-keyscan/known_hosts line; the key type (ssh-ed25519 / ssh-rs"
+   },
+   {
+    "name": "remote_url",
+    "place": "index",
+    "type": "string",
+    "needed": true,
+    "about": "Remote fsspec URL formatted as `protocol://dir/path`"
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": ""
+   },
+   {
+    "name": "remote_url",
+    "place": "download",
+    "type": "string",
+    "needed": true,
+    "about": "Remote fsspec URL formatted as `protocol://dir/path`"
+   }
+  ]
+ },
+ "sharepoint": {
+  "fields": [
+   {
+    "name": "client_cred",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Microsoft App client secret"
+   },
+   {
+    "name": "password",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Service account password"
+   },
+   {
+    "name": "oauth_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "OAuth 2.0 access token for delegated user authentication. Tokens typically expire after ~1 hour."
+   },
+   {
+    "name": "refresh_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "OAuth 2.0 refresh token for obtaining new access tokens. Long-lived; used by the platform to refresh expired access tokens before each job run."
+   },
+   {
+    "name": "client_id",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Microsoft app client ID. Required for app-only and password-grant authentication; not required when using oauth_token."
+   },
+   {
+    "name": "user_pname",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "User principal name or service account, usually your Azure AD email."
+   },
+   {
+    "name": "tenant",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": "ID or domain name associated with your Azure AD instance"
+   },
+   {
+    "name": "authority_url",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Authentication token provider for Microsoft apps"
+   },
+   {
+    "name": "site",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Sharepoint site url. Process either base url e.g https://[tenant].sharepoint.com or relative sites https://[tenant].sharepoint.com/sites/<site_name>. To process all sites within the tenant pass a site"
+   },
+   {
+    "name": "library",
+    "place": "connection",
+    "type": "string",
+    "needed": false,
+    "about": "Sharepoint library name. If not provided, the default drive will be used."
+   },
+   {
+    "name": "path",
+    "place": "index",
+    "type": "string",
+    "needed": false,
+    "about": ""
+   },
+   {
+    "name": "recursive",
+    "place": "index",
+    "type": "boolean",
+    "needed": false,
+    "about": ""
+   },
+   {
+    "name": "team_id",
+    "place": "index",
+    "type": "string",
+    "needed": false,
+    "about": "Microsoft Teams team (group) ID whose channel files should be indexed. When set, the connector indexes Teams channel files instead of a SharePoint site document library. Provide either a connection-co"
+   },
+   {
+    "name": "channels",
+    "place": "index",
+    "type": "array",
+    "needed": false,
+    "about": "Optional filter of Teams channels to index, by channel display name or channel ID. Only applies in team mode. Leave empty to index every channel in the team."
+   },
+   {
+    "name": "max_retries",
+    "place": "download",
+    "type": "integer",
+    "needed": false,
+    "about": ""
+   }
+  ]
+ },
+ "slack": {
+  "fields": [
+   {
+    "name": "token",
+    "place": "access",
+    "type": "string",
+    "needed": true,
+    "about": "Bot token (xoxb-\u2026) or user token (xoxp-\u2026) for the Slack API. Both require channels:history scope. With a bot token the connector attempts to auto-join public channels; with a user token it does not \u2014 "
+   },
+   {
+    "name": "refresh_token",
+    "place": "access",
+    "type": "string",
+    "needed": false,
+    "about": "Slack OAuth refresh token."
+   },
+   {
+    "name": "channels",
+    "place": "index",
+    "type": "array",
+    "needed": true,
+    "about": "Comma-delimited list of Slack channel IDs to pull messages from, can be both public or private channels."
+   },
+   {
+    "name": "start_date",
+    "place": "index",
+    "type": "string",
+    "needed": false,
+    "about": "Start date/time in formats YYYY-MM-DD[T]HH:MM[:SS[.ffffff]][Z or [\u00b1]HH[:]MM] or YYYY-MM-DD"
+   },
+   {
+    "name": "end_date",
+    "place": "index",
+    "type": "string",
+    "needed": false,
+    "about": "End date/time in formats YYYY-MM-DD[T]HH:MM[:SS[.ffffff]][Z or [\u00b1]HH[:]MM] or YYYY-MM-DD"
+   }
+  ]
+ },
+ "zendesk": {
+  "fields": [
+   {
+    "name": "api_token",
+    "place": "access",
+    "type": "string",
+    "needed": true,
+    "about": "API token for zendesk generated under Apps and Integrations"
+   },
+   {
+    "name": "subdomain",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": "Subdomain for zendesk site, <sub-domain>.company.com"
+   },
+   {
+    "name": "email",
+    "place": "connection",
+    "type": "string",
+    "needed": true,
+    "about": "Email for zendesk site registered at the subdomain"
+   },
+   {
+    "name": "item_type",
+    "place": "index",
+    "type": "string",
+    "needed": false,
+    "about": "Type of item from zendesk to parse, can only be `tickets` or `articles`."
+   },
+   {
+    "name": "extract_images",
+    "place": "download",
+    "type": "boolean",
+    "needed": false,
+    "about": "if true, will download images and replace the html content with base64 encoded images"
+   },
+   {
+    "name": "extract_files",
+    "place": "download",
+    "type": "boolean",
+    "needed": false,
+    "about": "if true, will download any embedded files"
+   },
+   {
+    "name": "force_download",
+    "place": "download",
+    "type": "boolean",
+    "needed": false,
+    "about": "if true, will redownload extracted files even if they already exist locally"
+   },
+   {
+    "name": "allow_list",
+    "place": "download",
+    "type": "array",
+    "needed": false,
+    "about": "list of allowed urls to download, if not set, will default to the base url the original HTML came from"
+   }
+  ]
+ }
+}

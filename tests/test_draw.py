@@ -87,6 +87,28 @@ def test_thinking_and_fences_around_the_form_are_left_out():
     assert draw.read(f"<think>{{hm}}</think>```json\n{json.dumps(FORM)}\n```", TOWN, ["Homes"], "UTC")["title"] == "Town plans"
 
 
+OFFICE = [{"name": "office", "title": "SharePoint", "folders": True}, {"name": "chat", "title": "Slack", "folders": False}]
+
+
+@pytest.mark.parametrize("said, given, kept", [
+    ("the folder Plans in our SharePoint", {"service": "office", "folder": "Plans"}, "Plans"),
+    ("our SharePoint", {"service": "office", "folder": "Plans"}, ""),  # a guess
+    ("the folder Plans in Slack", {"service": "chat", "folder": "Plans"}, ""),  # it has none
+    ("our SharePoint", {"service": "office", "folder": 3}, ""),
+])
+def test_a_service_and_its_folder(said, given, kept):
+    form = json.dumps(small({"kind": "service", **given}))
+    drawn = draw.read(form, said, [], "UTC", OFFICE)["flow"]
+    assert flow.check(drawn) == drawn and (drawn["steps"][1]["service"], drawn["steps"][1]["folder"]) == (given["service"], kept)
+
+
+def test_a_service_that_is_not_there():
+    with pytest.raises(ValueError, match="no service hr"):
+        draw.read(json.dumps(small({"kind": "service", "service": "hr"})), TOWN, [], "UTC", OFFICE)
+    told = draw.question(TOWN, [], OFFICE)[0]["content"]
+    assert '"office": "SharePoint"' in told and "SERVICES" not in told and "(none are set up)" in draw.question(TOWN, [])[0]["content"]
+
+
 REPLIES = {
     "ollama": lambda text: {"message": {"content": text}, "prompt_eval_count": 900, "eval_count": 100},
     "gemini": lambda text: {"candidates": [{"content": {"parts": [{"text": "hm", "thought": True}, {"text": text}]}}],

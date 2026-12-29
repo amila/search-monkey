@@ -9,6 +9,7 @@ so read it. Agents cannot change what is there.
 | S3 bucket | Each document is fetched, indexed and deleted again. Only its text stays | Address, bucket, and a key that may only read |
 | SMB share (Samba, Windows) | Where it is; nothing is copied | Server, share, and a user that may only read |
 | NFS share | Where it is; nothing is copied | Server and exported folder. The files must be readable for everyone, or for user 10001 |
+| [SharePoint, Google Drive, SFTP and other services](connectors.md#collect-from-a-service) | Not directly. A connector collects from them | An account or key that may only read |
 | Folder on this server | Where it is; nothing is copied | `SERVER_FOLDERS`, see below |
 
 **Add a store** asks for the kind of place, then where exactly it is, and sums it up. **Add and test** then says whether it can be read; a folder on this server is checked as it is saved. Click a store in the list to change it, and choose *Monkeys* there to see

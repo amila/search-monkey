@@ -23,6 +23,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/providers/{name}/installed` | The models that an Ollama has, each with what it is `for`: `answers` or `search` |
 | `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
 | `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown. A bucket with `write_key_id` and `write_secret_key` is open for connectors, of all operators or of the groups in `connector_groups` (`null`: all; left out: as before) |
+| `GET /api/services`, `PUT` and `DELETE /api/services/{name}` | [Services](../use/connectors.md#collect-from-a-service) that connectors collect from. Send `kind`, `groups` (`null`: everyone's connectors), `near` (`true`: in your own network) and the fields of that kind, which are in `kinds` of the reply to an administrator. Passwords are never shown; left out, they stay. Others than administrators get the names of those they may use |
 | `GET`, `POST /api/connectors`, `PUT` and `DELETE /api/connectors/{name}` | [Connectors](../use/connectors.md) and how they are doing. Send `flow`, [as below](#a-flow), and `title` if you like. Use its `name` in an agent's `folders`. With accounts you get those that are [yours or shared with you](../use/connectors.md#who-can-use-a-connector). Administrators also get the others, with `"open": false` and only their name, title, owner and state |
 | `POST /api/connectors/{name}/address` | Makes the `address` that [starts the connector](../use/connectors.md#let-another-system-start-it), if its start is `called`. It is shown only here, and the one before no longer works |
 | `POST /start/{secret}` | That address. It needs no token and no body, and answers 202, or 404 if there is no such address, or 409 if the connector is stopped |
@@ -85,6 +86,7 @@ What a [connector](../use/connectors.md) does is a list of steps and the lines b
 | `timed` | `every`: `hour`, `day`, `week` or `month`. `at`: a time, or empty for so long after the last run. `day`: 0 (Monday) to 6 for a week, 1 to 28 for a month. `zone`: a time zone |
 | `called`, `asked` | Nothing |
 | `website`, `links` | `address`, or a list `addresses` |
+| `service` | `service`: the name of one from `services`. `folder`: a folder in it, or empty |
 | `keep`, `sort` | `kinds`, of `pdf`, `word`, `slides`, `pages` and `text`, and `words`, with commas between them. The two lines from a `sort` have `"way": "fits"` and `"way": "others"` |
 | `markdown` | Nothing. Only if `converts` in the reply of `GET /api/connectors` is `true` |
 | `storage` | `store`: a bucket from `places`, or empty for the server. `pattern`: [how files are named](../use/connectors.md#how-files-are-named). `same`: `number`, `pattern` (with `second`), `replace`, `skip` or `stop` |
