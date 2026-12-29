@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS stores (      -- buckets and shares elsewhere; no nam
 );
 CREATE TABLE IF NOT EXISTS write_keys (  -- of the buckets that connectors may put documents in
     store TEXT PRIMARY KEY REFERENCES stores(name) ON DELETE CASCADE,
-    secret BLOB NOT NULL                 -- its name in the vault; the key's id is among the store's settings
+    secret BLOB NOT NULL,                -- its name in the vault; the key's id is among the store's settings
+    groups TEXT                          -- a JSON list of those that may set up connectors for it; NULL: everyone
 );
 CREATE TABLE IF NOT EXISTS connectors (  -- no name is also one of folders or stores; see connectors.py
     name TEXT PRIMARY KEY,
@@ -79,7 +80,11 @@ CREATE TABLE IF NOT EXISTS connectors (  -- no name is also one of folders or st
     documents INTEGER NOT NULL DEFAULT 0,
     deleted INTEGER NOT NULL DEFAULT 0,  -- asked for, and not done yet
     created_at REAL NOT NULL,
-    created_by TEXT NOT NULL
+    created_by TEXT NOT NULL,
+    owner TEXT NOT NULL DEFAULT '',      -- whose it is; empty: that person is gone
+    groups TEXT NOT NULL DEFAULT '[]',   -- JSON, those that it is shared with
+    people TEXT NOT NULL DEFAULT '[]',
+    stopped TEXT NOT NULL DEFAULT ''     -- user, or admin: then only an administrator starts it again
 );
 CREATE TABLE IF NOT EXISTS tokens (
     id TEXT PRIMARY KEY,
@@ -143,7 +148,7 @@ CREATE TABLE IF NOT EXISTS loose (       -- names in the vault that may be unuse
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -174,6 +179,16 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
     11: ("ALTER TABLE agents ADD COLUMN learning TEXT NOT NULL DEFAULT ''",),
     12: (),
     13: (),  # and passwords.py moves passwords into the vault, which earlier versions do not know
+    # A connector belongs to whoever made it, also if that was with a token.
+    14: (
+        "ALTER TABLE write_keys ADD COLUMN groups TEXT",
+        "ALTER TABLE connectors ADD COLUMN owner TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE connectors ADD COLUMN groups TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE connectors ADD COLUMN people TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE connectors ADD COLUMN stopped TEXT NOT NULL DEFAULT ''",
+        "UPDATE connectors SET owner = CASE WHEN instr(created_by, ' (token ') THEN "
+        "substr(created_by, 1, instr(created_by, ' (token ') - 1) ELSE created_by END",
+    ),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},
@@ -221,9 +236,12 @@ class Database:
             raise RuntimeError(f"{path} was made by a newer version of the control plane")
         with self._conn:
             self._conn.execute("BEGIN IMMEDIATE")
+            there = {row[0] for row in self._conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             for number in range(found + 1, SCHEMA_VERSION + 1) if found else ():
                 for change in UPDATES[number]:
-                    self._conn.execute(change)
+                    # A table that is not there yet is made below, as it is now.
+                    if change.split()[2 if change.startswith("ALTER") else 1] in there:
+                        self._conn.execute(change)
             if found:
                 self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self._conn.executescript(SCHEMA)

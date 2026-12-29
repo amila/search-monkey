@@ -418,7 +418,7 @@ def test_a_database_from_the_first_version(tmp_path):
     path = tmp_path / "control.db"
     with closing(sqlite3.connect(path)) as old:
         old.executescript(SCHEMA)
-        old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores; DROP TABLE changed; DROP TABLE seen; DROP TABLE loose;")
+        old.executescript("DROP TABLE usage; DROP TABLE webhooks; DROP TABLE stores; DROP TABLE changed; DROP TABLE seen; DROP TABLE loose; DROP TABLE connectors; DROP TABLE write_keys;")
         for name in ("image", "image_before", "upgrade", "learning", "told"):  # the last one last, for older SQLite
             old.execute(f"ALTER TABLE agents DROP COLUMN {name}")
         for name in ("embedding_models", "rerank_models", "answer_models"):
@@ -441,7 +441,7 @@ def test_a_database_from_the_first_version(tmp_path):
                 "rerank_provider": "", "rerank_model": ""}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
-    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 13
+    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 14
     provider = db.row("SELECT * FROM providers")
     assert (provider["embedding_models"], provider["rerank_models"], provider["answer_models"]) == ("", "", "")
     assert [db.definition("b-1", version)["model"] for version in (1, 2)] == ["gemini-3.8-flash", "m"]
@@ -457,7 +457,7 @@ def test_groups_lose_their_slash(tmp_path):
         old.execute("INSERT INTO versions VALUES ('a-1', 1, ?, 0, 'x')", (json.dumps(kept),))
         old.execute("INSERT INTO sessions VALUES ('h', 'ana', 'viewer', '[\"/HR\", \"/Staff/Night\"]', NULL, 0, 0)")
         old.execute("INSERT INTO tokens VALUES ('t', 't', 'h', 'ana', 'viewer', '[\"/HR\"]', NULL, 0, 0, NULL)")
-        old.execute("ALTER TABLE agents DROP COLUMN learning")
+        old.executescript("ALTER TABLE agents DROP COLUMN learning; DROP TABLE connectors; DROP TABLE write_keys;")
         old.execute("PRAGMA user_version = 9")
         old.commit()
     db = Database(path)
@@ -471,12 +471,12 @@ def test_a_database_from_before_learning_was_kept(tmp_path):
     path = tmp_path / "control.db"
     Database(path).close()
     with closing(sqlite3.connect(path)) as old:
-        old.execute("ALTER TABLE agents DROP COLUMN learning")
+        old.executescript("ALTER TABLE agents DROP COLUMN learning; DROP TABLE connectors; DROP TABLE write_keys;")
         old.execute("INSERT INTO agents (id, version, created_at, created_by) VALUES ('a-1', 1, 0, 'x')")
         old.execute("PRAGMA user_version = 10")
         old.commit()
     db = Database(path)
-    assert db.agent("a-1")["learning"] == "" and db.row("PRAGMA user_version")["user_version"] == 13
+    assert db.agent("a-1")["learning"] == "" and db.row("PRAGMA user_version")["user_version"] == 14
 
 
 def test_a_database_from_before_connectors(tmp_path):
@@ -489,6 +489,25 @@ def test_a_database_from_before_connectors(tmp_path):
         old.commit()
     db = Database(path)
     assert db.rows("SELECT * FROM connectors") == [] and db.row("SELECT name FROM stores")["name"] == "docs"
+
+
+def test_a_connector_from_before_belongs_to_who_made_it(tmp_path):
+    path = tmp_path / "control.db"
+    Database(path).close()
+    with closing(sqlite3.connect(path)) as old:
+        for name in ("stopped", "people", "groups", "owner"):
+            old.execute(f"ALTER TABLE connectors DROP COLUMN {name}")
+        old.execute("ALTER TABLE write_keys DROP COLUMN groups")
+        for name, who in (("a", "ana"), ("b", "ben (token ci)"), ("c", "local")):
+            old.execute("INSERT INTO connectors (name, title, sources, every, created_at, created_by) VALUES (?, 'T', '[]', 'week', 0, ?)", (name, who))
+        old.execute("INSERT INTO stores VALUES ('docs', 's3', '{}', NULL)")
+        old.execute("INSERT INTO write_keys VALUES ('docs', x'00')")
+        old.execute("PRAGMA user_version = 13")
+        old.commit()
+    db = Database(path)
+    assert [one["owner"] for one in db.rows("SELECT * FROM connectors ORDER BY name")] == ["ana", "ben", "local"]
+    assert {(one["groups"], one["people"], one["stopped"]) for one in db.rows("SELECT * FROM connectors")} == {("[]", "[]", "")}
+    assert db.row("SELECT groups FROM write_keys")["groups"] is None  # as before, open to all who set up connectors
 
 
 def test_after_a_backup_is_put_back(plane):

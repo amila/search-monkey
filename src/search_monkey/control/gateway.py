@@ -15,7 +15,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from .connectors import reader
+from .connectors import left_out, reader
 from .db import Database
 from .passwords import Passwords, VaultError
 from .settings import ControlSettings
@@ -341,7 +341,8 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
         if source not in definition["folders"]:
             return None
         name = definition["folders"][source]
-        return stores.bucket(name) or reader(settings.data_dir, db, stores, name)
+        hidden = left_out(db, stores, name) if settings.issuer else ()
+        return stores.bucket(name, leave_out=hidden) or reader(settings.data_dir, db, stores, name)
 
     async def documents(request: Request) -> Response:
         """What is in a bucket or a connector, or one file of it."""

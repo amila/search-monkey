@@ -49,6 +49,10 @@ garage bucket allow --read --write documents --key search-monkey-connectors
 Enter it in the store's settings, under **For connectors**. The bucket is then on the board of every connector. Each one gets a folder of its own there, named after the
 connector, and changes nothing else. Agents still read with the first key.
 
+- With accounts, **Who may put documents here** in the store's settings limits this to some groups. Administrators can always choose the bucket. Connectors that use it already go on.
+- An agent on the bucket itself does not get the folders of connectors, since those are only for [whom a connector is shared with](connectors.md#who-can-use-a-connector). Choose the connector
+  as its datasource instead. Once a connector is deleted, what it left in the bucket is like any other file there.
+
 ## SMB and NFS shares
 
 Docker mounts them, read-only, when the agent starts. So this machine must be able to reach the server, not only your own computer.
