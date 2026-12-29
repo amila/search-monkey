@@ -90,8 +90,8 @@ CREATE TABLE IF NOT EXISTS connectors (  -- no name is also one of folders or st
     owner TEXT NOT NULL DEFAULT '',      -- whose it is; empty: that person is gone
     groups TEXT NOT NULL DEFAULT '[]',   -- JSON, those that it is shared with
     people TEXT NOT NULL DEFAULT '[]',
-    stopped TEXT NOT NULL DEFAULT '',    -- user, or admin: then only an administrator starts it again
-    call_hash TEXT NOT NULL DEFAULT ''   -- of what is secret in the address that starts it; empty: it has none
+    call_hash TEXT NOT NULL DEFAULT '',  -- of what is secret in the address that starts it; empty: it has none
+    stopped TEXT NOT NULL DEFAULT ''     -- user, or admin: then only an administrator starts it again
 );
 CREATE TABLE IF NOT EXISTS tokens (
     id TEXT PRIMARY KEY,
