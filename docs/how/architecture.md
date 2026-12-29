@@ -12,7 +12,7 @@ flowchart LR
   A -->|heartbeat, model calls, files| C
   C -->|adds the key| M[model provider]
   C -->|keeps passwords and keys| V[(vault)]
-  C --> S[(S3 buckets)]
+  C --> S[(Buckets)]
   C -->|start, stop| L[launcher]
   L -->|containers or pods| A
   L -->|containers or pods| N[connector]

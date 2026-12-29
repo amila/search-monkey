@@ -34,7 +34,7 @@ from .db import Database
 from .launcher import NO_CONNECTORS, NO_CONVERTER, Driver, LaunchError
 from .passwords import Passwords, VaultError
 from .settings import ControlSettings, is_agent_id
-from .stores import MAX_FILE, MAX_FILES, StoreError, Stores, names_of
+from .stores import BUCKETS, MAX_FILE, MAX_FILES, StoreError, Stores, names_of, same_bucket
 from .supervisor import hash_of
 
 AT_ONCE = 2  # connectors at work at the same time
@@ -199,18 +199,18 @@ def reader(data_dir: Path, db: Database, stores: Stores, name: str):
 def left_out(db: Database, stores: Stores, name: str) -> tuple[str, ...]:
     """How the names begin of what connectors put in this bucket. It is for those whom a connector is shared with, and not
     for everyone who may choose the bucket for an agent. Another store can be the same bucket."""
-    all_of = {one["name"]: one["settings"] for one in stores.all() if one["kind"] == "s3"}
+    all_of = {one["name"]: one for one in stores.all() if one["kind"] in BUCKETS}
     if name not in all_of:
         return ()
-    mine, found = all_of[name], []
+    mine, prefix, found = all_of[name], all_of[name]["settings"]["prefix"], []
     for row in db.rows("SELECT name, stores FROM connectors"):
         for its in filter(None, map(all_of.get, json.loads(row["stores"]))):
-            if any(its[one] != mine[one] for one in ("endpoint", "bucket")):
+            if not same_bucket(its, mine):
                 continue
-            folder = f"{its['prefix']}{row['name']}/"
-            if folder.startswith(mine["prefix"]):
-                found.append(folder[len(mine["prefix"]):])
-            elif mine["prefix"].startswith(folder):
+            folder = f"{its['settings']['prefix']}{row['name']}/"
+            if folder.startswith(prefix):
+                found.append(folder[len(prefix):])
+            elif prefix.startswith(folder):
                 return ("",)  # all of it
     return tuple(found)
 

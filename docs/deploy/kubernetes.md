@@ -154,6 +154,6 @@ nothing.
 
 ## What is different from Docker
 
-- SMB and NFS shares, and folders of the server, cannot be attached yet. Uploads and S3 buckets work.
+- SMB and NFS shares, and folders of the server, cannot be attached yet. Uploads work, and so do buckets at S3, Azure and Google.
 - A stopped agent's logs are kept until the launcher restarts, and may lack its very last lines.
 - There is no limit on processes for each agent, unless k3s is given `--kubelet-arg=pod-max-pids=256`.

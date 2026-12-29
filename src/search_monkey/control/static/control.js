@@ -2315,7 +2315,8 @@ $("provider-delete").onclick = async () => {
   });
 };
 
-// For each kind: [setting, label, example, whether it is needed, type].
+// For each kind: [setting, label, example, whether it is needed, type, or what to choose from].
+const YES_NO = [["no", "No"], ["yes", "Yes"]];
 const STORE_FIELDS = {
   folder: [["path", "Folder on the server", "contracts/2026", true, "text"]],
   s3: [["endpoint", "Address of the storage", "https://s3.example.com", true, "url"], ["bucket", "Bucket", "documents", true, "text"],
@@ -2323,21 +2324,29 @@ const STORE_FIELDS = {
     ["key_id", "Access key ID", "None, for a public bucket", false, "text"], ["secret_key", "Secret key", "", false, "password"],
     ["write_key_id", "For connectors: ID of a key that may write", "None: connectors cannot put documents here", false, "text"],
     ["write_secret_key", "For connectors: its secret key", "", false, "password"]],
+  azure: [["account", "Storage account", "contosodocuments", true, "text"], ["bucket", "Container", "documents", true, "text"],
+    ["prefix", "Folder in the container", "All of it", false, "text"], ["secret_key", "Access key or SAS token", "", false, "password"],
+    ["connectors", "May connectors put documents here?", "", true, YES_NO], ["write_secret_key", "For connectors: a key or SAS token that may write", "", false, "password"]],
+  google: [["bucket", "Bucket", "documents", true, "text"], ["prefix", "Folder in the bucket", "All of it", false, "text"], ["secret_key", "Key file of a service account", "", false, "file"],
+    ["connectors", "May connectors put documents here?", "", true, YES_NO], ["write_secret_key", "For connectors: key file of one that may write", "", false, "file"]],
   smb: [["host", "Server", "nas.example.com", true, "text"], ["path", "Share and folder", "documents/contracts", true, "text"],
     ["user", "User", "None, for a share open to guests", false, "text"], ["password", "Password", "", false, "password"],
     ["domain", "Windows domain", "None", false, "text"]],
   nfs: [["host", "Server", "nas.example.com", true, "text"], ["path", "Exported folder", "/export/documents", true, "text"],
-    ["version", "NFS version", "", true, ["4", "3"]]],
+    ["version", "NFS version", "", true, [["4", "4"], ["3", "3"]]]],
 };
 const STORE_NOTES = {
   folder: "",
   s3: "Works with Garage, Cloudflare R2, Backblaze B2, AWS and others. Give it a key that may only read. For Garage the region is usually garage, and for R2 it is auto. Monkeys fetch each document once, index it and keep only its text. They never get the key. To let connectors put documents here, add a second key that may also write. Leave it out otherwise.",
+  azure: "Best is a SAS token that may only read and list, but an access key works too. Watch when a token expires. Monkeys fetch each document once, index it and keep only its text. They never get the key. Connectors need a token that may also create, write and delete.",
+  google: "Google Cloud gives you the key file of a service account, whose name ends in .json. The account needs the role Storage Object Viewer on this bucket, and the one for connectors Storage Object User. Monkeys fetch each document once, index it and keep only its text. They never get the key.",
   smb: "Give it a user that may only read. A change here reaches a monkey when it is restarted.",
   nfs: "The share must be exported to the machine that runs the monkeys, and its files readable for everyone or for user 10001. A change here reaches a monkey when it is restarted.",
 };
-const KINDS = { folder: "Folder on this server", s3: "S3 bucket", smb: "SMB share", nfs: "NFS share", connector: "Connector" };
+const KINDS = { folder: "Folder on this server", s3: "S3 bucket", azure: "Azure Blob container", google: "Google Cloud bucket", smb: "SMB share", nfs: "NFS share", connector: "Connector" };
 const STORE_KINDS = {
   folder: [KINDS.folder, "In the folder set as SERVER_FOLDERS."], s3: [KINDS.s3, "AWS, Garage, R2, B2 and others."],
+  azure: [KINDS.azure, "In a storage account at Microsoft."], google: [KINDS.google, "Google Cloud Storage."],
   smb: [KINDS.smb, "Samba or Windows."], nfs: [KINDS.nfs, "From a Linux server or a NAS."],
 };
 let place = ""; // what to say of folders on this server
@@ -2354,17 +2363,21 @@ const storeFlow = guided($("store-form"), "store", {
   lines() {
     const kind = chosenKind("store-kind");
     return [["Place", KINDS[kind], "kind"], ["Name here", $("store-name").value.trim(), "where"],
-      ...STORE_FIELDS[kind].map(([name, label, , , type]) => [label, type === "password" ? $(`store-${name}`).value && "Entered" : $(`store-${name}`).value.trim(), "where"])
+      ...STORE_FIELDS[kind].map(([name, label, , , type]) => [label, isSecret(type) ? $(`store-${name}`).value && "Entered" : (Array.isArray(type) && $(`store-${name}`).selectedOptions[0].text) || $(`store-${name}`).value.trim(), "where"])
         .filter(([, value]) => value)];
   },
   yes: () => (chosenKind("store-kind") === "folder" ? "Add store" : "Add and test"),
 });
 
 const FILLERS = { all: ["Everyone who sets up connectors", "Operators and administrators."], some: ["Only some groups", "And administrators."] };
-const writeKey = () => $("store-fields").querySelector("#store-write_key_id");
+const storeField = (name) => $("store-fields").querySelector(`#store-${name}`); // those that this kind of place has
+const isSecret = (type) => type === "password" || type === "file";
+/** Where an administrator says that connectors may put documents here; null for places where they cannot. */
+const writeKey = () => $("store-fields").querySelector("#store-write_key_id, #store-connectors");
+const mayFill = () => ![undefined, "", "no"].includes(writeKey()?.value.trim());
 /** Which groups may put documents in a bucket. A new one is open to all who set up connectors, until someone chooses here. */
 function drawFillers() {
-  const shown = store?.kind === "s3" && me.accounts && atLeast("admin") && writeKey().value.trim();
+  const shown = me.accounts && atLeast("admin") && store && mayFill();
   $("store-fillers").hidden = !shown;
   $("store-groups").hidden = $("store-no-groups").hidden = true;
   if (!shown || chosenKind("store-filled-by") !== "some") return;
@@ -2380,21 +2393,68 @@ function drawStoreFields() {
   $("store-test").hidden = !store || kind === "folder";
   $("store-fields").replaceChildren(...STORE_FIELDS[kind].map(([name, label, example, needed, type]) => {
     const choices = Array.isArray(type);
-    const field = element(choices ? "select" : "input", "", ...(choices ? type.map((one) => new Option(one)) : []));
+    const kept = isSecret(type) && (name === "write_secret_key" ? store?.for_connectors : store?.has_secret);
+    if (type === "file") return keyFile(name, label, kept);
+    const field = element(choices ? "select" : "input", "", ...(choices ? type.map(([value, text]) => new Option(text, value)) : []));
     field.id = `store-${name}`;
     field.required = needed;
-    field.value = settings[name] ?? (choices ? type[0] : "");
+    field.value = settings[name] ?? (choices ? field.options[0].value : "");
     if (!choices) {
       field.type = type;
       field.maxLength = 1000;
       field.autocomplete = type === "password" ? "new-password" : "off";
       field.spellcheck = false;
-      field.placeholder = type === "password" && (name === "write_secret_key" ? store?.for_connectors : store?.has_secret) ? "Empty: it stays" : example;
+      field.placeholder = kept ? "Empty: it stays" : example;
       if (kind === "folder") field.setAttribute("list", "folder-choices");
     }
     return element("label", "", label, field);
   }));
+  if (kind === "azure") storeField("account").onchange = pastedAccount;
+  if (storeField("connectors")) storeField("connectors").onchange = () => { drawWriteKey(); drawFillers(); };
+  drawWriteKey();
   $("store-note").textContent = kind === "folder" ? place : STORE_NOTES[kind];
+}
+
+/** The second key only matters if connectors may put documents here. */
+function drawWriteKey() {
+  const chooser = storeField("connectors");
+  const key = storeField("write_secret_key");
+  if (!chooser) return;
+  key.closest("label, div").hidden = chooser.value === "no";
+  if (chooser.value === "no") key.value = "";
+}
+
+/** Azure shows account, container and token as one address, so people paste that. */
+const AZURE_ADDRESS = /^(?:https:\/\/)?([a-z0-9]+)\.blob\.core\.windows\.net\/?([^/?]*)[^?]*(\?.*sig=.*)?$/i;
+function pastedAccount() {
+  const [, account, container, token] = storeField("account").value.trim().match(AZURE_ADDRESS) ?? [];
+  if (!account) return;
+  storeField("account").value = account.toLowerCase();
+  if (container) storeField("bucket").value = container;
+  if (token) storeField("secret_key").value = token.slice(1);
+  tellUnsaved();
+}
+
+const isKeyFile = (text) => { try { return JSON.parse(text).type === "service_account"; } catch { return false; } };
+const NO_KEY_FILE = "This is not the key file of a service account. Google Cloud gives it when the key is made, and its name ends in .json.";
+/** Reads the file here, and keeps its text in a field that nobody sees. */
+function keyFile(name, label, kept) {
+  const text = element("input");
+  Object.assign(text, { type: "hidden", id: `store-${name}`, value: "" });
+  const file = element("input", "unseen");
+  Object.assign(file, { type: "file", accept: ".json", tabIndex: -1 });
+  file.setAttribute("aria-label", label);
+  const note = element("p", "note", kept ? "Saved. Choose a file only to replace it." : "None chosen yet.");
+  note.setAttribute("role", "status");
+  file.onchange = async () => {
+    const found = file.files[0] && file.files[0].size <= 20000 ? (await file.files[0].text()).trim() : "";
+    file.value = "";
+    if (!isKeyFile(found)) return say(note, NO_KEY_FILE);
+    text.value = found;
+    say(note, "The key file is chosen.");
+    tellUnsaved();
+  };
+  return element("div", "key-file", element("p", "named", label), element("div", "actions", button("Choose the file", "", () => file.click()), file), note, text);
 }
 
 // --- connectors: the board on which people put together where documents come from, how often, and where they go
@@ -2999,14 +3059,13 @@ function bucketFields(step, set) {
   const container = step.service === "azure" ? "Container" : "Bucket";
   const field = (name, placeholder = "") => typed("input", step[name], placeholder, (text) => changed({ [name]: text }));
   const [word, drawWord] = secretField(step, changed, key ? { label: key } : { label: null, file: "Choose the key file",
-    isKey: (text) => { try { return JSON.parse(text).type === "service_account"; } catch { return false; } },
-    not: "This is not the key file of a service account. Google Cloud gives it when the key is made, and its name ends in .json." });
+    isKey: isKeyFile, not: NO_KEY_FILE });
   const address = where && field("address", example);
   const id = needs && field("key_id");
   const bucket = field("bucket");
   if (address) address.onchange = drawWord;
   if (step.service === "azure") address.onchange = () => { // Azure shows all of it as one address
-    const [, account, name, token] = address.value.trim().match(/^(?:https:\/\/)?([a-z0-9]+)\.blob\.core\.windows\.net\/?([^/?]*)[^?]*(\?.*sig=.*)?$/i) ?? [];
+    const [, account, name, token] = address.value.trim().match(AZURE_ADDRESS) ?? [];
     if (!account) return drawWord();
     if (token) secrets[step.id] = token.slice(1);
     changed({ address: account.toLowerCase(), ...(name ? { bucket: name } : {}) });
@@ -3276,12 +3335,12 @@ async function openStore({ id }) {
   drawStoreUsers();
   drawKinds("store-filled-by", FILLERS, one?.connector_groups ? "some" : "all", drawFillers);
   $("store-groups").replaceChildren();
-  if (one?.kind === "s3" && me.accounts && atLeast("admin")) {
+  if (one && writeKey() && me.accounts && atLeast("admin")) {
     const { groups } = await api("/api/known-names");
     if (here !== shownPlace) return false;
     const chosen = one.connector_groups ?? [];
     $("store-groups").replaceChildren(...sourceTicks([...new Set([...groups, ...chosen])], chosen).children);
-    writeKey().oninput = drawFillers;
+    writeKey().addEventListener("input", drawFillers);
   }
   drawFillers();
   storeFlow.start(!one);
@@ -3322,8 +3381,8 @@ $("store-form").onsubmit = async (event) => {
     const one = { kind, name: store ? store.name : $("store-name").value.trim() };
     const data = kind === "folder" ? {} : { kind };
     for (const [name, , , , type] of STORE_FIELDS[kind]) {
-      const value = type === "password" ? $(`store-${name}`).value : $(`store-${name}`).value.trim();
-      if (value || type !== "password") data[name] = value;
+      const value = isSecret(type) ? $(`store-${name}`).value : $(`store-${name}`).value.trim();
+      if (value || !isSecret(type)) data[name] = value;
     }
     if (!$("store-fillers").hidden) {
       data.connector_groups = chosenKind("store-filled-by") === "all" ? null : ticked($("store-groups"));

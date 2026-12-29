@@ -15,7 +15,7 @@ from .db import Database
 from .launcher import Driver, LaunchError, NoAnswer
 from .passwords import Passwords, VaultError
 from .settings import ControlSettings
-from .stores import Stores, share_of
+from .stores import BUCKETS, Stores, share_of
 
 EVERY = 2  # seconds
 FRESH = 35  # a heartbeat is due every 10 seconds, so three were missed
@@ -360,7 +360,7 @@ class Supervisor:
                     fetched.append(source)
                 elif store is None:
                     raise LaunchError(f"There is no server folder, bucket, share or connector called {name}")
-                elif store["kind"] == "s3":
+                elif store["kind"] in BUCKETS:
                     fetched.append(source)
                 else:
                     shares[source] = share_of(store)

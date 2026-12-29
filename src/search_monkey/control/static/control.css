@@ -38,7 +38,8 @@ progress.far::-moz-progress-bar { background: var(--done); }
 .alert > .actions { margin-top: 8px; }
 
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-legend { padding: 0; color: var(--soft); }
+.pairs:has(.key-file) { align-items: start; }
+legend, .named { padding: 0; color: var(--soft); }
 .tick { display: block; color: var(--ink); }
 .pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px 14px; align-items: end; margin: 10px 0; }
 #agent-form, .guided { max-width: 820px; }
