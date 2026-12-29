@@ -195,6 +195,9 @@ class KubernetesDriver:
     def try_share(self, share: dict) -> int:
         raise LaunchError(NOT_YET)
 
+    def can_attach(self) -> bool:
+        return False
+
     def _delete_pod(self, agent_id: str, seconds: int) -> None:
         """Returns when it is gone, so that nothing else still writes to its state."""
         pod = self._pod(agent_id)

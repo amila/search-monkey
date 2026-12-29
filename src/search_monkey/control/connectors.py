@@ -42,6 +42,7 @@ RUN_SECONDS = collect.MAX_SECONDS + 1800  # by itself it stops before that
 RETRY = (3600, 6 * 3600)  # after a run that brought nothing
 CALM = 60  # seconds between the start of a run, or its end, and the next one that another system calls for
 FEW = 10  # with fewer documents than this, half of them can well go at once
+NOT_ADDED = "not-added"  # what a service is called in the one look at it before it is added
 MAX_RESULT = 100 * 1024**2
 CONVERT_SECONDS = convert.SECONDS + convert.FILE_SECONDS + 600  # by itself it stops before that
 CONVERT_TRIES = 20  # containers for one run, each of which leaves out the document that ended the one before
@@ -338,6 +339,13 @@ class Connectors:
         except LaunchError:
             return False
 
+    def can_attach(self) -> bool:
+        """Whether agents can read shares, and folders of this server."""
+        try:
+            return self._driver.can_attach()
+        except LaunchError:
+            return True  # the test of the one that is added says more
+
     def _may_convert(self, drawn: dict) -> None:
         if flow.converts(drawn) and not self.can_convert():
             raise ValueError(NO_CONVERTER)
@@ -497,14 +505,23 @@ class Connectors:
         looked_at = {"steps": [one for one in drawn["steps"] if source in (None, one["id"])]}
         self._may_use(looked_at, groups)
         told, passwords = self._services.for_job(flow.services_of(looked_at))
+        return self._start_look({"flow": drawn, "source": source, "services": told}, passwords, who, whole=whole)
+
+    def look_before(self, given: dict, who: str) -> str:
+        """At all of a service that is not added yet. Raises ValueError."""
+        told, password = self._services.not_saved(given)
+        drawn = flow.simple([{"kind": "service", "service": NOT_ADDED, "folder": ""}])
+        return self._start_look({"flow": drawn, "source": None, "services": {NOT_ADDED: told}}, {NOT_ADDED: password}, who, added=False)
+
+    def _start_look(self, job: dict, passwords: dict, who: str, whole: bool = False, added: bool = True) -> str:
         with self._lock:
             if sum("found" not in one for one in self._looks.values()) >= LOOKS:
                 raise ValueError("Others are looking at sites right now. Try again in a moment")
             look = f"look-{secrets.token_hex(6)}"
-            self._looks[look] = {"at": self._clock(), "run": secrets.token_hex(8), "who": who, "whole": whole}
+            self._looks[look] = {"at": self._clock(), "run": secrets.token_hex(8), "who": who, "whole": whole, "added": added}
         try:
-            self._prepare(look, {"flow": drawn, "source": source, "look": True, "services": told}, passwords)
-            self._driver.collect(look, self._looks[look]["run"], _near(told))
+            self._prepare(look, job | {"look": True}, passwords)
+            self._driver.collect(look, self._looks[look]["run"], _near(job["services"]))
             self._looks[look]["began"] = True
         except (LaunchError, OSError):
             self._forget(look)
@@ -535,7 +552,8 @@ class Connectors:
             one["found"] = {"problem": "It did not answer in time." if late else f"{NO_CONNECTORS}." if container.get("no_image")
                             else "It could not be looked at."}
         else:
-            self._note_host_keys(look, found)
+            if one["added"]:
+                self._note_host_keys(look, found)
             first = found.get("first") if isinstance(found.get("first"), list) else []
             one["found"] = {
                 "count": _count(found.get("count")), "more": found.get("more") is True, "kinds": _counts(found.get("kinds")),

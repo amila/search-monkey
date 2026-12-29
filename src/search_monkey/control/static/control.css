@@ -111,12 +111,42 @@ button.plain { padding: 0; border: 0; }
 button.plain:hover:not(:disabled) { background: none; text-decoration: underline; }
 .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; }
 .kinds ~ h3 { margin-top: 24px; }
-#store-kind h3 + .note { margin: 2px 0 10px; }
 .kind { position: relative; display: block; min-width: 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 4px; color: var(--ink); cursor: pointer; }
 .kind input { position: absolute; opacity: 0; }
 .kind .note { display: block; }
 .kind:has(:checked) { box-shadow: 0 0 0 2px var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .kind:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 4px; }
+
+/* Adding a document store: places to pick, what to do there, and what was found. */
+.letters { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 8px; color: #ffffff; font-size: 14px; font-weight: 700; }
+.find { max-width: 420px; }
+#store-kind h3 { margin: 22px 0 10px; }
+.places { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 10px; }
+.place { gap: 12px; min-height: 58px; padding: 10px 12px; border-color: var(--line); color: var(--ink); font-size: 15px; font-weight: 600; text-align: left; white-space: normal; }
+.place:hover { border-color: var(--accent); }
+#store-connect .head { justify-content: flex-start; align-items: center; gap: 12px; }
+.connect { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 28px; align-items: start; }
+.connect aside { display: grid; gap: 16px; padding: 14px 16px; border-radius: 6px; background: var(--ground); }
+#store-ask { display: grid; gap: 10px; justify-items: start; }
+.connect aside h3 { color: var(--ink); }
+.todo { counter-reset: todo; margin-bottom: 12px; }
+.todo > li { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 14px; padding: 18px 0; border-top: 1px solid var(--line); counter-increment: todo; }
+.todo > li:first-child { border: 0; }
+.todo > li::before { content: counter(todo); display: grid; place-items: center; height: 30px; border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-weight: 700; }
+.todo > li > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.todo h3 { color: var(--ink); font-size: 16px; line-height: 30px; }
+.todo .pairs, #store-form .todo .note, #store-form .connect aside .note { margin: 0; }
+#store-form .todo label .note { margin-top: 2px; }
+.todo summary { color: var(--accent); cursor: pointer; }
+.todo details[open] summary { margin-bottom: 10px; }
+.exactly { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.exactly code { min-width: 0; padding: 8px 12px; border-radius: 4px; background: var(--ground); overflow-wrap: anywhere; }
+.samples { margin-bottom: 18px; padding: 0; border: 1px solid var(--line); border-radius: 4px; list-style: none; }
+#store-form .samples li { margin: 0; padding: 9px 14px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#store-form .samples li:first-child { border: 0; }
+.added { display: grid; justify-items: center; max-width: 820px; gap: 14px; margin-top: 12px; padding: 40px 24px; text-align: center; }
+.added .actions { justify-content: center; }
+@media (max-width: 900px) { .connect { grid-template-columns: minmax(0, 1fr); } }
 code { overflow-wrap: anywhere; }
 #small label { margin: 14px 0 6px; }
 #small .actions { margin-top: 16px; }

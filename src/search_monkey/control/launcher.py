@@ -167,6 +167,9 @@ class Driver(Protocol):
     def try_share(self, share: dict) -> int:
         """How many files and folders are at its top. Raises LaunchError if an agent could not read it."""
 
+    def can_attach(self) -> bool:
+        """Whether agents can be given shares, and folders of this machine."""
+
     def images(self) -> dict:
         """current: the newest version of search-monkey; built: when each that is there was built, by id."""
 
@@ -544,6 +547,9 @@ class DockerDriver:
         self._run_for(name, image, CONNECTOR_COMMAND, {RUN: run}, {"network": self._outside()}, {"job": True, "out": False},
                       64, CONNECTOR_MEMORY_MB, 1, 64)
 
+    def can_attach(self) -> bool:
+        return True
+
     def can_convert(self) -> bool:
         return self._image_id(self._converter_image) is not None
 
@@ -623,6 +629,9 @@ def create_app(driver: Driver) -> Starlette:
     async def collectors(request: Request) -> JSONResponse:
         return await do(driver.collectors)
 
+    async def can_attach(request: Request) -> JSONResponse:
+        return await do(driver.can_attach)
+
     async def can_convert(request: Request) -> JSONResponse:
         return await do(driver.can_convert)
 
@@ -679,6 +688,7 @@ def create_app(driver: Driver) -> Starlette:
         Route("/agents/{id}/logs", logs),
         Route("/agents/{id}/{action}", act, methods=["POST"]),
         Route("/connectors", collectors),
+        Route("/attaches", can_attach),
         Route("/converter", can_convert),
         Route("/connectors/{id}/{action}", collector, methods=["POST"]),
     ])
@@ -745,6 +755,9 @@ class LauncherClient:
 
     def collectors(self) -> Things:
         return self._call("GET", "/connectors")
+
+    def can_attach(self) -> bool:
+        return self._call("GET", "/attaches")
 
     def can_convert(self) -> bool:
         return self._call("GET", "/converter")

@@ -409,31 +409,44 @@
           <nav id="store-view-tabs" class="tabs" aria-label="Parts of this store"></nav>
           <ol id="store-steps" class="steps" aria-label="Steps"></ol>
           <div id="store-view-settings">
-            <section id="store-kinds" class="panel"><div class="head"><h2>What kind of place holds the documents?</h2></div><p class="note what">Monkeys can then answer from them, without anyone uploading them.</p><fieldset><legend class="unseen">Kind</legend><div id="store-kind"></div></fieldset></section>
+            <section id="store-kinds" class="panel"><div class="head"><h2>Where are your documents?</h2></div>
+              <p class="note what">Pick the place. Monkeys can then answer from it, and nobody has to upload anything.</p>
+              <label class="find">Find a place<input id="store-find" type="search" autocomplete="off" placeholder="SharePoint, Drive, Slack…"></label>
+              <div id="store-kind"></div>
+              <p id="store-none" class="empty" hidden>Nothing by that name. For a website, <a href="#add-connector">set up a connector</a>.</p>
+              <p id="store-no-shares" class="note" hidden>Folders of the server and network shares cannot be added here, because this Search Monkey runs on Kubernetes.</p></section>
+            <section id="store-connect" class="panel"><div class="head"><span id="store-mark"></span><h2 id="store-connect-title"></h2></div>
+              <p class="note what">You need to do this only once. Nothing is saved yet: Search Monkey first looks inside, and shows you what it found.</p>
+              <div class="connect">
+                <div><ol id="store-setup" class="todo"></ol>
+                  <p id="store-untried" class="note"></p><p id="store-other" class="note" hidden></p>
+                  <p id="store-failed" class="alert bad" role="alert" hidden></p></div>
+                <aside><div id="store-ask"><h3>Does someone else look after this place?</h3><p class="note">Send them a message with these steps. They send back what to fill in here.</p><button id="store-ask-copy" type="button">Copy the message</button></div>
+                  <p class="note">Search Monkey only reads. Passwords and keys are kept encrypted, and never shown again.</p></aside>
+              </div></section>
             <section id="store-where" class="panel"><div class="head"><h2>Where exactly are they?</h2><div class="actions"><button id="store-test" type="button">Test now</button></div></div>
               <p class="note what">What Search Monkey needs to find and read them. Kind of place: <span id="store-kind-title"></span>.</p>
-              <div id="store-name-row" class="pairs"><label>Name here<input id="store-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="contracts"></label></div>
-              <p id="store-help" class="note" hidden></p>
-              <div id="store-fields" class="pairs"></div>
+              <p id="store-help" class="note"></p>
+              <div id="store-fields" class="pairs hinted"></div>
               <datalist id="folder-choices"></datalist>
-              <label id="store-near-row" class="tick" hidden><input id="store-near" type="checkbox"> <span>It is in our own network, and not on the internet<br><span class="note">Tick this only for a server that you know. Connectors are otherwise kept out of your network.</span></span></label>
               <p id="store-note" class="note"></p>
               <p id="store-said" role="status"></p>
             </section>
+            <section id="store-check" class="panel" aria-labelledby="store-check-title"><div class="head"><h2 id="store-check-title"></h2></div>
+              <p id="store-check-what" class="note what"></p>
+              <ul id="store-samples" class="samples" hidden></ul>
+              <label>What should it be called here?<input id="store-name" required maxlength="48" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" title="Small letters, digits and dashes" autocomplete="off" spellcheck="false"><span class="note">People see this name when they set up a monkey. Small letters, digits and dashes.</span></label></section>
             <section id="store-fillers" class="panel" aria-labelledby="store-fillers-title" hidden><div class="head"><h2 id="store-fillers-title">Who may put documents here</h2></div>
               <p id="store-fillers-what" class="note what"></p>
               <fieldset><legend class="unseen">Who may put documents here</legend><div id="store-filled-by" class="kinds"></div></fieldset>
               <div id="store-groups" class="ticks"></div>
               <p id="store-no-groups" class="note" hidden>There are no groups yet. Add one under <a href="#groups">People</a>.</p></section>
-            <section id="store-check" class="panel" aria-labelledby="store-check-title"><div class="head"><h2 id="store-check-title">Ready to add</h2></div>
-              <p class="note what">Check what you chose. Once it is added, people can choose this place when they set up a monkey or a connector.</p>
-              <div id="store-chosen" class="chosen"></div>
-            </section>
             <div id="store-moves" class="moves actions"><button id="store-back" type="button">Back</button><button id="store-next" class="primary"></button><span id="store-doing" class="note" role="status"></span></div>
             <section id="store-away" class="panel danger-zone"><div class="line"><span>Stop offering this store<br><span class="note">The documents stay where they are. This cannot be done while a monkey or connector uses it.</span></span><button id="store-delete" type="button" class="danger">Stop offering it</button></div></section>
           </div>
           <section id="store-view-monkeys" class="panel" aria-label="Monkeys that use it"></section>
         </form>
+        <section id="store-ready" class="panel added" aria-labelledby="store-ready-title" hidden><span id="store-ready-mark"></span><h2 id="store-ready-title" tabindex="-1"></h2><p id="store-ready-what" class="note what"></p><div id="store-ready-act" class="actions"></div></section>
       </main>
 
       <main id="people" hidden>

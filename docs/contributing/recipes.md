@@ -42,7 +42,8 @@ The services that connectors collect from are those of [Unstructured Ingest](htt
 1. `deploy/connectors/requirements.txt`: the version, and the name of the service in the brackets.
 2. In an environment of its own, install that file and `pytest`. Then make the list anew:
    `PYTHONPATH=src python -m search_monkey_connectors.library > src/search_monkey_connectors/library.json`
-3. `search_monkey_connectors/services.py`: a title, plain words for each field, and how to get a key. Set `tried` only after a real run.
+3. `search_monkey_connectors/services.py`: a title, plain words for each field, and `steps`: what people do there to get each answer, checked in the
+   documentation of the service. Each question that must be answered is in exactly one step. Set `tried` only after a real run.
 4. In that environment, `PYTHONPATH=src python -m pytest -q --noconftest tests/test_layer.py`. The usual tests skip this file, since they do without the library.
 
 ## Store a password or key

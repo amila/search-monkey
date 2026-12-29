@@ -55,6 +55,17 @@ def test_what_people_are_asked_is_what_the_library_wants():
         assert one["group"] in ("files", "pages") and one["about"] and one["help"] and one.get("inside", kind) in (*asked, kind)
 
 
+def test_each_question_is_at_the_step_where_its_answer_is_found():
+    for one in map(services.shown, services.SERVICES):
+        kind, asked = one["kind"], {field["name"]: field for field in one["fields"]}
+        told = [name for step in one["steps"] for name in step["fields"]]
+        assert len(told) == len(set(told)) and set(told) <= set(asked), kind
+        assert {name for name, field in asked.items() if not field.get("free")} <= set(told), kind
+        assert all(step["title"] and step["text"] for step in one["steps"]) and one["mark"] and one["tint"], kind
+        assert all(not step["link"] or step["link"]["address"].startswith("https://") for step in one["steps"]), kind
+        assert not one["called"] or not asked[one["called"]].get("secret"), kind
+
+
 def test_one_that_nobody_described_works_too(monkeypatch):
     monkeypatch.setitem(services.LIBRARY, "new_thing", {"fields": [
         {"name": "api_key", "place": "access", "type": "string", "needed": True, "about": "A key"},
@@ -222,6 +233,24 @@ def test_a_look_gets_the_password_too(plane, admin):
     assert admin.get(f"/api/looks/{look}").json()["found"]["count"] == 2
     assert plane.db.row("SELECT host_key FROM services")["host_key"] == KEY
     assert "cannot collect from gone" in admin.post("/api/looks", json=flow(service="gone")).json()["error"]
+
+
+def test_it_can_be_tried_before_it_is_added(plane, admin):
+    assert plane.client("operator").post("/api/trials", json={"service": SFTP}).status_code == 403
+    reply = admin.post("/api/trials", json={"service": SFTP | {"near": True}})
+    look = reply.json()["id"]
+    assert reply.status_code == 201 and WORD not in reply.text and plane.driver.near
+    [(name, given)] = handed(plane, look).items()
+    assert given == {"password": WORD} and WORD not in json.dumps(job(plane, look)) and list(job(plane, look)["services"]) == [name]
+    add(admin, name=name)  # one that is really called so keeps its own key
+    (folder(plane, look) / "out" / "result.json").write_text(json.dumps({"count": 1, "first": [{"name": "a.pdf", "kind": ".pdf"}], "host_keys": {name: KEY}}))
+    assert admin.get(f"/api/looks/{look}").json()["found"]["first"] == [{"name": "a.pdf", "kind": ".pdf"}]
+    assert not folder(plane, look).exists() and plane.db.row("SELECT host_key FROM services")["host_key"] == ""
+    admin.delete(f"/api/services/{name}")
+    assert admin.get("/api/services").json()["services"] == [] and plane.db.rows("SELECT * FROM connectors") == []
+    assert WORD.encode() not in b"".join(one.read_bytes() for one in plane.settings.data_dir.rglob("*") if one.is_file())
+    for wrong in ({"service": SFTP | {"host": ""}}, {"service": {"kind": "gone"}}, {"service": SFTP, "folder": "x"}, {"service": "x"}, {"folder": {}}, {}, []):
+        assert admin.post("/api/trials", json=wrong).status_code == 400, wrong
 
 
 def test_only_some_groups_may_use_it(with_accounts):  # noqa: F811

@@ -149,6 +149,24 @@ def test_a_list_that_is_none_is_not_an_empty_bucket(body):
 
 # --- their settings
 
+def test_a_place_can_be_tried_before_it_is_added(plane, s3):
+    admin = plane.client("admin")
+    found = admin.post("/api/trials", json={"store": S3}).json()["found"]
+    assert found == {"count": 2, "first": [{"name": "a.pdf"}, {"name": "deep/b c+#é.pdf"}]}
+    assert admin.post("/api/trials", json={"store": SMB}).json() == {"found": {"top": 3}}
+    assert admin.post("/api/trials", json={"folder": ""}).json() == {"found": {}}
+    s3.status = 403
+    reply = admin.post("/api/trials", json={"store": S3})
+    assert reply.status_code == 502 and "may not read this bucket" in reply.text and "very-secret" not in reply.text
+    plane.driver.broken = "The host does not answer"
+    assert admin.post("/api/trials", json={"store": SMB}).status_code == 502
+    assert plane.client("operator").post("/api/trials", json={"store": S3}).status_code == 403
+    for wrong in (S3 | {"endpoint": "x"}, SMB | {"path": "a,b"}, {"kind": "other"}, {"kind": []}, {}):
+        assert admin.post("/api/trials", json={"store": wrong}).status_code == 400, wrong
+    assert admin.get("/api/stores").json() == {"stores": [], "attaches": True}
+    assert b"very-secret" not in b"".join(one.read_bytes() for one in plane.settings.data_dir.rglob("*") if one.is_file())
+
+
 def test_settings_and_secrets(plane):
     admin, operator = plane.client("admin"), plane.client("operator")
     for name, store_ in (("bucket", S3), ("nas", SMB), ("unix", NFS)):

@@ -542,7 +542,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def list_stores(call: Call) -> dict:
         shown = ("name", "kind", "where") if not call.person.at_least("admin") else None
-        return {"stores": [{name: one[name] for name in shown or one} for one in stores.all()]}
+        return {"stores": [{name: one[name] for name in shown or one} for one in stores.all()]} | ({} if shown else {"attaches": connectors.can_attach()})
 
     def set_store(call: Call) -> dict:
         name = call.params["name"]
@@ -590,6 +590,27 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             count = await run_in_threadpool(driver.try_share, share_of(found))
             return JSONResponse({"said": f"It can be read. Files and folders at its top: {count}"},
                                 headers=API_HEADERS)
+        except (StoreError, LaunchError) as exc:
+            raise Problem(502, str(exc)) from None
+
+    async def try_new(request: Request, person: Person) -> Response:
+        """Looks into a place before it is added, so that people see that it is the right one. Nothing is saved. A service answers with
+        the id of a look, since its container takes a while, and the others at once."""
+        data = json.loads(await read_body(request, MAX_BODY))
+        if not isinstance(data, dict) or len(data) != 1 or not isinstance(given := data.get("service", data.get("store", data.get("folder"))), dict | str) \
+                or isinstance(given, str) != ("folder" in data):
+            raise ValueError("Send service or store with its settings, or folder with its path.")
+        if "service" in data:
+            return JSONResponse({"id": await run_in_threadpool(connectors.look_before, given, person.user)}, 201, API_HEADERS)
+        try:
+            if "folder" in data:
+                await run_in_threadpool(driver.folders, given.strip())
+                return JSONResponse({"found": {}}, headers=API_HEADERS)
+            store = stores.not_saved(given)
+            if store["kind"] == "s3":
+                names = [one["name"] for one in await stores.bucket_of(store).list() if Path(one["name"]).suffix.lower() in READERS]
+                return JSONResponse({"found": {"count": len(names), "first": [{"name": name} for name in names[:10]]}}, headers=API_HEADERS)
+            return JSONResponse({"found": {"top": await run_in_threadpool(driver.try_share, share_of(store))}}, headers=API_HEADERS)
         except (StoreError, LaunchError) as exc:
             raise Problem(502, str(exc)) from None
 
@@ -1488,6 +1509,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/stores/{name}", "PUT", "admin", set_store),
         api("/api/stores/{name}", "DELETE", "admin", delete_store),
         route("/api/stores/{name}/test", "POST", "admin", try_store),
+        route("/api/trials", "POST", "admin", try_new),
         api("/api/connectors", "GET", "operator", list_connectors),
         api("/api/connectors", "POST", "operator", add_connector, 201),
         api("/api/connectors/{name}", "PUT", "operator", change_connector),

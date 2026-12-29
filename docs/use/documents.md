@@ -6,13 +6,17 @@ so read it, but for [services](#services), which can be kept to some groups. Age
 
 | Kind | How agents read it | What you need |
 |---|---|---|
-| S3 bucket | Each document is fetched, indexed and deleted again. Only its text stays | Address, bucket, and a key that may only read |
-| SMB share (Samba, Windows) | Where it is; nothing is copied | Server, share, and a user that may only read |
-| NFS share | Where it is; nothing is copied | Server and exported folder. The files must be readable for everyone, or for user 10001 |
+| S3 storage | Each document is fetched, indexed and deleted again. Only its text stays | Address, bucket, and a key that may only read |
+| Windows or NAS share (SMB) | Where it is; nothing is copied | Server, share, and a user that may only read |
+| Linux share (NFS) | Where it is; nothing is copied | Server and exported folder. The files must be readable for everyone, or for user 10001 |
 | [SharePoint, Google Drive, SFTP and other services](#services) | Each document is fetched, indexed and deleted again. Only its text stays | An account or key that may only read |
 | Folder on this server | Where it is; nothing is copied | `SERVER_FOLDERS`, see below |
 
-**Add a store** asks for the kind of place, then where exactly it is, and sums it up. **Add and test** then says whether it can be read; a folder on this server is checked as it is saved. Click a store in the list to change it, and choose *Monkeys* there to see
+**Add a store** first asks where the documents are. Pick the place, and it shows step by step what to do there, with each field where its answer is found. **Connect and look
+inside** then shows what is there: how many documents, and the names of some. If it does not work, it says why, and nothing you filled in is lost. Nothing is saved before you
+press **Add store**. After that, **Make a monkey from it** goes straight on.
+
+Click a store in the list to change it, and choose *Monkeys* there to see
 which agents use it.
 
 If a store cannot be reached, its documents stay in the index, the agent's page says so, and it is tried again at every look.
@@ -60,7 +64,7 @@ garage key create search-monkey-connectors
 garage bucket allow --read --write documents --key search-monkey-connectors
 ```
 
-Enter it in the store's settings, under **For connectors**. The bucket is then among the steps of every connector. Each one gets a folder of its own there, named after the
+Click the store in the list, and enter it under **For connectors**. This is not asked while you add a store. The bucket is then among the steps of every connector. Each one gets a folder of its own there, named after the
 connector, and changes nothing else. Agents still read with the first key.
 
 - With accounts, **Who may put documents here** in the store's settings limits this to some groups. Administrators can always choose the bucket. Connectors that use it already go on.
