@@ -155,3 +155,9 @@ def test_it_uses_what_most_agents_use(tmp_path):
     for name in ("One", "Two"):
         plane.create(name=name, provider="openai", model="gpt-x")
     assert plane.client("operator").get("/api/drawings").json() == {"provider": "openai", "model": "gpt-x"}
+
+
+def test_a_step_that_converts():
+    drawn = read(small({"kind": "website", "address": ""}) | {"steps": [
+        {"id": "a", "kind": "website", "address": "", "next": "b"}, {"id": "b", "kind": "markdown", "next": "c"}, {"id": "c", "kind": "storage"}]})["flow"]
+    assert [one["kind"] for one in drawn["steps"]] == ["timed", "website", "markdown", "storage"] and len(drawn["lines"]) == 3

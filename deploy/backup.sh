@@ -39,7 +39,7 @@ for name in monkey-control monkey-vault $(docker ps --filter label=search-monkey
 done
 # Not compressed, to be done sooner.
 inside tar -C / --exclude='data/agents/*/documents' --exclude='data/agents/*/incoming' \
-  --exclude='data/connectors/*/kept' --exclude='data/connectors/*/out' --exclude='data/connectors/*/job' -cf - data control > "$target/state.tar"
+  --exclude='data/connectors/*/kept' --exclude='data/connectors/*/out' --exclude='data/connectors/*/made' --exclude='data/connectors/*/job' -cf - data control > "$target/state.tar"
 resume
 if [ "$(docker inspect -f '{{.State.Running}}' monkey-keycloak-db 2> /dev/null)" = true ]; then
   docker exec monkey-keycloak-db pg_dump -U keycloak -Fc keycloak > "$target/accounts.dump"

@@ -37,6 +37,9 @@ and gets a list of addresses and an empty folder. It has no key, no password, an
 - On Kubernetes a network policy also keeps it from private addresses. With Docker nothing outside the program does, so someone who took the program over could reach your network from there.
 - The control plane trusts nothing it leaves: it checks names, sizes and contents, follows no links, and only then puts the files in their place. It alone has the key of the bucket.
 
+[Converting to Markdown](../use/connectors.md#convert-to-markdown) opens documents that anyone may have written with a large library. That container has no network at all, may only read what was fetched,
+and is locked down like the rest. The control plane checks what it leaves in the same way. On Kubernetes the policy `converters` cuts it off.
+
 A model can [draw a connector](../use/connectors.md#describe-it-instead) from a description. The control plane asks it, with the provider's key, and sends only the description and the names of
 storage that the person may use. Its reply is checked like anything that people send, starts nothing, and cannot bring in an address that the person did not write. The audit log has who asked,
 the model and its tokens, not the description.

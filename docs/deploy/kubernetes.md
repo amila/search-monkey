@@ -27,6 +27,7 @@ the cluster, which needs enough memory for them: 1 GB for each agent, unless you
 [Connectors](../use/connectors.md) have a small image of their own, which is always beside the other: for `registry.example.com/search-monkey:1`, that is
 `registry.example.com/search-monkey-connectors:1`. `--push` makes both. For `--image`, your pipeline also builds `deploy/connectors/Dockerfile`, from the
 project's folder. Without it all else works, and connectors say what is missing.
+With `--with-converter` there is a third, `registry.example.com/search-monkey-converter:1`, from `deploy/converter/Dockerfile`. It has a few GB.
 
 The images of the vault, `openbao/openbao`, and of Keycloak come from their own public registries.
 
@@ -147,7 +148,8 @@ So `up` starts a pod like an agent's and checks that it cannot get out. If it ca
 enforces policies, or accept the risk with `--skip-isolation-check`.
 
 A [connector](../use/connectors.md) gets a pod while it collects, `monkey-connector-...`. Its policy, `connectors`, lets it reach the internet and the cluster's DNS in `kube-system`, and no
-private address. If your DNS is in another namespace, allow that there.
+private address. If your DNS is in another namespace, allow that there. The pod that [converts to Markdown](../use/connectors.md#convert-to-markdown) has the same name, and the policy `converters`, which allows
+nothing.
 
 ## What is different from Docker
 

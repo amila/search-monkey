@@ -4,6 +4,7 @@
 here=$deploy/kubernetes
 ours=localhost:5000/search-monkey:local # the image in our own registry, as the machines see it
 our_connectors=localhost:5000/search-monkey-connectors:local
+our_converter=localhost:5000/search-monkey-converter:local
 work=$(mktemp -d)
 tester='' forward=''
 clean() {
@@ -84,10 +85,12 @@ choose_image() {
     push=$whole
   fi
   image=$whole
-  # The image of connectors is beside it: registry/name-connectors:tag. A digest is of one image, so it does not count here.
+  # The images of connectors and of the converter are beside it: registry/name-connectors:tag. A digest is of one image, so it does not count here.
   plain=${whole%%@*}
   case ${plain##*/} in *:*) ;; *) plain=$plain:latest ;; esac
   connectors_image=${plain%:*}-connectors:${plain##*:}
+  converter_image=${plain%:*}-converter:${plain##*:}
+  converter=${converter:-$(setting CONVERTER)} # as it was the last time
 }
 
 # A setting of a volume that is there already cannot change, so it wins over what was asked for.
@@ -136,6 +139,7 @@ fill_namespace() {
   else
     set -- "$@" --from-literal=KEYCLOAK_URL=
   fi
+  [ -z "$converter" ] || set -- "$@" "--from-literal=CONVERTER=$converter"
   [ -z "$ollama_url" ] || set -- "$@" "--from-literal=OLLAMA_URL=$ollama_url"
   if [ $# -gt 0 ]; then
     monkey create configmap control "$@" --dry-run=client -o json > "$work/patch"
@@ -224,7 +228,8 @@ make_image() {
     }
     [ -n "$build" ] || return 0
     say "Building Search Monkey in the cluster. This takes a few minutes."
-    "$here/build.sh" > "$work/build" 2>&1 || {
+    [ "$converter" != yes ] || say "With what converts documents to Markdown, the first time can take half an hour."
+    WITH_CONVERTER=$converter "$here/build.sh" > "$work/build" 2>&1 || {
       tail -n 25 "$work/build" >&2
       fail "It could not be built. The reason is above. If the cluster does not allow this, use --push."
     }
@@ -236,6 +241,9 @@ make_image() {
       fail "It could not be built or pushed. The reason is above. Sign in to the registry with: docker login"
     docker buildx build --quiet --platform "$platforms" -f "$deploy/connectors/Dockerfile" -t "$connectors_image" --push "$root" > /dev/null ||
       fail "The image for connectors could not be built or pushed to $connectors_image. The reason is above."
+    [ "$converter" != yes ] ||
+      docker buildx build --quiet --platform "$platforms" -f "$deploy/converter/Dockerfile" -t "$converter_image" --push "$root" > /dev/null ||
+      fail "The image that converts to Markdown could not be built or pushed to $converter_image. The reason is above."
   fi
 }
 
@@ -252,10 +260,13 @@ start_control() {
   restart=
   ! exists deployment control -n search-monkey || restart=1
   if [ "$image" = "$ours" ]; then
+    converter_image=$our_converter
     cat "$here/control.yaml"
   else
     sed -e '/# only with our own registry/d' -e "s|$ours|$image|" -e "s|$our_connectors|$connectors_image|" "$here/control.yaml"
-  fi > "$work/control.yaml"
+  fi > "$work/all.yaml"
+  [ "$converter" = yes ] || converter_image=
+  sed "s|name: CONVERTER_IMAGE, value: \"\"|name: CONVERTER_IMAGE, value: \"$converter_image\"|" "$work/all.yaml" > "$work/control.yaml"
   # The account first, since it may need the secret to pull with.
   monkey create serviceaccount launcher > /dev/null 2>&1 || :
   [ -z "$pull_secret" ] || use_pull_secret
@@ -544,7 +555,7 @@ backup() {
   stop_all
   start_helper true
   inside tar -C / --exclude='data/agents/*/documents' --exclude='data/agents/*/incoming' \
-    --exclude='data/connectors/*/kept' --exclude='data/connectors/*/out' --exclude='data/connectors/*/job' -cf - data control > "$target/state.tar"
+    --exclude='data/connectors/*/kept' --exclude='data/connectors/*/out' --exclude='data/connectors/*/made' --exclude='data/connectors/*/job' -cf - data control > "$target/state.tar"
   monkey scale deployment/control --replicas=1 > /dev/null
   stopped=''
   if [ -n "$(setting KEYCLOAK_URL)" ]; then

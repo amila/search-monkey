@@ -371,3 +371,26 @@ def test_reachable():
     assert "no Ollama answers at" in about(provider(), refused)
     assert "no Ollama answers at" in about(provider(), answers(b"<html>"))
     assert about(provider("openai", b"sealed"), refused) == "Models: a hosted model, with a key"
+
+
+def test_converting_is_added_and_stays(place):
+    build = " build --quiet converter"
+    place.monkey("up")
+    assert build not in place.calls
+    done = place.monkey("up", "--with-converter", INSTALLED="1")
+    assert done.returncode == 0, done.stderr
+    assert build in place.calls and place.setting("CONVERTER") == ["yes"]
+    assert place.calls.index(build) < place.calls.rindex(" up -d ")
+    place.monkey("up", INSTALLED="1")
+    assert build in place.calls  # a new version of it too
+    place.monkey("up", "--no-converter", INSTALLED="1")
+    assert build not in place.calls and place.setting("CONVERTER") == ["no"] and "docker image rm" in place.calls
+
+
+def test_converting_on_kubernetes(place):
+    assert kubernetes(place).returncode == 0
+    assert '{name: CONVERTER_IMAGE, value: ""}' in place.calls and "CONVERTER=" not in place.calls
+    done = place.monkey("up", "kubernetes", "--yes", "--push", "registry.example/monkey:1", "--with-converter")
+    assert done.returncode == 0, done.stderr
+    assert '{name: CONVERTER_IMAGE, value: "registry.example/monkey-converter:1"}' in place.calls
+    assert "-t registry.example/monkey-converter:1 --push" in place.calls and "--from-literal=CONVERTER=yes" in place.calls

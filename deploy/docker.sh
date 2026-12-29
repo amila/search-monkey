@@ -79,6 +79,7 @@ up() {
     say "Building Search Monkey. The first time takes a few minutes."
     compose build --quiet control connectors || fail "It could not be built. The reason is above."
   fi
+  choose_converter
   say "Starting it."
   compose up -d --no-build --quiet-pull ||
     fail "It could not be started. If a port is taken, choose another: ./monkey up --url http://localhost:8500"
@@ -114,6 +115,16 @@ up() {
 use_profile() { # adds a part of compose.yaml, or takes it out with "" as the second word
   others=$(env_of COMPOSE_PROFILES | tr , '\n' | grep -vx "$1" | paste -s -d , - || :)
   if [ $# -gt 1 ]; then set_env COMPOSE_PROFILES "$others"; else set_env COMPOSE_PROFILES "${others:+$others,}$1"; fi
+}
+
+choose_converter() { # what converts documents to Markdown. Once it was asked for, each "up" keeps it in step
+  [ -z "$converter" ] || set_env CONVERTER "$converter"
+  if [ "$(env_of CONVERTER)" != yes ]; then
+    [ -z "$converter" ] || docker image rm "$(compose --profile build config --images converter)" > /dev/null 2>&1 || :
+  elif [ -n "$build" ]; then
+    say "Building what converts documents to Markdown. The first time fetches a few GB, and can take a while."
+    compose build --quiet converter || fail "It could not be built. The reason is above. To go on without it: ./monkey up --no-converter"
+  fi
 }
 
 choose_accounts() {

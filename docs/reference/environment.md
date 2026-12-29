@@ -16,6 +16,7 @@ With Docker only:
 | `SERVER_FOLDERS` | none | The folder of this machine that [document stores](../use/documents.md#folders-on-this-server) may be in |
 | `LISTEN_ON`, `HTTP_PORT`, `HTTPS_PORT` | from the address | Set by `--url` |
 | `AGENT_SUBNETS` | `10.222.0.0/16` | Where the agents' private networks are. Change it if you use these addresses yourself |
+| `CONVERTER` | none | `yes` with `--with-converter`: each `up` also builds what [converts to Markdown](../use/connectors.md#convert-to-markdown) |
 | `COMPOSE_PROFILES` | `accounts` | Also `ollama`, with `--with-ollama` |
 
 `compose.yaml` and `control.yaml` set `VAULT_URL`, where [the vault](../how/security.md#passwords-and-keys) is, and `VAULT_PASSWORD_FILE`, the file with its password. There is

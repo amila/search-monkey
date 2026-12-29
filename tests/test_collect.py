@@ -10,7 +10,7 @@ import pytest
 
 from search_monkey_connectors import collect
 from search_monkey_connectors.collect import Collector, Fetcher, Refused, file_name, look, plain, public
-from search_monkey_connectors.flow import simple
+from search_monkey_connectors.flow import check, simple
 
 WORDS = "<p>" + "Houses may be two storeys high in this part of the town. " * 3 + "</p>"
 
@@ -258,3 +258,13 @@ def test_the_package_stands_alone():
 def test_it_keeps_what_agents_read():
     from search_monkey.extract import READERS
     assert collect.KINDS == set(READERS)
+
+
+def test_a_step_that_converts_names_them_markdown(town, tmp_path):
+    drawn = {"steps": [{"id": "a", "kind": "asked"}, website(f"{TOWN}/planning/") | {"id": "b"}, {"id": "c", "kind": "markdown"},
+                       {"id": "d", "kind": "keep", "kinds": ["text"]}, {"id": "e", "kind": "storage"}],
+             "lines": [{"from": one, "to": two} for one, two in ("ab", "bc", "cd", "de")]}
+    found = Collector({"flow": check(drawn), "known": {}}, tmp_path, town.fetcher()).run()["files"]
+    assert found[f"{TOWN}/files/plan.pdf"]["name"] == "town.example/files/plan.md" and found[f"{TOWN}/files/plan.pdf"]["was"] == ".pdf"
+    houses = found[f"{TOWN}/planning/houses"]  # its links are followed all the same
+    assert houses["name"].endswith("houses.md") and houses["was"] == ".html" and "<html>" in (tmp_path / houses["file"]).read_text()

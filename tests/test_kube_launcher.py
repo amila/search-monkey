@@ -226,7 +226,7 @@ def test_a_connector_runs_apart_from_agents(driver, cluster):
     assert {m["subPath"]: m.get("readOnly") for m in one["volumeMounts"] if m["name"] == "data"} == {
         "connectors/town/job": True, "connectors/town/out": False}
     assert one["image"] == "localhost:5000/search-monkey-connectors:local"
-    there = {"id": "town", "run": LAUNCH, "running": True, "no_image": False, "out_of_memory": False}
+    there = {"id": "town", "run": LAUNCH, "running": True, "no_image": False, "converts": False, "out_of_memory": False}
     assert driver.collectors() == [there]
     cluster.state = pod["status"] = {"containerStatuses": [{"state": {"waiting": {"reason": "ImagePullBackOff"}}}]}
     assert driver.collectors() == [there | {"running": False, "no_image": True}]
@@ -236,3 +236,20 @@ def test_a_connector_runs_apart_from_agents(driver, cluster):
     cluster.pods["monkey-connector-x"] = {"metadata": {"name": "monkey-connector-x", "uid": "1"}, "status": {}}
     with pytest.raises(LaunchError):
         driver.drop_collector("x")
+
+
+def test_what_converts_reaches_nothing_but_the_documents(driver, cluster):
+    assert driver.can_convert() is False
+    with pytest.raises(LaunchError, match="--with-converter"):
+        driver.convert("town", LAUNCH)
+    driver._converter_image = "localhost:5000/search-monkey-converter:local"
+    assert driver.can_convert() is True
+    driver.convert("town", LAUNCH)
+    pod = cluster.pods["monkey-connector-town"]
+    # By these labels the policy "converters" keeps it from every network, and "connectors" leaves it out.
+    assert pod["metadata"]["labels"] == {"search-monkey.connector": "town", "search-monkey.converter": "", "search-monkey.run": LAUNCH}
+    one = pod["spec"]["containers"][0]
+    assert one["image"] == "localhost:5000/search-monkey-converter:local" and one["resources"]["limits"]["memory"] == "4096Mi"
+    assert {m["subPath"]: m.get("readOnly") for m in one["volumeMounts"] if m["name"] == "data"} == {
+        "connectors/town/job": True, "connectors/town/out": True, "connectors/town/made": False}
+    assert driver.collectors()[0]["converts"] is True

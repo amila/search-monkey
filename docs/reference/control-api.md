@@ -83,6 +83,7 @@ What a [connector](../use/connectors.md) does is a list of steps and the lines b
 | `asked` | Nothing |
 | `website`, `links` | `address`, or a list `addresses` |
 | `keep`, `sort` | `kinds`, of `pdf`, `word`, `slides`, `pages` and `text`, and `words`, with commas between them. The two lines from a `sort` have `"way": "fits"` and `"way": "others"` |
+| `markdown` | Nothing. Only if `converts` in the reply of `GET /api/connectors` is `true` |
 | `storage` | `store`: a bucket from `places`, or empty for the server. `pattern`: [how files are named](../use/connectors.md#how-files-are-named). `same`: `number`, `pattern` (with `second`), `replace`, `skip` or `stop` |
 
 `x` and `y` say where a step stands on the canvas.

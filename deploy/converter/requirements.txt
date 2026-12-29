@@ -1,0 +1,3 @@
+# What converting to Markdown needs, in its own image. torch is in the Dockerfile. httpx as in ../connectors/requirements.txt.
+docling-slim[convert-core,feat-ocr-rapidocr-onnx,format-office,format-pdf,format-web,models-local]==2.159.2
+httpx==0.29.0
