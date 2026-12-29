@@ -24,7 +24,7 @@ the cluster, which needs enough memory for them: 1 GB for each agent, unless you
 | Built on your computer | `./monkey up kubernetes --push registry.example.com/search-monkey:1` | Managed clusters. You need Docker here, signed in to the registry |
 | Made elsewhere | `./monkey up kubernetes --image registry.example.com/search-monkey:1` | Your own pipeline builds `deploy/Dockerfile` |
 
-[Connectors](../use/connectors.md) have a small image of their own, which is always beside the other: for `registry.example.com/search-monkey:1`, that is
+[Connectors](../use/connectors.md) have an image of their own, of about 1 GB, which is always beside the other: for `registry.example.com/search-monkey:1`, that is
 `registry.example.com/search-monkey-connectors:1`. `--push` makes both. For `--image`, your pipeline also builds `deploy/connectors/Dockerfile`, from the
 project's folder. Without it all else works, and connectors say what is missing.
 With `--with-converter` there is a third, `registry.example.com/search-monkey-converter:1`, from `deploy/converter/Dockerfile`. It has a few GB.
@@ -150,6 +150,9 @@ enforces policies, or accept the risk with `--skip-isolation-check`.
 A [connector](../use/connectors.md) gets a pod while it collects, `monkey-connector-...`. Its policy, `connectors`, lets it reach the internet and the cluster's DNS in `kube-system`, and no
 private address. If your DNS is in another namespace, allow that there. The pod that [converts to Markdown](../use/connectors.md#convert-to-markdown) has the same name, and the policy `converters`, which allows
 nothing.
+
+If an administrator says that [a service](../use/connectors.md#collect-from-a-service) is in your own network, the pods that collect from it also have the policy `connectors-near`. It opens the usual ports for SFTP, web addresses and S3
+to private addresses. For a server at another port, add the port to that policy in `deploy/kubernetes/control.yaml`.
 
 ## What is different from Docker
 

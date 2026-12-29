@@ -35,6 +35,16 @@ If people set something up there in more than one step, make it a [guided flow](
 
 A list is only a list, and nothing fills in a form elsewhere on the screen. A small window (`small()`) is for a single field.
 
+## Add a service, or a newer version of its library
+
+The services that connectors collect from are those of [Unstructured Ingest](https://github.com/Unstructured-IO/unstructured-ingest). Do not write one by hand.
+
+1. `deploy/connectors/requirements.txt`: the version, and the name of the service in the brackets.
+2. In an environment of its own, install that file and `pytest`. Then make the list anew:
+   `PYTHONPATH=src python -m search_monkey_connectors.library > src/search_monkey_connectors/library.json`
+3. `search_monkey_connectors/services.py`: a title, plain words for each field, and how to get a key. Set `tried` only after a real run.
+4. In that environment, `PYTHONPATH=src python -m pytest -q --noconftest tests/test_layer.py`. The usual tests skip this file, since they do without the library.
+
 ## Store a password or key
 
 1. A column that holds bytes. `passwords.keep(text)` gives what goes into it, and `passwords.open(held)` the text again.

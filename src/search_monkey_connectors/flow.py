@@ -14,9 +14,10 @@ from zoneinfo import ZoneInfo
 
 from .convert import CONVERTED
 from .names import KINDS, folder_part, part, plain
+from .services import folder as check_folder
 
 MAX_STEPS, MAX_SOURCES, MAX_LINKS = 60, 20, 500
-STARTS, SOURCES, MIDDLES = ("timed", "called", "asked"), ("website", "links"), ("keep", "sort", "markdown")
+STARTS, SOURCES, MIDDLES = ("timed", "called", "asked"), ("website", "links", "service"), ("keep", "sort", "markdown")
 EVERY = ("hour", "day", "week", "month")
 SAME = ("number", "pattern", "replace", "skip", "stop")  # what to do if a name is taken
 USUAL = "{site}/{folder}/{name}"
@@ -25,6 +26,7 @@ CHANGES = {"upper": str.upper, "lower": str.lower, "short": lambda text: text if
 DOCUMENTS = {"pdf": (".pdf",), "word": (".docx",), "slides": (".pptx",), "pages": (".html", ".htm"), "text": (".md", ".markdown", ".txt")}
 ONWARD = {"start": ("source",), "source": ("middle", "storage"), "middle": ("middle", "storage"), "storage": ()}
 CALLED = {"timed": "On a schedule", "called": "When another system calls", "asked": "When I ask", "website": "Website", "links": "List of links",
+          "service": "Service",
           "keep": "Keep only some", "sort": "Choose a path", "markdown": "Convert to Markdown", "storage": "Storage"}
 
 
@@ -47,6 +49,10 @@ def simple(sources: list[dict], start: dict | None = None, store: str = "", **st
 
 def stores_of(flow: dict) -> list[str]:
     return sorted({one["store"] for one in flow["steps"] if one["kind"] == "storage"})
+
+
+def services_of(flow: dict) -> list[str]:
+    return sorted({one["service"] for one in flow["steps"] if one["kind"] == "service"})
 
 
 def converts(flow: dict) -> bool:
@@ -220,6 +226,13 @@ def _links(addresses) -> dict:
     return {"addresses": found}
 
 
+def _service(service="", folder="") -> dict:
+    """service: its name, which an administrator gave it. folder: only this one below what was set there."""
+    if not isinstance(service, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", service):
+        raise ValueError("Choose the service to get documents from")
+    return {"service": service, "folder": check_folder(folder)}
+
+
 def _some(kinds=(), words="") -> dict:
     if not isinstance(kinds, (list, tuple)) or not all(isinstance(one, str) and one in DOCUMENTS for one in kinds):
         raise ValueError(f"The kinds of document are: {', '.join(DOCUMENTS)}")
@@ -239,6 +252,7 @@ def _storage(store="", pattern=USUAL, same="number", second="") -> dict:
 
 
 SETTINGS = {"timed": _timed, "called": lambda: {}, "asked": lambda: {}, "website": lambda address: {"address": _address(address)}, "links": _links,
+            "service": _service,
             "keep": _some, "sort": _some, "markdown": lambda: {}, "storage": _storage}
 _address = address  # which the setting of a website hides
 

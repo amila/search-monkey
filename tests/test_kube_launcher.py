@@ -2,9 +2,11 @@
 
 import hashlib
 import json
+from pathlib import Path
 
 import httpx
 import pytest
+import yaml
 
 from search_monkey.control.kube_launcher import KubernetesDriver, Pulled, Registry, split_image
 from search_monkey.control.launcher import LaunchError
@@ -236,6 +238,18 @@ def test_a_connector_runs_apart_from_agents(driver, cluster):
     cluster.pods["monkey-connector-x"] = {"metadata": {"name": "monkey-connector-x", "uid": "1"}, "status": {}}
     with pytest.raises(LaunchError):
         driver.drop_collector("x")
+
+
+def test_only_an_allowed_connector_reaches_private_networks(driver, cluster):
+    driver.collect("town", LAUNCH, near=True)
+    labels = cluster.pods["monkey-connector-town"]["metadata"]["labels"]
+    assert labels == {"search-monkey.connector": "town", "search-monkey.run": LAUNCH, "search-monkey.near": ""}
+    found = yaml.safe_load_all((Path(__file__).parents[1] / "deploy/kubernetes/control.yaml").read_text())
+    policies = {one["metadata"]["name"]: one["spec"] for one in found if one and one["kind"] == "NetworkPolicy"}
+    near = policies["connectors-near"]
+    assert near["podSelector"] == {"matchExpressions": [{"key": "search-monkey.near", "operator": "Exists"}]} and near["policyTypes"] == ["Egress"]
+    [way] = near["egress"]
+    assert all(set(one) == {"port"} for one in way["ports"]) and all("ipBlock" in one for one in way["to"])  # never all ports, and no pods by name
 
 
 def test_what_converts_reaches_nothing_but_the_documents(driver, cluster):

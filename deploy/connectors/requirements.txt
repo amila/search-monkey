@@ -1,2 +1,6 @@
 # What connectors need, in their own image. Where the main requirements.txt has the same, keep the two in step.
 httpx==0.29.0
+# All services that hold files, pages or messages, behind src/search_monkey_connectors/layer.py. After an upgrade, make
+# library.json anew: see src/search_monkey_connectors/library.py. Databases are left out: they would add 0.8 GB.
+unstructured-ingest[airtable,azure,box,confluence,databricks-volumes,discord,dropbox,gcs,github,gitlab,google-drive,jira,notion,onedrive,outlook,s3,salesforce,sftp,sharepoint,slack,zendesk]==1.12.11
+s3fs>=2026  # without this, an s3fs of 2020 is chosen

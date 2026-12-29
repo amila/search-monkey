@@ -149,13 +149,20 @@ CREATE TABLE IF NOT EXISTS seen (        -- up to where each administrator has s
     user TEXT PRIMARY KEY,
     audit INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS services (    -- that connectors collect from; see services.py
+    name TEXT PRIMARY KEY, kind TEXT NOT NULL, settings TEXT NOT NULL,
+    secret BLOB,                         -- a name in the vault, for all its passwords and keys together
+    host_key TEXT NOT NULL DEFAULT '',   -- by which an SFTP server is known again
+    near INTEGER NOT NULL DEFAULT 0,     -- it is in a private network, and an administrator allowed that
+    groups TEXT                          -- whose connectors may use it; NULL: everyone's
+);
 CREATE TABLE IF NOT EXISTS loose (       -- names in the vault that may be unused, to delete there; see passwords.py
     name TEXT PRIMARY KEY,
     since REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 19
+SCHEMA_VERSION = 20
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -218,6 +225,7 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
         "DROP TABLE sign_ins",
         "UPDATE connectors SET flow = without_gone(flow), stopped = CASE stopped WHEN '' THEN 'user' ELSE stopped END, next_at = NULL WHERE flow != without_gone(flow)",
     ),
+    20: (),  # services, a new table
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},

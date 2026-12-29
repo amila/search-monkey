@@ -1,7 +1,7 @@
-"""Connectors: they bring documents in from links and websites, and keep them up to date.
+"""Connectors: they bring documents in from links, websites and services such as SharePoint, and keep them up to date.
 
-A container of its own fetches them; see src/search_monkey_connectors. It gets a list of addresses and an empty folder, and nothing
-else. This part starts it when it is time, checks what it left, and puts the documents in the connector's place: a
+A container of its own fetches them; see src/search_monkey_connectors. It gets a list of addresses, the passwords of the
+services that it is to read, and an empty folder, and nothing else. This part starts it when it is time, checks what it left, and puts the documents in the connector's place: a
 folder on this server, or one in a bucket. An agent reads them through the control plane, like the files of a bucket.
 
 What the container left is not trusted: it has read web pages.
@@ -31,6 +31,7 @@ from .alerts import Alerts
 from .db import Database
 from .launcher import NO_CONNECTORS, NO_CONVERTER, Driver, LaunchError
 from .passwords import VaultError
+from .services import Services
 from .settings import ControlSettings, is_agent_id
 from .stores import MAX_FILE, MAX_FILES, StoreError, Stores, names_of
 from .supervisor import hash_of
@@ -59,6 +60,8 @@ def check(given: dict) -> dict:
 
 def usual_title(found: dict) -> str:
     source = next(one for one in found["steps"] if one["kind"] in flow.SOURCES)
+    if source["kind"] == "service":
+        return f"{source['service']}/{source['folder']}".rstrip("/")[:100]
     parts = urlsplit(source.get("address") or source["addresses"][0])
     return (parts.netloc.removeprefix("www.") + (parts.path.rstrip("/") if "address" in source else ""))[:100]
 
@@ -268,9 +271,9 @@ def _files(found, stores: list[str]) -> dict[str, dict]:
 
 
 class Connectors:
-    def __init__(self, settings: ControlSettings, db: Database, driver: Driver, stores: Stores, alerts: Alerts,
+    def __init__(self, settings: ControlSettings, db: Database, driver: Driver, stores: Stores, services: Services, alerts: Alerts,
                  clock=time.time, client=lambda: httpx.AsyncClient(trust_env=False)):
-        self._settings, self._db, self._driver, self._stores = settings, db, driver, stores
+        self._settings, self._db, self._driver, self._stores, self._services = settings, db, driver, stores, services
         self._alerts, self._clock, self._client = alerts, clock, client
         self._looks: dict[str, dict] = {}
         self._progress: dict[str, dict] = {}
@@ -324,6 +327,7 @@ class Connectors:
         found = check(given)
         stores = flow.stores_of(found["flow"])
         self._may_fill(stores, groups)
+        self._may_use(found["flow"], groups)
         self._may_convert(found["flow"])
         slug = re.sub(r"[^a-z0-9]+", "-", found["title"].lower()).strip("-")[:40].strip("-") or "documents"
         used, name, number = {*taken, *self.names()}, slug, 2
@@ -342,6 +346,17 @@ class Connectors:
         if gone := set(stores) - {"", *self.places(groups)}:
             raise ValueError(f"You cannot put documents in {min(gone)}. An administrator can allow it under Document stores")
 
+    def _may_use(self, drawn: dict, groups, before: dict | None = None) -> None:
+        """Services, and folders in them. What a flow had before may stay, also if a colleague without this service changes the rest."""
+        def used(found: dict | None) -> set[tuple[str, str]]:
+            return {(one["service"], one["folder"]) for one in found["steps"] if one["kind"] == "service"} if found else set()
+
+        usable, new = {one["name"]: one for one in self._services.usable(groups)}, used(drawn) - used(before)
+        if gone := {service for service, _ in new} - set(usable):
+            raise ValueError(f"You cannot collect from {min(gone)}. An administrator can allow it under Document stores")
+        if flat := next((service for service, folder in new if folder and not usable[service]["folders"]), None):
+            raise ValueError(f"{flat} has no folders. Leave the folder empty")
+
     def _must_be_empty(self, stores: list[str], name: str) -> None:
         for store in filter(None, stores):
             if asyncio.run(self._listed([store], name)):
@@ -355,6 +370,7 @@ class Connectors:
         if not flow.converts(was):  # one that converts already can still be changed, such as to leave that out
             self._may_convert(now_is)
         self._may_fill([one for one in flow.stores_of(now_is) if one not in flow.stores_of(was)], groups)
+        self._may_use(now_is, groups, was)
         self._must_be_empty([one for one in flow.stores_of(now_is) if one not in before["stores"]], name)
         again = flow.content_of(now_is) != flow.content_of(was)
         start, next_at = flow.start_of(now_is), before["next_at"]
@@ -431,6 +447,7 @@ class Connectors:
         for one in self.all():
             if now(one["groups"]) != one["groups"]:
                 self._set_shared(one["name"], "groups", now(one["groups"]))
+        self._services.groups_changed(now)
         for one in self._stores.all():
             if one["connector_groups"] is not None and now(one["connector_groups"]) != one["connector_groups"]:
                 self._stores.set_groups(one["name"], now(one["connector_groups"]))
@@ -443,8 +460,9 @@ class Connectors:
 
     # --- a look at what is there
 
-    def look(self, given: dict, source: str | None, who: str) -> str:
-        """source: only at this step of the flow, of which the others need not be ready then. Raises ValueError."""
+    def look(self, given: dict, source: str | None, who: str, groups=None) -> str:
+        """source: only at this step of the flow, of which the others need not be ready then. groups: of who looks, if they
+        matter. Raises ValueError and VaultError."""
         try:
             drawn, whole = flow.check(given), True
             if source is not None and source not in {one["id"] for one in drawn["steps"] if one["kind"] in flow.SOURCES}:
@@ -456,14 +474,17 @@ class Connectors:
                 raise
             step = {key: value for key, value in flow.check_step(step).items() if key not in ("id", "x", "y")}
             drawn, source, whole = flow.simple([step]), None, False
+        looked_at = {"steps": [one for one in drawn["steps"] if source in (None, one["id"])]}
+        self._may_use(looked_at, groups)
+        told, passwords = self._services.for_job(flow.services_of(looked_at))
         with self._lock:
             if sum("found" not in one for one in self._looks.values()) >= LOOKS:
                 raise ValueError("Others are looking at sites right now. Try again in a moment")
             look = f"look-{secrets.token_hex(6)}"
             self._looks[look] = {"at": self._clock(), "run": secrets.token_hex(8), "who": who, "whole": whole}
         try:
-            self._prepare(look, {"flow": drawn, "source": source, "look": True})
-            self._driver.collect(look, self._looks[look]["run"])
+            self._prepare(look, {"flow": drawn, "source": source, "look": True, "services": told}, passwords)
+            self._driver.collect(look, self._looks[look]["run"], _near(told))
             self._looks[look]["began"] = True
         except (LaunchError, OSError):
             self._forget(look)
@@ -483,15 +504,18 @@ class Connectors:
         if "found" in one or "began" not in one:
             return
         found = _json(self._folder(look) / "out" / "result.json", 10**6)
+        if (self._folder(look) / "out" / "progress.json").exists():
+            self._burn(look)
         late = self._clock() - one["at"] > LOOK_SECONDS
         container = {} if found or late else next((c for c in self._driver.collectors() if c["id"] == look), {})
         if container.get("running"):
             return
         found = found or _json(self._folder(look) / "out" / "result.json", 10**6)  # it may have ended just now
         if found is None:
-            one["found"] = {"problem": "The site did not answer in time." if late else f"{NO_CONNECTORS}." if container.get("no_image")
+            one["found"] = {"problem": "It did not answer in time." if late else f"{NO_CONNECTORS}." if container.get("no_image")
                             else "It could not be looked at."}
         else:
+            self._note_host_keys(look, found)
             first = found.get("first") if isinstance(found.get("first"), list) else []
             one["found"] = {
                 "count": _count(found.get("count")), "more": found.get("more") is True, "kinds": _counts(found.get("kinds")),
@@ -517,13 +541,26 @@ class Connectors:
 
     # --- the work
 
-    def _prepare(self, name: str, job: dict) -> None:
+    def _prepare(self, name: str, job: dict, passwords: dict | None = None) -> None:
         folder = self._folder(name)
         shutil.rmtree(folder / "out", ignore_errors=True)
         shutil.rmtree(folder / "made", ignore_errors=True)
         for part in ("job", "out"):
             (folder / part).mkdir(parents=True, exist_ok=True)
         collect.write_json(folder / "job" / "job.json", job)
+        self._burn(name)
+        if passwords:
+            path = folder / "job" / "passwords.json"
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+                json.dump(passwords, file)
+
+    def _burn(self, name: str) -> None:
+        """The passwords that a container was given, once it has read them or is no more."""
+        (self._folder(name) / "job" / "passwords.json").unlink(missing_ok=True)
+
+    def _note_host_keys(self, name: str, result: dict | None) -> None:
+        told = (_json(self._folder(name) / "job" / "job.json") or {}).get("services")  # what this run went by; it can be another by now
+        self._services.note_host_keys(told or {}, (result or {}).get("host_keys"))
 
     async def _listed(self, stores: list[str], name: str) -> set[tuple[str, str]]:
         async with self._client() as http:
@@ -552,6 +589,7 @@ class Connectors:
                 self._db.write("DELETE FROM connectors WHERE name = ?", name)
             elif row["run"] and row["stopped"]:
                 self._driver.drop_collector(name)
+                self._burn(name)
                 self._progress.pop(name, None)
                 # What it was about to do is done once it is started again.
                 self._db.write("UPDATE connectors SET run = '', trim = 0, next_at = COALESCE(next_at, ?) WHERE name = ?",
@@ -573,12 +611,14 @@ class Connectors:
             if row["drawn"] == flow.drawn_by(drawn):  # otherwise all of it gets a new name or place
                 there = asyncio.run(self._listed(flow.stores_of(drawn), name))
                 known = {address: one for address, one in read_known(self._folder(name)).items() if (one["store"], one["name"]) in there}
-            self._prepare(name, {"flow": drawn, "known": known, "trim": bool(row["trim"])})
+            told, passwords = self._services.for_job(flow.services_of(drawn))
+            self._prepare(name, {"flow": drawn, "known": known, "trim": bool(row["trim"]), "services": told}, passwords)
             # Written first: a container whose run is not known would be removed.
             self._db.write("UPDATE connectors SET run = ?, run_at = ?, trim = 0, next_at = NULL WHERE name = ?",
                            run, self._clock(), name)
-            self._driver.collect(name, run)
-        except (LaunchError, StoreError, VaultError, OSError) as exc:
+            self._driver.collect(name, run, _near(told))
+        except (LaunchError, StoreError, VaultError, OSError, ValueError) as exc:
+            self._burn(name)
             self._ended(row, f"It could not begin: {exc}", failed=True)
             return False
         self._progress[name] = {"done": 0, "total": None}
@@ -592,11 +632,14 @@ class Connectors:
             return False
         if container and container["run"] == row["run"] and container["running"]:
             if self._clock() - row["run_at"] <= RUN_SECONDS:
-                found = _json(self._folder(name) / "out" / "progress.json", 10**5) or {}
+                if found := _json(self._folder(name) / "out" / "progress.json", 10**5) or {}:
+                    self._burn(name)
                 self._progress[name] = {"done": _count(found.get("done")), "total": _count(found.get("total")) or None}
                 return True
         self._driver.drop_collector(name)  # before anything is read, so that it cannot change meanwhile
+        self._burn(name)
         result = _json(self._folder(name) / "out" / "result.json")
+        self._note_host_keys(name, result)
         job = _json(self._folder(name) / "job" / "job.json") or {}
         try:
             files = _files((result or {}).get("files"), flow.stores_of(job.get("flow") or {"steps": []}))
@@ -689,7 +732,7 @@ class Connectors:
         if result.get("whole") is not True:
             gone = []
         elif gone and few and not job.get("trim"):
-            note = f"{len(gone)} of {len(known)} documents are no longer on the site. That may be a mistake, so they are kept."
+            note = f"{len(gone)} of {len(known)} documents are no longer there. That may be a mistake, so they are kept."
             held, gone = len(gone), []
         try:
             counts = asyncio.run(self._put(row, flow.stores_of(job["flow"]), folder, known, files, gone))
@@ -795,6 +838,10 @@ class Connectors:
         """Those at work are left running."""
         self._stopping.set()
         self._wake.set()
+
+
+def _near(told: dict) -> bool:
+    return any(one["near"] for one in told.values())
 
 
 def _digest(path: Path) -> str:

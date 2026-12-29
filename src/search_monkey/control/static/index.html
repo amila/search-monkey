@@ -32,6 +32,7 @@
     <symbol id="i-connector" viewBox="0 0 24 24"><path d="M12 3v10M8 9l4 4 4-4M4 14v6h16v-6"/></symbol>
     <symbol id="i-web" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
     <symbol id="i-links" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4 7h1M4 12h1M4 17h1"/></symbol>
+    <symbol id="i-service" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8a5.500 5.500 0 0 1 10.500-1.500A4.500 4.500 0 0 1 17 18z"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3 2"/></symbol>
     <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0"/></symbol>
     <symbol id="i-keep" viewBox="0 0 24 24"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></symbol>
@@ -394,7 +395,7 @@
 
       <main id="folders" hidden>
         <div class="head"><h1 tabindex="-1">Document stores</h1><div class="actions"><a class="button primary" href="#add-store" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a store</span></a></div></div>
-        <p class="note what">Shared places, such as a folder or a bucket, that monkeys can read documents from. You do not need one to upload files. Administrators add them here, and operators then choose one as a datasource of a monkey. Monkeys read them and cannot change them.</p>
+        <p class="note what">Shared places, such as a folder or a bucket, that monkeys can read documents from. You do not need one to upload files. Administrators add them here, and operators then choose one as a datasource of a monkey. Monkeys read them and cannot change them. Services such as SharePoint, Google Drive or Slack are added here too: connectors then bring their documents in.</p>
         <section class="panel" aria-label="All document stores"><table id="store-list" class="list"></table>
           <p id="no-stores" class="empty" hidden>None yet. Documents can always be uploaded to a monkey instead.</p></section>
       </main>
@@ -407,26 +408,28 @@
           <nav id="store-view-tabs" class="tabs" aria-label="Parts of this store"></nav>
           <ol id="store-steps" class="steps" aria-label="Steps"></ol>
           <div id="store-view-settings">
-            <section id="store-kinds" class="panel"><div class="head"><h2>What kind of place holds the documents?</h2></div><p class="note what">Monkeys can then read them there, without anyone uploading them.</p><fieldset><legend class="unseen">Kind</legend><div id="store-kind" class="kinds"></div></fieldset></section>
+            <section id="store-kinds" class="panel"><div class="head"><h2>What kind of place holds the documents?</h2></div><p class="note what">Monkeys can then answer from them, without anyone uploading them.</p><fieldset><legend class="unseen">Kind</legend><div id="store-kind"></div></fieldset></section>
             <section id="store-where" class="panel"><div class="head"><h2>Where exactly are they?</h2><div class="actions"><button id="store-test" type="button">Test now</button></div></div>
               <p class="note what">What Search Monkey needs to find and read them. Kind of place: <span id="store-kind-title"></span>.</p>
               <div id="store-name-row" class="pairs"><label>Name here<input id="store-name" required maxlength="48" autocomplete="off" spellcheck="false" placeholder="contracts"></label></div>
+              <p id="store-help" class="note" hidden></p>
               <div id="store-fields" class="pairs"></div>
               <datalist id="folder-choices"></datalist>
+              <label id="store-near-row" class="tick" hidden><input id="store-near" type="checkbox"> <span>It is in our own network, and not on the internet<br><span class="note">Tick this only for a server that you know. Connectors are otherwise kept out of your network.</span></span></label>
               <p id="store-note" class="note"></p>
               <p id="store-said" role="status"></p>
             </section>
             <section id="store-fillers" class="panel" aria-labelledby="store-fillers-title" hidden><div class="head"><h2 id="store-fillers-title">Who may put documents here</h2></div>
-              <p class="note what">Those who may choose this bucket when they set up a connector. Connectors that use it already go on.</p>
+              <p id="store-fillers-what" class="note what"></p>
               <fieldset><legend class="unseen">Who may put documents here</legend><div id="store-filled-by" class="kinds"></div></fieldset>
               <div id="store-groups" class="ticks"></div>
               <p id="store-no-groups" class="note" hidden>There are no groups yet. Add one under <a href="#groups">People</a>.</p></section>
             <section id="store-check" class="panel" aria-labelledby="store-check-title"><div class="head"><h2 id="store-check-title">Ready to add</h2></div>
-              <p class="note what">Check what you chose. Once it is added, people can choose this place when they set up a monkey.</p>
+              <p class="note what">Check what you chose. Once it is added, people can choose this place when they set up a monkey or a connector.</p>
               <div id="store-chosen" class="chosen"></div>
             </section>
             <div id="store-moves" class="moves actions"><button id="store-back" type="button">Back</button><button id="store-next" class="primary"></button><span id="store-doing" class="note" role="status"></span></div>
-            <section id="store-away" class="panel danger-zone"><div class="line"><span>Stop offering this store<br><span class="note">The documents stay where they are. This cannot be done while monkeys use it.</span></span><button id="store-delete" type="button" class="danger">Stop offering it</button></div></section>
+            <section id="store-away" class="panel danger-zone"><div class="line"><span>Stop offering this store<br><span class="note">The documents stay where they are. This cannot be done while a monkey or connector uses it.</span></span><button id="store-delete" type="button" class="danger">Stop offering it</button></div></section>
           </div>
           <section id="store-view-monkeys" class="panel" aria-label="Monkeys that use it"></section>
         </form>

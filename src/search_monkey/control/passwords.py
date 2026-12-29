@@ -21,6 +21,7 @@ from .db import Database
 MARK = b"kept:"  # what the database has instead of a password begins with this
 PLACES = (  # table, column, and what names the row
     ("providers", "key", "name"), ("stores", "secret", "name"), ("write_keys", "secret", "store"), ("webhooks", "url", "name"),
+    ("services", "secret", "name"),
 )
 SETTLED = 600  # seconds after which a password that nothing uses is not one that is just being saved
 ROUND = 30  # seconds between looks at the vault

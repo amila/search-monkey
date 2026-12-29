@@ -14,6 +14,7 @@ from search_monkey.control.connectors import Connectors
 from search_monkey.control.db import Database
 from search_monkey.control.launcher import LaunchError, NoAnswer
 from search_monkey.control.passwords import AWAY, Passwords, VaultError
+from search_monkey.control.services import Services
 from search_monkey.control.settings import ControlSettings
 from search_monkey.control.stores import Stores
 from search_monkey.control.supervisor import Supervisor
@@ -127,8 +128,9 @@ class FakeDriver:
     def logs(self, agent_id, lines):
         return "2026-01-01T00:00:00Z the last words"
 
-    def collect(self, name, run):
+    def collect(self, name, run, near=False):
         self._do("collect", name)
+        self.near = near
         self.at_work[name] = {"id": name, "run": run, "running": True, "converts": False, "out_of_memory": False}
 
     def can_convert(self):
@@ -166,8 +168,9 @@ class Plane:
         self.auth = Auth(self.settings, self.db, self.clock)
         self.http = httpx.AsyncClient(transport=httpx.ASGITransport(agent)) if agent else httpx.AsyncClient(
             transport=httpx.MockTransport(upstream or (lambda request: httpx.Response(200, json={}))))
+        passwords = Passwords(self.vault, self.db, self.settings.box)
         self.connectors = Connectors(
-            self.settings, self.db, self.driver, Stores(Passwords(self.vault, self.db, self.settings.box), self.db, None), self.alerts, self.clock,
+            self.settings, self.db, self.driver, Stores(passwords, self.db, None), Services(passwords, self.db), self.alerts, self.clock,
             lambda: httpx.AsyncClient(transport=httpx.MockTransport(upstream)))
         self.app = control.create_app(self.settings, self.db, self.driver, self.auth, self.supervisor, self.http,
                                       alerts=self.alerts, connectors=self.connectors)

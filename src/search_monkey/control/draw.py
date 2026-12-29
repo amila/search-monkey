@@ -2,7 +2,7 @@
 
 A model fills in a form, and nothing it says is trusted: check() of the connectors decides whether that is a flow, and an
 address that is not in the description is left empty. The result is a draft on the canvas. A person looks at it and starts it.
-The model gets the description, the kinds of step and the names of storage: no documents, no passwords, no other flows.
+The model gets the description, the kinds of step and the names of storage and services: no documents, no passwords, no other flows.
 """
 
 import json
@@ -24,6 +24,8 @@ Start, exactly one:
 Source, one or more:
 {"id", "kind": "website", "address", "next"} takes all pages below the address, and the documents they link to.
 {"id", "kind": "links", "addresses": [], "next"} takes exactly these files and pages.
+{"id", "kind": "service", "service", "folder", "next"} takes the documents of one of SERVICES, which an administrator has set up. Use it only
+  for one of these names. "folder" is "", or a folder that the description names.
 On the way, only if the description asks for it:
 {"id", "kind": "keep", "kinds": [], "words": "", "next"} lets only the documents through that fit, and drops all others.
 {"id", "kind": "sort", "kinds": [], "words": "", "fits", "others"} drops nothing: those that fit go to the step "fits", the rest to the step "others".
@@ -42,8 +44,10 @@ Rules:
   {name} {number}, with other words and slashes for folders between them. Only if it says what to do when two files have the same name, the
   step also has "same": "number", "replace" (keep the newer), "skip" (keep the first) or "stop".
 - "cannot" comes first. In it, tell the person in one or two short sentences, in the language of the description, what they asked for that these
-  steps cannot do. Not possible are: sending e-mails or messages, SFTP, FTP, shared folders and cloud drives, sites with a sign-in, starting when
-  a file appears, some weekdays only, and translating or summarising documents. Still draw the rest. If all is possible, it is "".
+  steps cannot do. Not possible are: sending e-mails or messages, FTP, shared folders, sites with a sign-in, starting when a file appears,
+  some weekdays only, and translating or summarising documents. If they want a service such as SharePoint, Google Drive, SFTP or Slack that is
+  not one of SERVICES, say that an administrator can add it under Document stores, and draw a website without an address in its place.
+  Still draw the rest. If all is possible, it is "".
 - "title" is a short name of two to five words.
 
 Example 1. Every night get the PDFs from town.example/plans, and put those about housing in the bucket Homes.
@@ -65,8 +69,11 @@ Reply with only the JSON."""
 SERVER = "Search Monkey"  # what people call the storage on this server
 
 
-def question(description: str, places: list[str]) -> list[dict]:
-    return [{"role": "system", "content": FORM.replace("STORES", json.dumps([SERVER, *places], ensure_ascii=False))},
+def question(description: str, places: list[str], services: list[dict] = ()) -> list[dict]:
+    """services: name and title of each."""
+    known = {one["name"]: one["title"] for one in services}
+    form = FORM.replace("SERVICES", json.dumps(known, ensure_ascii=False) if known else "(none are set up)")
+    return [{"role": "system", "content": form.replace("STORES", json.dumps([SERVER, *places], ensure_ascii=False))},
             {"role": "user", "content": f"Description: {description}"}]
 
 
@@ -76,13 +83,13 @@ def described(given) -> str:
     return given.strip()
 
 
-async def draw(ask, description: str, places: list[str], zone: str) -> dict:
+async def draw(ask, description: str, places: list[str], zone: str, services: list[dict] = ()) -> dict:
     """ask: gives the reply to a list of messages. Raises ValueError if the model fills in the form wrongly twice."""
-    said = question(description, places)
+    said = question(description, places, services)
     for last in (False, True):
         reply = await ask(said)
         try:
-            return read(reply, description, places, zone)
+            return read(reply, description, places, zone, services)
         except ValueError as exc:
             if last:
                 raise ValueError("The model did not manage to draw this. Say it in other words, or choose the steps yourself.") from None
@@ -90,12 +97,12 @@ async def draw(ask, description: str, places: list[str], zone: str) -> dict:
                     {"role": "user", "content": f"That is not right: {exc}. Reply with the whole form again, as only JSON."}]
 
 
-def read(reply: str, description: str, places: list[str], zone: str) -> dict:
+def read(reply: str, description: str, places: list[str], zone: str, services: list[dict] = ()) -> dict:
     """The draft in a reply: {"title", "flow", "cannot"}. Raises ValueError, with words for the model.
 
     Small models forget parts of the form. What is missing gets its usual setting or is left empty, since a person looks at all of it."""
     form = _form(reply)
-    steps = [_step(one, description, places, zone) for one in form["steps"]]
+    steps = [_step(one, description, places, zone, {one["name"]: one for one in services}) for one in form["steps"]]
     by_id = {one["id"]: one for one in steps}
     if len(by_id) != len(steps):
         raise ValueError("two steps have the same id")
@@ -141,7 +148,7 @@ def read(reply: str, description: str, places: list[str], zone: str) -> dict:
     return {"title": _said(form.get("title"), 100), "flow": drawn, "cannot": _said(form.get("cannot"), TOLD)}
 
 
-def _step(given, description: str, places: list[str], zone: str) -> dict:
+def _step(given, description: str, places: list[str], zone: str, services: dict[str, dict]) -> dict:
     if not isinstance(given, dict) or not isinstance(given.get("id"), str) or not isinstance(given.get("kind"), str) or given["kind"] not in flow.CALLED:
         raise ValueError("each step needs an id and one of the kinds")
     step = {key: value for key, value in given.items() if value not in (None, "")}
@@ -152,6 +159,12 @@ def _step(given, description: str, places: list[str], zone: str) -> dict:
     elif step["kind"] == "links":
         links = step.get("addresses")
         step["addresses"] = [one for one in links if isinstance(one, str) and _says(description, one)] if isinstance(links, list) else []
+    elif step["kind"] == "service":
+        if step.get("service") not in services:
+            raise ValueError(f"there is no service {str(step.get('service'))[:50]}")
+        below, known = step.get("folder"), services[step["service"]]
+        said = isinstance(below, str) and below.strip("/ ").lower() in description.lower()
+        step["folder"] = below if said and known.get("folders") else ""
     elif step["kind"] == "storage":
         step["store"] = _store(step.get("store", SERVER), places)
     return step

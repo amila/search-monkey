@@ -22,6 +22,7 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 | **When I ask** | Collects once, and again when you choose **Collect now** |
 | **Website** | Starts at the address and follows links. It collects the pages below that address, and the documents that they lead to on the same site |
 | **List of links** | Collects exactly these pages and files, up to 500 |
+| **A service**, by its name | Collects from [SharePoint, Google Drive, SFTP, Slack and others](#collect-from-a-service) that an administrator has added |
 | **Keep only some** | Lets only documents of some kinds through, or with some words in their name, title or folder |
 | **Choose a path** | Sends the documents that fit one way, and all others another way, such as each to its own bucket |
 | **Convert to Markdown** | [Turns documents into Markdown](#convert-to-markdown), a simple kind of text, also scanned ones |
@@ -33,10 +34,39 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 - **Draw a line**: pull it from the dot of a step to the next one. **Goes on to** in a step's settings does the same without a mouse.
 - **Remove a line**: click it, then the **×** on it.
 
-A flow has one start, and up to 20 websites and lists. The line below the canvas says what is still missing.
+A flow has one start, and up to 20 websites, lists and services. The line below the canvas says what is still missing.
 
 Web pages are saved as they are, with their address and the time they were fetched in front. A page counts as changed only if its text has.
 Which kinds of file it collects is the same as [what agents can read](../agents/formats.md); the page says how many others it left out.
+
+## Collect from a service
+
+An administrator adds a service once, and the makers of connectors then find it among the steps, by its name. They never see its password.
+
+| | Services |
+|---|---|
+| Files | SharePoint, OneDrive, Google Drive, Dropbox, Box, SFTP server, S3 bucket, Azure Blob Storage, Google Cloud Storage, GitHub, GitLab, Databricks volume |
+| Pages and records | Confluence, Notion, Jira, Zendesk, Salesforce, Airtable |
+| Messages | Slack, Discord, Outlook email |
+
+**Most are marked “Not tried yet”.** SFTP, S3 and Azure were tried with test servers. The others come from the same library,
+[Unstructured Ingest](https://github.com/Unstructured-IO/unstructured-ingest), but nobody has tried them here with a real account.
+
+To add one, as an administrator:
+
+1. Under **Document stores**, choose **Add a store**, then the service.
+2. Enter where it is, and an account or key. The form says how to get one. Take one that may only read, and only what monkeys should know.
+3. Choose whose connectors may use it: everyone's, or those of some groups. **Whoever may use it can collect all that its key can read.** Connectors that use it already go on if you change this.
+4. Tick **It is in our own network** if it is a server of yours that is not on the internet. Connectors are otherwise kept out of your network.
+
+Then put it on the canvas of a connector. For most services that hold files, a folder limits it to a part. **See what is there** says whether it works.
+
+- **Tables, emails and records become text.** CSV files, emails, and what Slack, Jira, Airtable and the like give are saved as Markdown, which agents can read. Files attached to an email are left out.
+- An SFTP server is remembered at the first visit. If another one answers at its address later, nothing is collected. If that is right, save the service again with its password.
+- If the address of a service changes, its password has to be entered again.
+- If some of a service cannot be listed, what is new is added and nothing is removed.
+- A service that connectors use cannot be deleted. Its password goes when it is.
+- These are for connectors. An agent gets the documents from the connector.
 
 ## Let another system start it
 
@@ -146,8 +176,8 @@ A connector that **Needs a look** says why on its page, and [alerts](limits.md) 
 ## What it does not do
 
 - **Pages that show their text only in a browser**, because a script makes it, are left out, and the page says how many.
-- **Sites with a sign-in**, FTP and cloud drives cannot be used yet.
-- **Sites in your own network** are refused. A connector reaches only public addresses.
+- **Sites with a sign-in**, plain FTP, shared folders and databases cannot be used yet. For SFTP, a sign-in with a key file is not possible.
+- **Sites in your own network** are refused. Only [a service](#collect-from-a-service) can be in your network, if an administrator says so.
 - It follows a site's `robots.txt`, and waits at least half a second between two requests.
 - A file can have up to 200 MB, a connector up to 50,000 documents, and a run up to six hours, before converting.
 

@@ -27,6 +27,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Route
 
 from search_monkey_connectors import flow
+from search_monkey_connectors import services as known_services
 
 from ..config import KNOWN_ANSWER_MODELS, KNOWN_EMBEDDING_MODELS, KNOWN_RERANK_MODELS, PROVIDERS
 from ..extract import READERS, check_start
@@ -41,6 +42,7 @@ from .gateway import KINDS, NoReply, TooLarge, ask_once, ask_text, create_gatewa
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
 from .passwords import Caretaker, Passwords, VaultError
 from .people import AccountsError, People
+from .services import Services
 from .settings import KEYCLOAK_PATH, ROLES, TOOLS_CLIENT, ControlSettings, SetupError, is_agent_id, load_settings
 from .stores import StoreError, Stores, share_of
 from .supervisor import Supervisor
@@ -97,7 +99,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     alerts = alerts or Alerts(settings, db)
     passwords = Passwords(settings.vault, db, settings.box)
     stores = Stores(passwords, db, http)
-    connectors = connectors or Connectors(settings, db, driver, stores, alerts)
+    services = Services(passwords, db)
+    connectors = connectors or Connectors(settings, db, driver, stores, services, alerts)
     if settings.issuer and people is None:
         people = People(settings)
 
@@ -511,6 +514,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise Problem(409, "There is a bucket or share of this name.")
         if name in connectors.names():
             raise Problem(409, "There is a connector of this name.")
+        if name in services.names():
+            raise Problem(409, "There is a service of this name.")
         path = path.strip()
         try:
             driver.folders(path)  # the launcher's to decide, and it looks again at every start
@@ -543,6 +548,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise Problem(409, "There is a server folder of this name.")
         if name in connectors.names():
             raise Problem(409, "There is a connector of this name.")
+        if name in services.names():
+            raise Problem(409, "There is a service of this name.")
         if people is not None and isinstance(groups := call.data.get("connector_groups"), list):
             was = stores.groups(name) or ()
             _only_kept({one for one in groups if isinstance(one, str)} - set(was), set())
@@ -581,6 +588,40 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                                 headers=API_HEADERS)
         except (StoreError, LaunchError) as exc:
             raise Problem(502, str(exc)) from None
+
+    # --- services that connectors collect from, such as SharePoint
+
+    def list_sources(call: Call) -> dict:
+        """All for administrators, with what can be added; for others only those that they may use, without the settings."""
+        if call.person.at_least("admin"):
+            return {"services": services.all(), "kinds": [known_services.shown(kind) for kind in known_services.kinds()]}
+        return {"services": _usable(call.person)}
+
+    def _usable(person: Person) -> list[dict]:
+        return [{name: one[name] for name in ("name", "kind", "title", "where", "folders")} for one in services.usable(_groups_that_count(person))]
+
+    def set_source(call: Call) -> dict:
+        name = call.params["name"]
+        if not is_agent_id(name):
+            raise ValueError("Use small letters, digits and dashes in the name.")
+        if name in _folders() or name in stores.names() or name in connectors.names():
+            raise Problem(409, "There is a server folder, bucket, share or connector of this name.")
+        if people is not None and isinstance(groups := call.data.get("groups"), list):
+            was = (services.get(name) or {}).get("groups") or ()
+            _only_kept({one for one in groups if isinstance(one, str)} - set(was), set())
+        saved = services.set(name, call.data)
+        db.log(call.person.name, "set service", detail=f"{name}: {saved['kind']}, {saved['where']}")
+        return saved
+
+    def delete_source(call: Call) -> dict:
+        name = call.params["name"]
+        if name not in services.names():
+            raise Problem(404, "There is no such service.")
+        if used := [one["title"] for one in connectors.all() if name in flow.services_of(one["flow"])]:
+            raise Problem(409, f"These connectors collect from it: {', '.join(used)}")
+        services.delete(name)
+        db.log(call.person.name, "delete service", detail=name)
+        return {"deleted": name}
 
     # --- connectors, which bring documents in from elsewhere
 
@@ -624,11 +665,11 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def list_connectors(call: Call) -> dict:
         return {"connectors": [_seen_by(call.person, one) for one in connectors.all()
                                if _opens(call.person, one) or call.person.at_least("admin")],
-                "places": connectors.places(_groups_that_count(call.person)), "converts": connectors.can_convert()}
+                "places": connectors.places(_groups_that_count(call.person)), "services": _usable(call.person), "converts": connectors.can_convert()}
 
     def add_connector(call: Call) -> dict:
         try:
-            made = connectors.create(call.data, [*_folders(), *stores.names()], call.person.name, call.person.user,
+            made = connectors.create(call.data, [*_folders(), *stores.names(), *services.names()], call.person.name, call.person.user,
                                      _groups_that_count(call.person))
         except StoreError as exc:
             raise Problem(502, str(exc)) from None
@@ -716,7 +757,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         source = call.data.get("source")
         if "flow" not in call.data or set(call.data) - {"flow", "source"} or not isinstance(source, str | None):
             raise ValueError("Send flow and, to look at only one of its sources, the id of that step as source.")
-        return {"id": connectors.look(call.data["flow"], source, call.person.user)}
+        return {"id": connectors.look(call.data["flow"], source, call.person.user, _groups_that_count(call.person))}
 
     def looked(call: Call) -> dict:
         try:
@@ -767,7 +808,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
         try:
             key = await run_in_threadpool(passwords.open, provider["key"])
-            drawn = await draw.draw(ask, description, await run_in_threadpool(connectors.places, _groups_that_count(person)), zone)
+            places = await run_in_threadpool(connectors.places, _groups_that_count(person))
+            drawn = await draw.draw(ask, description, places, zone, await run_in_threadpool(_usable, person))
         except NoReply as exc:
             raise Problem(502, f"{provider['name']} did not help. {exc}") from None
         finally:
@@ -1428,6 +1470,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/folders/browse", "GET", "admin", browse_folders),
         api("/api/folders/{name}", "PUT", "admin", set_folder),
         api("/api/folders/{name}", "DELETE", "admin", delete_folder),
+        api("/api/services", "GET", "operator", list_sources),
+        api("/api/services/{name}", "PUT", "admin", set_source),
+        api("/api/services/{name}", "DELETE", "admin", delete_source),
         api("/api/stores", "GET", "operator", list_stores),
         api("/api/stores/{name}", "PUT", "admin", set_store),
         api("/api/stores/{name}", "DELETE", "admin", delete_store),
@@ -1491,7 +1536,7 @@ async def serve(settings: ControlSettings) -> None:
     auth = Auth(settings, db)
     passwords = Passwords(settings.vault, db, settings.box)
     caretaker = Caretaker(settings.vault, passwords)
-    collecting = Connectors(settings, db, driver, Stores(passwords, db, None), alerts)
+    collecting = Connectors(settings, db, driver, Stores(passwords, db, None), Services(passwords, db), alerts)
     limits = httpx.Limits(max_connections=500, max_keepalive_connections=50)
     async with httpx.AsyncClient(limits=limits, trust_env=False) as http:
         options = {"log_level": "warning", "access_log": False, "server_header": False, "proxy_headers": False,

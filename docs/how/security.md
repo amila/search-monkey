@@ -31,11 +31,23 @@ It cannot protect from whoever controls the machine, who can read the master key
 ## Connectors
 
 A [connector](../use/connectors.md) reads web pages that anyone may have written, and has the internet, which agents do not. So it runs in a container of its own, as locked down as an agent's,
-and gets a list of addresses and an empty folder. It has no key, no password, and no documents but those it fetches, and it cannot reach an agent or the control plane.
+and gets a list of addresses and an empty folder. It has no documents but those it fetches, and it cannot reach an agent or the control plane.
 
 - It asks only public addresses. It looks up a name itself, refuses it if any answer is private, and connects to the very address it checked. The same goes for each redirect.
 - On Kubernetes a network policy also keeps it from private addresses. With Docker nothing outside the program does, so someone who took the program over could reach your network from there.
 - The control plane trusts nothing it leaves: it checks names, sizes and contents, follows no links, and only then puts the files in their place. It alone has the key of the bucket.
+
+To collect from [a service](../use/connectors.md#collect-from-a-service), such as SharePoint, a connector needs its key. This is the one password that leaves the control plane:
+
+- Only an administrator adds a service, and says which groups may collect from it. That is checked when a connector is set up or changed. Those that use it already go on, as with buckets, until an administrator stops them.
+- The container gets the keys of the services in its flow, and no others. The control plane reads them from the vault at the start of the run, into a file that is deleted as soon as it is read. They are not in its
+  environment, its command, its log or its result.
+- **The code that reads the service is a large library**, and has that key while it works. So take a key that may only read, and only what monkeys should know.
+- What the library says when something fails can hold a key, so it is never shown. People see words of our own instead.
+- The address of a service cannot be changed without its password. Otherwise someone could have the password sent to a server of their own.
+- An SFTP server is known again by its key. A server that shows another one gets no password.
+- Connections to private addresses are refused inside the container. If an administrator says that a service is in your own network, its own server is let through, and no other. On
+  Kubernetes the policy `connectors-near` then opens a few ports of private addresses to that pod.
 
 A connector can have [an address that starts it](../use/connectors.md#let-another-system-start-it), which works without signing in. It ends in 32 random bytes, of which the database has only the hash.
 It takes only POST requests, reads nothing that is sent along, says nothing about the connector, and starts it at most about once a minute. Someone whom the connector is no longer shared with may still know it: make a new one then.
@@ -44,7 +56,7 @@ It takes only POST requests, reads nothing that is sent along, says nothing abou
 and is locked down like the rest. The control plane checks what it leaves in the same way. On Kubernetes the policy `converters` cuts it off.
 
 A model can [draw a connector](../use/connectors.md#describe-it-instead) from a description. The control plane asks it, with the provider's key, and sends only the description and the names of
-storage that the person may use. Its reply is checked like anything that people send, starts nothing, and cannot bring in an address that the person did not write. The audit log has who asked,
+storage and services that the person may use. Its reply is checked like anything that people send, starts nothing, and cannot bring in an address that the person did not write. The audit log has who asked,
 the model and its tokens, not the description.
 
 Operators can set up a connector for any public site. Who did is in the audit log, without the addresses: those are for the owner and [whom it is shared with](../use/connectors.md#who-can-use-a-connector).
