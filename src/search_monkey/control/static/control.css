@@ -156,6 +156,7 @@ code { overflow-wrap: anywhere; }
 .pieces { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .pieces button { min-height: 34px; padding: 4px 10px; font-size: 13px; }
 #part-fields .actions, #near-form .actions { margin: 8px 0 14px; }
+#part-fields > .tick { margin: 12px 0; }
 #near-form .alert { margin-bottom: 12px; }
 .pattern { font-family: var(--mono); }
 .example { overflow-wrap: anywhere; }

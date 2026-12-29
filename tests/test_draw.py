@@ -60,6 +60,15 @@ def test_a_server_comes_from_the_person_too(said, server, kept):
     assert (drawn["address"], drawn["user"], drawn["folder"]) == kept
 
 
+@pytest.mark.parametrize("said, given, kept", [
+    ("what is in the Amazon bucket town-reports, folder 2026", {"service": "amazon", "bucket": "town-reports", "folder": "/2026/", "key_id": "AKIA"}, ("amazon", "town-reports", "2026", "")),
+    ("our Azure container", {"service": "azure", "bucket": "docs", "address": "contoso"}, ("azure", "", "", "")),
+    ("our storage", {"service": "other"}, ("other", "", "", "")), ("a bucket", {"service": "x", "bucket": 5}, ("amazon", "", "", ""))])
+def test_a_bucket_comes_from_the_person_too(said, given, kept):
+    drawn = read(small({"kind": "bucket"} | given), said)["flow"]["steps"][1]
+    assert (drawn["service"], drawn["bucket"], drawn["folder"], drawn["key_id"]) == kept and drawn["address"] == "" and drawn["open"] is False
+
+
 @pytest.mark.parametrize("wrong", [
     "I cannot do that", "{", '{"steps": 3}', '{"steps": [1]}', "[" * 100_000 + "{}",
     json.dumps({"steps": FORM["steps"][:1]}),  # only a start

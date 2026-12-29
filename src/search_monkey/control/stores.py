@@ -6,8 +6,6 @@ Connectors can put documents in a bucket for which an administrator gave a secon
 """
 
 import asyncio
-import hashlib
-import hmac
 import json
 import re
 import time
@@ -15,11 +13,12 @@ import unicodedata
 import xml.etree.ElementTree as ElementTree
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
+
+from search_monkey_connectors.s3 import NOTHING, reason, signed
 
 from .launcher import check_share
 from .passwords import Passwords
@@ -27,7 +26,6 @@ from .passwords import Passwords
 MAX_FILES = 50_000
 MAX_LISTING = 20 * 1024 * 1024  # one page of it
 MAX_FILE = 200 * 1024 * 1024
-NOTHING = hashlib.sha256(b"").hexdigest()
 
 # What each kind needs, and what it may have. Secrets are in the vault and never shown.
 FIELDS = {
@@ -104,56 +102,6 @@ def where(kind: str, settings: dict) -> str:
 # --- S3
 
 
-def signed(method: str, endpoint: str, path: str, query: dict[str, str], region: str, key_id: str, secret: str,
-           now: float, extra: dict[str, str] | None = None, content: str = NOTHING) -> tuple[str, dict[str, str]]:
-    """The whole address, and the headers with AWS's signature, version 4. path is as people write it. content: the
-    SHA-256 of what is sent."""
-    host = urlsplit(endpoint).netloc
-    path = quote(path, safe="/-_.~")
-    line = "&".join(f"{quote(k, safe='-_.~')}={quote(v, safe='-_.~')}" for k, v in sorted(query.items()))
-    when = datetime.fromtimestamp(now, timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    headers = {"host": host, "x-amz-content-sha256": content, "x-amz-date": when} | (extra or {})
-    names = ";".join(sorted(headers))
-    listed = "".join(f"{name}:{headers[name].strip()}\n" for name in sorted(headers))
-    canonical = f"{method}\n{path}\n{line}\n{listed}\n{names}\n{content}"
-    scope = f"{when[:8]}/{region}/s3/aws4_request"
-    text = f"AWS4-HMAC-SHA256\n{when}\n{scope}\n{hashlib.sha256(canonical.encode()).hexdigest()}"
-    key = f"AWS4{secret}".encode()
-    for part in (when[:8], region, "s3", "aws4_request"):
-        key = hmac.new(key, part.encode(), hashlib.sha256).digest()
-    signature = hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
-    if key_id:  # without one, the bucket must be open to everyone
-        headers["authorization"] = (
-            f"AWS4-HMAC-SHA256 Credential={key_id}/{scope},SignedHeaders={names},Signature={signature}")
-    return f"{endpoint}{path}" + (f"?{line}" if line else ""), headers
-
-
-REASONS = {
-    "AccessDenied": "the key or its secret is wrong, or it may not read this bucket",
-    "InvalidAccessKeyId": "the storage does not know this key ID",
-    "SignatureDoesNotMatch": "the secret key is wrong",
-    "NoSuchBucket": "there is no such bucket",
-    "NoSuchKey": "the file is gone",
-    "PreconditionFailed": "the file has changed meanwhile",
-    "AuthorizationHeaderMalformed": "the region is probably wrong",
-    "RequestTimeTooSkewed": "the clocks of this server and the storage differ too much",
-}
-
-
-def _reason(status: int, body: bytes) -> str:
-    try:
-        code = ElementTree.fromstring(body).findtext("Code") or ""
-    except ElementTree.ParseError:
-        code = ""
-    if status in (301, 307, 308):
-        return "the bucket is at another address or in another region"
-    if code in REASONS:
-        return REASONS[code]
-    if status == 412:
-        return REASONS["PreconditionFailed"]
-    return f"it answered with status {status}" + (f" ({code})" if re.fullmatch(r"\w{1,60}", code) else "")
-
-
 class Bucket:
     def __init__(self, http: httpx.AsyncClient, settings: dict, secret: str, clock=time.time, leave_out: tuple[str, ...] = ()):
         """leave_out: how the names begin of files that are as good as not there."""
@@ -174,7 +122,7 @@ class Bucket:
             raise StoreError(f"The storage cannot be reached ({type(exc).__name__})") from exc
         try:
             if response.status_code != 200:
-                raise StoreError(f"The storage refused: {_reason(response.status_code, await _read(response, 100_000))}")
+                raise StoreError(f"The storage refused: {reason(response.status_code, await _read(response, 100_000))}")
             yield response
         finally:
             await response.aclose()
@@ -247,7 +195,7 @@ class Bucket:
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise StoreError(f"The storage cannot be reached ({type(exc).__name__})") from exc
         if response.status_code not in (200, 204) and not (method == "DELETE" and response.status_code == 404):
-            why = _reason(response.status_code, response.content[:100_000])
+            why = reason(response.status_code, response.content[:100_000])
             raise StoreError(f"The storage refused: {why.replace('read this bucket', 'write to this bucket')}")
 
 

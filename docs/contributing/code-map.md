@@ -80,7 +80,9 @@ A package of its own with its own image. It must not import `search_monkey`, whi
 |---|---|---|
 | `collect.py` | Fetches links and websites. Reads `job.json`, and writes files and `result.json` | `test_collect.py` |
 | `sftp.py` | Folders of an SFTP server | `test_sftp.py` |
-| `reach.py` | Which addresses it may connect to | `test_collect.py`, `test_sftp.py` |
+| `bucket.py` | Buckets at Amazon, Azure, Google and others | `test_bucket.py` |
+| `s3.py` | The signature of S3, also for the control plane | `test_stores.py`, `test_bucket.py` |
+| `reach.py` | Which addresses it may connect to | `test_collect.py`, `test_sftp.py`, `test_bucket.py` |
 | `convert.py` | Turns what was fetched into Markdown, in an image of its own. Alone it needs Docling, and the tests do without | `test_convert.py` |
 | `flow.py` | What a flow may look like, when it is due, which way a document goes, and its name | `test_flow.py` |
 | `names.py` | Names that every file system takes | `test_collect.py` |

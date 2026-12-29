@@ -189,3 +189,31 @@ def test_servers_in_the_own_network(plane, operator, made):
     assert plane.driver.near is True and json.loads((folder(plane, made) / "job" / "job.json").read_text())["near"] == ["192.168.1.9", "files.example"]
     for bad in ({}, {"servers": "x"}, {"servers": [""]}, {"servers": ["a b"]}, {"servers": [5]}):
         assert admin.put("/api/near-servers", json=bad).status_code == 400
+
+
+BUCKET = {"kind": "bucket", "bucket": "reports", "key_id": "AKIA1", "folder": "2026"}
+
+
+def test_the_key_of_a_bucket(plane, operator):
+    drawn = {"flow": simple([BUCKET])}
+    for body, why in ((drawn, "Enter the password or key for AKIA1@s3.amazonaws.com"), (drawn | {"passwords": {"source-0": "a b"}}, "Copy it again")):
+        reply = operator.post("/api/connectors", json=body)
+        assert reply.status_code == 400 and why in reply.text
+    made = operator.post("/api/connectors", json=drawn | {"passwords": {"source-0": WORD}}).json()
+    assert made["title"] == "reports/2026" and made["sign_ins"] == {"source-0": "AKIA1@s3.amazonaws.com"}
+    plane.connectors.tick()
+    assert handed(plane, made["name"]) == {"source-0": {"secret": WORD, "host_key": ""}}
+    elsewhere = BUCKET | {"service": "other", "address": "https://s3.evil.example"}
+    path = f"/api/connectors/{made['name']}"
+    assert operator.put(path, json={"flow": simple([elsewhere])}).status_code == 400
+    reply = operator.put(path, json={"flow": simple([BUCKET | {"open": True}])})
+    assert reply.status_code == 200 and reply.json()["sign_ins"] == {} and not plane.vault.kept
+    assert operator.put(path, json={"flow": simple([BUCKET | {"open": True}]), "passwords": {"source-0": WORD}}).status_code == 400
+
+
+def test_storage_in_the_own_network(plane, operator):
+    assert plane.client("admin").put("/api/near-servers", json={"servers": ["https://s3.office.example:9000/"]}).json() == {"near_servers": ["s3.office.example"]}
+    step = BUCKET | {"service": "other", "address": "https://s3.office.example:9000"}
+    operator.post("/api/connectors", json={"flow": simple([step]), "passwords": {"source-0": WORD}})
+    plane.connectors.tick()
+    assert plane.driver.near is True
