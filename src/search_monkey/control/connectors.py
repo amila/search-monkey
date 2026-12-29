@@ -1,6 +1,6 @@
 """Connectors: they bring documents in from links and websites, and keep them up to date.
 
-A container of its own fetches them; see collect.py. It gets a list of addresses and an empty folder, and nothing
+A container of its own fetches them; see src/search_monkey_connectors. It gets a list of addresses and an empty folder, and nothing
 else. This part starts it when it is time, checks what it left, and puts the documents in the connector's place: a
 folder on this server, or one in a bucket. An agent reads them through the control plane, like the files of a bucket.
 
@@ -24,10 +24,11 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import collect
+from search_monkey_connectors import collect
+
 from .alerts import Alerts
 from .db import Database
-from .launcher import Driver, LaunchError
+from .launcher import NO_CONNECTORS, Driver, LaunchError
 from .settings import ControlSettings, is_agent_id
 from .stores import MAX_FILE, MAX_FILES, StoreError, Stores
 
@@ -350,11 +351,13 @@ class Connectors:
             return
         found = _json(self._folder(look) / "out" / "result.json", 10**6)
         late = self._clock() - one["at"] > LOOK_SECONDS
-        if found is None and not late and any(c["id"] == look and c["running"] for c in self._driver.collectors()):
+        container = {} if found or late else next((c for c in self._driver.collectors() if c["id"] == look), {})
+        if container.get("running"):
             return
         found = found or _json(self._folder(look) / "out" / "result.json", 10**6)  # it may have ended just now
         if found is None:
-            one["found"] = {"problem": "The site did not answer in time." if late else "It could not be looked at."}
+            one["found"] = {"problem": "The site did not answer in time." if late else f"{NO_CONNECTORS}." if container.get("no_image")
+                            else "It could not be looked at."}
         else:
             first = found.get("first") if isinstance(found.get("first"), list) else []
             one["found"] = {
@@ -445,7 +448,9 @@ class Connectors:
         try:
             files = _files((result or {}).get("files"))
         except ValueError:
-            why = "It ran out of memory" if container and container.get("out_of_memory") else "It was cut short"
+            container = container or {}
+            why = (NO_CONNECTORS if container.get("no_image") else
+                   "It ran out of memory" if container.get("out_of_memory") else "It was cut short")
             self._ended(row, f"{why}. The documents from before are still there.", failed=True)
         else:
             self._take(row, result, files)

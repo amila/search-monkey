@@ -25,7 +25,7 @@ esac
 
 KUBECTL = r"""#!/bin/sh
 echo "kubectl $*" >> "$CALLS"
-case " $* " in *" -f - "*) cat >> "$CALLS" ;; esac
+case " $* " in *" -f - "*) cat >> "$CALLS" ;; *"/control.yaml "*) for last; do :; done; cat "$last" >> "$CALLS" ;; esac
 case "$*" in
   "config current-context") echo mine ;;
   "config view --raw"*"--context mine") echo "apiVersion: v1" ;;
@@ -114,7 +114,7 @@ def test_up_makes_the_settings_starts_it_and_gives_a_link(place):
     assert done.returncode == 0, done.stderr
     assert "auth/link?key=once" in done.stdout and "master_key somewhere safe" in done.stdout
     assert place.setting("PUBLIC_URL") == ["http://localhost:8400"]
-    assert " up -d " in place.calls and " build " in place.calls
+    assert " up -d " in place.calls and " build --quiet control connectors" in place.calls
     assert (place.deploy / ".env").stat().st_mode & 0o077 == 0
 
 
@@ -228,6 +228,18 @@ WITH_ACCOUNTS = {
     "EXISTS": f"{THERE} namespace/search-monkey-accounts secret/keycloak pvc/accounts deployment/keycloak",
     "CONFIG": '{"KEYCLOAK_URL":"http://k"}', "KEYCLOAK_URL": "http://k", "CLIENT_SECRET": "aHVzaA==",
 }
+
+
+@pytest.mark.parametrize(("image", "connectors"), [
+    ("registry.example:5000/monkey:1", "registry.example:5000/monkey-connectors:1"),
+    ("registry.example:5000/monkey", "registry.example:5000/monkey-connectors:latest"),
+    ("ghcr.io/me/monkey:2@sha256:00", "ghcr.io/me/monkey-connectors:2"),
+])
+def test_the_image_of_connectors_is_beside_the_other(place, image, connectors):
+    done = place.monkey("up", "kubernetes", "--yes", "--push" if "@" not in image else "--image", image)
+    assert done.returncode == 0, done.stderr
+    assert f'{{name: CONNECTOR_IMAGE, value: "{connectors}"}}' in place.calls and "localhost:5000" not in place.calls
+    assert (f"-t {connectors} --push" in place.calls) == ("@" not in image)
 
 
 def test_kubernetes_keeps_the_secrets_that_are_there(place):

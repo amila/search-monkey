@@ -129,10 +129,11 @@ class KubernetesDriver:
     """One pod and one service for each agent, in the namespace of the control plane."""
 
     def __init__(self, http: httpx.Client, registry: Registry | Pulled, namespace: str, image: str, claim: str,
-                 control: str = "control", wait=time.sleep, clock=time.monotonic):
+                 connector_image: str, control: str = "control", wait=time.sleep, clock=time.monotonic):
         self._http, self._registry = http, registry
         self._root = f"/api/v1/namespaces/{namespace}"
         self._image, self._claim, self._control = image, claim, control
+        self._connector_image = connector_image
         self._sleep, self._clock = wait, clock
         self._last: dict[str, str] = {}  # what stopped agents had logged, since that goes with the pod
 
@@ -318,21 +319,20 @@ class KubernetesDriver:
     # --- connectors, which the policy "connectors" lets reach the internet
 
     def collect(self, name: str, run: str) -> None:
-        image = self._registry.images()["current"]
         self.drop_collector(name)
 
         def mount(part: str, read_only: bool) -> dict:
             return {"name": "data", "mountPath": f"/collect/{part}", "subPath": f"connectors/{name}/{part}",
                     "readOnly": read_only}
 
-        pod = self._agent(name, run, CONNECTOR_MEMORY_MB, 1, image, "")
+        pod = self._agent(name, run, CONNECTOR_MEMORY_MB, 1, "", "")
         pod["metadata"] = {"name": CONNECTOR_PREFIX + name, "labels": {CONNECTOR: name, RUN: run}}
         spec = pod["spec"]
         for only_agents in ("hostAliases", "dnsConfig"):
             del spec[only_agents]
         spec |= {"dnsPolicy": "ClusterFirst", "terminationGracePeriodSeconds": 1}
         spec["containers"][0] |= {
-            "name": "connector", "command": CONNECTOR_COMMAND, "env": [{"name": "HOME", "value": "/tmp"}],
+            "name": "connector", "image": self._connector_image, "imagePullPolicy": "Always", "command": CONNECTOR_COMMAND, "env": [{"name": "HOME", "value": "/tmp"}],
             "volumeMounts": [mount("job", True), mount("out", False), {"name": "tmp", "mountPath": "/tmp"}]}
         self._call("POST", "/pods", json=pod)
 
@@ -340,8 +340,10 @@ class KubernetesDriver:
         found = []
         for pod in self._call("GET", "/pods", params={"labelSelector": CONNECTOR}).json()["items"]:
             labels, ended = pod["metadata"]["labels"], self._state(pod).get("terminated")
-            over = bool(ended) or pod["status"].get("phase") in ("Succeeded", "Failed")
-            found.append({"id": labels[CONNECTOR], "run": labels.get(RUN, ""), "running": not over,
+            # Kubernetes would try for ever.
+            no_image = self._state(pod).get("waiting", {}).get("reason") in ("ImagePullBackOff", "InvalidImageName")
+            over = bool(ended) or no_image or pod["status"].get("phase") in ("Succeeded", "Failed")
+            found.append({"id": labels[CONNECTOR], "run": labels.get(RUN, ""), "running": not over, "no_image": no_image,
                           "out_of_memory": (ended or {}).get("reason") == "OOMKilled"})
         return found
 
@@ -393,7 +395,7 @@ def main() -> None:
             return response.json()
 
         registry = Pulled(own_pod, Path(os.environ["VERSIONS_FILE"]))
-    driver = KubernetesDriver(api, registry, namespace, image, os.environ["DATA_CLAIM"])
+    driver = KubernetesDriver(api, registry, namespace, image, os.environ["DATA_CLAIM"], os.environ["CONNECTOR_IMAGE"])
     uvicorn.run(create_app(driver), uds=os.environ.get("LAUNCHER_SOCKET", "/run/launcher/launcher.sock"),
                 log_level="warning", access_log=False)
 

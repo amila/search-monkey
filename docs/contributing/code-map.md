@@ -65,11 +65,18 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |
 | `stores.py` | S3 buckets, SMB and NFS shares | `test_stores.py` |
 | `connectors.py` | When connectors collect, checks what they left, and puts it on the disk or in a bucket | `test_connectors.py` |
-| `collect.py` | What runs in a connector's container: fetches links and websites | `test_collect.py` |
 | `alerts.py` | Webhooks, also when someone who runs agents gives themselves access | `test_control_daily.py` |
 | `import_agent.py` | `search-monkey import` | `test_control_daily.py` |
 | `make_token.py`, `sign_in_link.py`, `reachable.py`, `restored.py` | Small commands that scripts run inside the container | `test_control_auth.py`, `test_deploy.py` |
 | `static/` | The control plane's web page | by hand |
+
+## What runs in a connector's container: `src/search_monkey_connectors/`
+
+A package of its own with its own image. It must not import `search_monkey`, which is not in that image. The control plane may import `collect.py`.
+
+| File | What it does | Tests |
+|---|---|---|
+| `collect.py` | Fetches links and websites. Reads `job.json`, and writes files and `result.json` | `test_collect.py` |
 
 ## Around it
 
@@ -79,6 +86,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `deploy/docker.sh`, `deploy/kubernetes/cluster.sh` | Each defines `up`, `sign_in`, `status`, `logs`, `down`, `uninstall`, `backup`, `restore` and `keycloak_console` |
 | `deploy/setup.sh` | Makes `deploy/.env` and the secrets |
 | `deploy/compose.yaml`, `deploy/Dockerfile`, `deploy/Caddyfile` | Docker. One image for control plane, launcher and agents |
+| `deploy/connectors/` | The image of connectors, and what it needs |
 | `deploy/kubernetes/*.yaml` | Kubernetes. `cluster.sh` fills in image, storage and address |
 | `deploy/backup.sh`, `deploy/restore.sh` | For Docker. `cluster.sh` has the same for Kubernetes |
 | `deploy/accounts.sh` | Puts accounts back, for both |

@@ -1,0 +1,5 @@
+# Only what the image needs, so that no key, document or index can end up in it.
+*
+!deploy/connectors/requirements.txt
+!src/search_monkey_connectors
+**/__pycache__

@@ -38,8 +38,8 @@ says how it is found, and how to manage it from another computer.
 | Option | What it does |
 |---|---|
 | `--context NAME` | The cluster, as `kubectl` calls it |
-| `--push NAME:TAG` | Builds the image on this computer and pushes it to your registry |
-| `--image NAME:TAG` | Uses an image that is in a registry already |
+| `--push NAME:TAG` | Builds the image on this computer and pushes it to your registry, and the one for connectors as `NAME-connectors:TAG` |
+| `--image NAME:TAG` | Uses an image that is in a registry already, and `NAME-connectors:TAG` for connectors |
 | `--pull-secret NAME` | The secret in the namespace `search-monkey` for a private registry |
 | `--storage-class NAME`, `--data-size SIZE` | Where volumes come from, and room for documents. Only at the first start |
 | `--ingress-class NAME` | Which ingress controller serves `--url` |
