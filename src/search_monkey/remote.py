@@ -13,11 +13,12 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, unquote, urlencode
 
 from .config import Settings
 
 FETCHED = "fetched"  # in the workspace
+TITLE = ".title"  # beside a fetched file
 KEEP = 500 * 1024**2  # bytes of fetched files, so that a run does not fetch most of them twice
 LIST_AGAIN = 20  # seconds; one look at the documents asks for the list more than once
 TIMEOUT = 300
@@ -52,7 +53,7 @@ class RemoteFile:
     settings: Settings = field(repr=False)
     source: str
     name: str
-    size: int
+    size: int  # -1: not known before it is fetched
     tag: str
 
     @property
@@ -73,19 +74,30 @@ class RemoteFile:
         there = sorted(folder.iterdir(), key=lambda path: path.stat().st_mtime_ns)
         while there and sum(path.stat().st_size for path in there) + self.size > KEEP:
             there.pop(0).unlink()
-        part = target.with_suffix(".part")
+        part, titled = target.with_suffix(".part"), target.with_suffix(TITLE)
         try:
             with _open(self.settings, f"{quote(self.source)}/{quote(self.name)}?{urlencode({'tag': self.tag})}") as reply:
                 with part.open("wb") as file:
                     shutil.copyfileobj(reply, file, 1024**2)
+                size = int(reply.headers.get("content-length") or -1) if self.size < 0 else self.size
+                if title := unquote(reply.headers.get("x-title") or ""):
+                    titled.write_text(title, encoding="utf-8")
         except Unreachable:
             raise
         except OSError as exc:
             raise Unreachable(f"{type(exc).__name__}: {exc}") from exc
-        if part.stat().st_size != self.size:
+        if part.stat().st_size != size:
             part.unlink()
             raise Unreachable("it did not arrive whole")
         return part.replace(target)
+
+
+def title_of(path: Path) -> str:
+    """What a fetched document is called, if its file has a name that tells people nothing."""
+    try:
+        return path.with_suffix(TITLE).read_text(encoding="utf-8")
+    except OSError:
+        return ""
 
 
 def local(file: "Path | RemoteFile") -> Path:

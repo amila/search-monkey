@@ -42,6 +42,7 @@ Which kinds of file it collects is the same as [what agents can read](../agents/
 ## Collect from a service
 
 An administrator adds a service once, and the makers of connectors then find it among the steps, by its name. They never see its password.
+An agent can also [read a service directly](documents.md#services), without a connector.
 
 | | Services |
 |---|---|
@@ -56,7 +57,7 @@ To add one, as an administrator:
 
 1. Under **Document stores**, choose **Add a store**, then the service.
 2. Enter where it is, and an account or key. The form says how to get one. Take one that may only read, and only what monkeys should know.
-3. Choose whose connectors may use it: everyone's, or those of some groups. **Whoever may use it can collect all that its key can read.** Connectors that use it already go on if you change this.
+3. Choose who may use it for monkeys and connectors: everyone who sets these up, or some groups. **Whoever may use it can get all that its key can read.** What uses it already goes on if you change this.
 4. Tick **It is in our own network** if it is a server of yours that is not on the internet. Connectors are otherwise kept out of your network.
 
 Then put it on the canvas of a connector. For most services that hold files, a folder limits it to a part. **See what is there** says whether it works.
@@ -65,8 +66,7 @@ Then put it on the canvas of a connector. For most services that hold files, a f
 - An SFTP server is remembered at the first visit. If another one answers at its address later, nothing is collected. If that is right, save the service again with its password.
 - If the address of a service changes, its password has to be entered again.
 - If some of a service cannot be listed, what is new is added and nothing is removed.
-- A service that connectors use cannot be deleted. Its password goes when it is.
-- These are for connectors. An agent gets the documents from the connector.
+- A service that an agent or a connector uses cannot be deleted. Its password goes when it is.
 
 ## Let another system start it
 

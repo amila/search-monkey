@@ -64,7 +64,8 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `gateway.py` | What agents reach: heartbeat, model, files | `test_control.py`, `test_stores.py` |
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |
 | `stores.py` | S3 buckets, SMB and NFS shares | `test_stores.py` |
-| `services.py` | Services that connectors collect from, such as SharePoint: their settings, keys and groups | `test_services.py` |
+| `services.py` | Services that agents and connectors read, such as SharePoint: their settings, keys and groups | `test_services.py` |
+| `feeds.py` | Agents that read a service straight: its list, and the container that fetches for them | `test_feeds.py` |
 | `connectors.py` | When connectors collect, checks what they left, and puts it on the disk or in a bucket. Also whose they are | `test_connectors.py`, `test_connector_owners.py`, `test_connector_starts.py` |
 | `draw.py` | What a model is told so that it draws a flow, and what is made of its reply | `test_draw.py` |
 | `alerts.py` | Webhooks, also when someone who runs agents gives themselves access | `test_control_daily.py` |
@@ -83,6 +84,7 @@ A package of its own with its own image. It must not import `search_monkey`, whi
 | `services.py` | The services there are, and what people are asked for. No part of the library is needed for it | `test_services.py` |
 | `library.py`, `library.json` | What Unstructured Ingest says about its services, and what writes that down | `test_layer.py` |
 | `layer.py` | One way to use all services of that library | `test_layer.py`, which needs the library |
+| `hand.py` | Lists a service and hands out its documents while agents read it | `test_feeds.py` |
 | `reach.py` | Which addresses may be reached | `test_collect.py`, `test_collect_services.py` |
 | `texts.py` | Turns tables, emails and records into Markdown | `test_collect_services.py` |
 | `convert.py` | Turns what was fetched into Markdown, in an image of its own. Alone it needs Docling, and the tests do without | `test_convert.py` |

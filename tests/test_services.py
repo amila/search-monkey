@@ -109,7 +109,7 @@ def test_its_password_is_in_the_vault_and_nowhere_else(plane, admin):
                             "settings": {"host": "files.example", "port": "22", "user": "ana", "folder": "reports"}, "folders": True, "tried": True}
     assert [json.loads(one) for one in plane.vault.kept.values()] == [{"password": WORD}]
     listed = admin.get("/api/services").json()
-    assert listed["services"] == [reply.json()] and {one["kind"] for one in listed["kinds"]} == set(services.LIBRARY)
+    assert listed["services"] == [reply.json() | {"problem": ""}] and {one["kind"] for one in listed["kinds"]} == set(services.LIBRARY)
     assert WORD not in admin.get("/api/services").text + admin.get("/api/audit").text
     assert WORD not in json.dumps([dict(row, secret=str(row["secret"])) for row in plane.db.rows("SELECT * FROM services")])
     assert plane.client("operator").get("/api/services").json() == {"services": [

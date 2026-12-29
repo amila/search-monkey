@@ -61,6 +61,10 @@ sides share only `job.json`, which says what to fetch, `passwords.json` with the
 All services go through one thin layer, `layer.py`, over the library [Unstructured Ingest](https://github.com/Unstructured-IO/unstructured-ingest). It lists what is there and fetches one document, the same way for
 each. What people are asked for comes from the library's own settings, in `library.json`, so the control plane needs no part of the library. `services.py` puts plain words to them.
 
+An agent can also have a service as a datasource. While it reads, a container of the same image runs, `hand.py`: it lists all documents and fetches the ones that are asked for. The control plane leaves
+what it wants as small files in the container's folder, takes the replies from there, and deletes them once they are passed on. So the container needs no way to the control plane. It ends a minute after the last question.
+The list stays in `/data/services`, so agents can look often while the service is asked about once an hour. At most three services work at a time.
+
 When a [connector](../use/connectors.md) is due, the control plane writes down its flow and what it has already, and the launcher starts a container that fetches what is new
 into an empty folder, with the name and place that the flow gives each document. When that has ended, the control plane checks each file and puts it there: in a folder
 on the server, or one in a bucket. An agent then gets the documents from port 8100, like those of a bucket. At most two connectors work at a time.

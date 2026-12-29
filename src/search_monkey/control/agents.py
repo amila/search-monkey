@@ -36,7 +36,7 @@ DEFAULTS = {
     "description": "",
     "meta_prompt": "",
     "datasources": ["documents"],
-    "folders": {},  # by datasource: the server folder, bucket, share or connector it is, instead of uploaded documents
+    "folders": {},  # by datasource: the server folder, bucket, share, service or connector it is, instead of uploaded documents
     "search": "words",  # or "meaning", with the five below
     "embedding_provider": "ollama",
     "embedding_model": "",
@@ -148,7 +148,7 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
          "folders must give a server folder for each datasource that is one")
     for source, name in attached.items():
         need(source in sources, f"folders names {source}, which is not a datasource of this monkey")
-        need(name in folders, f"There is no server folder, bucket, share or connector called {name}")
+        need(name in folders, f"There is no server folder, bucket, share, service or connector called {name}")
 
     for setting, kind in (("access", "group"), ("people", "person")):
         rules = found[setting]

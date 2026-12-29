@@ -8,6 +8,7 @@ What the library says when something fails can hold a password or what a service
 
 import asyncio
 import base64
+import json
 import logging
 import os
 import shutil
@@ -148,6 +149,19 @@ class Service:
         mark = about_it.version or (f"{size} {about_it.date_modified}" if size and about_it.date_modified else "")
         url = about_it.url if str(about_it.url or "").startswith("https://") else ""
         return Entry(str(one.identifier), path, size, _when(about_it.date_modified) if about_it.date_modified else "", str(mark)[:299], url, one)
+
+    def written(self, entry: Entry) -> str:
+        """All that it takes to fetch it later, also by another container."""
+        return entry.raw.model_dump_json()
+
+    def again(self, written: str) -> Entry:
+        from unstructured_ingest.data_types.file_data import file_data_from_dict
+
+        with self._plainly():
+            found = self._entry(file_data_from_dict(json.loads(written)))
+        if found is None:
+            raise Refused("There is no such document", True)
+        return found
 
     def get(self, entry: Entry) -> list[tuple[str, Path]]:
         """What it is called with its folder, and the file; more than one if something belongs to it. They are there until the next call."""

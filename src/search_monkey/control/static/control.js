@@ -1786,7 +1786,7 @@ const CHUNKS = {
 const WHERE = {
   upload: ["I will upload them", "You add them right after these steps: PDF, Word, PowerPoint, web pages, Markdown or text."],
   connector: ["From a connector", "Collected from a website or a list of links, and kept up to date."],
-  store: ["They are in a shared place", "The monkey reads a folder, bucket or share that an administrator set up."],
+  store: ["They are in a shared place", "The monkey reads a folder, a bucket or a service such as SharePoint, which an administrator set up."],
 };
 const agentFlow = guided($("agent-form"), "form", {
   steps: { name: ["Name", "part-name"], where: ["Documents", "part-where"], search: ["Search", "part-search"], check: ["Create", "part-check"] },
@@ -1811,7 +1811,7 @@ let editing = null; // the agent as it was when the form was opened, or null for
 let providers = [];
 let folders = [];
 
-const placeName = (one) => `${KINDS[one.kind]}: ${one.title ?? one.name}`;
+const placeName = (one) => (one.service ? `${one.title}: ${one.name}` : `${KINDS[one.kind]}: ${one.title ?? one.name}`);
 /** The store or connector that is chosen for a new monkey, or "" for uploads. */
 const wherefrom = () => ({ store: $("f-store").value, connector: $("f-connector").value })[chosenKind("f-where")] ?? "";
 
@@ -1869,6 +1869,9 @@ function suitWhere() {
   $("f-store-label").hidden = kind !== "store";
   $("f-connector-label").hidden = kind !== "connector" || !$("f-connector").options.length;
   $("f-connector-note").hidden = kind !== "connector";
+  const from = kind === "store" && folders.find((one) => one.name === $("f-store").value);
+  $("f-store-note").hidden = !from?.service;
+  if (from?.service) $("f-store-note").textContent = `It reads all of ${from.where}. Everyone who may ask this monkey can get answers from all of that, also people who may not open it themselves.`;
   $("f-sources").replaceChildren(drawSourceRow("documents", wherefrom())); // what is sent
 }
 $("f-store").onchange = $("f-connector").onchange = suitWhere;
@@ -1922,7 +1925,7 @@ function drawSourceRow(name, folder) {
   field.title = "Small letters, digits and dashes";
   field.dataset.before = name;
   const from = element("select", "", new Option("Uploaded here", ""), ...folders.map((one) => new Option(placeName(one), one.name)),
-    ...(folder && !folders.some((one) => one.name === folder) ? [new Option(`${folder} (a connector not shared with you)`, folder)] : []));
+    ...(folder && !folders.some((one) => one.name === folder) ? [new Option(`${folder} (not shared with you)`, folder)] : []));
   from.value = folder || "";
   row.append(element("label", "", "Name", field), element("label", "", "Documents", from), button("Remove", "", () => row.remove()));
   return row;
@@ -2338,14 +2341,14 @@ const STORE_NOTES = {
 };
 const KINDS = { folder: "Folder on this server", s3: "S3 bucket", smb: "SMB share", nfs: "NFS share", connector: "Connector" };
 const STORE_KINDS = {
-  folder: [KINDS.folder, "In the folder set as SERVER_FOLDERS."], s3: [KINDS.s3, "AWS, Garage, R2, B2 and others."],
+  folder: [KINDS.folder, "In the folder set as SERVER_FOLDERS."], s3: [KINDS.s3, "AWS, Garage, R2, B2 and others. Connectors can also save documents there."],
   smb: [KINDS.smb, "Samba or Windows."], nfs: [KINDS.nfs, "From a Linux server or a NAS."],
 };
 let place = ""; // what to say of folders on this server
 let store = null; // whose page is open; null for a new one
 let allTheStores = [];
 
-// Services that connectors collect from, such as SharePoint. The server says which there are, and what each asks for.
+// Services that monkeys and connectors read, such as SharePoint. The server says which there are, and what each asks for.
 let serviceKinds = {};
 /** The service whose page is open, or that was chosen for a new one; undefined: it is a folder, bucket or share. */
 const serviceKind = () => serviceKinds[store ? store.service && store.kind : $("store-kind").querySelector("input:checked")?.value.match(/^service:(.+)/)?.[1]];
@@ -2368,7 +2371,7 @@ const storeFlow = guided($("store-form"), "store", {
       return [["Service", title, "kind"], ["Name here", $("store-name").value.trim(), "where"],
         ...fields.filter(serviceValue).map((field) => [field.label, shown(field), "where"]),
         ...(own && mayBeNear() ? [["Where it is", "In our own network", "where"]] : []),
-        ...(me.accounts ? [["Who may collect from it", chosenKind("store-filled-by") === "all" ? FILLERS.all[0] : ticked($("store-groups")).join(", ") || "No group yet", "who"]] : [])];
+        ...(me.accounts ? [["Who may use it", chosenKind("store-filled-by") === "all" ? FILLERS.all[0] : ticked($("store-groups")).join(", ") || "No group yet", "who"]] : [])];
     }
     const kind = chosenKind("store-kind");
     return [["Place", KINDS[kind], "kind"], ["Name here", $("store-name").value.trim(), "where"],
@@ -2378,14 +2381,14 @@ const storeFlow = guided($("store-form"), "store", {
   yes: () => (chosenKind("store-kind") === "folder" && !serviceKind() ? "Add store" : "Add and test"),
 });
 
-const FILLERS = { all: ["Everyone who sets up connectors", "Operators and administrators."], some: ["Only some groups", "And administrators."] };
+const FILLERS = { all: ["Everyone who sets up monkeys or connectors", "Operators and administrators."], some: ["Only some groups", "And administrators."] };
 const writeKey = () => $("store-fields").querySelector("#store-write_key_id");
 /** Which groups may put documents in a bucket. A new one is open to all who set up connectors, until someone chooses here. */
 function drawFillers() {
   const service = Boolean(serviceKind());
   const shown = me.accounts && atLeast("admin") && (service || (store?.kind === "s3" && writeKey().value.trim()));
-  $("store-fillers-title").textContent = service ? "Whose connectors may collect from here?" : "Who may put documents here";
-  $("store-fillers-what").textContent = service ? "They see its name when they set up a connector, and never its key. Connectors that use it already go on."
+  $("store-fillers-title").textContent = service ? "Who may use this service?" : "Who may put documents here";
+  $("store-fillers-what").textContent = service ? "Those who may choose it when they set up a monkey or a connector, and with it all that its key can read. They never see the key. What uses it already goes on."
     : "Those who may choose this bucket when they set up a connector. Connectors that use it already go on.";
   if (store) $("store-fillers").hidden = !shown;
   $("store-groups").hidden = $("store-no-groups").hidden = true;
@@ -2427,15 +2430,15 @@ function drawServiceFields() {
   $("store-near").checked = Boolean(store?.near);
 }
 
-/** Folders on this server first, then what only connectors can use. */
+/** Folders on this server first, then services. */
 function drawStoreKinds(chosen) {
   const of = (group) => Object.fromEntries(Object.values(serviceKinds).filter((one) => one.group === group)
     .map((one) => [`service:${one.kind}`, [one.title, `${one.about}${one.tried ? "" : " Not tried yet."}`]]));
   const shelf = (title, note, kinds) => (Object.keys(kinds).length ? [element("h3", "", title), element("p", "note", note),
     element("div", "kinds", ...kindTiles("store-kind", kinds, chosen, drawStoreFields))] : []);
-  $("store-kind").replaceChildren(...shelf("Monkeys read there directly", "Choose the place as a datasource of a monkey.", STORE_KINDS),
-    ...shelf("Files that a connector brings here", "Choose the service as the source of a connector, which keeps a copy up to date.", of("files")),
-    ...shelf("Pages and messages that a connector brings here", "The same, for what is written in the service itself.", of("pages")));
+  $("store-kind").replaceChildren(...shelf("Places of your own", "Folders and storage that hold files.", STORE_KINDS),
+    ...shelf("Services with files", "A monkey reads all of it where it is. A connector can also collect a part of it, and keep a copy.", of("files")),
+    ...shelf("Services with pages and messages", "The same, for what is written in the service itself.", of("pages")));
 }
 
 function drawStoreFields() {
@@ -3177,7 +3180,7 @@ async function allStores() {
 /** What a datasource can be instead of uploads. */
 async function allPlaces() {
   const [stores, { connectors: found }] = await Promise.all([allStores(), api("/api/connectors")]);
-  return [...found.filter((one) => one.open).map((one) => ({ name: one.name, title: one.title, kind: "connector" })), ...stores.filter((one) => !one.service)]; // which a monkey reaches only through a connector
+  return [...found.filter((one) => one.open).map((one) => ({ name: one.name, title: one.title, kind: "connector" })), ...stores];
 }
 
 const storeAt = (one) => `/api/${one.service ? "services" : one.kind === "folder" ? "folders" : "stores"}/${encodeURIComponent(one.name)}`;
@@ -3186,13 +3189,13 @@ const usersOfStore = (name) => agents.map((agent) => ({
   .filter(({ cells: [sources] }) => sources);
 
 const usersOfService = (name) => connectors.filter((one) => sourcesOf(one).some(({ service }) => service === name));
-const collectors = (count) => (count ? plural(count, "connector") : element("span", "note", "No connectors"));
+const usedBy = (count, collecting) => (collecting ? [count && plural(count, "monkey"), plural(collecting, "connector")].filter(Boolean).join(", ") : monkeys(count));
 
 async function openFolders() {
   const [found, collecting] = await Promise.all([allStores(), api("/api/connectors")]);
   keepConnectors(collecting);
   drawRows($("store-list"), ["Name", "Kind", "Where", "Used by"], found.map((one) => ({
-    key: one.name, href: `#folders/${one.name}`, cells: [one.name, kindName(one), one.where, one.service ? collectors(usersOfService(one.name).length) : monkeys(usersOfStore(one.name).length)] })));
+    key: one.name, href: `#folders/${one.name}`, cells: [one.name, kindName(one), one.where, usedBy(usersOfStore(one.name).length, one.service ? usersOfService(one.name).length : 0)] })));
   $("no-stores").hidden = found.length > 0;
 }
 
@@ -3217,7 +3220,8 @@ async function openStore({ id }) {
   drawStoreKinds("folder");
   if (atLeast("admin")) drawStoreFields();
   say($("store-problem"), "");
-  say($("store-said"), "");
+  $("store-said").className = "bad";
+  say($("store-said"), one?.problem ? `At the last try it could not be read. ${one.problem.replace(/\.$/, "")}.` : "");
   say($("store-doing"), "");
   testing = null;
   $("store-test").disabled = false;
@@ -3287,7 +3291,7 @@ $("store-form").onsubmit = async (event) => {
     if (service) {
       data.near = Boolean(mayBeNear());
       data.groups = !me.accounts || chosenKind("store-filled-by") === "all" ? null : ticked($("store-groups"));
-      if (data.groups?.length === 0) throw new Error("Tick at least one group that may collect from here, or choose everyone.");
+      if (data.groups?.length === 0) throw new Error("Tick at least one group that may use it, or choose everyone.");
     }
     for (const [name, , , , type] of service ? [] : STORE_FIELDS[kind]) {
       const value = type === "password" ? $(`store-${name}`).value : $(`store-${name}`).value.trim();

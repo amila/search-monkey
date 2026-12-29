@@ -38,6 +38,7 @@ from .alerts import Alerts
 from .auth import LOCAL, Auth, Person, SignInError
 from .connectors import Connectors, left_out, may_open
 from .db import Database
+from .feeds import Feeds
 from .gateway import KINDS, NoReply, TooLarge, ask_once, ask_text, create_gateway, installed_models, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
 from .passwords import Caretaker, Passwords, VaultError
@@ -93,7 +94,8 @@ class Call:
 def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Auth,
                supervisor: Supervisor, http: httpx.AsyncClient, agent_address=proxy.agent_address,
                alerts: Alerts | None = None, people: People | None = None,
-               connectors: Connectors | None = None, caretaker: Caretaker | None = None) -> Starlette:
+               connectors: Connectors | None = None, caretaker: Caretaker | None = None,
+               feeds: Feeds | None = None) -> Starlette:
     host = urlsplit(settings.public_url).netloc
     files = agents.Folders(settings.data_dir)
     alerts = alerts or Alerts(settings, db)
@@ -101,6 +103,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     stores = Stores(passwords, db, http)
     services = Services(passwords, db)
     connectors = connectors or Connectors(settings, db, driver, stores, services, alerts)
+    feeds = feeds or Feeds(settings, driver, services)
+    connectors.others = feeds.busy
     if settings.issuer and people is None:
         people = People(settings)
 
@@ -256,10 +260,10 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         return {row["name"]: row["path"] for row in db.rows("SELECT * FROM folders ORDER BY name")}
 
     def _places(person: Person, before: dict | None = None) -> list[str]:
-        """All that a datasource can be instead of uploads. A connector that is not shared with this person can only stay
-        where it is."""
+        """All that a datasource can be instead of uploads. A connector that is not shared with this person, or a service that
+        is not for their groups, can only stay where it is."""
         mine = {one["name"] for one in connectors.all() if _opens(person, one)}
-        return [*_folders(), *stores.names(), *mine, *(before["folders"].values() if before else ())]
+        return [*_folders(), *stores.names(), *mine, *(one["name"] for one in _usable(person)), *(before["folders"].values() if before else ())]
 
     def create(call: Call) -> dict:
         if call.person.agents is not None:
@@ -594,7 +598,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def list_sources(call: Call) -> dict:
         """All for administrators, with what can be added; for others only those that they may use, without the settings."""
         if call.person.at_least("admin"):
-            return {"services": services.all(), "kinds": [known_services.shown(kind) for kind in known_services.kinds()]}
+            return {"services": [one | {"problem": feeds.problem(one["name"])} for one in services.all()], "kinds": [known_services.shown(kind) for kind in known_services.kinds()]}
         return {"services": _usable(call.person)}
 
     def _usable(person: Person) -> list[dict]:
@@ -610,6 +614,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             was = (services.get(name) or {}).get("groups") or ()
             _only_kept({one for one in groups if isinstance(one, str)} - set(was), set())
         saved = services.set(name, call.data)
+        feeds.forget(name)
         db.log(call.person.name, "set service", detail=f"{name}: {saved['kind']}, {saved['where']}")
         return saved
 
@@ -617,9 +622,12 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         name = call.params["name"]
         if name not in services.names():
             raise Problem(404, "There is no such service.")
+        if users := _using(lambda definition: name in definition["folders"].values()):
+            raise Problem(409, f"These monkeys read it: {', '.join(users)}")
         if used := [one["title"] for one in connectors.all() if name in flow.services_of(one["flow"])]:
             raise Problem(409, f"These connectors collect from it: {', '.join(used)}")
         services.delete(name)
+        feeds.forget(name)
         db.log(call.person.name, "delete service", detail=name)
         return {"deleted": name}
 
@@ -1350,6 +1358,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             return JSONResponse({"error": str(exc)}, exc.status, API_HEADERS | extra)
         if request.method not in ("GET", "HEAD") and path != "mcp":
             await run_in_threadpool(db.log, person.name, f"{request.method} {path}"[:200], agent["id"])
+        if path == "api/ingest" and request.method == "POST" and manager:  # someone wants it to look now
+            for name in set(db.definition(agent["id"], agent["launched_version"] or agent["version"])["folders"].values()) & set(services.names()):
+                feeds.renew(name)
         secret = settings.box.decrypt(agent["secret"]).decode()
         if path == "api/files" and manager is UPKEEP_ONLY and request.method in ("GET", "HEAD"):
             return await proxy.files(request, http, agent["id"], secret, person, agent_address)
@@ -1536,15 +1547,16 @@ async def serve(settings: ControlSettings) -> None:
     auth = Auth(settings, db)
     passwords = Passwords(settings.vault, db, settings.box)
     caretaker = Caretaker(settings.vault, passwords)
-    collecting = Connectors(settings, db, driver, Stores(passwords, db, None), Services(passwords, db), alerts)
+    services = Services(passwords, db)
+    collecting, feeds = Connectors(settings, db, driver, Stores(passwords, db, None), services, alerts), Feeds(settings, driver, services)
     limits = httpx.Limits(max_connections=500, max_keepalive_connections=50)
     async with httpx.AsyncClient(limits=limits, trust_env=False) as http:
         options = {"log_level": "warning", "access_log": False, "server_header": False, "proxy_headers": False,
                    "host": "0.0.0.0", "timeout_graceful_shutdown": 5}
         public = uvicorn.Server(uvicorn.Config(
-            create_app(settings, db, driver, auth, supervisor, http, alerts=alerts, connectors=collecting, caretaker=caretaker), port=PORT, **options))
+            create_app(settings, db, driver, auth, supervisor, http, alerts=alerts, connectors=collecting, caretaker=caretaker, feeds=feeds), port=PORT, **options))
         internal = uvicorn.Server(uvicorn.Config(
-            create_gateway(settings, db, supervisor, http), port=INTERNAL_PORT, **options))
+            create_gateway(settings, db, supervisor, http, feeds), port=INTERNAL_PORT, **options))
         for server in (public, internal):  # one handler for the two of them, instead of each its own
             server.capture_signals = contextlib.nullcontext
 

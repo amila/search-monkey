@@ -37,9 +37,10 @@ and gets a list of addresses and an empty folder. It has no documents but those 
 - On Kubernetes a network policy also keeps it from private addresses. With Docker nothing outside the program does, so someone who took the program over could reach your network from there.
 - The control plane trusts nothing it leaves: it checks names, sizes and contents, follows no links, and only then puts the files in their place. It alone has the key of the bucket.
 
-To collect from [a service](../use/connectors.md#collect-from-a-service), such as SharePoint, a connector needs its key. This is the one password that leaves the control plane:
+To collect from [a service](../use/connectors.md#collect-from-a-service), such as SharePoint, a connector needs its key. The same container works for [agents that read a service](../use/documents.md#services): it fetches for them,
+and the control plane passes the documents on. So an agent never gets the key, and never reaches the service. This is the one password that leaves the control plane:
 
-- Only an administrator adds a service, and says which groups may collect from it. That is checked when a connector is set up or changed. Those that use it already go on, as with buckets, until an administrator stops them.
+- Only an administrator adds a service, and says which groups may use it. That is checked when an agent or a connector is set up or changed. Those that use it already go on, as with buckets, until an administrator stops them.
 - The container gets the keys of the services in its flow, and no others. The control plane reads them from the vault at the start of the run, into a file that is deleted as soon as it is read. They are not in its
   environment, its command, its log or its result.
 - **The code that reads the service is a large library**, and has that key while it works. So take a key that may only read, and only what monkeys should know.
