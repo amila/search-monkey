@@ -51,6 +51,15 @@ def test_an_address_comes_from_the_person_and_not_from_the_model(said, given, ke
     assert links == ([given] if kept == given else [])
 
 
+@pytest.mark.parametrize("said, server, kept", [
+    ("reports from files.town.example as ana, folder /reports/2026", ("sftp://ana@files.town.example/x", "ana", "/reports/2026/"), ("files.town.example", "ana", "/reports/2026")),
+    ("what is on files.town.example:2222", ("files.town.example:2222", "admin", "/home"), ("files.town.example:2222", "", "/")),
+    ("our SFTP server", (None, None, None), ("", "", "/")), ("our SFTP server", ("sftp.example.com", 5, []), ("", "", "/"))])
+def test_a_server_comes_from_the_person_too(said, server, kept):
+    drawn = read(small({"kind": "sftp"} | dict(zip(("address", "user", "folder"), server))), said)["flow"]["steps"][1]
+    assert (drawn["address"], drawn["user"], drawn["folder"]) == kept
+
+
 @pytest.mark.parametrize("wrong", [
     "I cannot do that", "{", '{"steps": 3}', '{"steps": [1]}', "[" * 100_000 + "{}",
     json.dumps({"steps": FORM["steps"][:1]}),  # only a start

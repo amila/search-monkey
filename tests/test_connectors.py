@@ -348,7 +348,8 @@ def test_the_launcher_takes_only_names_and_runs(plane):
     run = "0123456789abcdef"
     assert client.post("/connectors/town/collect", json={"run": run}).status_code == 200
     assert client.get("/connectors").json()["result"][0]["run"] == run
-    for path, body in (("/connectors/..%2Fx/collect", {"run": run}), ("/connectors/town/collect", {"run": "x"}),
+    assert client.post("/connectors/town/collect", json={"run": run, "near": True}).status_code == 200 and plane.driver.near is True
+    for path, body in (("/connectors/town/collect", {"run": run, "near": "x"}), ("/connectors/..%2Fx/collect", {"run": run}), ("/connectors/town/collect", {"run": "x"}),
                        ("/connectors/town/collect", []), ("/connectors/town/other", {"run": run})):
         assert client.post(path, json=body).status_code in (400, 404)
     assert client.post("/connectors/town/drop").status_code == 200 and not plane.driver.at_work

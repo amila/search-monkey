@@ -10,13 +10,14 @@ import json
 import re
 from datetime import datetime, timedelta
 from pathlib import PurePosixPath
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .convert import CONVERTED
 from .names import KINDS, folder_part, part, plain
 
 MAX_STEPS, MAX_SOURCES, MAX_LINKS = 60, 20, 500
-STARTS, SOURCES, MIDDLES = ("timed", "asked"), ("website", "links"), ("keep", "sort", "markdown")
+STARTS, SOURCES, MIDDLES = ("timed", "asked"), ("website", "links", "sftp"), ("keep", "sort", "markdown")
 EVERY = ("hour", "day", "week", "month")
 SAME = ("number", "pattern", "replace", "skip", "stop")  # what to do if a name is taken
 USUAL = "{site}/{folder}/{name}"
@@ -24,7 +25,7 @@ PARTS = ("year", "month", "day", "site", "folder", "title", "name", "number")
 CHANGES = {"upper": str.upper, "lower": str.lower, "short": lambda text: text if len(text) <= 40 else text[:41].rpartition(" ")[0] or text[:40]}
 DOCUMENTS = {"pdf": (".pdf",), "word": (".docx",), "slides": (".pptx",), "pages": (".html", ".htm"), "text": (".md", ".markdown", ".txt")}
 ONWARD = {"start": ("source",), "source": ("middle", "storage"), "middle": ("middle", "storage"), "storage": ()}
-CALLED = {"timed": "On a schedule", "asked": "When I ask", "website": "Website", "links": "List of links",
+CALLED = {"timed": "On a schedule", "asked": "When I ask", "website": "Website", "links": "List of links", "sftp": "SFTP server",
           "keep": "Keep only some", "sort": "Choose a path", "markdown": "Convert to Markdown", "storage": "Storage"}
 
 
@@ -220,6 +221,31 @@ def _links(addresses) -> dict:
     return {"addresses": found}
 
 
+def _sftp(address, user, folder="/") -> dict:
+    user = _text(user, "The user name", 100)
+    if not user:
+        raise ValueError("Enter the user name for the SFTP server")
+    folder = "/" + _text(folder, "The folder", 1000).strip("/")
+    if any(one in (".", "..") for one in folder.split("/")):
+        raise ValueError("The folder must be a plain path, such as /reports")
+    return {"address": server(address), "user": user, "folder": folder}
+
+
+def server(given) -> str:
+    """One way to write the address of an SFTP server: its name, and its port if that is not the usual one."""
+    text = given.strip().lower().removeprefix("sftp://").rstrip("/") if isinstance(given, str) else ""
+    try:
+        parts = urlsplit(f"//{text}")
+        host, port = (parts.hostname or "").rstrip("."), parts.port
+        host = host if host.isascii() else host.encode("idna").decode()
+    except (ValueError, UnicodeError):
+        host, port, parts = "", None, None
+    if not re.fullmatch(r"[a-z0-9]([a-z0-9._-]{0,250}[a-z0-9])?", host) or parts.path or "@" in parts.netloc or port == 0:
+        raise ValueError(f"This is not the address of an SFTP server: {text[:200]}. It is like sftp.example.com" if text
+                         else "Enter the address of the SFTP server, such as sftp.example.com")
+    return host if port in (None, 22) else f"{host}:{port}"
+
+
 def _some(kinds=(), words="") -> dict:
     if not isinstance(kinds, (list, tuple)) or not all(isinstance(one, str) and one in DOCUMENTS for one in kinds):
         raise ValueError(f"The kinds of document are: {', '.join(DOCUMENTS)}")
@@ -238,7 +264,7 @@ def _storage(store="", pattern=USUAL, same="number", second="") -> dict:
     return {"store": store, "pattern": check_pattern(pattern), "same": same, "second": second}
 
 
-SETTINGS = {"timed": _timed, "asked": lambda: {}, "website": lambda address: {"address": _address(address)}, "links": _links,
+SETTINGS = {"timed": _timed, "asked": lambda: {}, "website": lambda address: {"address": _address(address)}, "links": _links, "sftp": _sftp,
             "keep": _some, "sort": _some, "markdown": lambda: {}, "storage": _storage}
 _address = address  # which the setting of a website hides
 

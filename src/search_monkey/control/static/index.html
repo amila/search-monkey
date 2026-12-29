@@ -30,7 +30,8 @@
     <symbol id="i-newer" viewBox="0 0 24 24"><path d="M12 20V8M6 13l6-6 6 6M5 4h14"/></symbol>
     <symbol id="i-connector" viewBox="0 0 24 24"><path d="M12 3v10M8 9l4 4 4-4M4 14v6h16v-6"/></symbol>
     <symbol id="i-web" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
-    <symbol id="i-links" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4 7h1M4 12h1M4 17h1"/></symbol>
+    <symbol id="i-server" viewBox="0 0 24 24"><path d="M4 4h16v7H4zM4 13h16v7H4zM7 7.5h1M7 16.5h1M12 7.5h5M12 16.5h5"/></symbol>
+<symbol id="i-links" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4 7h1M4 12h1M4 17h1"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3 2"/></symbol>
     <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0"/></symbol>
     <symbol id="i-keep" viewBox="0 0 24 24"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></symbol>
@@ -329,10 +330,15 @@
         <div class="head"><h1 tabindex="-1">Connectors</h1><div class="actions"><a class="button primary" href="#add-connector"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New connector</span></a></div></div>
         <p class="note what">A connector brings documents in from somewhere else, such as a website, and keeps them up to date. Monkeys can then answer from them.</p>
         <section class="panel" aria-label="All connectors"><table id="connector-list" class="list"></table>
-          <p id="no-connectors" class="empty" hidden>None yet. Set one up to collect documents from a website or a list of links.</p></section>
+          <p id="no-connectors" class="empty" hidden>None yet. Set one up to collect documents from a website, a list of links or a server for files.</p></section>
         <section id="others-connectors" class="panel" aria-labelledby="others-title" hidden><div class="head"><h2 id="others-title">Connectors of others</h2></div>
           <p class="note what">These belong to other people and are not shared with you. As an administrator you can stop one. Give yourself access to see what it collects: this is logged, and the other administrators are told.</p>
           <p id="others-problem" class="alert bad" role="alert" hidden></p><table id="others-list" class="list"></table></section>
+        <section class="panel form" aria-labelledby="near-title" data-role="admin"><div class="head"><h2 id="near-title">Servers in your own network</h2></div>
+          <p class="note what">Connectors reach only servers on the internet, so that nobody can use them to look around in your network. Name the SFTP servers of your own that they may collect from as well. Whoever has a user name and password there can then set up a connector for it.</p>
+          <form id="near-form"><p id="near-problem" class="alert bad" role="alert" hidden></p>
+            <label>Servers, one on each line (optional)<textarea id="near-list" rows="3" spellcheck="false" autocomplete="off" placeholder="files.office.example"></textarea></label>
+            <div class="actions"><button>Save</button><span id="near-said" class="note" role="status"></span></div></form></section>
       </main>
 
       <main id="connector-view" hidden>
@@ -345,6 +351,7 @@
           <section id="connector-describe" class="panel form" aria-labelledby="describe-title" hidden><div class="head"><h2 id="describe-title">Describe it</h2></div>
             <p id="describe-what" class="note what"></p>
             <label>What should it do? (optional)<textarea id="describe-text" rows="3" maxlength="4000" placeholder="Every night, get the PDFs from www.example.com/planning. Leave out web pages."></textarea></label>
+            <p class="note">Do not write passwords here. You enter them in the step itself.</p>
             <div class="actions"><button id="describe-draw" type="button">Draw it for me</button><button id="describe-back" type="button" hidden>Put back what was there</button></div>
             <div id="describe-said" role="status"></div></section>
           <div class="workbench">

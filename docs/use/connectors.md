@@ -4,7 +4,7 @@ A connector brings documents in from somewhere else and keeps them up to date, s
 administrators set them up under **Connectors**, without writing code.
 
 1. Choose **New connector**. The canvas has a start, *every Monday at 03:00*, and a storage, *Search Monkey*, already.
-2. Click **Website** or **List of links**, or drag it onto the canvas, and enter the address. The lines to and from it draw themselves.
+2. Click **Website**, **List of links** or **SFTP server**, or drag it onto the canvas, and enter the address. The lines to and from it draw themselves.
 3. **See what is there** shows what it would collect and how it would name it, and collects nothing yet.
 4. Tick that you may use the documents, and choose **Start collecting**. You can leave the page.
 5. **Create a monkey from these** opens the form for a new monkey with the connector chosen.
@@ -21,6 +21,7 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 | **When I ask** | Collects once, and again when you choose **Collect now** |
 | **Website** | Starts at the address and follows links. It collects the pages below that address, and the documents that they lead to on the same site |
 | **List of links** | Collects exactly these pages and files, up to 500 |
+| **SFTP server** | [Signs in to a server for files](#sftp-servers), and collects the documents in a folder and in the folders below it |
 | **Keep only some** | Lets only documents of some kinds through, or with some words in their name, title or folder |
 | **Choose a path** | Sends the documents that fit one way, and all others another way, such as each to its own bucket |
 | **Convert to Markdown** | [Turns documents into Markdown](#convert-to-markdown), a simple kind of text, also scanned ones |
@@ -32,10 +33,25 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 - **Draw a line**: pull it from the dot of a step to the next one. **Goes on to** in a step's settings does the same without a mouse.
 - **Remove a line**: click it, then the **×** on it.
 
-A flow has one start, and up to 20 websites and lists. The line below the canvas says what is still missing.
+A flow has one start, and up to 20 sources. The line below the canvas says what is still missing.
 
 Web pages are saved as they are, with their address and the time they were fetched in front. A page counts as changed only if its text has.
 Which kinds of file it collects is the same as [what agents can read](../agents/formats.md); the page says how many others it left out.
+
+## SFTP servers
+
+SFTP is how many organisations exchange files. Whoever gave you access can tell you the address, the user name and the password. If you got a key file in place of
+a password, choose **Use a key file instead**. A key with a passphrase cannot be used.
+
+- **The password is kept safely.** It goes into the [vault](../how/security.md#passwords-and-keys), and nobody sees it again, neither you nor those you share the connector with. They can
+  collect other folders with it, but not use it for another server or user. It is deleted with the step or the connector.
+- **It always is the same server.** The first time, Search Monkey notes the server's fingerprint. If another one shows later, it stops before it signs in, and says so on the
+  connector's page. If the server was really replaced, enter the password again.
+- Only new and changed files are fetched. Hidden files, and links to other folders, are left out.
+- A document that has gone from the server goes here too.
+
+**A server in your own network** needs an administrator's permission, since connectors otherwise reach only the internet. Administrators name it under
+**Connectors → Servers in your own network**, just as it is written in the step. On Kubernetes this opens port 22; [for another port](../deploy/kubernetes.md#the-test-of-the-network), change the policy.
 
 ## Convert to Markdown
 
@@ -67,6 +83,7 @@ On the page of a new connector, **Describe it** draws the flow for you. Say what
 - It is a draft. Check each step, since models make mistakes, small ones more often. Nothing is saved or collected until you start it.
 - An address that you did not write is left empty for you to enter, and never guessed.
 - If you ask for something that connectors cannot do yet, it usually says so and draws the rest.
+- Do not write passwords into it. You enter them in the step itself.
 - **Put back what was there** undoes it.
 
 The model is the one that most of your agents answer with. It gets your description and the names of the storage you may use, and nothing else. With a hosted
@@ -127,8 +144,8 @@ A connector that **Needs a look** says why on its page, and [alerts](limits.md) 
 ## What it does not do
 
 - **Pages that show their text only in a browser**, because a script makes it, are left out, and the page says how many.
-- **Sites with a sign-in**, FTP and cloud drives cannot be used yet.
-- **Sites in your own network** are refused. A connector reaches only public addresses.
+- **Websites with a sign-in**, plain FTP and cloud drives cannot be used yet.
+- **Websites in your own network** are refused, and so are [SFTP servers there](#sftp-servers) that no administrator allowed.
 - It follows a site's `robots.txt`, and waits at least half a second between two requests.
 - A file can have up to 200 MB, a connector up to 50,000 documents, and a run up to six hours, before converting.
 

@@ -49,6 +49,10 @@ CREATE TABLE IF NOT EXISTS providers (
     rerank_models TEXT NOT NULL DEFAULT '',     -- the same, for re-sorting what was found
     answer_models TEXT NOT NULL DEFAULT ''      -- the same, for writing answers
 );
+CREATE TABLE IF NOT EXISTS choices (     -- of the administrators, for Search Monkey itself
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL                  -- JSON
+);
 CREATE TABLE IF NOT EXISTS folders (     -- of the server, that agents may be given
     name TEXT PRIMARY KEY,
     path TEXT NOT NULL                   -- inside SERVER_FOLDERS
@@ -144,13 +148,21 @@ CREATE TABLE IF NOT EXISTS seen (        -- up to where each administrator has s
     user TEXT PRIMARY KEY,
     audit INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sign_ins (    -- with which connectors get into servers
+    connector TEXT NOT NULL REFERENCES connectors(name) ON DELETE CASCADE,
+    step TEXT NOT NULL,                  -- of its flow
+    server TEXT NOT NULL,                -- user@address. The password is for this one alone
+    secret BLOB NOT NULL,                -- its name in the vault
+    host_key TEXT NOT NULL DEFAULT '',   -- what the server showed the first time
+    PRIMARY KEY (connector, step)
+);
 CREATE TABLE IF NOT EXISTS loose (       -- names in the vault that may be unused, to delete there; see passwords.py
     name TEXT PRIMARY KEY,
     since REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 17
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -199,6 +211,8 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
         "UPDATE connectors SET drawn = drawn_by(flow)",  # so that nothing is fetched again
         *(f"ALTER TABLE connectors DROP COLUMN {name}" for name in ("sources", "every", "store")),
     ),
+    16: (),
+    17: (),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},
