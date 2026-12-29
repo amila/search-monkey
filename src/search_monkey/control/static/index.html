@@ -118,7 +118,13 @@
           </section>
         </div>
 
-        <div id="tab-documents"><p class="note what">What this monkey reads. It answers only from these documents. A new one can be used once it has been read.</p><div id="sources"></div></div>
+        <div id="tab-documents"><p class="note what">What this monkey reads. It answers only from these documents. A new one can be used once it has been read.</p><div id="sources"></div>
+          <section id="learned-panel" class="panel" aria-labelledby="learned-title" hidden>
+            <div class="head"><h2 id="learned-title">What it learned</h2><div id="learned-actions" class="actions"></div></div>
+            <p class="note what">This monkey searches by meaning, so it cut these documents into short pieces of text and keeps them in a vector database. Look at the pieces, or try a search to see which ones it finds for a question.</p>
+            <p id="learned-off" class="note" hidden></p>
+          </section>
+        </div>
 
         <form id="tab-access" class="panel">
           <div class="head"><h2>Who may ask</h2><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group or person</span></button><button class="primary">Save access</button></div></div>

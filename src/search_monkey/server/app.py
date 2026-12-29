@@ -21,8 +21,9 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
-from .. import store
-from ..llm import LLM, build_llm
+from .. import meaning, store
+from ..extract import place
+from ..llm import LLM, LLMError, build_llm
 from . import locks
 from .access import Access, Audit, Principal
 from .agent_config import LOOPBACK, AgentConfig, ConfigError
@@ -39,6 +40,7 @@ from .tuner import Tuner, settled
 FIRST_PORT, LAST_RANDOM_PORT, LAST_PORT = 8001, 9999, 65535
 MAX_BODY = 64 * 1024
 MAX_CHECKS_BODY = 1024 * 1024
+MAX_QUERY = 4000  # characters, as for a question
 STATIC = Path(__file__).parent / "static"
 PAGES = {
     "/": "index.html",
@@ -63,6 +65,10 @@ WILDCARDS = ("0.0.0.0", "::")
 
 class PortBusy(RuntimeError):
     pass
+
+
+def is_number(text: str) -> bool:
+    return text.isascii() and text.isdigit() and len(text) < 10
 
 
 def _error(status: int, message: str) -> JSONResponse:
@@ -143,6 +149,7 @@ def create_app(
                 "protocols": list(config.protocols),
                 "provider": settings.provider,
                 "model": settings.model,
+                "search": settings.search,
                 "concurrent_questions": config.concurrent_questions,
                 "queue_size": config.queue_size,
                 "datasources": sources,
@@ -163,6 +170,57 @@ def create_app(
             return JSONResponse({"documents": [dict(row) for row in store.list_documents(conn)]})
         finally:
             conn.close()
+
+    def by_meaning(endpoint):
+        """For what an agent that searches by meaning has learned. Each person sees only what is in their datasources."""
+        def shown(request: Request, *given) -> JSONResponse:
+            principal = who(request)
+            if settings.search != "meaning":
+                return _error(404, "This monkey searches by words, so it has no pieces to show.")
+            if access:
+                access.audit.write(f"{request.method} {request.url.path}", principal)
+            conn = None
+            try:
+                conn = store.snapshot(settings.index_path, principal.datasources)
+                return endpoint(request, conn, *given)
+            except meaning.NotReady as exc:
+                return _error(503, str(exc))
+            except (LLMError, store.IndexUnusable) as exc:
+                return _error(502, str(exc))
+            finally:
+                if conn is not None:
+                    conn.close()
+
+        return shown
+
+    @by_meaning
+    def learned(request: Request, conn: store.Store) -> JSONResponse:
+        return JSONResponse(meaning.learned(conn, settings))
+
+    @by_meaning
+    def learned_from(request: Request, conn: store.Store) -> JSONResponse:
+        doc_id = request.path_params["id"]
+        found = meaning.learned_from(conn, settings, int(doc_id), number(request, "limit", 50, 200),
+                                     number(request, "offset", 0, 10**9)) if is_number(doc_id) else None
+        return JSONResponse(found) if found else _error(404, "No such document. It may have been read again since.")
+
+    @by_meaning
+    def closest(request: Request, conn: store.Store, query: str) -> JSONResponse:
+        rows, waiting = meaning.Search(settings).pages(conn, query, None, 10)
+        paths = {doc["doc_id"]: doc["path"] for doc in store.list_documents(conn)}
+        return JSONResponse({"waiting": len(waiting), "pieces": [
+            {"doc_id": row["doc_id"], "title": row["title"], "path": paths[row["doc_id"]], "page": row["page"],
+             "place": place(paths[row["doc_id"]], row["page"]), "text": row["piece"]} for row in rows
+        ]})
+
+    async def search_learned(request: Request) -> JSONResponse:
+        try:
+            query = (await _read_json(request)).get("query")
+            if not isinstance(query, str) or not query.strip() or len(query) > MAX_QUERY:
+                raise ValueError(f"query must be text, of up to {MAX_QUERY:,} characters.")
+        except ValueError as exc:
+            return _error(400, str(exc))
+        return await run_in_threadpool(closest, request, query.strip())
 
     async def submit(request: Request, source: str) -> Job | JSONResponse:
         """The queued question, or the reply that says why it was refused."""
@@ -197,7 +255,7 @@ def create_app(
 
     def number(request: Request, name: str, default: int, most: int) -> int:
         text = request.query_params.get(name, "")
-        return min(int(text), most) if text.isascii() and text.isdigit() and len(text) < 10 else default
+        return min(int(text), most) if is_number(text) else default
 
     def list_questions(request: Request) -> JSONResponse:
         found, total = questions.find(
@@ -429,6 +487,9 @@ def create_app(
         route("/api/checks/runs/{id}", describe_run, methods=["PUT"]),
         route("/api/agent", about, everyone=True),
         route("/api/documents", documents, everyone=True),
+        route("/api/learned", learned, methods=["GET"], everyone=True),
+        route("/api/learned/search", search_learned, methods=["POST"], everyone=True),
+        route("/api/learned/{id}", learned_from, methods=["GET"], everyone=True),
         route("/api/questions", list_questions, methods=["GET"], everyone=True),
         route("/api/questions", test_prompt, methods=["POST"], everyone=True),
         route("/api/questions/{id}", one_question, everyone=True),

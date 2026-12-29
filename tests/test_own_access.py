@@ -33,7 +33,8 @@ def shown(tmp_path, monkeypatch):
 
 CONTENT = [("GET", "api/questions"), ("POST", "api/questions"), ("POST", "api/ask"), ("POST", "mcp"), ("GET", "api/documents"),
            ("GET", "api/questions/7"), ("GET", "api/checks"), ("GET", "api/checks/runs/1"), ("POST", "api/checks/try"),
-           ("GET", "api/chunking"), ("GET", "api/agent"), ("GET", "api/files/x"), ("GET", "api/new")]
+           ("GET", "api/chunking"), ("GET", "api/agent"), ("GET", "api/files/x"), ("GET", "api/learned"), ("GET", "api/learned/1"),
+           ("POST", "api/learned/search"), ("GET", "api/new")]
 
 
 @pytest.mark.parametrize("role", ["operator", "admin"])

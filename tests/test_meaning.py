@@ -141,6 +141,27 @@ def test_finds_other_words_for_the_same(conn, ours, embedder):
         assert tools.run_tool(conn, "search", args, by_meaning=meaning.Search(ours)).text.startswith("Error:")
 
 
+def test_what_was_learned_can_be_looked_at(conn, ours, embedder):
+    add(conn, "a.pdf", "a", "Vacation is long.  " * 100, "", "Company vehicle rules.")
+    add(conn, "notes.md", "b", "Health > Teeth\nSee a dentist.")
+    before = meaning.learned(conn, ours)
+    assert (before["pieces"], before["numbers"]) == (0, None) and [doc["waiting"] for doc in before["documents"]] == [3, 1]
+    meaning.prepare(conn, ours, embedder)
+    now = meaning.learned(conn, ours)
+    first, second = now["documents"]
+    assert now["numbers"] == 4 and now["pieces"] == first["pieces"] + 1 == len(embedder.asked)
+    assert first["waiting"] == second["waiting"] == 0 and second["pieces"] == 1
+
+    # Exactly what was embedded, in the order of the document, in as many parts as one likes.
+    whole = meaning.learned_from(conn, ours, 1, 50, 0)
+    assert [piece["text"] for piece in whole["pieces"]] == embedder.asked[:-1] and whole["total"] == first["pieces"] > 2
+    assert whole["empty"] == [2] and whole["waiting"] == 0 and whole["pieces"][-1]["place"] == "p. 3"
+    parts = [meaning.learned_from(conn, ours, 1, 1, at)["pieces"] for at in range(whole["total"] + 1)]
+    assert sum(parts, []) == whole["pieces"] and parts[-1] == []
+    assert meaning.learned_from(conn, ours, 2, 50, 0)["pieces"][0]["place"] == "part 1: Health > Teeth"
+    assert meaning.learned_from(conn, ours, 9, 50, 0) is None
+
+
 def test_only_what_is_new_is_embedded(conn, ours, embedder):
     add(conn, "a.pdf", "a", "Vacation.", "Vehicle.")
     meaning.prepare(conn, ours, embedder)

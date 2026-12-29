@@ -117,6 +117,17 @@ An agent that searches by meaning keeps its pages and vectors in LanceDB, in its
 - **A processor without AVX2**, which are Intel and AMD ones from before about 2013, and some virtual machines that hide it. The agent says so. Search by words works.
 - **A Mac with an Intel processor**, if you run [one agent without Docker](../get-started/one-agent.md). In Docker it works.
 
+## See what it learned
+
+Open the agent, choose **What it learned**, and look inside its vector database. On the control plane there is also a link under **Documents**.
+
+- **Try a search** shows the pieces that come closest to a question, without an answer. If the page with the answer is not among them, the agent can miss it
+  too. Each search is one call to the embedding model, and one to the reranker if there is one.
+- **Pieces by document** has every piece of text that was stored, and says which pages had no text, such as scans.
+
+These pieces are text from the documents, so people see only those of the datasources that they [may ask about](access.md). That goes for operators and administrators too.
+An agent that searches by words has no pieces, and no such page.
+
 ## Changing it later
 
 It is a setting like the others, under **Settings → Edit**, or [`search`](../agents/settings.md#search-how-it-finds-pages) in `agent.yaml`. After a change to

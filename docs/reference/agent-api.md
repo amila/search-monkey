@@ -23,10 +23,11 @@ set, pictures are read last, when the text can already be searched.
 - **Users' questions** keeps every question asked, with its answer, and can turn one into a check question.
 - **Files** lists every file, including duplicates and failures, with its summary, and has the
   ingestion log.
+- **What it learned**, for an agent that searches by meaning, shows the [pieces of text](../use/search.md#see-what-it-learned) in its vector database, and which come closest to a question.
 - **Ask a question**, at the top of every view, puts a question to the agent and shows each search and page read.
 
-With roles, people who do not `manage` the agent get only Ask a question, their own questions and
-the names of their datasources.
+With roles, people who do not `manage` the agent get only Ask a question, their own questions,
+the names of their datasources, and what the agent learned from those.
 
 Checks and questions are kept in `history.db`, beside `agent.yaml`. The ingestion log is in `logs/`
 in the `agent_workspace`.
@@ -44,6 +45,8 @@ in the `agent_workspace`.
 | `GET /api/questions`, `/api/questions/{id}` | Users' questions, newest first, with their status and tool calls. Takes `q`, `limit` and `offset`. `POST /api/questions` is how the web page asks. |
 | `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
 | `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |
+| `GET /api/learned`, `/api/learned/{id}` | For search by meaning: how many pieces each document has in the vector database, and the pieces of one, by its `doc_id`, with `limit` and `offset`. An agent that searches by words answers with status 404. |
+| `POST /api/learned/search` | `{"query": "..."}` returns the closest pieces, 10 at most and one for each page. It calls the embedding model. |
 | `GET /api/checks` | The agent's health and check questions. `PUT /api/checks` changes `questions`, `every`, `only_after_changes` or `tell_users`, `POST /api/checks/run` runs them now. |
 | `GET /api/checks/drafts`, `/api/checks/drafts/{id}` | Drafts of check questions to decide on, and one with the text of its pages. |
 | `POST /api/checks/drafts` | `{"count": 40}` has the model write drafts, 100 at most. `POST /api/checks/drafts/stop` ends it. |
@@ -58,7 +61,7 @@ in the `agent_workspace`.
 
 With [roles](../agents/access.md), every address but `/health` needs `Authorization: Bearer <token>`. Status 401 means that
 the token was not accepted, and 403 that its owner has no role, or may not use that address. `/api/ask`,
-`/api/documents`, `/api/agent`, `/api/questions` and `/mcp` are for every role, each within its own
+`/api/documents`, `/api/agent`, `/api/questions`, `/api/learned` and `/mcp` are for every role, each within its own
 datasources and questions. The rest needs `manage`.
 
 ```bash

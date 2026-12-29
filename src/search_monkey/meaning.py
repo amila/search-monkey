@@ -12,6 +12,7 @@ a tenth of a second for 36,000.
 import hashlib
 import re
 import sys
+from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -20,6 +21,7 @@ from pathlib import Path
 from . import chunks as cutting
 from . import store
 from .config import LANCEDB, Settings
+from .extract import place
 from .lance import LIBRARY, Folder
 from .lance import text as _text
 from .llm import Embedder, LLMError, Reranker, build_embedder, build_reranker
@@ -86,6 +88,29 @@ class _Vectors:
         for document, page, text_hash in zip(*(rows[name].to_pylist() for name in ("document", "page", "text_hash"))):
             found.setdefault(document, {})[page] = text_hash
         return found
+
+    def pieces(self, document: str) -> list[dict]:
+        """Where the pieces of one document are, in its order. A page without text has one that stops at 0."""
+        if self._table is None:
+            return []
+        with self._using():
+            rows = (self._table.search().where(f"document = {_text(document)}").select(["page", "start", "stop"])
+                    .to_arrow().to_pylist())
+        return sorted(rows, key=lambda row: (row["page"], row["start"]))
+
+    def count(self, documents: list[dict]) -> dict[str, int]:
+        """By document, how many pieces have a vector."""
+        if self._table is None or not documents:
+            return {}
+        with self._using():
+            rows = (self._table.search().where(f"{_among(documents)} AND stop > 0").select(["document"])
+                    .to_arrow()["document"].to_pylist())
+        return Counter(rows)
+
+    @property
+    def length(self) -> int | None:
+        """How many numbers a vector has."""
+        return self._table.schema.field("vector").type.list_size if self._table is not None else None
 
     def _fits(self, vector: list[float]) -> None:
         if self._table is not None and self._table.schema.field("vector").type.list_size != len(vector):
@@ -280,10 +305,7 @@ class Search:
             raise NotReady("The documents are still being prepared for search by meaning. Try again in a while. "
                            "If it stays like this, look at the state of the files for a problem.")
         documents = [doc for doc in documents if doc_id in (None, doc["doc_id"])]
-        waiting = [
-            doc["doc_id"] for doc in documents
-            if sum(page <= doc["page_count"] for page in seen.get(doc["sha256"], ())) < doc["page_count"]
-        ]
+        waiting = [doc["doc_id"] for doc in documents if _waiting(doc, seen)]
         by_hash = {doc["sha256"]: doc for doc in documents}
         rows, texts = [], []
         many = max(limit, CANDIDATES) if self._reranker else limit
@@ -293,7 +315,7 @@ class Search:
                 piece = _plain(page["content"][found["start"] : found["stop"]])
                 texts.append(f"{doc['title']}\n\n{piece}")
                 rows.append({"doc_id": doc["doc_id"], "title": doc["title"], "page": page["page"],
-                             "snippet": piece[:SNIPPET_CHARS]})
+                             "snippet": piece[:SNIPPET_CHARS], "piece": piece})
         return [rows[place] for place in self._best(query, texts, limit)], waiting
 
     def _best(self, query: str, texts: list[str], limit: int) -> list[int]:
@@ -305,6 +327,44 @@ class Search:
                 print(f"The results were not re-sorted: {exc}", file=sys.stderr, flush=True)
                 self._reranker = None  # for the rest of this question, which would only wait again
         return list(range(len(texts)))[:limit]
+
+
+def _waiting(doc: dict, seen: dict[str, dict[int, str]]) -> int:
+    """How many pages of a document cannot be searched yet."""
+    return doc["page_count"] - sum(page <= doc["page_count"] for page in seen.get(doc["sha256"], ()))
+
+
+def learned(conn: store.Store, settings: Settings) -> dict:
+    """What there is to search, for people to look at: only the documents that conn shows."""
+    settings = cutting.settled(settings)
+    vectors, documents = _Vectors(settings), store.list_documents(conn)
+    seen, count = vectors.seen(documents), vectors.count(documents)
+    found = [{"doc_id": doc["doc_id"], "title": doc["title"], "path": doc["path"], "pages": doc["page_count"],
+              "pieces": count.get(doc["sha256"], 0), "waiting": _waiting(doc, seen)}
+             for doc in sorted(documents, key=lambda doc: doc["path"])]
+    return {"documents": found, "pieces": sum(doc["pieces"] for doc in found), "numbers": vectors.length,
+            "model": settings.embedding_model, "provider": settings.embedding_provider, "chunks": settings.chunks}
+
+
+def learned_from(conn: store.Store, settings: Settings, doc_id: int, limit: int, offset: int) -> dict | None:
+    """The pieces of one document, with their text. None if conn does not show it."""
+    doc = store.get_document(conn, doc_id)
+    if doc is None:
+        return None
+    rows = [row for row in _Vectors(settings).pieces(doc["sha256"]) if row["page"] <= doc["page_count"]]
+    pieces = [row for row in rows if row["stop"]]
+    shown = pieces[offset : offset + limit]
+    texts = {}
+    if shown:
+        texts = {page["page"]: page["content"]
+                 for page in store.page_range(conn, doc_id, shown[0]["page"], shown[-1]["page"])}
+    return {
+        "doc_id": doc_id, "title": doc["title"], "path": doc["path"], "total": len(pieces),
+        "empty": [row["page"] for row in rows if not row["stop"]],
+        "waiting": doc["page_count"] - len({row["page"] for row in rows}),
+        "pieces": [{"page": row["page"], "place": place(doc["path"], row["page"], texts.get(row["page"], "")),
+                    "text": _plain(texts.get(row["page"], "")[row["start"] : row["stop"]])} for row in shown],
+    }
 
 
 def build_search(settings: Settings) -> Search | None:

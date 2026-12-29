@@ -14,6 +14,7 @@
     <symbol id="i-checks" viewBox="0 0 24 24"><path d="M4 6l1.5 1.5L8 5M4 12.5l1.5 1.5L8 11.5M4 19l1.5 1.5L8 18M12 6.5h8M12 13h8M12 19.5h8"/></symbol>
     <symbol id="i-questions" viewBox="0 0 24 24"><path d="M4 5h12v8H9l-3.5 3v-3H4zM19 9h1v8h-1.5v3L15 17h-5"/></symbol>
     <symbol id="i-files" viewBox="0 0 24 24"><path d="M8 3h7l4 4v10H8zM15 3v4h4M5 7v14h10"/></symbol>
+    <symbol id="i-learned" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
     <symbol id="i-ask" viewBox="0 0 24 24"><path d="M4 5h16v11h-8l-4 4v-4H4zM12 7.5v6M9 10.5h6"/></symbol>
     <symbol id="i-try" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3M7.5 15h9"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
@@ -45,6 +46,7 @@
         <a href="#try" data-view="try"><svg class="icon" aria-hidden="true"><use href="#i-try"/></svg><span>Try a change</span></a>
         <a href="#questions" data-view="questions"><svg class="icon" aria-hidden="true"><use href="#i-questions"/></svg><span>Users' questions</span></a>
         <a href="#files" data-view="files"><svg class="icon" aria-hidden="true"><use href="#i-files"/></svg><span>Files</span></a>
+        <a href="#learned" data-view="learned" hidden><svg class="icon" aria-hidden="true"><use href="#i-learned"/></svg><span>What it learned</span></a>
       </nav>
     </header>
 
@@ -411,6 +413,52 @@
         <div class="pager" id="files-pager" hidden><button type="button">Previous</button><p class="note"></p><button type="button">Next</button></div>
       </div>
       <ol id="activity" hidden></ol>
+    </main>
+
+    <main id="learned" hidden>
+      <div id="learned-all">
+        <h1 tabindex="-1">What it learned</h1>
+        <p class="note what">This monkey searches by meaning. It cut its documents into short pieces of text, and stored each one with a list of numbers that stands for what it says. That store is called a vector database. A question is compared with every piece, and the monkey reads the pages that the closest ones are on. Here you can look inside.</p>
+        <p id="learned-problem" class="bad" role="alert"></p>
+        <div id="learned-parts">
+          <section class="panel" aria-labelledby="closest-title">
+            <div class="head"><h2 id="closest-title">Try a search</h2></div>
+            <p class="note what">See which pieces come closest to a question. The monkey only searches here, and writes no answer. If the right page is not among them, it can miss the answer too.</p>
+            <form id="closest-form" class="form">
+              <label for="closest-query">What to look for</label>
+              <input id="closest-query" maxlength="4000" autocomplete="off" required>
+              <div class="actions"><button id="closest-go" class="primary">Search</button></div>
+            </form>
+            <p id="closest-problem" class="bad" role="alert"></p>
+            <p id="closest-shown" class="note" role="status"></p>
+            <ol id="closest" class="pieces"></ol>
+          </section>
+          <section class="panel" aria-labelledby="learned-title">
+            <div class="head"><h2 id="learned-title">Pieces by document</h2><p id="learned-counts" class="note"></p></div>
+            <p class="note what">Open a document to read the pieces that it was cut into. One with no pieces cannot be found by a question.</p>
+            <div class="tools"><label class="search">Search documents
+              <input id="learned-search" type="search" autocomplete="off" spellcheck="false" placeholder="Name or title"></label></div>
+            <ol id="learned-list"></ol>
+            <p id="no-learned" class="empty" hidden></p>
+            <div class="pager" id="learned-pager" hidden><button type="button">Previous</button><p class="note"></p><button type="button">Next</button></div>
+          </section>
+          <details class="panel">
+            <summary>Technical details</summary>
+            <p class="note what">How the pieces were made. You do not need this to use the monkey.</p>
+            <dl id="learned-facts" class="facts"></dl>
+          </details>
+        </div>
+      </div>
+      <div id="learned-one" hidden>
+        <p class="crumb"><a href="#learned">What it learned</a> <span class="note">› One document</span></p>
+        <h1 id="one-title" tabindex="-1"></h1>
+        <p class="note what">The pieces that this document was cut into, in its order. A piece can begin with the last words of the one before, so that nothing is lost where it was cut.</p>
+        <p id="one-problem" class="bad" role="alert"></p>
+        <p id="one-counts" class="note"></p>
+        <p id="one-empty" class="note" hidden></p>
+        <ol id="one-pieces" class="pieces panel"></ol>
+        <div class="pager" id="one-pager" hidden><button type="button">Previous</button><p class="note"></p><button type="button">Next</button></div>
+      </div>
     </main>
 
     <main id="test" hidden>

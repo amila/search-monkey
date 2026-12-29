@@ -299,14 +299,15 @@ function drawFile(file, old) {
 
 // Each view has an address, such as #files?q=...&status=..., so links and Back work.
 const PAGE = 50;
-const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "test"];
-const FOR_ALL = ["test", "questions"]; // the rest is for those who manage the agent
+const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "learned", "test"];
+const FOR_ALL = ["test", "questions", "learned"]; // the rest is for those who manage the agent
 const WITHIN = { compare: "runs", question: "checks", pair: "checks", drafts: "checks", tune: "checks" }; // views without a link of their own in the header
 
 function view() {
   const [name, query] = location.hash.slice(1).split("?");
   const given = new URLSearchParams(query);
-  const known = VIEWS.includes(name) || name in WITHIN ? name : "overview";
+  const none = name === "learned" && about?.search === "words";
+  const known = !none && (VIEWS.includes(name) || name in WITHIN) ? name : "overview";
   return {
     name: about && !about.manage && !FOR_ALL.includes(known) ? "test" : known,
     before: given.get("before") || "",
@@ -314,6 +315,7 @@ function view() {
     run: given.get("run") || "",
     question: given.get("question") || "",
     of: given.get("of") || "",
+    doc: given.get("doc") || "",
     start: given.get("start") || "",
     tab: given.get("tab") || "",
     q: given.get("q") || "",
@@ -335,6 +337,7 @@ const filesLink = ({ q, status, sort, page }) => address("files", { q, status, s
 const questionLink = (question, page) => address("question", { question, page });
 const pairLink = (question) => address("pair", { of: question });
 const compareLink = (before, after) => address("compare", { before, after });
+const learnedLink = ({ q, doc, page }) => address("learned", { q, doc, page });
 const runLink = (run, question) => address("runs", { run, question });
 
 let shownAs = null; // the address last shown, to notice arriving at another one
@@ -352,6 +355,8 @@ function showView() {
   });
   $("run-list").hidden = Boolean(now.run);
   $("run-page").hidden = !now.run;
+  $("learned-all").hidden = Boolean(now.doc);
+  $("learned-one").hidden = !now.doc;
   $("tip").hidden = true;
   if (about) document.title = (now.name === "overview" ? "" : `${links.find((link) => link.dataset.view === tab).textContent}, `) + about.name;
   if (now.name === "files") {
@@ -361,6 +366,7 @@ function showView() {
     $("sort").value = now.sort;
   }
   if (now.name === "questions" && $("question-search").value.trim() !== now.q) $("question-search").value = now.q;
+  if (now.name === "learned" && !now.doc && $("learned-search").value.trim() !== now.q) $("learned-search").value = now.q;
   if (!arrived) return;
   scrollTo(0, 0);
   setText("saved", now.name === "checks" ? news.text : "");
@@ -369,7 +375,7 @@ function showView() {
   news = {};
   setText("tell-saved", "");
   if (now.name === "test") $("prompt").focus({ preventScroll: true });
-  else $(now.run ? "run-page" : now.name).querySelector("h1").focus({ preventScroll: true });
+  else $(now.run ? "run-page" : now.doc ? "learned-one" : now.name).querySelector("h1").focus({ preventScroll: true });
 }
 
 function setText(id, text = "") {
@@ -515,7 +521,7 @@ function drawAbout() {
   facts.push(["Model", `${about.model} (${about.provider})`]);
   if (about.user) facts.push(["Signed in as", BASE ? about.user : `${about.user} (${about.roles.join(", ")})`]);
   for (const link of document.querySelectorAll("[data-view]")) {
-    link.hidden = !about.manage && !FOR_ALL.includes(link.dataset.view);
+    link.hidden = !about.manage && !FOR_ALL.includes(link.dataset.view) || link.dataset.view === "learned" && about.search !== "meaning";
   }
   const asked = about.manage ? "Users' questions" : "My questions";
   setLabel(document.querySelector("nav [data-view=questions]"), asked);
@@ -570,7 +576,7 @@ async function refresh() {
   if (opened && BASE && now.name === "test") $("prompt").focus(); // from the control plane's Ask button
   await {
     overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
-    questions: refreshQuestions, files: refreshFiles, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, tune: refreshTune,
+    questions: refreshQuestions, files: refreshFiles, learned: refreshLearned, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, tune: refreshTune,
   }[now.name](now);
 }
 
@@ -589,6 +595,88 @@ async function refreshQuestions(now) {
   drawList($("all-questions"), questions.map((q) => ({ ...q, editable })), (q) => q.id, drawKept);
   setText("questions-shown", total ? plural(total, "question") : now.q ? "No questions match this search." : "No questions yet.");
   drawPager("questions-pager", total, now, (page) => address("questions", { q: now.q, page }));
+}
+
+// --- what an agent that searches by meaning has learned
+
+const LOOK_AGAIN_MS = 30000; // these replies are large, and seldom change
+const CUTS = { passages: "Passages of about 1,200 characters", sentences: "Whole sentences, as many as fit in a passage", pages: "Whole pages", custom: "In a way made for these documents" };
+const looked = new Map(); // by path, the last reply and when it came
+
+async function lookAt(path) {
+  const last = looked.get(path);
+  if (last && Date.now() - last.at < LOOK_AGAIN_MS) return last.found;
+  const found = await api(path);
+  looked.clear(); // only the one on the page is kept
+  looked.set(path, { found, at: Date.now() });
+  return found;
+}
+
+async function refreshLearned(now) {
+  const where = now.doc ? "one-problem" : "learned-problem";
+  $("learned-parts").hidden = !about.search;
+  if (!about.search) return setText(where, "This monkey runs an earlier version of Search Monkey. Upgrade it on its page in the control plane to see what it learned.");
+  let found;
+  try {
+    const query = new URLSearchParams({ limit: PAGE, offset: now.page * PAGE });
+    found = await lookAt(now.doc ? `/api/learned/${encodeURIComponent(now.doc)}?${query}` : "/api/learned");
+  } catch (error) {
+    if (error instanceof NeedsToken || error instanceof TypeError) throw error; // the page says so by itself
+    if (location.hash !== shownAs) return;
+    if (now.doc) for (const id of ["one-title", "one-counts", "one-empty"]) setText(id, "");
+    if (now.doc) $("one-pieces").replaceChildren();
+    return setText(where, error.message);
+  }
+  if (location.hash !== shownAs) return;
+  setText(where, "");
+  if (now.doc) drawLearnedFrom(found, now);
+  else drawLearned(found, now);
+}
+
+function drawLearned({ documents, pieces, numbers, model, provider, chunks }, now) {
+  const words = now.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const matching = documents.filter((doc) => words.every((word) => `${doc.path} ${doc.title}`.toLowerCase().includes(word)));
+  setText("learned-counts", `${pieces.toLocaleString()} ${pieces === 1 ? "piece" : "pieces"} from ${plural(documents.length, "document")}`);
+  drawList($("learned-list"), matching.slice(now.page * PAGE, (now.page + 1) * PAGE), (doc) => doc.doc_id, drawLearnedDocument);
+  setText("no-learned", documents.length ? "No documents match this search." : "Nothing yet. Pieces appear here once the monkey has read its documents.");
+  $("no-learned").hidden = matching.length > 0;
+  drawPager("learned-pager", matching.length, now, (page) => learnedLink({ q: now.q, page }));
+  factList($("learned-facts"), [
+    ["Embedding model", `${model} (${provider})`], ["Cut into", CUTS[chunks] || chunks],
+    ["Numbers for each piece", numbers ? numbers.toLocaleString() : "None yet"], ["Kept in", "LanceDB, in the monkey's own folder"],
+  ]);
+}
+
+function drawLearnedDocument({ doc_id: doc, title, path, pages, pieces, waiting }) {
+  const item = element("li", "line");
+  const name = element("div");
+  name.append(linkTo(learnedLink({ doc }), title), element("p", "under", path));
+  const meta = element("p", "meta");
+  if (waiting) meta.append(element("span", "warn", `${plural(waiting, unit(path))} still to learn`));
+  else if (!pieces) meta.append(element("span", "bad", "No text found in it"));
+  meta.append(element("span", "", plural(pages, unit(path))), element("span", "", `${pieces.toLocaleString()} ${pieces === 1 ? "piece" : "pieces"}`));
+  item.append(name, meta);
+  return item;
+}
+
+function drawPiece({ place, text, title, doc_id: doc }) {
+  const item = element("li");
+  const meta = element("p", "meta");
+  if (title) meta.append(linkTo(learnedLink({ doc }), title));
+  meta.append(element("span", "", place.replace(/^p\. /, "page ")));
+  item.append(meta, element("p", "piece", text));
+  return item;
+}
+
+function drawLearnedFrom({ title, path, total, empty, waiting, pieces }, now) {
+  setText("one-title", title);
+  setText("one-counts", `${path}: ${total.toLocaleString()} ${total === 1 ? "piece" : "pieces"}${waiting ? `, and ${plural(waiting, unit(path))} still to learn` : ""}`);
+  const some = empty.slice(0, 20).join(", ") + (empty.length > 20 ? " and more" : "");
+  setText("one-empty", empty.length ? `No text on ${unit(path)}${empty.length === 1 ? "" : "s"} ${some}, so nothing on ${empty.length === 1 ? "it" : "them"} can be found. A scan or a picture can be the reason.` : "");
+  $("one-empty").hidden = !empty.length;
+  $("one-pieces").hidden = !pieces.length;
+  drawList($("one-pieces"), pieces.map((piece, i) => ({ ...piece, at: now.page * PAGE + i })), (piece) => piece.at, drawPiece);
+  drawPager("one-pager", total, now, (page) => learnedLink({ doc: now.doc, page }));
 }
 
 function drawKept(question, old) {
@@ -1914,6 +2002,25 @@ $("prompt-form").addEventListener("submit", async (event) => {
   $("send").disabled = false;
   poll();
 });
+$("closest-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const query = $("closest-query").value.trim();
+  if (!query || $("closest-go").disabled) return;
+  $("closest-go").disabled = true;
+  setText("closest-problem", "");
+  setText("closest-shown", "Searching…");
+  $("closest").replaceChildren();
+  try {
+    const { pieces, waiting } = await api("/api/learned/search", { method: "POST", body: JSON.stringify({ query }) });
+    setText("closest-shown", (pieces.length ? "The best piece of each of the closest pages, closest first. There are always some, even if none has the answer." : "There are no pieces to search yet.")
+      + (waiting ? ` ${plural(waiting, "document")} could not be searched in full yet.` : ""));
+    $("closest").replaceChildren(...pieces.map(drawPiece));
+  } catch (error) {
+    setText("closest-shown", "");
+    setText("closest-problem", error.message);
+  }
+  $("closest-go").disabled = false;
+});
 $("prompt").addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
   event.preventDefault();
@@ -1941,6 +2048,7 @@ addEventListener("hashchange", () => {
 let typing;
 for (const [id, link] of [
   ["search", (q) => filesLink({ ...view(), q, page: 0 })], ["question-search", (q) => address("questions", { q })],
+  ["learned-search", (q) => learnedLink({ q })],
 ]) {
   $(id).addEventListener("input", () => {
     clearTimeout(typing);
