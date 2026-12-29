@@ -533,6 +533,7 @@ async function giveMyself(agent) {
 
 const DID = {
   "give themselves access": (one) => [" gave themselves access to ", one.name ? link(one.name, `#agent/${one.agent}/access`, "", "") : one.agent, `: ${one.detail}`],
+  "give themselves a connector": (one) => [" gave themselves access to the connector ", one.detail],
   "reset password": (one) => [` reset the password of ${one.detail}`],
   "reset two-step verification": (one) => [` reset the two-step verification of ${one.detail}`],
 };
@@ -1918,7 +1919,8 @@ function drawSourceRow(name, folder) {
   field.pattern = "[a-z0-9]([a-z0-9\\-]*[a-z0-9])?";
   field.title = "Small letters, digits and dashes";
   field.dataset.before = name;
-  const from = element("select", "", new Option("Uploaded here", ""), ...folders.map((one) => new Option(placeName(one), one.name)));
+  const from = element("select", "", new Option("Uploaded here", ""), ...folders.map((one) => new Option(placeName(one), one.name)),
+    ...(folder && !folders.some((one) => one.name === folder) ? [new Option(`${folder} (a connector not shared with you)`, folder)] : []));
   from.value = folder || "";
   row.append(element("label", "", "Name", field), element("label", "", "Documents", from), button("Remove", "", () => row.remove()));
   return row;
@@ -2301,6 +2303,18 @@ const storeFlow = guided($("store-form"), "store", {
   yes: () => (chosenKind("store-kind") === "folder" ? "Add store" : "Add and test"),
 });
 
+const FILLERS = { all: ["Everyone who sets up connectors", "Operators and administrators."], some: ["Only some groups", "And administrators."] };
+const writeKey = () => $("store-fields").querySelector("#store-write_key_id");
+/** Which groups may put documents in a bucket. A new one is open to all who set up connectors, until someone chooses here. */
+function drawFillers() {
+  const shown = store?.kind === "s3" && me.accounts && atLeast("admin") && writeKey().value.trim();
+  $("store-fillers").hidden = !shown;
+  $("store-groups").hidden = $("store-no-groups").hidden = true;
+  if (!shown || chosenKind("store-filled-by") !== "some") return;
+  $("store-groups").hidden = false;
+  $("store-no-groups").hidden = $("store-groups").children.length > 0;
+}
+
 function drawStoreFields() {
   const kind = store ? store.kind : chosenKind("store-kind");
   const settings = store?.settings ?? {};
@@ -2337,10 +2351,11 @@ const SOURCES = {
   website: ["Website", "web", "Follows the links of a website, and collects its pages and the documents they lead to."],
   links: ["List of links", "links", "Collects exactly the pages and files you name, and nothing else."],
 };
-const CONNECTOR_STATE = { good: ["good", "Up to date"], look: ["bad", "Needs a look"], collecting: ["warn", "Collecting"], waiting: ["warn", "Waiting its turn"], new: ["", "New"] };
+const CONNECTOR_STATE = { good: ["good", "Up to date"], look: ["bad", "Needs a look"], collecting: ["warn", "Collecting"], waiting: ["warn", "Waiting its turn"], stopped: ["off", "Stopped"], new: ["", "New"] };
 const FILE_KINDS = { ".html": "web page", ".pdf": "PDF", ".docx": "Word document", ".pptx": "PowerPoint file", ".md": "Markdown file", ".txt": "text file" };
 const SLOTS = [["sources", "1. Get from", "One or more places"], ["every", "2. How often", "When to look for changes"], ["store", "3. Put in", "Where monkeys find them"]];
-let connectors = [];
+let connectors = []; // those that this person can open
+let othersConnectors = []; // of which an administrator only knows that they are there
 let connectorPlaces = []; // buckets that connectors may put documents in
 let connector = null; // whose page is open; null for a new one
 let board = { sources: [], every: "week", store: "" }; // every and store are null while their box is empty
@@ -2354,6 +2369,33 @@ const addresses = (text) => text.split(/\s+/).filter(Boolean);
 const fileKind = (kind, count = 1) => `${FILE_KINDS[kind] ?? `${kind.slice(1).toUpperCase()} file`}${count === 1 ? "" : "s"}`;
 const cameFrom = (one) => one.sources.map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : plural(source.addresses.length, "link"))).join(", ");
 
+function keepConnectors(found) {
+  connectors = found.connectors.filter((one) => one.open);
+  othersConnectors = found.connectors.filter((one) => !one.open);
+  connectorPlaces = found.places;
+}
+
+/** Stops a connector, or starts it again. */
+const stopConnector = (one, problem, done) => attempt(problem, async () => {
+  if (!one.stopped && !await confirmed(`Stop ${one.title}?`, "It collects nothing until it is started again. What it has collected stays, and monkeys can still answer from it.", "Stop it")) return;
+  await done(await api(`/api/connectors/${encodeURIComponent(one.name)}/stopped`, "PUT", { stopped: !one.stopped }));
+});
+
+function drawOthers() {
+  paint($("others-list"), othersConnectors.map((one) => [one.name, one.title, one.owner, one.state]), () => {
+    const list = element("table");
+    drawRows(list, ["Name", "Owner", "State", ""], othersConnectors.map((one) => ({ key: one.name, cells: [one.title, one.owner || "Nobody any more", connectorState(one), actions(
+      button(one.stopped ? "Start again" : "Stop", "", () => stopConnector(one, $("others-problem"), followConnectors)),
+      button("Give me access", "", () => attempt($("others-problem"), async () => {
+        if (!await confirmed(`Give yourself access to ${one.title}?`, "You can then see what it collects, change it, and build monkeys on its documents. This is logged, and the other administrators are told.", "Give me access")) return;
+        await api(`/api/connectors/${encodeURIComponent(one.name)}/open`, "POST");
+        go(`#connectors/${encodeURIComponent(one.name)}`);
+      })))] })));
+    return [...list.children];
+  });
+  $("others-connectors").hidden = !othersConnectors.length;
+}
+
 function drawConnectors() {
   paint($("connector-list"), connectors.map((one) => [one.name, one.title, cameFrom(one), one.documents, one.every, one.state, one.last_at]), () => {
     const list = element("table");
@@ -2365,10 +2407,12 @@ function drawConnectors() {
   });
   $("connector-list").hidden = !connectors.length;
   $("no-connectors").hidden = connectors.length > 0;
+  drawOthers();
 }
 
 async function openConnectors() {
-  ({ connectors, places: connectorPlaces } = await api("/api/connectors"));
+  say($("others-problem"), "");
+  keepConnectors(await api("/api/connectors"));
   drawConnectors();
 }
 
@@ -2379,11 +2423,11 @@ async function followConnectors() {
   following = true;
   try {
     const here = shownPlace;
-    const found = (await api("/api/connectors")).connectors;
+    const found = await api("/api/connectors");
     if (here !== shownPlace) return;
-    connectors = found;
+    keepConnectors(found);
     if (view().name === "connectors") return drawConnectors();
-    connector = connector && (found.find((one) => one.name === connector.name) ?? connector);
+    connector = connector && (connectors.find((one) => one.name === connector.name) ?? connector);
     drawConnectorNow();
   } catch (error) {
     if (error.status === 401) signedOut(); // anything else, the next poll says
@@ -2396,9 +2440,10 @@ async function openConnector({ id }) {
   const here = shownPlace;
   const found = await api("/api/connectors");
   if (here !== shownPlace) return false;
-  ({ connectors, places: connectorPlaces } = found);
+  keepConnectors(found);
   const one = id === undefined ? null : connectors.find((some) => some.name === id);
-  if (one === undefined) return say($("problem"), `There is no connector called ${id}. It may have been deleted.`), false;
+  if (one === undefined) return say($("problem"), othersConnectors.some((some) => some.name === id) ? "This connector is not shared with you. You can give yourself access under Connectors."
+    : `There is no connector called ${id}, or it is not shared with you.`), false;
   connector = one;
   lookingAt += 1;
   chosenPart = null;
@@ -2407,18 +2452,63 @@ async function openConnector({ id }) {
   $("connector-title").textContent = one ? one.title : "New connector";
   $("connector-crumb").textContent = `› ${one ? one.title : "New"}`;
   $("connector-what").textContent = one ? "What this connector collects, and how it is doing. Change it on the board, then press Save."
-    : "A connector brings documents in from somewhere else and keeps them up to date. Drag the place you want onto the board, or click it. The rest is already there.";
-  for (const [node, shown] of [["connector-now", one], ["connector-save", one], ["connector-away", one], ["connector-begin", !one]]) $(node).hidden = !shown;
+    : `A connector brings documents in from somewhere else and keeps them up to date. Drag the place you want onto the board, or click it. The rest is already there.${me.accounts ? " Only you can use it until you share it." : ""}`;
+  for (const [node, shown] of [["connector-now", one], ["connector-save", one], ["connector-away", one?.decides], ["connector-share", one && me.accounts], ["connector-begin", !one]]) $(node).hidden = !shown;
   $("connector-form").querySelector(".cancel").hidden = !one;
   $("connector-name").value = one?.title ?? "";
   $("connector-may").checked = false;
-  $("connector-goes").textContent = one?.store ? `The documents that it put in the bucket ${one.store} stay there.` : "The documents that it collected are deleted too. This cannot be done while monkeys use it.";
+  $("connector-goes").textContent = one?.store ? `The documents that it put in the bucket ${one.store} stay there. Everyone who may build a monkey on that bucket can then use them.` : "The documents that it collected are deleted too. This cannot be done while monkeys use it.";
   say($("connector-problem"), "");
   drawLibrary();
   drawBoard();
   $("connector-state").hidden = !one;
   if (one) drawConnectorNow();
+  if (one && me.accounts) drawShared();
   watch($("connector-form"));
+}
+
+function drawShared() {
+  const { owner, groups, people, decides } = connector;
+  $("connector-owner").textContent = `Owner: ${owner === me.user ? "you" : owner || "nobody any more"}.${decides ? "" : " Only the owner and administrators decide who can use it."}`;
+  $("connector-add").hidden = !decides;
+  $("connector-shared").replaceChildren(...groups.map((who) => sharedRow("access", who)), ...people.map((who) => sharedRow("people", who)));
+  $("connector-alone").hidden = groups.length + people.length > 0;
+  $("connector-names").hidden = true;
+  if (!decides) return;
+  tellWhere($("connector-names"));
+  attempt($("connector-problem"), offerNames);
+}
+
+function sharedRow(setting, who) {
+  const row = element("li", "source");
+  const kind = element("select", "", ...Object.entries(KINDS_OF_WHO).map(([value, text]) => new Option(text, value)));
+  const name = element("select", "who");
+  kind.value = setting;
+  name.required = true;
+  offer(name, setting, who);
+  kind.onchange = () => offer(name, kind.value, "");
+  row.append(element("label", "", "Kind", kind), element("label", "", "Name", name));
+  if (connector.decides) row.append(button("Remove", "", () => { row.remove(); $("connector-alone").hidden = $("connector-shared").children.length > 0; }));
+  else kind.disabled = name.disabled = true;
+  return row;
+}
+$("connector-add").onclick = () => {
+  $("connector-shared").append(sharedRow(names && !names.access.length ? "people" : "access", ""));
+  $("connector-alone").hidden = true;
+  $("connector-shared").lastElementChild.querySelector(".who").focus();
+};
+
+/** The groups and people that are chosen now. */
+function sharedWith() {
+  const found = { groups: [], people: [] };
+  for (const row of $("connector-shared").children) {
+    const who = row.querySelector(".who").value;
+    const some = found[row.querySelector("select").value === "access" ? "groups" : "people"];
+    if (!who) throw new Error("Choose who to share it with, or remove the empty row.");
+    if (some.includes(who)) throw new Error(`${who} is there twice.`);
+    some.push(who);
+  }
+  return found;
 }
 
 /** How the last run went, or how far this one is. */
@@ -2427,10 +2517,11 @@ function drawConnectorNow() {
   const one = connector;
   paint($("connector-state"), [one.name, one.state], () => [connectorState(one)]);
   const busy = one.state === "collecting" || one.state === "waiting";
+  const kept = one.stopped === "admin" && !atLeast("admin"); // stopped, for others to start
   const { done = 0, total } = one.progress ?? {};
   $("connector-now-title").textContent = one.state === "collecting" ? `Collecting: ${total ? `${number(done)} of ${plural(total, "document")}` : `${plural(done, "document")} so far`}`
     : one.state === "waiting" ? "It starts in a moment" : one.documents === 1 ? "1 document is here" : `${number(one.documents)} documents are here`;
-  paint($("connector-about"), [one.state, one.note, one.last, one.last_at, one.next_at, one.documents, done, total], () => {
+  paint($("connector-about"), [one.state, one.stopped, one.note, one.last, one.last_at, one.next_at, one.documents, done, total], () => {
     const { last } = one;
     const shown = [];
     if (busy) shown.push(element("p", "note", `You can leave this page. ${one.every === "asked" ? "It collects once." : `New and changed documents arrive by themselves, ${EVERY[one.every][0].toLowerCase()}.`}`));
@@ -2440,16 +2531,18 @@ function drawConnectorNow() {
       bar.setAttribute("aria-label", "Documents collected");
       shown.push(bar);
     }
+    if (one.stopped) shown.push(element("p", "note", `It is stopped${one.stopped === "admin" ? " by an administrator" : ""}, and collects nothing until ${kept ? "an administrator starts it again" : "it is started again"}. Monkeys can still answer from what is here.`));
     if (!busy) {
       if (one.note) shown.push(element("p", "trouble", one.note));
       const more = last.added === undefined ? "" : ` ${number(last.added)} new, ${number(last.changed)} changed, ${number(last.removed)} removed.`;
-      if (one.last_at) shown.push(element("p", "note", `Last looked: ${ago(one.last_at)}.${more}${one.next_at ? ` It looks again on ${date(one.next_at)}.` : ""}`));
+      if (one.last_at) shown.push(element("p", "note", `Last looked: ${ago(one.last_at)}.${more}${one.next_at && !one.stopped ? ` It looks again on ${date(one.next_at)}.` : ""}`));
       shown.push(...leftOut(last.left_out), ...failures(last));
     }
     const buttons = [];
     if (one.documents) buttons.push(link("Create a monkey from these", `#new/${encodeURIComponent(one.name)}`, "", "button primary"));
-    if (!busy) buttons.push(button("Collect now", "refresh", () => collectNow({})));
-    if (!busy && last.held) buttons.push(button(`Remove the ${number(last.held)} that are gone`, "", async () => {
+    if (!busy && !one.stopped) buttons.push(button("Collect now", "refresh", () => collectNow({})));
+    if (!kept) buttons.push(button(one.stopped ? "Start again" : "Stop", "", () => stopConnector(one, $("connector-problem"), (now) => { connector = now; drawConnectorNow(); })));
+    if (!busy && !one.stopped && last.held) buttons.push(button(`Remove the ${number(last.held)} that are gone`, "", async () => {
       if (await confirmed("Remove them?", `The site no longer has ${number(last.held)} documents. They are removed here too, and monkeys forget them.`, "Remove them")) await collectNow({ remove: true });
     }));
     return [...shown, element("div", "actions", ...buttons)];
@@ -2662,7 +2755,12 @@ $("connector-form").onsubmit = async (event) => {
   if (go_.disabled) return;
   go_.disabled = true;
   await attempt($("connector-problem"), async () => {
+    const shared = connector?.decides && me.accounts ? sharedWith() : null;
     const one = connector ? await api(`/api/connectors/${encodeURIComponent(connector.name)}`, "PUT", data) : await api("/api/connectors", "POST", data);
+    if (shared && !(same(shared.groups, connector.groups) && same(shared.people, connector.people))) {
+      const now = await api(`/api/connectors/${encodeURIComponent(connector.name)}/access`, "PUT", shared);
+      if (!now.open) return go("#connectors", { text: `${one.title} is saved, and no longer shared with you.` });
+    }
     go(`#connectors/${one.name}`, { text: connector ? `${one.title} is saved.` : `${one.title} is set up, and collects its first documents now.`, key: one.name }, !connector);
   });
   go_.disabled = false;
@@ -2686,7 +2784,7 @@ async function allStores() {
 /** What a datasource can be instead of uploads. */
 async function allPlaces() {
   const [stores, { connectors: found }] = await Promise.all([allStores(), api("/api/connectors")]);
-  return [...found.map((one) => ({ name: one.name, title: one.title, kind: "connector" })), ...stores];
+  return [...found.filter((one) => one.open).map((one) => ({ name: one.name, title: one.title, kind: "connector" })), ...stores];
 }
 
 const storeAt = (one) => `/api/${one.kind === "folder" ? "folders" : "stores"}/${encodeURIComponent(one.name)}`;
@@ -2726,6 +2824,16 @@ async function openStore({ id }) {
   testing = null;
   $("store-test").disabled = false;
   drawStoreUsers();
+  drawKinds("store-filled-by", FILLERS, one?.connector_groups ? "some" : "all", drawFillers);
+  $("store-groups").replaceChildren();
+  if (one?.kind === "s3" && me.accounts && atLeast("admin")) {
+    const { groups } = await api("/api/known-names");
+    if (here !== shownPlace) return false;
+    const chosen = one.connector_groups ?? [];
+    $("store-groups").replaceChildren(...sourceTicks([...new Set([...groups, ...chosen])], chosen).children);
+    writeKey().oninput = drawFillers;
+  }
+  drawFillers();
   storeFlow.start(!one);
   watch($("store-form"));
 }
@@ -2766,6 +2874,10 @@ $("store-form").onsubmit = async (event) => {
     for (const [name, , , , type] of STORE_FIELDS[kind]) {
       const value = type === "password" ? $(`store-${name}`).value : $(`store-${name}`).value.trim();
       if (value || type !== "password") data[name] = value;
+    }
+    if (!$("store-fillers").hidden) {
+      data.connector_groups = chosenKind("store-filled-by") === "all" ? null : ticked($("store-groups"));
+      if (data.connector_groups?.length === 0) throw new Error("Tick at least one group that may put documents here, or choose everyone.");
     }
     await api(storeAt(one), "PUT", data);
     if (!here()) return;

@@ -31,7 +31,7 @@ from .db import Database
 from .launcher import NO_CONNECTORS, Driver, LaunchError
 from .passwords import VaultError
 from .settings import ControlSettings, is_agent_id
-from .stores import MAX_FILE, MAX_FILES, StoreError, Stores
+from .stores import MAX_FILE, MAX_FILES, StoreError, Stores, names_of
 
 EVERY = {"day": 86400, "week": 7 * 86400, "asked": None}  # None: only when someone asks
 MAX_SOURCES, MAX_LINKS = 20, 500
@@ -172,6 +172,29 @@ def reader(data_dir: Path, db: Database, stores: Stores, name: str):
     return stores.bucket(row["store"], f"{name}/") if row["store"] else Kept(folder_of(data_dir, name))
 
 
+def left_out(db: Database, stores: Stores, name: str) -> tuple[str, ...]:
+    """How the names begin of what connectors put in this bucket. It is for those whom a connector is shared with, and not
+    for everyone who may choose the bucket for an agent. Another store can be the same bucket."""
+    all_of = {one["name"]: one["settings"] for one in stores.all() if one["kind"] == "s3"}
+    if name not in all_of:
+        return ()
+    mine, found = all_of[name], []
+    for row in db.rows("SELECT name, store FROM connectors WHERE store != ''"):
+        its = all_of.get(row["store"])
+        if its is None or any(its[one] != mine[one] for one in ("endpoint", "bucket")):
+            continue
+        folder = f"{its['prefix']}{row['name']}/"
+        if folder.startswith(mine["prefix"]):
+            found.append(folder[len(mine["prefix"]):])
+        elif mine["prefix"].startswith(folder):
+            return ("",)  # all of it
+    return tuple(found)
+
+
+def may_open(connector: dict, user: str, groups) -> bool:
+    return user == connector["owner"] or user in connector["people"] or not set(groups).isdisjoint(connector["groups"])
+
+
 # --- what the container left
 
 
@@ -259,9 +282,10 @@ class Connectors:
     def names(self) -> list[str]:
         return [row["name"] for row in self._db.rows("SELECT name FROM connectors ORDER BY name")]
 
-    def places(self) -> list[str]:
-        """The buckets that an administrator opened for connectors."""
-        return [one["name"] for one in self._stores.all() if one["for_connectors"]]
+    def places(self, groups=None) -> list[str]:
+        """The buckets that an administrator opened for connectors of these groups; None: of anyone."""
+        return [one["name"] for one in self._stores.all() if one["for_connectors"] and (
+            groups is None or one["connector_groups"] is None or not set(groups).isdisjoint(one["connector_groups"]))]
 
     def all(self) -> list[dict]:
         return [self._shown(row) for row in self._db.rows("SELECT * FROM connectors WHERE NOT deleted ORDER BY title")]
@@ -274,16 +298,16 @@ class Connectors:
         due = row["next_at"] is not None and row["next_at"] <= self._clock()
         return {
             **{key: row[key] for key in ("name", "title", "every", "store", "note", "last_at", "next_at", "documents",
-                                         "created_at", "created_by")},
-            "sources": json.loads(row["sources"]), "last": json.loads(row["last"]),
-            "state": "collecting" if row["run"] else "waiting" if due else row["state"],
+                                         "created_at", "created_by", "owner", "stopped")},
+            **{key: json.loads(row[key]) for key in ("sources", "last", "groups", "people")},
+            "state": "stopped" if row["stopped"] else "collecting" if row["run"] else "waiting" if due else row["state"],
             "progress": self._progress.get(row["name"]) if row["run"] else None}
 
-    def create(self, given: dict, taken, who: str) -> dict:
-        """taken: names that folders and stores have. Raises ValueError and StoreError."""
+    def create(self, given: dict, taken, who: str, owner: str, groups=None) -> dict:
+        """taken: names that folders and stores have. groups: the owner's, if they matter. Raises ValueError and StoreError."""
         found, store = check(given), given.get("store", "")
-        if store and store not in self.places():
-            raise ValueError("Connectors cannot put documents there. An administrator can allow it under Document stores")
+        if store and store not in self.places(groups):
+            raise ValueError("You cannot put documents there. An administrator can allow it under Document stores")
         slug = re.sub(r"[^a-z0-9]+", "-", found["title"].lower()).strip("-")[:40].strip("-") or "documents"
         used, name, number = {*taken, *self.names()}, slug, 2
         while name in used:
@@ -292,9 +316,9 @@ class Connectors:
             raise ValueError(f"There are files in the folder {name} of that bucket already. Give the connector another name")
         now = self._clock()
         self._db.write(
-            "INSERT INTO connectors (name, title, sources, every, store, next_at, created_at, created_by) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            name, found["title"], json.dumps(found["sources"]), found["every"], store, now, now, who)
+            "INSERT INTO connectors (name, title, sources, every, store, next_at, created_at, created_by, owner) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            name, found["title"], json.dumps(found["sources"]), found["every"], store, now, now, who, owner)
         self._wake.set()
         return self.get(name)
 
@@ -315,6 +339,8 @@ class Connectors:
 
     def collect(self, name: str, trim: bool = False) -> None:
         """Now. trim: also if most of the documents are to be removed for it."""
+        if self.get(name)["stopped"]:
+            raise ValueError("It is stopped. Start it again first")
         self._db.write("UPDATE connectors SET next_at = ?, trim = max(trim, ?) WHERE name = ?", self._clock(), int(trim), name)
         self._wake.set()
 
@@ -322,15 +348,54 @@ class Connectors:
         self._db.write("UPDATE connectors SET deleted = 1 WHERE name = ?", name)
         self._wake.set()
 
+    # --- whose they are
+
+    def share(self, name: str, given: dict) -> dict:
+        """With these groups and people, and no others. Raises ValueError."""
+        if not given or set(given) - {"groups", "people"}:
+            raise ValueError("Send groups, people or both.")
+        for what, who in given.items():
+            self._set_shared(name, what, names_of(who, what))
+        return self.get(name)
+
+    def _set_shared(self, name: str, what: str, who: list[str]) -> None:
+        assert what in ("groups", "people")
+        self._db.write(f"UPDATE connectors SET {what} = ? WHERE name = ?", json.dumps(who, ensure_ascii=False), name)
+
+    def person_gone(self, user: str) -> None:
+        """Someone new may get the same name. What they made keeps working, and an administrator can take it over."""
+        self._db.write("UPDATE connectors SET owner = '' WHERE owner = ?", user)
+        for one in self.all():
+            if user in one["people"]:
+                self._set_shared(one["name"], "people", [who for who in one["people"] if who != user])
+
+    def groups_changed(self, new_name) -> None:
+        """new_name gives a group's name now, or None if it is gone. Also for the groups that may fill a bucket."""
+        def now(groups: list[str]) -> list[str]:
+            return sorted({name for group in groups if (name := new_name(group))})
+
+        for one in self.all():
+            if now(one["groups"]) != one["groups"]:
+                self._set_shared(one["name"], "groups", now(one["groups"]))
+        for one in self._stores.all():
+            if one["connector_groups"] is not None and now(one["connector_groups"]) != one["connector_groups"]:
+                self._stores.set_groups(one["name"], now(one["connector_groups"]))
+
+    def stop(self, name: str, by: str) -> dict:
+        """by: user or admin, or empty to start it again."""
+        self._db.write("UPDATE connectors SET stopped = ? WHERE name = ?", by, name)
+        self._wake.set()
+        return self.get(name)
+
     # --- a look at what is there
 
-    def look(self, given: list) -> str:
+    def look(self, given: list, who: str) -> str:
         sources = check({"sources": given})["sources"]
         with self._lock:
             if sum("found" not in one for one in self._looks.values()) >= LOOKS:
                 raise ValueError("Others are looking at sites right now. Try again in a moment")
             look = f"look-{secrets.token_hex(6)}"
-            self._looks[look] = {"at": self._clock(), "run": secrets.token_hex(8)}
+            self._looks[look] = {"at": self._clock(), "run": secrets.token_hex(8), "who": who}
         try:
             self._prepare(look, {"sources": sources, "look": True})
             self._driver.collect(look, self._looks[look]["run"])
@@ -340,9 +405,11 @@ class Connectors:
             raise
         return look
 
-    def looked(self, look: str) -> dict | None:
-        """What was found, or None while it looks. Raises KeyError."""
+    def looked(self, look: str, who: str) -> dict | None:
+        """What was found, or None while it looks. Raises KeyError, also for a look of someone else."""
         with self._lock:
+            if self._looks[look]["who"] != who:
+                raise KeyError(look)
             self._look_after(look)
             return self._looks[look].get("found")
 
@@ -412,9 +479,15 @@ class Connectors:
             if row["deleted"]:
                 shutil.rmtree(self._folder(name), ignore_errors=True)
                 self._db.write("DELETE FROM connectors WHERE name = ?", name)
+            elif row["run"] and row["stopped"]:
+                self._driver.drop_collector(name)
+                self._progress.pop(name, None)
+                # What it was about to do is done once it is started again.
+                self._db.write("UPDATE connectors SET run = '', trim = 0, next_at = COALESCE(next_at, ?) WHERE name = ?",
+                               self._clock(), name)
             elif row["run"]:
                 busy += self._watch(row, there.get(name))
-        for row in self._db.rows("SELECT * FROM connectors WHERE run = '' AND NOT deleted AND next_at <= ? ORDER BY next_at",
+        for row in self._db.rows("SELECT * FROM connectors WHERE run = '' AND NOT deleted AND stopped = '' AND next_at <= ? ORDER BY next_at",
                                  self._clock()):
             if busy >= AT_ONCE:
                 break

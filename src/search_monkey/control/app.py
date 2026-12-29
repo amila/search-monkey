@@ -33,7 +33,7 @@ from ..server.app import PAGE_HEADERS
 from . import agents, keycloak, proxy
 from .alerts import Alerts
 from .auth import LOCAL, Auth, Person, SignInError
-from .connectors import Connectors
+from .connectors import Connectors, left_out, may_open
 from .db import Database
 from .gateway import KINDS, NoReply, TooLarge, ask_once, create_gateway, installed_models, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
@@ -61,8 +61,8 @@ PAGES = {
     "/static/style.css": AGENT_STATIC / "style.css",
     "/static/monkey.png": AGENT_STATIC / "monkey.png",
 }
-GAVE_THEMSELVES = "give themselves access"
-NOTICES = (GAVE_THEMSELVES, "reset password", "reset two-step verification")  # in the audit log: other administrators are told
+GAVE_THEMSELVES, TOOK_CONNECTOR = "give themselves access", "give themselves a connector"
+NOTICES = (GAVE_THEMSELVES, TOOK_CONNECTOR, "reset password", "reset two-step verification")  # in the audit log: other administrators are told
 NOTICE_DAYS = 30
 API_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
@@ -248,14 +248,16 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def _folders() -> dict[str, str]:
         return {row["name"]: row["path"] for row in db.rows("SELECT * FROM folders ORDER BY name")}
 
-    def _places() -> list[str]:
-        """All that a datasource can be instead of uploads."""
-        return [*_folders(), *stores.names(), *(one["name"] for one in connectors.all())]
+    def _places(person: Person, before: dict | None = None) -> list[str]:
+        """All that a datasource can be instead of uploads. A connector that is not shared with this person can only stay
+        where it is."""
+        mine = {one["name"] for one in connectors.all() if _opens(person, one)}
+        return [*_folders(), *stores.names(), *mine, *(before["folders"].values() if before else ())]
 
     def create(call: Call) -> dict:
         if call.person.agents is not None:
             raise Problem(403, "This token is only for some monkeys, so it cannot create others.")
-        definition = agents.check(call.data, _providers(), _places())
+        definition = agents.check(call.data, _providers(), _places(call.person))
         _only_known(call, definition)
         agent_id = agents.new_id(definition["name"])
         db.add_agent(agent_id, definition, call.person.name)
@@ -267,17 +269,20 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def _only_known(call: Call, definition: dict, before: dict | None = None) -> None:
         """Access is given to groups and people that administrators keep, and to no other name: whoever got that name
         later would have the access too. A name that has access already may stay, so that the rest can be changed."""
+        new = {setting: set(definition[setting]) - set(before[setting] if before else ()) for setting in ("access", "people")}
+        # Whoever came with a link from the server has no account, and can still give themselves access.
+        _only_kept(new["access"], new["people"] - {call.person.user})
+
+    def _only_kept(new_groups: set[str], new_people: set[str]) -> None:
         if people is None:
             return
-        new = {setting: set(definition[setting]) - set(before[setting] if before else ()) for setting in ("access", "people")}
-        if new["access"] and (gone := new["access"] - {group["path"] for group in people.groups()}):
+        if new_groups and (gone := new_groups - {group["path"] for group in people.groups()}):
             raise ValueError(f"There is no group {', '.join(sorted(gone))}. An administrator can add it under People.")
-        # Whoever came with a link from the server has no account, and can still give themselves access.
-        if gone := [user for user in sorted(new["people"] - {call.person.user}) if not people.has(user)]:
+        if gone := [user for user in sorted(new_people) if not people.has(user)]:
             raise ValueError(f"Nobody here has the user name {', '.join(gone)}. An administrator can add them under People.")
 
     def _save(call: Call, agent: dict, expected, definition: dict, action: str) -> dict:
-        definition = agents.check(definition, _providers(), _places())
+        definition = agents.check(definition, _providers(), _places(call.person, db.definition(agent["id"], agent["version"])))
         if type(expected) is not int:
             raise ValueError("Send the version that you are changing.")
         _only_known(call, definition, db.definition(agent["id"], agent["version"]))
@@ -534,6 +539,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise Problem(409, "There is a server folder of this name.")
         if name in connectors.names():
             raise Problem(409, "There is a connector of this name.")
+        if people is not None and isinstance(groups := call.data.get("connector_groups"), list):
+            was = stores.groups(name) or ()
+            _only_kept({one for one in groups if isinstance(one, str)} - set(was), set())
         saved = stores.set(name, call.data)
         db.log(call.person.name, "set document store", detail=f"{name}: {saved['kind']}, {saved['where']}")
         return saved
@@ -560,7 +568,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         found = await run_in_threadpool(_store, request.path_params["name"])
         try:
             if found["kind"] == "s3":
-                listed = await stores.bucket(found["name"]).list()
+                hidden = await run_in_threadpool(left_out, db, stores, found["name"]) if settings.issuer else ()
+                listed = await stores.bucket(found["name"], leave_out=hidden).list()
                 count = sum(Path(file["name"]).suffix.lower() in READERS for file in listed)
                 return JSONResponse({"said": f"It can be read. Documents in it: {count}"}, headers=API_HEADERS)
             count = await run_in_threadpool(driver.try_share, share_of(found))
@@ -571,33 +580,98 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     # --- connectors, which bring documents in from elsewhere
 
-    def _connector(call: Call) -> dict:
+    def _opens(person: Person, connector: dict) -> bool:
+        """Its owner, and those it is shared with. A role alone does not open it. Without accounts there is nobody to keep out."""
+        return not settings.issuer or may_open(connector, person.user, person.groups)
+
+    def _decides(person: Person, connector: dict) -> bool:
+        """Who it is shared with, and whether it stays."""
+        return _opens(person, connector) and (
+            not settings.issuer or connector["owner"] == person.user or person.at_least("admin"))
+
+    def _any_connector(call: Call) -> dict:
+        """Administrators know of all, also of those that they cannot open."""
         found = connectors.get(call.params["name"]) if is_agent_id(call.params["name"]) else None
-        if found is None:
-            raise Problem(404, "There is no such connector.")
+        if found is None or not (_opens(call.person, found) or call.person.at_least("admin")):
+            raise Problem(404, "There is no such connector, or it is not shared with you.")
         return found
 
+    def _connector(call: Call) -> dict:
+        found = _any_connector(call)
+        if not _opens(call.person, found):
+            raise Problem(403, "This connector is not shared with you.")
+        return found
+
+    def _own_connector(call: Call) -> dict:
+        found = _connector(call)
+        if not _decides(call.person, found):
+            raise Problem(403, "Only its owner or an administrator can do this.")
+        return found
+
+    def _seen_by(person: Person, connector: dict) -> dict:
+        if _opens(person, connector):
+            return connector | {"open": True, "decides": _decides(person, connector)}
+        return {name: connector[name] for name in ("name", "title", "owner", "state", "stopped")} | {"open": False}
+
+    def _groups_that_count(person: Person):
+        """For where connectors may put documents. Administrators hold the keys, so nothing is kept from them."""
+        return None if not settings.issuer or person.at_least("admin") else person.groups
+
     def list_connectors(call: Call) -> dict:
-        return {"connectors": connectors.all(), "places": connectors.places()}
+        return {"connectors": [_seen_by(call.person, one) for one in connectors.all()
+                               if _opens(call.person, one) or call.person.at_least("admin")],
+                "places": connectors.places(_groups_that_count(call.person))}
 
     def add_connector(call: Call) -> dict:
         try:
-            made = connectors.create(call.data, [*_folders(), *stores.names()], call.person.name)
+            made = connectors.create(call.data, [*_folders(), *stores.names()], call.person.name, call.person.user,
+                                     _groups_that_count(call.person))
         except StoreError as exc:
             raise Problem(502, str(exc)) from None
-        db.log(call.person.name, "create connector", detail=f"{made['name']}: {_from(made)}")
-        return made
-
-    def _from(connector: dict) -> str:
-        return ", ".join(one.get("address") or f"{len(one['addresses'])} links" for one in connector["sources"])
+        db.log(call.person.name, "create connector", detail=made["name"])  # not from where: that is its owner's to tell
+        return _seen_by(call.person, made)
 
     def change_connector(call: Call) -> dict:
         found = connectors.change(_connector(call)["name"], call.data)
-        db.log(call.person.name, "change connector", detail=f"{found['name']}: {_from(found)}")
-        return found
+        db.log(call.person.name, "change connector", detail=found["name"])
+        return _seen_by(call.person, found)
+
+    def share_connector(call: Call) -> dict:
+        before = _own_connector(call)
+        new = {what: {one for one in call.data[what] if isinstance(one, str)} - set(before[what])
+               if isinstance(call.data.get(what), list) else set() for what in ("groups", "people")}
+        _only_kept(new["groups"], new["people"] - {call.person.user})
+        found = connectors.share(before["name"], call.data)
+        db.log(call.person.name, "share connector", detail=f"{found['name']}: {', '.join([*found['groups'], *found['people']]) or 'nobody'}")
+        return _seen_by(call.person, found)
+
+    def _tell_of_connector(who: str, connector: dict) -> None:
+        db.log(who, TOOK_CONNECTOR, detail=connector["name"])
+        alerts.announce("access_taken", f"{who} gave themselves access to the connector {connector['title']}.",
+                        f"#connectors/{connector['name']}")
+
+    def open_connector(call: Call) -> dict:
+        found = _any_connector(call)
+        if not _opens(call.person, found):
+            found = connectors.share(found["name"], {"people": [*found["people"], call.person.user]})
+            _tell_of_connector(call.person.name, found)
+        return _seen_by(call.person, found)
+
+    def stop_connector(call: Call) -> dict:
+        found, stopped = _any_connector(call), call.data.get("stopped")
+        if set(call.data) != {"stopped"} or type(stopped) is not bool:
+            raise ValueError("Send stopped, as true or false.")
+        admin = call.person.at_least("admin")
+        if found["stopped"] == "admin" and not admin:
+            raise Problem(403, "An administrator stopped it, so only an administrator can start it again.")
+        # An administrator's own connector is theirs to stop and start like anyone's.
+        by = "" if not stopped else "admin" if admin and found["owner"] != call.person.user else "user"
+        found = connectors.stop(found["name"], by)
+        db.log(call.person.name, "stop connector" if stopped else "start connector", detail=found["name"])
+        return _seen_by(call.person, found)
 
     def delete_connector(call: Call) -> dict:
-        name = _connector(call)["name"]
+        name = _own_connector(call)["name"]
         if users := _using(lambda definition: name in definition["folders"].values()):
             raise Problem(409, f"These monkeys use it: {', '.join(users)}")
         connectors.delete(name)
@@ -610,16 +684,16 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise ValueError("Send nothing, or remove as true or false.")
         connectors.collect(name, trim)
         db.log(call.person.name, "collect documents", detail=f"{name}{', removing those that are gone' if trim else ''}")
-        return connectors.get(name)
+        return _seen_by(call.person, connectors.get(name))
 
     def look(call: Call) -> dict:
         if set(call.data) != {"sources"}:
             raise ValueError("Send sources.")
-        return {"id": connectors.look(call.data["sources"])}
+        return {"id": connectors.look(call.data["sources"], call.person.user)}
 
     def looked(call: Call) -> dict:
         try:
-            return {"found": connectors.looked(call.params["look"])}
+            return {"found": connectors.looked(call.params["look"], call.person.user)}
         except KeyError:
             raise Problem(404, "That look is over. Look again.") from None
 
@@ -955,6 +1029,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         account = _accounts(call).remove(call.params["person"])
         revoked = auth.person_gone(account.user)
         _change_all_access(call.person.name, "people", lambda name: None if name == account.user else name)
+        connectors.person_gone(account.user)
         db.log(call.person.name, "remove person", detail=f"{account.user}, with {revoked} API tokens")
         return {"user": account.user, "tokens_revoked": revoked}
 
@@ -971,13 +1046,18 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             return None if now is None else now + path[len(before):]
 
         were = {agent["id"]: definition for agent, definition in _with_access()}
+        opened = {one["name"] for one in connectors.all() if _opens(call.person, one)}
         auth.groups_changed(new_name)
         _change_all_access(call.person.name, "access", new_name)
+        connectors.groups_changed(new_name)
         # A group can get the name of one that is gone but still has access.
         after = replace(call.person, groups=frozenset(filter(None, map(new_name, call.person.groups))))
         for agent, definition in _with_access():
             if agent["id"] in were:
                 _tell_of_gain(call.person, were[agent["id"]], after, agent["id"], definition)
+        for one in connectors.all():
+            if one["name"] not in opened and _opens(after, one):
+                _tell_of_connector(call.person.name, one)
 
     def change_members(call: Call) -> dict:
         add, remove = call.data.get("add", []), call.data.get("remove", [])
@@ -1238,6 +1318,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/connectors/{name}", "PUT", "operator", change_connector),
         api("/api/connectors/{name}", "DELETE", "operator", delete_connector),
         api("/api/connectors/{name}/collect", "POST", "operator", collect_now, 202),
+        api("/api/connectors/{name}/access", "PUT", "operator", share_connector),
+        api("/api/connectors/{name}/open", "POST", "admin", open_connector),
+        api("/api/connectors/{name}/stopped", "PUT", "operator", stop_connector),
         api("/api/looks", "POST", "operator", look, 201),
         api("/api/looks/{look}", "GET", "operator", looked),
         api("/api/providers", "GET", "operator", list_providers),

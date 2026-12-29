@@ -37,6 +37,7 @@ FIELDS = {
 }
 SECRETS = {"s3": "secret_key", "smb": "password", "nfs": None}
 WRITE_SECRET = "write_secret_key"  # of a bucket that connectors may put documents in, with write_key_id
+KEEP = object()
 BUCKET = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{1,62}")
 
 
@@ -78,6 +79,14 @@ def check(kind: str, given: dict) -> dict:
             found["version"] = found["version"] or "4"
         check_share({"kind": kind, **found} | ({"password": ""} if kind == "smb" else {}))
     return found
+
+
+def names_of(given, what: str) -> list[str]:
+    """A list of groups or people, as it is kept. Raises ValueError."""
+    if not isinstance(given, list) or len(given) > 200 or not all(
+            isinstance(one, str) and 0 < len(one) <= 200 and one.isprintable() for one in given):
+        raise ValueError(f"{what} must be a list of up to 200 names")
+    return sorted(set(given))
 
 
 def _plain(name: str) -> bool:
@@ -146,8 +155,10 @@ def _reason(status: int, body: bytes) -> str:
 
 
 class Bucket:
-    def __init__(self, http: httpx.AsyncClient, settings: dict, secret: str, clock=time.time):
+    def __init__(self, http: httpx.AsyncClient, settings: dict, secret: str, clock=time.time, leave_out: tuple[str, ...] = ()):
+        """leave_out: how the names begin of files that are as good as not there."""
         self._http, self._settings, self._secret, self._clock = http, settings, secret, clock
+        self._leave_out = leave_out
 
     @asynccontextmanager
     async def _get(self, key: str, query: dict[str, str], extra: dict[str, str] | None = None) -> AsyncIterator[httpx.Response]:
@@ -186,7 +197,7 @@ class Bucket:
             for entry in page.iter(f"{space}Contents"):
                 key = entry.findtext(f"{space}Key") or ""
                 name = key.removeprefix(prefix)
-                if not key.startswith(prefix) or not _plain(name) or any(p.startswith((".", "~$")) for p in name.split("/")):
+                if not key.startswith(prefix) or name.startswith(self._leave_out) or not _plain(name) or any(p.startswith((".", "~$")) for p in name.split("/")):
                     continue
                 try:
                     size = int(entry.findtext(f"{space}Size") or "")
@@ -204,7 +215,7 @@ class Bucket:
     @asynccontextmanager
     async def file(self, name: str, tag: str) -> AsyncIterator[httpx.Response]:
         """One file, in the version with this tag."""
-        if not _plain(name) or not tag.isascii() or not tag.isprintable():
+        if name.startswith(self._leave_out) or not _plain(name) or not tag.isascii() or not tag.isprintable():
             raise StoreError("There is no such file")
         async with self._get(self._settings["prefix"] + name, {}, {"if-match": tag} if tag else None) as response:
             yield response
@@ -270,7 +281,15 @@ class Stores:
         settings = json.loads(row["settings"])
         return {"name": row["name"], "kind": row["kind"], "where": where(row["kind"], settings),
                 "settings": settings, "has_secret": row["secret"] is not None,
-                "for_connectors": bool(settings.get("write_key_id"))}
+                "for_connectors": bool(settings.get("write_key_id")), "connector_groups": self.groups(row["name"])}
+
+    def groups(self, name: str) -> list[str] | None:
+        key = self._db.row("SELECT groups FROM write_keys WHERE store = ?", name)
+        return json.loads(key["groups"]) if key and key["groups"] else None
+
+    def set_groups(self, name: str, groups: list[str] | None) -> None:
+        """Those that may set up connectors for it; None: everyone who may set up connectors."""
+        self._db.write("UPDATE write_keys SET groups = ? WHERE store = ?", None if groups is None else json.dumps(groups), name)
 
     def get(self, name: str) -> dict | None:
         """With its secret, so not for showing. Raises VaultError."""
@@ -294,6 +313,11 @@ class Stores:
         field = SECRETS.get(kind) if isinstance(kind, str) else None
         secret = given.pop(field, None) if field else None
         write_secret = given.pop(WRITE_SECRET, None) if kind == "s3" else None
+        groups = given.pop("connector_groups", KEEP) if kind == "s3" else KEEP
+        if groups is KEEP:
+            groups = self.groups(name)
+        elif groups is not None:
+            groups = names_of(groups, "connector_groups")
         settings = check(kind, given)
         for what, value in ((field, secret), (WRITE_SECRET, write_secret)):
             if value is not None and (not isinstance(value, str) or not 0 < len(value) <= 1000 or not value.isprintable()):
@@ -327,7 +351,8 @@ class Stores:
             name, kind, json.dumps(settings), held)
         self._db.write("DELETE FROM write_keys WHERE store = ?", name)
         if write_held:
-            self._db.write("INSERT INTO write_keys VALUES (?, ?)", name, write_held)
+            self._db.write("INSERT INTO write_keys (store, secret) VALUES (?, ?)", name, write_held)
+            self.set_groups(name, groups)
         for before_it, now in ((old, held), (old_write, write_held)):
             if before_it != now:
                 self._passwords.forget(before_it)
@@ -339,13 +364,13 @@ class Stores:
         for one in held:
             self._passwords.forget(one)
 
-    def bucket(self, name: str, folder: str = "") -> Bucket | None:
+    def bucket(self, name: str, folder: str = "", leave_out: tuple[str, ...] = ()) -> Bucket | None:
         """folder: only this one in it, such as a connector's."""
         found = self.get(name)
         if not found or found["kind"] != "s3":
             return None
         settings = found["settings"]
-        return Bucket(self._http, settings | {"prefix": f"{settings['prefix']}{folder}"}, found["secret"])
+        return Bucket(self._http, settings | {"prefix": f"{settings['prefix']}{folder}"}, found["secret"], leave_out=leave_out)
 
     def for_writing(self, name: str, folder: str, http: httpx.AsyncClient) -> Bucket:
         """One that connectors may put documents in. Raises StoreError."""

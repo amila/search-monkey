@@ -37,7 +37,8 @@ and gets a list of addresses and an empty folder. It has no key, no password, an
 - On Kubernetes a network policy also keeps it from private addresses. With Docker nothing outside the program does, so someone who took the program over could reach your network from there.
 - The control plane trusts nothing it leaves: it checks names, sizes and contents, follows no links, and only then puts the files in their place. It alone has the key of the bucket.
 
-Operators can set up a connector for any public site. Who did is in the audit log.
+Operators can set up a connector for any public site. Who did is in the audit log, without the addresses: those are for the owner and [whom it is shared with](../use/connectors.md#who-can-use-a-connector).
+An administrator who opens someone's connector is logged, and the other administrators are told. In a bucket, the folders of connectors are kept from agents that read the bucket itself.
 
 ## Who can get at the documents
 

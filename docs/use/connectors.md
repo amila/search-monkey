@@ -19,12 +19,29 @@ An agent that exists can use one too: choose it as a datasource under **Settings
 | **List of links** | Collects exactly these pages and files, up to 500 |
 | **Every day**, **Every week**, **Only when I ask** | When it looks for new, changed and deleted documents |
 | **Search Monkey** | Keeps the documents on the server |
-| **Bucket** | Puts them in an S3 bucket, in a folder of their own. An administrator [opens a bucket for this](documents.md#let-connectors-put-documents-in-a-bucket) first |
+| **Bucket** | Puts them in an S3 bucket, in a folder of their own. An administrator [opens a bucket for this](documents.md#let-connectors-put-documents-in-a-bucket) first, and chooses who may use it |
 
 One connector can have up to 20 places to get documents from. Where the documents are kept cannot be changed later.
 
 Web pages are saved as they are, with their address and the time they were fetched in front. A page counts as changed only if its text has.
 Which kinds of file it collects is the same as [what agents can read](../agents/formats.md); the page says how many others it left out.
+
+## Who can use a connector
+
+A connector belongs to whoever made it. Nobody else sees what it collects or can build an agent on its documents, until the owner shares it with groups or people
+under **Who else can use it** on its page.
+
+| Who | Can do |
+|---|---|
+| Owner | Everything |
+| Those it is shared with, if they are operators | Change it, start and stop it, and build agents on its documents. Not share or delete it |
+| Administrators | See its name, owner and state, and stop it. **Give me access** opens it for them. This is logged, and the other administrators are told |
+
+- Only an administrator can start a connector again that an administrator stopped. While it is stopped, agents can still answer from what it has collected.
+- An agent that uses a connector keeps it if someone else changes the agent. Who may ask that agent is a matter of [its own access](access.md).
+- If the owner's account is removed, the connector goes on. An administrator can give themselves access and then share it or delete it.
+- After an update from a version without owners, each connector belongs to whoever made it.
+- Without accounts there is nobody to keep out, and everyone who can sign in can use every connector.
 
 ## When something goes wrong
 

@@ -86,7 +86,7 @@ def test_passwords_from_before_move_in(tmp_path):
     db.write("INSERT INTO providers (name, kind, key) VALUES ('a', 'openai', ?), ('none', 'ollama', NULL), ('lost', 'openai', ?)",
              old, Fernet(Fernet.generate_key()).encrypt(b"x"))
     db.write("INSERT INTO stores VALUES ('s', 's3', '{}', ?)", box.encrypt(b"two"))
-    db.write("INSERT INTO write_keys VALUES ('s', ?)", box.encrypt(b"three"))
+    db.write("INSERT INTO write_keys (store, secret) VALUES ('s', ?)", box.encrypt(b"three"))
     db.write("INSERT INTO webhooks (name, url, host) VALUES ('w', ?, 'h')", box.encrypt(b"four"))
     passwords = Passwords(vault, db, box)
     assert passwords.open(old) == "sk-1"  # until it has moved

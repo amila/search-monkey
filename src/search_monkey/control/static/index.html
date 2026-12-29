@@ -327,6 +327,9 @@
         <p class="note what">A connector brings documents in from somewhere else, such as a website, and keeps them up to date. Monkeys can then answer from them.</p>
         <section class="panel" aria-label="All connectors"><table id="connector-list" class="list"></table>
           <p id="no-connectors" class="empty" hidden>None yet. Set one up to collect documents from a website or a list of links.</p></section>
+        <section id="others-connectors" class="panel" aria-labelledby="others-title" hidden><div class="head"><h2 id="others-title">Connectors of others</h2></div>
+          <p class="note what">These belong to other people and are not shared with you. As an administrator you can stop one. Give yourself access to see what it collects: this is logged, and the other administrators are told.</p>
+          <p id="others-problem" class="alert bad" role="alert" hidden></p><table id="others-list" class="list"></table></section>
       </main>
 
       <main id="connector-view" hidden>
@@ -356,6 +359,12 @@
               <input id="connector-held" type="hidden">
             </div>
           </div>
+          <section id="connector-share" class="panel" aria-labelledby="connector-share-title"><div class="head"><h2 id="connector-share-title">Who else can use it</h2><div class="actions"><button id="connector-add" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Share with a group or person</span></button></div></div>
+            <p class="note what">They can change it, and build monkeys on its documents. They need the role Operator for that. Everyone else sees nothing of it, but an administrator can stop it.</p>
+            <p id="connector-owner" class="note"></p>
+            <ol id="connector-shared"></ol>
+            <p id="connector-alone" class="empty">It is not shared with anyone yet.</p>
+            <p id="connector-names" class="note"></p></section>
           <section id="connector-away" class="panel danger-zone"><div class="line"><span>Delete this connector<br><span id="connector-goes" class="note"></span></span><button id="connector-delete" type="button" class="danger">Delete it</button></div></section>
         </form>
       </main>
@@ -384,6 +393,11 @@
               <p id="store-note" class="note"></p>
               <p id="store-said" role="status"></p>
             </section>
+            <section id="store-fillers" class="panel" aria-labelledby="store-fillers-title" hidden><div class="head"><h2 id="store-fillers-title">Who may put documents here</h2></div>
+              <p class="note what">Those who may choose this bucket when they set up a connector. Connectors that use it already go on.</p>
+              <fieldset><legend class="unseen">Who may put documents here</legend><div id="store-filled-by" class="kinds"></div></fieldset>
+              <div id="store-groups" class="ticks"></div>
+              <p id="store-no-groups" class="note" hidden>There are no groups yet. Add one under <a href="#groups">People</a>.</p></section>
             <section id="store-check" class="panel" aria-labelledby="store-check-title"><div class="head"><h2 id="store-check-title">Ready to add</h2></div>
               <p class="note what">Check what you chose. Once it is added, people can choose this place when they set up a monkey.</p>
               <div id="store-chosen" class="chosen"></div>
