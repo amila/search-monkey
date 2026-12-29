@@ -189,7 +189,7 @@ Build it in steps, each useful by itself:
 
 | Step | What people can do |
 |---|---|
-| **6a. More formats** | Use web pages, Word, Markdown and text files, not only PDF. A citation leads to the web address and heading where there are no pages |
+| **6a. More formats** | **Built in December 2026**, with PowerPoint too. Use web pages, Word, Markdown and text files, not only PDF. A citation leads to the web address and heading where there are no pages |
 | **6b. Download on a schedule** | Give a list of links, a feed or a sitemap. New and changed files are fetched, unchanged ones are not |
 | **6c. Websites** | Give an address and how far to follow links. Pages that need a browser to load are supported |
 | **6d. Describe it in words** | "Get the council's meeting minutes every Monday." A model drafts the collector and shows ten results. The person approves before it runs |

@@ -10,7 +10,7 @@ You have [installed Search Monkey](install.md), opened the link from `./monkey s
 
     ![The first of four steps to build a monkey: its name, and what its documents are about](../media/new-monkey.png)
 
-2. **Documents → Upload PDFs**, or drop them on the box. Only PDF files can be read for now. A file can have up to 200 MB.
+2. **Documents → Upload documents**, or drop them on the box. They can be [PDF, Word, PowerPoint, web pages, Markdown and text](../agents/formats.md). A file can have up to 200 MB.
    It learns them at once: the page shows **Learning** and how far it is. If you stop it meanwhile, it keeps what it has learned and carries on at the next start.
 
     ![A monkey that is learning its documents, with a bar that shows how far it is](../media/learning.png)

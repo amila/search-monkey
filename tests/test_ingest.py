@@ -192,12 +192,12 @@ def test_a_damaged_catalogue_is_never_overwritten(conn, settings):
 
 
 def test_other_kinds_of_file_are_listed(conn, settings):
-    for name in ("a.PDF", "b.docx", "~$b.docx", ".hidden.pdf", "c.zip"):
+    for name in ("a.PDF", "b.doc", "~$b.docx", ".hidden.pdf", "c.zip"):
         write(settings, name, LONG)
     assert list(find_documents(settings.pdf_dir)) == ["a.PDF"]
     report = ingest(conn, settings, FakeExtractor())
-    assert report.unsupported == ["b.docx", "c.zip"]
-    assert "only PDF files are: b.docx, c.zip" in format_report(report)
+    assert report.unsupported == ["b.doc", "c.zip"]
+    assert "Not read: b.doc, c.zip. Only these kinds of file are: PDF, Word" in format_report(report)
 
 
 def test_a_busy_index_stops_the_run(settings, index_path):

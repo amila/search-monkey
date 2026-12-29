@@ -40,7 +40,7 @@ in the `agent_workspace`.
 
 | Address | What it does |
 |---|---|
-| `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. With `?wait=false` it returns an id at once. |
+| `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. A citation has the `path` and `page`, `place`, which says it in words, such as `p. 3`, `slide 3` or `part 3: Leave > Holidays`, and the `address` of a [saved web page](../agents/formats.md#web-pages). With `?wait=false` it returns an id at once. |
 | `GET /api/questions`, `/api/questions/{id}` | Users' questions, newest first, with their status and tool calls. Takes `q`, `limit` and `offset`. `POST /api/questions` is how the web page asks. |
 | `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
 | `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |

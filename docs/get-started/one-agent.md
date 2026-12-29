@@ -70,8 +70,8 @@ Make as many agents as you like. To start one, give `serve` its folder, not its 
 
 ## 4. Add your documents
 
-Copy PDF files into `my-agent/documents/`. Subfolders are fine. Other kinds of file are listed on
-the web page but not read ([details](../agents/formats.md)). Reading is quick, at over a hundred pages a
+Copy documents into `my-agent/documents/`. Subfolders are fine. They can be PDF, Word, PowerPoint, web pages, Markdown and text.
+Other kinds of file are listed on the web page but not read ([details](../agents/formats.md)). Reading is quick, at over a hundred pages a
 second. The summaries take longer, at one model call for each document, once. To have scanned pages
 and charts read too, set a [vision model](../agents/formats.md).
 

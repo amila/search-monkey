@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         "sentences up to that size, not at all, or in a way that a model works out for your documents "
         "(default: passages)"
     )
-    ingest_parser = commands.add_parser("ingest", help="read and index new or changed PDFs")
+    ingest_parser = commands.add_parser("ingest", help="read and index new or changed documents")
     ingest_parser.add_argument("--force", action="store_true", help="read every file again")
     ingest_parser.add_argument(
         "--no-summaries", action="store_true", help="skip the catalogue entries"

@@ -18,7 +18,7 @@ from urllib.parse import quote
 import yaml
 
 from ..config import CHUNKS, KNOWN_ANSWER_MODELS, KNOWN_EMBEDDING_MODELS, KNOWN_RERANK_MODELS, PROVIDERS, SEARCHES
-from ..extract import READERS
+from ..extract import KINDS, READERS
 from ..server.agent_config import CONTROL_SECRET, ConfigError, load_agent
 from ..server import access
 from .groups import as_typed, to_keycloak
@@ -330,7 +330,7 @@ def document_name(given: str) -> str:
             raise ValueError("Files with such a name are hidden, and monkeys leave them out. Rename it")
     name = "/".join(parts)
     if Path(name).suffix.lower() not in READERS:
-        raise ValueError(f"Monkeys read only these kinds of file: {', '.join(READERS)}")
+        raise ValueError(f"Monkeys read only these kinds of file: {KINDS}")
     return name
 
 

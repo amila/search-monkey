@@ -7,7 +7,9 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | File | What it does | Tests |
 |---|---|---|
 | `config.py` | Settings from `.env`, and the default model of each provider | `test_llm.py` |
-| `extract.py` | A PDF to text, page by page. `READERS` chooses by file extension | `test_extract.py` |
+| `extract.py` | A PDF to text, page by page. `READERS` chooses by file extension, and `place` says where a page is | `test_extract.py`, `test_formats.py` |
+| `formats.py` | Text, Markdown and web pages, and how files without pages are divided into parts | `test_formats.py` |
+| `office.py` | Word and PowerPoint | `test_formats.py` |
 | `figures.py` | Scans, charts and diagrams to text, with a vision model | `test_figures.py` |
 | `store.py` | What was read: pages, documents, file records, snapshots, who may see what. And the Tantivy index, for search by words | `test_store.py` |
 | `lance.py` | The same in LanceDB, for search by meaning, and the limits on its memory | `test_store.py`, `test_meaning.py` |

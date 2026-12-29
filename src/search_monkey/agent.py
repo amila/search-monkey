@@ -4,12 +4,14 @@ import json
 import re
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import figures, keywords, meaning, store, tools
 from .config import Settings
+from .extract import place
 from .llm import LLM, LLMError, Reply
 
 SYSTEM_PROMPT = """\
@@ -80,6 +82,8 @@ class Citation:
     label: str
     page: int
     verified: bool
+    place: str = ""  # the page in words, such as "p. 3" or "part 3: Leave". Older records lack it
+    address: str | None = None  # of the web page that the document is
 
 
 @dataclass
@@ -104,7 +108,7 @@ class Answer:
 # Square brackets, or round ones when they plainly hold a citation: (doc 3, p. 12).
 BRACKET = re.compile(r"\[([^\[\]]+)\]|\((doc \d+[^()\[\]]*)\)", re.I)
 CITATION = re.compile(
-    r"^\s*(?P<label>.+?)\s*,\s*(?:pages?|pp?\.?)\s*"
+    r"^\s*(?P<label>.+?)\s*,\s*(?:pages?|parts?|slides?|pp?\.?)\s*"
     r"(?P<pages>\d+(?:\s*(?:-|–|,|and|&)\s*(?:pp?\.?\s*)?\d+)*)\s*$",
     re.I,
 )
@@ -119,9 +123,14 @@ def _page_numbers(text: str) -> list[int]:
 
 
 def check_citations(
-    text: str, documents: list[dict], pages_read: set[tuple[int, int]]
+    text: str, documents: list[dict], pages_read: set[tuple[int, int]],
+    text_of: Callable[[int, int], str] = lambda doc_id, page: "",
 ) -> tuple[str, list[Citation]]:
-    """Find citations, verify each was read, and rewrite them as [title, p. N]."""
+    """Find citations, verify each was read, and rewrite them as [title, p. N], or with the slide or part.
+
+    text_of gives the text of a page that was read, for the headings of a part.
+    """
+    by_id = {doc["doc_id"]: doc for doc in documents}
     by_label: dict[str, int] = {}
     titles: dict[int, str] = {}
     for doc in documents:
@@ -142,9 +151,13 @@ def check_citations(
             doc_id = by_label.get(label.lower())
             for page in _page_numbers(match["pages"]):
                 verified = (doc_id, page) in pages_read
-                citations.append(Citation(doc_id, titles.get(doc_id, label), page, verified))
+                doc = by_id.get(doc_id, {})
+                where = place(doc.get("path", ""), page, text_of(doc_id, page) if verified else "")
+                citations.append(
+                    Citation(doc_id, titles.get(doc_id, label), page, verified, where, doc.get("address"))
+                )
                 mark = "" if verified else " (unverified)"
-                parts.append(f"[{titles.get(doc_id, label)}, p. {page}]{mark}")
+                parts.append(f"[{titles.get(doc_id, label)}, {where}]{mark}")
         return " ".join(parts)
 
     return BRACKET.sub(rewrite, text), citations
@@ -351,7 +364,10 @@ def ask(
         documents = tools.list_docs(conn)
 
         def check(text: str) -> tuple[str, list[Citation]]:
-            return check_citations(text, documents, set(answer.pages_read))
+            def text_of(doc_id: int, page: int) -> str:
+                return "".join(row["content"] for row in store.page_range(conn, doc_id, page, page))
+
+            return check_citations(text, documents, set(answer.pages_read), text_of)
 
         raw = conversation.reply()
         answer.text, answer.citations = check(raw)

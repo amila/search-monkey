@@ -1,4 +1,7 @@
-"""A document to a list of per-page plain text. The reader is chosen by file extension."""
+"""A document to a list of plain texts, one for each page. The reader is chosen by file extension.
+
+The reader of PDFs is here, the others are in formats.py and office.py.
+"""
 
 import re
 from collections.abc import Callable
@@ -9,6 +12,9 @@ from statistics import median
 
 import pypdfium2
 import pypdfium2.raw as pdfium
+
+from .formats import read_html, read_markdown, read_text
+from .office import read_docx, read_pptx
 
 
 def read_pdf(path: Path) -> list[str]:
@@ -189,7 +195,50 @@ def _place(cells: list[_Cell], margin: float, unit: float) -> str:
     return line
 
 
-READERS: dict[str, Callable[[Path], list[str]]] = {".pdf": read_pdf}
+READERS: dict[str, Callable[[Path], list[str]]] = {
+    ".pdf": read_pdf, ".docx": read_docx, ".pptx": read_pptx, ".html": read_html, ".htm": read_html,
+    ".md": read_markdown, ".markdown": read_markdown, ".txt": read_text,
+}
+KINDS = "PDF, Word (.docx), PowerPoint (.pptx), web pages (.html), Markdown (.md) and text (.txt)"  # for people
+MAX_PLACE = 80
+
+
+def is_pdf(path: Path | str) -> bool:
+    return Path(path).suffix.lower() == ".pdf"
+
+
+def place(path: str, number: int, text: str = "") -> str:
+    """Where a page is, as people can find it. text is what is on it: the first line of a part has its headings."""
+    kind = Path(path).suffix.lower()
+    if kind == ".pptx":
+        return f"slide {number}"
+    if kind not in READERS or kind == ".pdf":
+        return f"p. {number}"
+    # Without what would end the brackets of a citation, or make it two.
+    first = " ".join(re.sub(r"[\[\];*]", " ", text.lstrip().partition("\n")[0]).split()).removesuffix(" (continued)")
+    while len(first) > MAX_PLACE and " > " in first:  # the nearest heading says the most
+        first = first.partition(" > ")[2]
+    if len(first) > MAX_PLACE:
+        first = f"{first[: MAX_PLACE - 1].rstrip()}…"
+    return f"part {number}: {first}" if first else f"part {number}"
+
+
+def check_start(name: str, start: bytes) -> None:
+    """Raises ValueError if the first bytes of a file show that it is not what its name says."""
+    kind = Path(name).suffix.lower()
+    if kind == ".pdf":
+        if b"%PDF-" not in start:
+            raise ValueError("This is not a PDF, whatever its name says.")
+    elif kind in (".docx", ".pptx"):
+        if start.startswith(b"\xd0\xcf\x11\xe0"):
+            raise ValueError("This file has a password or is of an older kind. Save it again without a password, "
+                             f"as {kind}.")
+        if not start.startswith(b"PK"):
+            raise ValueError(f"This is not a {'Word' if kind == '.docx' else 'PowerPoint'} file, whatever its name says.")
+    elif not start:
+        raise ValueError("This file is empty.")
+    elif b"\0" in start and not start.startswith((b"\xff\xfe", b"\xfe\xff")):
+        raise ValueError("This is not a text file, whatever its name says.")
 
 
 def extract(path: Path) -> list[str]:

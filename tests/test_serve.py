@@ -160,7 +160,8 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
     assert status == 200
     assert answer["answer"] == "They get 23 days [leave, p. 1]."
     assert answer["citations"] == [
-        {"doc_id": 1, "label": "leave", "page": 1, "verified": True, "path": "docs/leave.pdf"}
+        {"doc_id": 1, "label": "leave", "page": 1, "verified": True, "place": "p. 1", "address": None,
+         "path": "docs/leave.pdf"}
     ]
     assert "Be brief." in model.seen[0]["messages"][0]["content"]
 

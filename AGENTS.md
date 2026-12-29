@@ -1,6 +1,6 @@
 # Search Monkey, for coding agents
 
-A knowledge platform that lets anyone build knowledge agents from their own documents (PDF files for now) in a few clicks. An agent
+A knowledge platform that lets anyone build knowledge agents from their own documents (PDF, Word, PowerPoint, web pages, Markdown and text) in a few clicks. An agent
 answers questions: a language model searches by words (Tantivy) or by meaning (embeddings), reads pages and cites them. One Python package, `src/search_monkey`, that runs in two ways:
 
 - **One agent**: `search-monkey serve FOLDER`, set up by an `agent.yaml`. Code in `server/`, on top of the modules beside it.

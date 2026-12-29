@@ -18,7 +18,8 @@ from pathlib import Path
 
 from . import figures, remote, store
 from .config import Settings
-from .extract import READERS
+from .extract import KINDS, READERS, is_pdf
+from .formats import web_address
 from .llm import LLM, LLMError
 from .remote import RemoteFile, local
 
@@ -283,10 +284,12 @@ def ingest(
                 progress(f"reading {rel_path}")
                 events({"event": "converting", "path": rel_path, "position": position,
                         "total": len(todo)})
-                pages = extract(local(file.source))
+                path = local(file.source)
+                pages = extract(path)
                 if not pages:
                     raise ValueError("no pages found")
-                if settings.vision_model:
+                doc = replace(doc, address=web_address(path))
+                if settings.vision_model and is_pdf(rel_path):
                     reader = figures.reader_id(settings)
                     pages = figures.merge(pages, readings.get(file.sha256), reader)
                 store.replace_document(conn, doc, pages)
@@ -310,7 +313,8 @@ def ingest(
             )
             continue
         store.record_file(conn, rel_path, file.sha256, file.size, file.mtime_ns, "ingested")
-        low_text = _low_text_pages(pages, settings.min_page_chars)
+        # Elsewhere a page with little on it is no sign of a scan.
+        low_text = _low_text_pages(pages, settings.min_page_chars) if is_pdf(rel_path) else []
         report.documents.append(DocumentReport(rel_path, status, len(pages), low_text))
         if status != "unchanged":
             events({"event": status, "path": rel_path, "pages": len(pages),
@@ -482,6 +486,8 @@ def read_pictures(
     todo: list[tuple[dict, Path | RemoteFile, figures.Figure]] = []
     progress("looking for pictures")
     for doc in store.list_documents(conn):
+        if not is_pdf(doc["path"]):
+            continue  # pictures are found by drawing the page, which needs a PDF
         path, sha256 = files.get(doc["path"]), doc["sha256"]
         if figures.is_complete(entries.get(sha256), reader):
             _add_readings(conn, doc, entries[sha256], reader)
@@ -542,8 +548,7 @@ def _add_readings(
 
 def format_unsupported(paths: list[str], shown: int = 5) -> str:
     more = f" and {len(paths) - shown} more" if len(paths) > shown else ""
-    kinds = ", ".join(suffix.removeprefix(".").upper() for suffix in READERS)
-    return f"Not read, because only {kinds} files are: {', '.join(paths[:shown])}{more}"
+    return f"Not read: {', '.join(paths[:shown])}{more}. Only these kinds of file are: {KINDS}"
 
 
 def format_report(report: Report) -> str:

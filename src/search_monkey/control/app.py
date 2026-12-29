@@ -27,7 +27,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Route
 
 from ..config import KNOWN_ANSWER_MODELS, KNOWN_EMBEDDING_MODELS, KNOWN_RERANK_MODELS, PROVIDERS
-from ..extract import READERS
+from ..extract import READERS, check_start
 from ..server import oidc
 from ..server.app import PAGE_HEADERS
 from . import agents, keycloak, proxy
@@ -414,8 +414,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         replace = request.query_params.get("replace") == "true"
 
         def keep(place: Path, start: bytes) -> None:
-            if b"%PDF-" not in start:
-                raise ValueError("This is not a PDF, whatever its name says.")
+            check_start(name, start)
             try:
                 files.keep(place, agent_id, source, name, replace)
             except FileExistsError:
@@ -547,7 +546,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             if found["kind"] == "s3":
                 listed = await stores.bucket(found["name"]).list()
                 count = sum(Path(file["name"]).suffix.lower() in READERS for file in listed)
-                return JSONResponse({"said": f"It can be read. PDFs in it: {count}"}, headers=API_HEADERS)
+                return JSONResponse({"said": f"It can be read. Documents in it: {count}"}, headers=API_HEADERS)
             count = await run_in_threadpool(driver.try_share, share_of(found))
             return JSONResponse({"said": f"It can be read. Files and folders at its top: {count}"},
                                 headers=API_HEADERS)
