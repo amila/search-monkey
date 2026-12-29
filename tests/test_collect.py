@@ -2,12 +2,14 @@
 
 import hashlib
 import json
+import re
+from pathlib import Path
 
 import httpx
 import pytest
 
-from search_monkey.control import collect
-from search_monkey.control.collect import Collector, Fetcher, Refused, file_name, look, plain, public
+from search_monkey_connectors import collect
+from search_monkey_connectors.collect import Collector, Fetcher, Refused, file_name, look, plain, public
 
 WORDS = "<p>" + "Houses may be two storeys high in this part of the town. " * 3 + "</p>"
 
@@ -237,3 +239,19 @@ def test_an_agent_can_read_a_saved_page_and_cite_its_address(town, tmp_path):
 def test_the_title_is_the_first_one():
     found = collect.Page("<title>About</title><svg><title>Home</title></svg><p>Text<script>x</script>", "https://a.example/")
     assert (found.title, found.text) == ("About", "Home Text")
+
+
+def test_the_package_stands_alone():
+    """Its image has neither search_monkey nor what that needs."""
+    root = Path(__file__).parents[1]
+    code = "".join(path.read_text(encoding="utf-8") for path in (root / "src/search_monkey_connectors").rglob("*.py"))
+    assert not re.search(r"^\s*(from|import) +(\.\.|search_monkey\b)", code, re.M)
+    ours, theirs = ({line for line in (root / name).read_text().splitlines() if "==" in line}
+                    for name in ("deploy/connectors/requirements.txt", "requirements.txt"))
+    named = {line.partition("==")[0] for line in theirs}
+    assert all(line in theirs for line in ours if line.partition("==")[0] in named)
+
+
+def test_it_keeps_what_agents_read():
+    from search_monkey.extract import READERS
+    assert collect.KINDS == set(READERS)

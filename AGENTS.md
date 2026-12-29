@@ -6,6 +6,8 @@ answers questions: a language model searches by words (Tantivy) or by meaning (e
 - **One agent**: `search-monkey serve FOLDER`, set up by an `agent.yaml`. Code in `server/`, on top of the modules beside it.
 - **The control plane**: a web page and API that run many agents, each in a locked-down container or pod. Code in `control/`, deployment in `deploy/`.
 
+Beside it, `src/search_monkey_connectors` is a small package that collects documents. It runs in containers of its own image, and never imports `search_monkey`.
+
 People install the control plane with `./monkey up`, for Docker, or `./monkey up kubernetes`.
 
 ## The goal, which every change must serve

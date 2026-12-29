@@ -24,6 +24,10 @@ the cluster, which needs enough memory for them: 1 GB for each agent, unless you
 | Built on your computer | `./monkey up kubernetes --push registry.example.com/search-monkey:1` | Managed clusters. You need Docker here, signed in to the registry |
 | Made elsewhere | `./monkey up kubernetes --image registry.example.com/search-monkey:1` | Your own pipeline builds `deploy/Dockerfile` |
 
+[Connectors](../use/connectors.md) have a small image of their own, which is always beside the other: for `registry.example.com/search-monkey:1`, that is
+`registry.example.com/search-monkey-connectors:1`. `--push` makes both. For `--image`, your pipeline also builds `deploy/connectors/Dockerfile`, from the
+project's folder. Without it all else works, and connectors say what is missing.
+
 The images of the vault, `openbao/openbao`, and of Keycloak come from their own public registries.
 
 Later runs of `up` without these options keep the image that is in use. Keep older versions in your registry for a while: agents go on

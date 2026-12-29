@@ -28,7 +28,7 @@ flowchart LR
 | **Vault** | [OpenBao](security.md#passwords-and-keys). Keeps the keys of model providers, passwords of document stores and webhooks | Nothing |
 | **Keycloak** | Accounts, passwords, two-step verification, and sign-in with other services | Its database, and those services |
 | **Agent** | Reads documents, keeps their index, answers questions | Port 8100 of the control plane, and nothing else |
-| **Connector** | Fetches documents from links and websites, then ends. Runs only while it works | Public sites, and nothing else |
+| **Connector** | Fetches documents from links and websites, then ends. Runs only while it works, from a small image of its own | Public sites, and nothing else |
 
 The launcher is separate because the right to start containers is worth the most.
 
@@ -53,6 +53,9 @@ again, up to five times, with longer waits between. A new version of search-monk
 agent gets its earlier version and state back.
 
 ## How connectors work
+
+What fetches documents is a package of its own, `src/search_monkey_connectors`, with its own image. Agents never contain it, and it contains nothing of theirs. The two
+sides share only `job.json`, which says what to fetch, and `result.json`, which says what came.
 
 When a [connector](../use/connectors.md) is due, the control plane writes down its addresses and what it has already, and the launcher starts a container that fetches what is new
 into an empty folder. When that has ended, the control plane checks each file and puts it in the connector's place: a folder on the server, or one in a

@@ -3,6 +3,7 @@
 
 here=$deploy/kubernetes
 ours=localhost:5000/search-monkey:local # the image in our own registry, as the machines see it
+our_connectors=localhost:5000/search-monkey-connectors:local
 work=$(mktemp -d)
 tester='' forward=''
 clean() {
@@ -83,6 +84,10 @@ choose_image() {
     push=$whole
   fi
   image=$whole
+  # The image of connectors is beside it: registry/name-connectors:tag. A digest is of one image, so it does not count here.
+  plain=${whole%%@*}
+  case ${plain##*/} in *:*) ;; *) plain=$plain:latest ;; esac
+  connectors_image=${plain%:*}-connectors:${plain##*:}
 }
 
 # A setting of a volume that is there already cannot change, so it wins over what was asked for.
@@ -226,9 +231,11 @@ make_image() {
   elif [ -n "$push" ] && [ -n "$build" ]; then
     need docker "--push builds with Docker, and it is not here."
     platforms=$(kubectl get nodes -o 'jsonpath={range .items[*]}linux/{.status.nodeInfo.architecture}{"\n"}{end}' | sort -u | paste -s -d , -)
-    say "Building Search Monkey for $platforms, and pushing it to $push."
+    say "Building Search Monkey for $platforms, and pushing it to $push and $connectors_image."
     docker buildx build --quiet --platform "$platforms" -f "$deploy/Dockerfile" -t "$push" --push "$root" > /dev/null ||
       fail "It could not be built or pushed. The reason is above. Sign in to the registry with: docker login"
+    docker buildx build --quiet --platform "$platforms" -f "$deploy/connectors/Dockerfile" -t "$connectors_image" --push "$root" > /dev/null ||
+      fail "The image for connectors could not be built or pushed to $connectors_image. The reason is above."
   fi
 }
 
@@ -247,7 +254,7 @@ start_control() {
   if [ "$image" = "$ours" ]; then
     cat "$here/control.yaml"
   else
-    sed -e '/# only with our own registry/d' -e "s|$ours|$image|" "$here/control.yaml"
+    sed -e '/# only with our own registry/d' -e "s|$ours|$image|" -e "s|$our_connectors|$connectors_image|" "$here/control.yaml"
   fi > "$work/control.yaml"
   # The account first, since it may need the secret to pull with.
   monkey create serviceaccount launcher > /dev/null 2>&1 || :

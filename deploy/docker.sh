@@ -77,7 +77,7 @@ up() {
 
   if [ -n "$build" ]; then
     say "Building Search Monkey. The first time takes a few minutes."
-    compose build --quiet control || fail "It could not be built. The reason is above."
+    compose build --quiet control connectors || fail "It could not be built. The reason is above."
   fi
   say "Starting it."
   compose up -d --no-build --quiet-pull ||

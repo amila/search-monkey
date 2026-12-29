@@ -33,8 +33,9 @@ PREFIX = "monkey-agent-"
 # Those that collect documents from the internet. They are no agents: neither can reach the other.
 CONNECTOR, RUN = "search-monkey.connector", "search-monkey.run"
 CONNECTOR_PREFIX, CONNECTOR_NETWORK = "monkey-connector-", "monkey-connectors"
-CONNECTOR_COMMAND = ["python", "-m", "search_monkey.control.collect", "/collect"]
+CONNECTOR_COMMAND = ["python", "-m", "search_monkey_connectors", "/collect"]
 CONNECTOR_MEMORY_MB = 1024
+NO_CONNECTORS = "The part of Search Monkey that collects documents is not here. Whoever runs the server can add it with ./monkey up"
 SHARE = "search-monkey.share"  # a label of the volumes that are shares, with the agent's id
 MOUNT_ERRORS = {
     "permission denied": "it refuses this user and password, or this machine",
@@ -187,13 +188,14 @@ class DockerDriver:
     """One container and one network for each agent, on this machine."""
 
     def __init__(self, image: str, volume: str, control: str, subnets: str = "10.222.0.0/16",
-                 server_folders: str = ""):
+                 server_folders: str = "", connector_image: str = ""):
         import docker
 
         self._errors = docker.errors
         self._types = docker.types
         self._docker = docker.from_env(version="auto", timeout=60)
         self._tag, self._volume, self._control = image, volume, control
+        self._connector_image = connector_image
         self._subnets = ipaddress.ip_network(subnets)
         self._server_folders = server_folders  # the same place as FOLDERS, as Docker sees it
         self._utf8 = True  # until the kernel turns out not to have it
@@ -508,8 +510,12 @@ class DockerDriver:
             return self._types.Mount(f"/collect/{part}", self._volume, type="volume", read_only=read_only, no_copy=True,
                                      subpath=f"connectors/{name}/{part}")
 
+        try:
+            image = self._docker.images.get(self._connector_image).id
+        except (self._errors.ImageNotFound, self._errors.NullResource):
+            raise LaunchError(NO_CONNECTORS) from None
         self._docker.containers.create(
-            self.images()["current"], CONNECTOR_COMMAND, name=CONNECTOR_PREFIX + name, labels={CONNECTOR: name, RUN: run},
+            image, CONNECTOR_COMMAND, name=CONNECTOR_PREFIX + name, labels={CONNECTOR: name, RUN: run},
             network=self._outside(), environment={"HOME": "/tmp"}, mounts=[mount("job", True), mount("out", False)],
             user=USER, read_only=True, tmpfs={"/tmp": "size=64m,noexec,nosuid,nodev,mode=1777"}, cap_drop=["ALL"],
             security_opt=["no-new-privileges:true"], mem_limit=f"{CONNECTOR_MEMORY_MB}m",
@@ -714,7 +720,7 @@ def main() -> None:
     driver = DockerDriver(
         os.environ["AGENT_IMAGE"], os.environ["DATA_VOLUME"], os.environ["CONTROL_CONTAINER"],
         os.environ.get("AGENT_SUBNETS") or "10.222.0.0/16",
-        os.environ.get("SERVER_FOLDERS", "").rstrip("/"),
+        os.environ.get("SERVER_FOLDERS", "").rstrip("/"), os.environ.get("CONNECTOR_IMAGE", ""),
     )
     uvicorn.run(create_app(driver), uds=path, log_level="warning", access_log=False)
 

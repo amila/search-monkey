@@ -209,6 +209,17 @@ def test_links_that_it_left_are_not_followed(plane, operator, made, tmp_path):
     assert "cut short" in connector(plane, made)["note"]
 
 
+def test_without_its_image_it_says_so(plane, operator, made):
+    operator.post(f"/api/connectors/{made}/collect")
+    look = operator.post("/api/looks", json={"sources": [SITE]}).json()["id"]
+    plane.connectors.tick()
+    for name in (made, look):
+        plane.driver.at_work[name] |= {"running": False, "no_image": True}
+    plane.connectors.tick()
+    assert "./monkey up" in connector(plane, made)["note"]
+    assert "./monkey up" in operator.get(f"/api/looks/{look}").json()["found"]["problem"]
+
+
 def test_documents_in_a_bucket(plane, operator, s3):
     admin = plane.client("admin")
     assert operator.post("/api/connectors", json=NEW | {"store": "docs"}).status_code == 400

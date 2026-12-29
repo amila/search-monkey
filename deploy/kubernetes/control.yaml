@@ -126,6 +126,7 @@ spec:
           command: [python, -m, search_monkey.control.kube_launcher]
           env:
             - {name: AGENT_IMAGE, value: "localhost:5000/search-monkey:local"}
+            - {name: CONNECTOR_IMAGE, value: "localhost:5000/search-monkey-connectors:local"}
             - {name: REGISTRY_URL, value: "http://registry.registry.svc.cluster.local:5000"} # only with our own registry
             - {name: VERSIONS_FILE, value: /versions/versions.json}
             - {name: DATA_CLAIM, value: data}

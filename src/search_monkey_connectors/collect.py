@@ -1,10 +1,10 @@
 """Fetches documents from lists of links and from websites. Runs once, in a container of its own.
 
-    python -m search_monkey.control.collect /collect
+    python -m search_monkey_connectors /collect
 
 It reads job/job.json, and writes what it fetched to out/: a numbered file for each document that is new or has
 changed, and result.json, which says what each is. The control plane checks that and puts the documents where they
-belong; see connectors.py. Nothing here knows a monkey, a key or a store.
+belong; see control/connectors.py of search_monkey. Nothing here knows a monkey, a key or a store.
 
 What comes from a site is never trusted. Only public addresses are asked, also after a redirect: the name is looked
 up here, and the connection goes to the very address that was checked.
@@ -31,10 +31,8 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
-from ..extract import READERS
-
 NAME = "SearchMonkey"  # to sites, and in their robots.txt
-KINDS = {*READERS, ".html"}  # what is kept
+KINDS = {".pdf", ".docx", ".pptx", ".html", ".htm", ".md", ".markdown", ".txt"}  # what is kept: all that agents read
 PAGES = ("text/html", "application/xhtml+xml")
 MAX_FILE = 200 * 1024**2
 MAX_PAGE = 20 * 1024**2
@@ -624,6 +622,3 @@ def main() -> None:
     result = look(job, out, Fetcher()) if job.get("look") else Collector(job, out, Fetcher()).run()
     write_json(out / "result.json", result)
 
-
-if __name__ == "__main__":
-    main()

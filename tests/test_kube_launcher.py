@@ -90,7 +90,7 @@ def driver(cluster, images):
     time = [0.0]
     return KubernetesDriver(
         client(cluster), Registry(client(images), "search-monkey", "local"), "monkeys", "localhost:5000/search-monkey",
-        "data", wait=lambda seconds: time.__setitem__(0, time[0] + seconds), clock=lambda: time[0])
+        "data", "localhost:5000/search-monkey-connectors:local", wait=lambda seconds: time.__setitem__(0, time[0] + seconds), clock=lambda: time[0])
 
 
 def start(driver, image=None, folders=None, shares=None):
@@ -187,7 +187,7 @@ def test_versions_from_a_registry_elsewhere(cluster, tmp_path):
 
     def driver(image):
         return KubernetesDriver(client(cluster), Pulled(own_pod(f"ghcr.io/me/monkey@{image}"), kept, now=lambda: 0),
-                                "monkeys", "ghcr.io/me/monkey", "data")
+                                "monkeys", "ghcr.io/me/monkey", "data", "ghcr.io/me/monkey-connectors:1")
 
     start(driver(one))
     assert cluster.pods["monkey-agent-hr"]["spec"]["containers"][0]["image"] == f"ghcr.io/me/monkey@{one}"
@@ -225,7 +225,11 @@ def test_a_connector_runs_apart_from_agents(driver, cluster):
     assert one["securityContext"]["readOnlyRootFilesystem"] and one["env"] == [{"name": "HOME", "value": "/tmp"}]
     assert {m["subPath"]: m.get("readOnly") for m in one["volumeMounts"] if m["name"] == "data"} == {
         "connectors/town/job": True, "connectors/town/out": False}
-    assert driver.collectors() == [{"id": "town", "run": LAUNCH, "running": True, "out_of_memory": False}]
+    assert one["image"] == "localhost:5000/search-monkey-connectors:local"
+    there = {"id": "town", "run": LAUNCH, "running": True, "no_image": False, "out_of_memory": False}
+    assert driver.collectors() == [there]
+    cluster.state = pod["status"] = {"containerStatuses": [{"state": {"waiting": {"reason": "ImagePullBackOff"}}}]}
+    assert driver.collectors() == [there | {"running": False, "no_image": True}]
     driver.drop_collector("town")
     driver.drop_collector("town")
     assert not cluster.pods
