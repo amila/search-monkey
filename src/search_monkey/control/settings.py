@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from cryptography.fernet import Fernet
 
 from ..server.oidc import is_safe
+from .passwords import OpenBao, Remembered, Vault
 
 ROLES = ("viewer", "operator", "admin")  # each may do what those before it may
 # Keycloak, the sign-in service that comes along
@@ -29,7 +30,8 @@ class ControlSettings:
     public_url: str  # what people open
     data_dir: Path  # a folder for each agent, which its container sees parts of
     db_path: Path | str
-    box: Fernet = field(repr=False)  # encrypts what is secret in the database
+    box: Fernet = field(repr=False)  # encrypts what is secret in the database: sessions, and agents' own secrets
+    vault: Vault = field(repr=False)  # has the passwords for other services; use it through Passwords
     launcher_socket: str = "/run/launcher/launcher.sock"
     keycloak_url: str = ""  # where we reach it, such as http://keycloak:8080/keycloak; empty: only links and tokens
     client_secret: str = field(default="", repr=False)
@@ -72,6 +74,10 @@ def load_settings(env=os.environ) -> ControlSettings:
         box = Fernet(_secret_file(env, "MASTER_KEY"))
     except ValueError:
         raise SetupError("MASTER_KEY_FILE must name a file with a key from deploy/setup.sh") from None
+    vault_url, vault_password = env.get("VAULT_URL", ""), _secret_file(env, "VAULT_PASSWORD")
+    if urlsplit(vault_url).scheme not in ("http", "https") or not vault_password:
+        raise SetupError("VAULT_URL must be the address of the vault, such as http://vault:8200, and VAULT_PASSWORD_FILE "
+                         "name a file with the password for it. ./monkey up sets both")
     if env.get("OIDC_ISSUER"):
         raise SetupError("OIDC_ISSUER is from an earlier version. Accounts are built in now, and other sign-in services "
                          "connect to them on the People page. Run ./monkey up, which changes this")
@@ -89,6 +95,7 @@ def load_settings(env=os.environ) -> ControlSettings:
     return ControlSettings(
         public_url=url, data_dir=Path(env.get("DATA_DIR", "/data")),
         db_path=Path(env.get("CONTROL_DB", "/control/control.db")), box=box,
+        vault=Remembered(OpenBao(vault_url, vault_password)),
         keycloak_url=keycloak_url, client_secret=secret, **given,
     )
 

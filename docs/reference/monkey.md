@@ -9,7 +9,7 @@
 | `./monkey up kubernetes` | The same, on a cluster |
 | `./monkey sign-in` | Prints a link that signs you in once, as an administrator. For a cluster without an address, it also opens a tunnel |
 | `./monkey status` | What runs, and whether models can be reached |
-| `./monkey logs` | The control plane's output. `./monkey logs launcher` and `./monkey logs keycloak` have that of the others |
+| `./monkey logs` | The control plane's output. `./monkey logs launcher`, `vault` or `keycloak` has that of the others |
 | `./monkey backup FOLDER` | Makes [a backup](../deploy/maintenance.md#backups) in a new folder there |
 | `./monkey restore BACKUP` | Puts one back, in place of all that is there. It asks first |
 | `./monkey keycloak` | Opens the [admin console of Keycloak](../deploy/sign-in.md#keycloak-itself), on this computer alone |

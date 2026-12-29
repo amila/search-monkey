@@ -13,6 +13,7 @@
 |---|---|
 | `docker.sh`, `kubernetes/cluster.sh` | The commands of `./monkey` |
 | `setup.sh` | Makes `.env` and the secrets |
+| `vault/`, `keys.sh` | How the vault for passwords starts, and its secrets, made from the master key |
 | `compose.yaml`, `Dockerfile`, `Caddyfile` | The containers |
 | `connectors/` | The image of connectors, which collect documents |
 | `kubernetes/` | The same for a cluster |

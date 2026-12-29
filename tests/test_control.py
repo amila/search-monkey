@@ -905,17 +905,18 @@ def test_set_up(tmp_path):
     key, secret = tmp_path / "key", tmp_path / "secret"
     key.write_bytes(Fernet.generate_key())
     secret.write_text("s\n")
-    good = {"PUBLIC_URL": "https://m.example.com/", "MASTER_KEY_FILE": str(key),
+    good = {"VAULT_URL": "http://vault:8200", "VAULT_PASSWORD_FILE": str(secret),
+            "PUBLIC_URL": "https://m.example.com/", "MASTER_KEY_FILE": str(key),
             "KEYCLOAK_CLIENT_SECRET_FILE": str(secret), "KEYCLOAK_URL": "http://keycloak:8080/keycloak"}
     found = load_settings(good)
     assert found.secure and found.client_secret == "s" and found.public_url == "https://m.example.com"
-    assert "client_secret" not in repr(found)
+    assert "client_secret" not in repr(found) and "vault" not in repr(found)
     assert found.issuer == "https://m.example.com/keycloak/realms/search-monkey"
     assert load_settings(good | {"KEYCLOAK_URL": ""}).issuer == ""
     for change in ({"PUBLIC_URL": "http://m.example.com"}, {"PUBLIC_URL": "https://m.example.com/x"},
                    {"MASTER_KEY_FILE": ""}, {"OIDC_ISSUER": "https://id.example.com"},
                    {"KEYCLOAK_CLIENT_SECRET_FILE": ""}, {"MASTER_KEY_FILE": str(tmp_path / "none")},
-                   {"KEYCLOAK_URL": "keycloak:8080"}):
+                   {"KEYCLOAK_URL": "keycloak:8080"}, {"VAULT_URL": ""}, {"VAULT_PASSWORD_FILE": ""}):
         with pytest.raises(SetupError):
             load_settings(good | change)
 

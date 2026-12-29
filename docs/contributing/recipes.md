@@ -35,6 +35,21 @@ If people set something up there in more than one step, make it a [guided flow](
 
 A list is only a list, and nothing fills in a form elsewhere on the screen. A small window (`small()`) is for a single field.
 
+## Store a password or key
+
+1. A column that holds bytes. `passwords.keep(text)` gives what goes into it, and `passwords.open(held)` the text again.
+2. After the row is changed or deleted, `passwords.forget(held)` with what was there before.
+3. Add the column to `PLACES` in `control/passwords.py`, or it is taken for one that nobody uses, and deleted.
+4. If the vault is away, these raise a `VaultError`, which routes answer with 503. Work in the background has to catch it.
+
+## Keep passwords in another vault
+
+1. `control/passwords.py`: a class with the four methods of `Vault`. Names are never used twice, and a name that is gone reads as `None`.
+2. `control/settings.py`: how to reach it, and which one to use.
+3. `deploy/`: leave out OpenBao, if nothing else needs it.
+4. Moving what is in the old vault: read each name from the one and save it to the other. The names in the database stay the same.
+5. `tests/test_passwords.py`, then a real one.
+
 ## Change a database
 
 1. Raise `SCHEMA_VERSION` in `control/db.py`, and the same in `server/history.py` for that one.

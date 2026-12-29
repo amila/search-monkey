@@ -13,7 +13,7 @@ Search Monkey: the simple way to build knowledge agents
 ./monkey up kubernetes      on your cluster, with kubectl
 ./monkey sign-in            a link that signs you in once, as an administrator
 ./monkey status             what runs, and whether the models can be reached
-./monkey logs [PART]        the output of the control plane, or of its launcher or keycloak
+./monkey logs [PART]        the output of the control plane, or of its launcher, vault or keycloak
 ./monkey backup FOLDER      copies everything into a new folder in it
 ./monkey restore BACKUP     puts such a copy back, in place of what is there
 ./monkey keycloak           opens Keycloak's own administration, for rare settings of accounts
@@ -82,7 +82,7 @@ while [ $# -gt 0 ]; do
   case $1 in
     kubernetes|k8s) place=kubernetes; shift; continue ;;
     docker|--docker) place=docker; shift; continue ;;
-    control|launcher) part=$1; shift; continue ;;
+    control|launcher|vault) part=$1; shift; continue ;;
     keycloak) part=$1; shift; continue ;;
     --accounts) accounts=yes; shift; continue ;;
     --no-accounts) accounts=no; shift; continue ;;

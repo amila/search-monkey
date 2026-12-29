@@ -16,6 +16,7 @@ from collections import defaultdict, deque
 import httpx
 
 from .db import Database
+from .passwords import Passwords, VaultError
 from .settings import ControlSettings
 
 WAITS = (5, 30)  # seconds before each new try
@@ -59,6 +60,7 @@ def news(told: dict, status: dict) -> tuple[dict, list[tuple[str, str]]]:
 class Alerts:
     def __init__(self, settings: ControlSettings, db: Database, http: httpx.Client | None = None, sleep=time.sleep):
         self._settings, self._db, self._sleep = settings, db, sleep
+        self._passwords = Passwords(settings.vault, db, settings.box)
         # Redirects are not followed: the address that an administrator gave is the only one used.
         self._http = http or httpx.Client(timeout=10, follow_redirects=False, trust_env=False)
         self._waiting: queue.Queue = queue.Queue(1000)
@@ -112,10 +114,12 @@ class Alerts:
         if row is None:
             return ""
         try:
-            response = self._http.post(self._settings.box.decrypt(row["url"]).decode(), json=message)
+            response = self._http.post(self._passwords.open(row["url"]), json=message)
             problem = "" if response.is_success else f"It answered with status {response.status_code}"
         except (httpx.HTTPError, httpx.InvalidURL) as exc:
             problem = f"It cannot be reached ({type(exc).__name__})"  # without the address
+        except VaultError as exc:
+            problem = str(exc).rstrip(".")
         if problem:
             self._db.write("UPDATE webhooks SET problem = ? WHERE name = ?", problem, hook)
         else:

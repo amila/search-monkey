@@ -1,10 +1,12 @@
-"""Says whether the control plane can reach its models. ./monkey status runs it."""
+"""Says whether the control plane can reach its models and its vault. ./monkey status runs it."""
 
 import json
 import sys
+import time
 import urllib.request
 
 from .db import Database
+from .passwords import FOR_ADMINS, Vault, VaultError
 from .settings import load_settings
 
 
@@ -22,9 +24,25 @@ def about(provider: dict, open_url=urllib.request.urlopen) -> str:
     return f"{name}: {', '.join(models) if models else 'it answers, but has no models yet'}"
 
 
+def trouble(vault: Vault, tries: int = 20, sleep=time.sleep) -> str:
+    """What is wrong with the vault, if anything. Its first start takes some seconds."""
+    why = ""
+    for _ in range(tries):
+        try:
+            vault.check()
+            return ""
+        except VaultError as exc:
+            why = exc.why
+            sleep(1)
+    return f"{FOR_ADMINS} The vault: {why}"
+
+
 def main() -> int:
+    settings = load_settings()
+    if problem := trouble(settings.vault):
+        print(problem)
     print("Models:")
-    for provider in Database(load_settings().db_path).rows("SELECT * FROM providers ORDER BY name"):
+    for provider in Database(settings.db_path).rows("SELECT * FROM providers ORDER BY name"):
         print(f"  {about(provider)}")
     return 0
 

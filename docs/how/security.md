@@ -11,6 +11,23 @@ Accounts are apart from agents too. Agents cannot reach Keycloak or its database
 database. Passwords are typed on Keycloak's pages, which the control plane passes on, so they go through it on their way, but it does not keep them. The
 service account that the control plane has at Keycloak can manage people, so whoever takes over the control plane controls the accounts.
 
+## Passwords and keys
+
+The keys of model providers, the passwords of document stores and the addresses of webhooks are in a vault: [OpenBao](https://openbao.org), an open source program made for this. It is
+part of Search Monkey, sets itself up, and there is nothing to do for it. The control plane's database has only the name under which each one is kept.
+
+- The vault encrypts all it writes, and opens itself at each start with a key made from the master key. So the master key is the one thing to keep.
+- Only the control plane reaches it: with Docker over a network that the two have to themselves, on Kubernetes inside the control plane's own pod. Agents, connectors and the launcher
+  have no way to it and no password for it.
+- The control plane asks for a password when it first needs it, and then remembers it until it ends. So agents go on answering if the vault is away for a while.
+- The vault writes down who asked for what, without the passwords: `./monkey logs vault`.
+- What is replaced or deleted is deleted from the vault too. It stays in earlier backups, encrypted.
+
+Sessions, and what the launcher needs to start an agent, are in the control plane's database, encrypted with the master key. People's passwords are in Keycloak, hashed.
+
+It cannot protect from whoever controls the machine, who can read the master key as well. Another vault, such as that of a cloud, cannot be connected yet.
+[A small part of the code](../contributing/recipes.md#keep-passwords-in-another-vault) is all that knows which vault is used.
+
 ## Connectors
 
 A [connector](../use/connectors.md) reads web pages that anyone may have written, and has the internet, which agents do not. So it runs in a container of its own, as locked down as an agent's,

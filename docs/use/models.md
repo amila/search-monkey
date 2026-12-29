@@ -7,7 +7,7 @@ another Ollama, or any server that speaks OpenAI's language, each with its addre
 **Add a provider** asks one thing at a time: who runs the models, then the key or address. The last step sums it up, with the usual models already chosen.
 **Add and test** saves it and asks the first model a short question.
 
-- Keys are stored encrypted and never shown again. Agents do not get them: the control plane adds the key to their calls.
+- Keys are kept in [a vault](../how/security.md#passwords-and-keys), encrypted, and never shown again. Agents do not get them: the control plane adds the key to their calls.
 - **Models** says which of its models people can choose from when they set up a monkey, by what they do:
     - **Answers questions**: reads the pages that were found and writes the answer. Also called an LLM. Every monkey needs one.
     - **Finds pages by meaning**: an [embedding model](search.md#the-embedding-model), for monkeys that search by meaning.

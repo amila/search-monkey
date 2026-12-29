@@ -11,6 +11,7 @@ flowchart LR
   C -->|question, user and groups| A[agent]
   A -->|heartbeat, model calls, files| C
   C -->|adds the key| M[model provider]
+  C -->|keeps passwords and keys| V[(vault)]
   C --> S[(S3 buckets)]
   C -->|start, stop| L[launcher]
   L -->|containers or pods| A
@@ -22,8 +23,9 @@ flowchart LR
 
 | Part | What it does | What it may reach |
 |---|---|---|
-| **Control plane** | Web page, API, sign-in, agents' settings, model keys, daily limits. Port 8000 is for people, 8100 for agents | Agents, model providers, buckets, Keycloak |
+| **Control plane** | Web page, API, sign-in, agents' settings, model keys, daily limits. Port 8000 is for people, 8100 for agents | Agents, model providers, buckets, Keycloak, the vault |
 | **Launcher** | Starts and stops agents and connectors, on a Unix socket that only the control plane shares | Docker, or the Kubernetes API for pods and services of one namespace |
+| **Vault** | [OpenBao](security.md#passwords-and-keys). Keeps the keys of model providers, passwords of document stores and webhooks | Nothing |
 | **Keycloak** | Accounts, passwords, two-step verification, and sign-in with other services | Its database, and those services |
 | **Agent** | Reads documents, keeps their index, answers questions | Port 8100 of the control plane, and nothing else |
 | **Connector** | Fetches documents from links and websites, then ends. Runs only while it works, from a small image of its own | Public sites, and nothing else |
@@ -64,6 +66,7 @@ bucket. An agent then gets the documents from port 8100, like those of a bucket.
 | What | Where | Can it be made again? |
 |---|---|---|
 | Agents, settings, access, tokens, the audit log | `/control/control.db`, SQLite | No |
+| Passwords and keys for other services | `/control/vault`, encrypted, by OpenBao. The database has their names in it | No, they must be entered again |
 | Accounts, groups and connected sign-in services | Keycloak's Postgres, in the volume `monkey-accounts` or `accounts` | No |
 | Uploaded documents | `/data/agents/<id>/documents` | No |
 | What connectors collected | `/data/connectors/<name>/kept`, or their bucket. `known.json` beside it says where each came from | Yes, from the sites, if they still have it |
