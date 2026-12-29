@@ -2010,11 +2010,13 @@ const PROVIDER_KINDS = {
 };
 let provider = null; // whose page is open; null for a new one
 let allProviders = [];
+let ownChoice = null; // the provider and model for Search Monkey's own work, if someone chose them
 
 const inShort = (models) => (models.length > 1 ? `${models[0]} and ${models.length - 1} more` : models[0] ?? element("span", "note", "None"));
 
 async function openModels() {
-  const found = (await api("/api/providers")).providers;
+  const { providers: found, own_model: own } = await api("/api/providers");
+  drawOwn(found, own);
   drawRows($("providers"), ["Name", "Kind", "Answers questions", "Finds pages by meaning", "Used by"], found.map((one) => ({
     key: one.name, href: `#models/${one.name}`,
     cells: [one.name, PROVIDER_KINDS[one.kind][0], inShort(one.answer_models), inShort(one.embedding_models), monkeys(new Set(one.used_by.map((use) => use.id)).size)] })));
@@ -2063,6 +2065,57 @@ function suitProvider() {
 }
 
 // The three lists on the page. known: the usual models of each kind that can have any; ask: what they are for, as the API says it.
+
+/** The model that Search Monkey uses itself. An empty value is the usual one. */
+function drawOwn(found, { chosen, usual }) {
+  const value = (provider, model) => JSON.stringify({ provider, model });
+  const able = found.filter((one) => one.answer_models.length);
+  $("own-model").replaceChildren(new Option(usual ? `The usual one (${usual.model}, from ${usual.provider})` : "None yet. Add a provider first.", value(null, null)),
+    ...able.map((one) => {
+      const group = element("optgroup", "", ...one.answer_models.map((model) => new Option(model, value(one.name, model))));
+      group.label = one.name;
+      return group;
+    }));
+  $("own-model").value = chosen ? value(chosen.provider, chosen.model) : value(null, null);
+  $("own-model").disabled = !atLeast("admin") || !able.length;
+  $("own-save").disabled = !able.length;
+  say($("own-problem"), "");
+  say($("own-said"), "");
+  watch($("own-form"));
+}
+let ownTurn = 0; // the last time it was saved, since another choice may be saved while one is tested
+$("own-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const mine = ownTurn += 1;
+  const place = shownPlace;
+  const here = () => mine === ownTurn && place === shownPlace;
+  const said = $("own-said");
+  const sent = JSON.parse($("own-model").value);
+  $("own-save").disabled = $("own-model").disabled = true;
+  say(said, "");
+  await attempt($("own-problem"), async () => {
+    const { chosen, usual } = await api("/api/own-model", "PUT", sent);
+    if (!here()) return;
+    watch($("own-form"));
+    $("own-save").disabled = $("own-model").disabled = false;
+    const { provider: name, model } = chosen ?? usual;
+    said.className = "note";
+    say(said, `Saved. Now asking ${model} a short question, to see that it answers. A model on your own machine may have to be loaded first…`);
+    try {
+      const answer = await askModel(name, "answer", model);
+      if (!here()) return;
+      said.className = "good";
+      say(said, `Saved. ${answer}`);
+    } catch (error) {
+      if (error.status === 401) throw error;
+      if (!here()) return;
+      said.className = "bad";
+      say(said, `Saved, but ${model} did not answer. ${error.message}`);
+    }
+  });
+  if (here()) $("own-save").disabled = $("own-model").disabled = false;
+};
+
 const MODELS = {
   answer: { known: {}, ask: "answers" },
   embedding: { known: {}, ask: "search" },
@@ -2078,7 +2131,8 @@ function drawModels(what, names) {
   const usual = MODELS[what].known[kind] ?? [];
   const change = (next) => drawModels(what, next);
   const lacks = (name) => installed && !installed.some((one) => one.name === plainName(name));
-  const inUse = (name) => provider?.used_by.some((use) => use.for === MODELS[what].ask && use.model === name);
+  const isOwn = (name) => what === "answer" && Boolean(provider) && ownChoice?.provider === provider.name && ownChoice.model === name;
+  const inUse = (name) => isOwn(name) || provider?.used_by.some((use) => use.for === MODELS[what].ask && use.model === name);
   $(`${what}-models`).replaceChildren(...names.map((name, i) => {
     const kept = element("input");
     Object.assign(kept, { type: "hidden", value: name });
@@ -2092,7 +2146,8 @@ function drawModels(what, names) {
     const row = element("li", "model", kept,
       element("div", "", element("strong", "", name), ...(i === 0 ? [element("span", "badge", "Default")] : []),
         ...(missing ? [element("span", "badge warn", "Not installed")] : []),
-        ...(users ? [element("span", "note", `Used by ${plural(users, "monkey")}`)] : [])),
+        ...(users ? [element("span", "note", `Used by ${plural(users, "monkey")}`)] : []),
+        ...(isOwn(name) ? [element("span", "note", "Used for Search Monkey's own work")] : [])),
       actions(...(i ? [named(button("Make default", "", () => change([name, ...names.filter((one) => one !== name)])))] : []),
         ...(provider ? [named(button("Test", "", () => testModel(what, name, said)))] : []), remove),
       said);
@@ -2179,6 +2234,7 @@ async function openProvider({ id }) {
   const one = id === undefined ? null : found.find((some) => some.name === id);
   if (one === undefined) return say($("problem"), `There is no provider called ${id}. It may have been deleted.`), false;
   provider = one;
+  ownChoice = lists.own_model.chosen;
   installed = null;
   $("provider-form").reset();
   $("provider-title").textContent = one ? one.name : "Add a model provider";
@@ -2605,7 +2661,7 @@ async function offerDrawing() {
   // Without a model, there is nothing to offer, and the steps are there anyway.
   const { provider, model } = await api("/api/drawings").catch(() => ({}));
   if (mine !== drawingNow || !provider) return;
-  $("describe-what").textContent = `Say in your own words what to collect and where to keep it. A model draws the flow, and you check it before anything starts. Or choose the steps yourself below. ${provider} (${model}) reads your description and the names of your storage, but no documents.`;
+  $("describe-what").textContent = `Say in your own words what to collect and where to keep it. A model draws the flow, and you check it before anything starts. Or choose the steps yourself below. ${provider} (${model}) reads your description and the names of your storage, but no documents. An administrator can choose another model under Model providers.`;
   $("connector-describe").hidden = false;
 }
 

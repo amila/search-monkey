@@ -13,7 +13,6 @@ import signal
 import sqlite3
 import sys
 import time
-from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -248,7 +247,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         return _shown(call.person, *_find(call, call.params["id"]))
 
     def _providers() -> dict[str, dict]:
-        return {row["name"]: row for row in db.rows("SELECT * FROM providers")}
+        return {row["name"]: row for row in db.rows("SELECT * FROM providers ORDER BY rowid")}  # as they were added
 
     def _folders() -> dict[str, str]:
         return {row["name"]: row["path"] for row in db.rows("SELECT * FROM folders ORDER BY name")}
@@ -704,24 +703,14 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise Problem(404, "That look is over. Look again.") from None
 
     def _drawer(name: str = "") -> tuple[dict, str]:
-        """The provider and model that draw flows: the one that was named, or what most agents answer with, or the first there is."""
+        """The provider and model that draw flows: Search Monkey's own, or those of the provider that was named."""
         every = _providers()
-        able = {one: p for one, p in every.items() if agents.answer_models(p)}
         if name:
-            if name not in able:
+            if name not in every or not agents.answer_models(every[name]):
                 raise ValueError("That provider has no models that answer.")
-            return able[name], agents.answer_models(able[name])[0]
-        used = Counter()
-        for agent in db.agents():
-            definition = db.definition(agent["id"], agent["version"])
-            if own := every.get(definition["provider"]):
-                used[own["name"], definition["model"] or PROVIDERS[own["kind"]][0]] += 1
-        if used:
-            (provider, model), _ = used.most_common(1)[0]
-            return every[provider], model
-        # Ollama is always listed, also where nobody has installed it.
-        for found in sorted(able.values(), key=lambda p: p["kind"] == "ollama"):
-            return found, agents.answer_models(found)[0]
+            return every[name], agents.answer_models(every[name])[0]
+        if own := _own_choice() or _own_usual():
+            return every[own["provider"]], own["model"]
         raise Problem(409, "No model is set up yet that could draw it. Choose the steps yourself.")
 
     def drawer(call: Call) -> dict:
@@ -765,6 +754,37 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                 await run_in_threadpool(db.log, person.name, "draw flow", detail=f"{model}, {spent} tokens")
         return JSONResponse(drawn, headers=API_HEADERS)
 
+    # --- the model for Search Monkey's own work
+    # Only for what is about no agent's documents or answers. Anything else is for that agent's own model: its documents
+    # must not go to another provider unnoticed, and checks and tuning must try what people really use.
+
+    def _own_choice() -> dict | None:
+        """What an administrator chose, as provider and model."""
+        found = db.row("SELECT value FROM choices WHERE name = 'own_model'")
+        return json.loads(found["value"]) if found else None
+
+    def _own_usual() -> dict | None:
+        """Without a choice: the default of the provider that was added first. It must not depend on what agents use, or it would
+        change unnoticed. Ollama comes last, since it is always listed, also where nobody has installed it."""
+        able = [p for p in _providers().values() if agents.answer_models(p)]
+        first = min(able, key=lambda p: p["kind"] == "ollama", default=None)
+        return first and {"provider": first["name"], "model": agents.answer_models(first)[0]}
+
+    def set_own_model(call: Call) -> dict:
+        name, model = call.data.get("provider"), call.data.get("model")
+        if set(call.data) != {"provider", "model"} or not (name is model is None or isinstance(name, str) and isinstance(model, str)):
+            raise ValueError("Send provider and model, as text, or both as null for the usual one.")
+        if name is None:
+            db.write("DELETE FROM choices WHERE name = 'own_model'")
+        else:
+            provider = _providers().get(name)
+            if provider is None or model not in _answering(provider):
+                raise ValueError("Choose a model that is in the list of a provider, among those that answer questions.")
+            db.write("INSERT INTO choices VALUES ('own_model', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+                     json.dumps({"provider": name, "model": model}))
+        db.log(call.person.name, "set own model", detail=f"{model} of {name}" if name else "the usual one")
+        return {"chosen": _own_choice(), "usual": _own_usual()}
+
     # --- providers
 
     def list_providers(call: Call) -> dict:
@@ -794,11 +814,13 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
              "used_by": used[p["name"]]}
             for p in providers.values()
         ], "usual_models": {kind: found[0] for kind, found in PROVIDERS.items()},
+            "own_model": {"chosen": _own_choice(), "usual": _own_usual()},
             "known_answer_models": KNOWN_ANSWER_MODELS, "known_embedding_models": KNOWN_EMBEDDING_MODELS, "known_rerank_models": KNOWN_RERANK_MODELS}
 
     def _answering(provider: dict) -> list[str]:
-        """Its list, and after it what agents use that is not in it: they may bring a model along."""
-        used = set()
+        """Its list, and after it what is in use and not in it: agents may bring a model along."""
+        own = _own_choice()
+        used = {own["model"]} if own and own["provider"] == provider["name"] else set()
         for agent in db.agents():
             definition = db.definition(agent["id"], agent["version"])
             if definition.get("provider") == provider["name"] and definition["model"]:
@@ -818,6 +840,10 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise ValueError(f"A model is twice in the list of {title} models.")
         if offered and known is None:
             raise ValueError(f"The kind {kind} has no {title} models.")
+        own = _own_choice()
+        if what == "answer" and own and own["provider"] == name and own["model"] not in offered:
+            raise Problem(409, f"Search Monkey uses {own['model']} for its own work. "
+                               "Choose another model for that first, on the page Model providers, or keep this one in the list.")
         for agent in db.agents():
             definition = db.definition(agent["id"], agent["version"])
             if what == "answer":
@@ -880,6 +906,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         name = call.params["name"]
         if users := _using(lambda definition: name in agents.providers_of(definition)):
             raise Problem(409, f"These monkeys use it: {', '.join(users)}")
+        if (own := _own_choice()) and own["provider"] == name:
+            raise Problem(409, "Search Monkey uses it for its own work. Choose another model for that first, on the page Model providers.")
         found = _providers().get(name)
         if not found or not db.write("DELETE FROM providers WHERE name = ?", name):
             raise Problem(404, "There is no such provider.")
@@ -1393,6 +1421,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         route("/api/drawings", "POST", "operator", draw_flow),
         api("/api/looks", "POST", "operator", look, 201),
         api("/api/looks/{look}", "GET", "operator", looked),
+        api("/api/own-model", "PUT", "admin", set_own_model),
         api("/api/providers", "GET", "operator", list_providers),
         api("/api/providers/{name}", "PUT", "admin", set_provider),
         api("/api/providers/{name}", "DELETE", "admin", delete_provider),

@@ -442,7 +442,7 @@ def test_a_database_from_the_first_version(tmp_path):
                 "rerank_provider": "", "rerank_model": ""}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
-    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 15
+    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 16
     provider = db.row("SELECT * FROM providers")
     assert (provider["embedding_models"], provider["rerank_models"], provider["answer_models"]) == ("", "", "")
     assert [db.definition("b-1", version)["model"] for version in (1, 2)] == ["gemini-3.8-flash", "m"]
@@ -477,7 +477,7 @@ def test_a_database_from_before_learning_was_kept(tmp_path):
         old.execute("PRAGMA user_version = 10")
         old.commit()
     db = Database(path)
-    assert db.agent("a-1")["learning"] == "" and db.row("PRAGMA user_version")["user_version"] == 15
+    assert db.agent("a-1")["learning"] == "" and db.row("PRAGMA user_version")["user_version"] == 16
 
 
 def test_a_database_from_before_connectors(tmp_path):
@@ -525,6 +525,16 @@ def test_a_connector_from_before_gets_an_owner_and_a_flow(tmp_path):
     assert [one["drawn"] for one in found] == [flow.drawn_by(one) for one in flows]  # nothing is collected again
     assert [one.get("address") or one["addresses"] for one in flows[0]["steps"][1:3]] == ["https://a.example/x", ["https://a.example/y.pdf"]]
     assert not {"sources", "every", "store"} & set(found[0])
+
+
+def test_a_database_from_before_choices(tmp_path):
+    path = tmp_path / "control.db"
+    Database(path).close()
+    with closing(sqlite3.connect(path)) as old:
+        old.executescript("DROP TABLE choices; INSERT INTO providers (name, kind) VALUES ('gemini', 'gemini'); PRAGMA user_version = 15;")
+    db = Database(path)
+    assert db.rows("SELECT * FROM choices") == [] and db.row("PRAGMA user_version")["user_version"] == 16
+    assert db.row("SELECT name FROM providers")["name"] == "gemini"
 
 
 def test_after_a_backup_is_put_back(plane):

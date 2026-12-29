@@ -74,6 +74,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("POST", "/api/looks"): "operator",
     ("GET", "/api/looks/{look}"): "operator",
     ("PUT", "/api/notices"): "admin",
+    ("PUT", "/api/own-model"): "admin",
     ("GET", "/api/providers"): "operator",
     ("PUT", "/api/providers/{name}"): "admin",
     ("DELETE", "/api/providers/{name}"): "admin",
