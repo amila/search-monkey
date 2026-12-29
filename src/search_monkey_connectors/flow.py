@@ -187,11 +187,15 @@ def _timed(every="week", at="", day=None, zone="UTC") -> dict:
         day = first
     elif type(day) is not int or not first <= day <= last:
         raise ValueError(f"The day must be a number from {first} to {last}")
+    return {"every": every, "at": at, "day": day, "zone": check_zone(zone)}
+
+
+def check_zone(zone) -> str:
     try:
         ZoneInfo(zone)
     except (KeyError, ValueError, TypeError, OSError):
         raise ValueError("That time zone is not known") from None
-    return {"every": every, "at": at, "day": day, "zone": zone}
+    return zone
 
 
 def address(given) -> str:

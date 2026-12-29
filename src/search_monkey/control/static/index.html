@@ -341,6 +341,11 @@
           <p id="connector-what" class="note what"></p>
           <p id="connector-problem" class="alert bad" role="alert" hidden></p>
           <section id="connector-now" class="panel" aria-labelledby="connector-now-title"><div class="head"><h2 id="connector-now-title"></h2></div><p class="note what">What it has collected so far, for monkeys to answer from.</p><div id="connector-about"></div></section>
+          <section id="connector-describe" class="panel form" aria-labelledby="describe-title" hidden><div class="head"><h2 id="describe-title">Describe it</h2></div>
+            <p id="describe-what" class="note what"></p>
+            <label>What should it do? (optional)<textarea id="describe-text" rows="3" maxlength="4000" placeholder="Every night, get the PDFs from www.example.com/planning. Leave out web pages."></textarea></label>
+            <div class="actions"><button id="describe-draw" type="button">Draw it for me</button><button id="describe-back" type="button" hidden>Put back what was there</button></div>
+            <div id="describe-said" role="status"></div></section>
           <div class="workbench">
             <section id="connector-library" class="panel" aria-labelledby="library-title"><div class="head"><h2 id="library-title">Steps</h2></div>
               <p class="note what">Drag a step onto the canvas, or click it.</p><div id="library"></div></section>

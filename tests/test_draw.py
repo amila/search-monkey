@@ -1,0 +1,157 @@
+"""Flows that a model draws from a description. What it says is data, and may be wrong."""
+
+import json
+
+import httpx
+import pytest
+from control_fakes import Plane
+
+from search_monkey.control import draw
+from search_monkey_connectors import flow
+
+TOWN = "Every night get the PDFs from www.town.example/plans, and put those about housing in Homes"
+FORM = {"title": "Town plans", "steps": [
+    {"id": "Start", "kind": "timed", "every": "day", "at": "02:00", "day": None},
+    {"id": "town", "kind": "website", "address": "https://town.example/plans", "next": "pdfs"},
+    {"id": "pdfs", "kind": "keep", "kinds": ["pdf"], "words": "", "next": "which"},
+    {"id": "which", "kind": "sort", "kinds": [], "words": "housing", "fits": "homes", "others": "rest"},
+    {"id": "homes", "kind": "storage", "store": "homes"},
+    {"id": "rest", "kind": "storage", "store": "Search Monkey"}], "cannot": ""}
+
+
+def read(form=FORM, description=TOWN, places=("Homes",)):
+    return draw.read(json.dumps(form), description, list(places), "America/Toronto")
+
+
+def small(source, **storage):
+    return {"steps": [{"id": "s", "kind": "asked"}, {"id": "a", "next": "z", **source}, {"id": "z", "kind": "storage", **storage}]}
+
+
+def test_a_form_becomes_a_flow_that_can_be_saved():
+    found = read()
+    drawn = found["flow"]
+    assert flow.check(drawn) == drawn and (found["title"], found["cannot"]) == ("Town plans", "")
+    assert drawn["steps"][0] | {"x": 0, "y": 0} == {"id": "step-1", "kind": "timed", "every": "day", "at": "02:00", "day": None,
+                                                    "zone": "America/Toronto", "x": 0, "y": 0}
+    assert [one["store"] for one in drawn["steps"] if one["kind"] == "storage"] == ["Homes", ""]
+    assert {"from": "step-1", "to": "step-2", "way": ""} in drawn["lines"]
+    assert {"from": "step-4", "to": "step-6", "way": "others"} in drawn["lines"]
+
+
+@pytest.mark.parametrize("said, given, kept", [
+    ("from town.example/plans.", "https://www.town.example/plans/", "https://www.town.example/plans/"),
+    ("the plans on town.example", "https://town.example/city/plans", "https://town.example/"),  # the rest is a guess
+    ("the plans of our town", "https://town.example/plans", ""),
+    ("the plans on mytown.example", "town.example", ""),
+    ("the plans of our town", None, ""),
+])
+def test_an_address_comes_from_the_person_and_not_from_the_model(said, given, kept):
+    assert read(small({"kind": "website", "address": given}), said)["flow"]["steps"][1]["address"] == kept
+    links = read(small({"kind": "links", "addresses": [given, "https://made-up.example/a.pdf"]}), said)["flow"]["steps"][1]["addresses"]
+    assert links == ([given] if kept == given else [])
+
+
+@pytest.mark.parametrize("wrong", [
+    "I cannot do that", "{", '{"steps": 3}', '{"steps": [1]}', "[" * 100_000 + "{}",
+    json.dumps({"steps": FORM["steps"][:1]}),  # only a start
+    json.dumps({"steps": [*FORM["steps"], {"id": "again", "kind": "asked"}, {"id": "b", "kind": "website", "next": "again"}, 7]}),
+    json.dumps({"steps": [*FORM["steps"], FORM["steps"][-1]]}),
+    json.dumps(small({"kind": "ftp", "address": "a"})),
+    json.dumps({"steps": [{"id": "a", "kind": "website", "next": "b"}, {"id": "b", "kind": "keep", "next": "b"}]}),  # round and round
+    json.dumps({"steps": [{"id": "a", "kind": "website", "next": "b"}, {"id": "b", "kind": "keep", "words": "x", "next": "b"}]}),
+    json.dumps(small({"kind": "website", "address": "", "password": "x"})),
+    json.dumps(small({"kind": "website", "address": ""}, store="Secret")),
+    json.dumps(small({"kind": "website", "address": ""}, pattern="{secret}")),
+])
+def test_what_is_not_a_flow_is_refused(wrong):
+    with pytest.raises(ValueError):
+        draw.read(wrong, TOWN, ["Homes"], "UTC")
+
+
+def test_what_a_small_model_forgets_is_filled_in():
+    """As Qwen3.5 4B answered: two ways where one is right, a step without conditions, and a step that nothing leads to."""
+    drawn = read({"steps": [{"id": "source", "kind": "website", "address": "", "next": "housing,rest"},
+                            {"id": "housing", "kind": "sort", "kinds": [], "words": "housing", "fits": "Homes", "others": "rest"},
+                            {"id": "rest", "kind": "sort", "kinds": [], "words": "", "fits": "nowhere", "others": "rest"},
+                            {"id": "lost", "kind": "keep", "kinds": ["pdf"], "next": "h"},
+                            {"id": "here", "kind": "storage"}, {"id": "h", "kind": "storage", "store": "Homes", "pattern": ""}]})["flow"]
+    kinds = {one["id"]: one.get("store", one["kind"]) for one in drawn["steps"]}
+    assert drawn["steps"][0]["every"] == "week" and drawn["steps"][1]["address"] == ""
+    assert [(kinds[one["from"]], one["way"], kinds[one["to"]]) for one in drawn["lines"]] == [
+        ("timed", "", "website"), ("website", "", "sort"), ("sort", "fits", "Homes"), ("sort", "others", "")]
+    alone = read({"steps": [{"id": "a", "kind": "links"}]})["flow"]
+    assert [one["kind"] for one in alone["steps"]] == ["timed", "links", "storage"] and alone["steps"][1]["addresses"] == []
+
+
+def test_thinking_and_fences_around_the_form_are_left_out():
+    assert draw.read(f"<think>{{hm}}</think>```json\n{json.dumps(FORM)}\n```", TOWN, ["Homes"], "UTC")["title"] == "Town plans"
+
+
+REPLIES = {
+    "ollama": lambda text: {"message": {"content": text}, "prompt_eval_count": 900, "eval_count": 100},
+    "gemini": lambda text: {"candidates": [{"content": {"parts": [{"text": "hm", "thought": True}, {"text": text}]}}],
+                            "usageMetadata": {"promptTokenCount": 900, "candidatesTokenCount": 100}},
+    "openai": lambda text: {"choices": [{"message": {"content": text}}], "usage": {"prompt_tokens": 900, "completion_tokens": 100}},
+    "anthropic": lambda text: {"content": [{"type": "text", "text": text}], "usage": {"input_tokens": 900, "output_tokens": 100}},
+}
+
+
+def drawn_by(tmp_path, kind, *texts):
+    """A plane whose only model says these texts, one after the other; and what it was asked."""
+    asked, left = [], list(texts)
+
+    def upstream(request):
+        asked.append(request)
+        return httpx.Response(200, json=REPLIES[kind](left.pop(0)))
+
+    plane = Plane(tmp_path, upstream=upstream)
+    if kind != "ollama":
+        made = plane.client("admin").put(f"/api/providers/{kind}", json={"kind": kind, "key": "sk-secret", **({"answer_models": ["gpt-x"]} if kind == "openai" else {})})
+        assert made.status_code == 200, made.text
+    return plane, asked
+
+
+@pytest.mark.parametrize("kind", REPLIES)
+def test_each_kind_of_provider_can_draw(tmp_path, kind):
+    places = [{**one, **({"store": "Search Monkey"} if one["id"] == "homes" else {})} for one in FORM["steps"]]
+    plane, asked = drawn_by(tmp_path, kind, "Sorry", json.dumps(FORM | {"steps": places}))
+    client = plane.client("operator")
+    found = client.post("/api/drawings", json={"description": TOWN, "zone": "Europe/Berlin"})
+    assert found.status_code == 200 and found.json()["title"] == "Town plans"
+    assert found.json()["flow"]["steps"][0]["zone"] == "Europe/Berlin"
+    assert len(asked) == 2 and TOWN in json.loads(f'"{asked[0].content.decode().split("Description: ")[-1].split(chr(34))[0]}"')
+    assert client.get("/api/drawings").json()["provider"] == kind
+    logged = plane.db.rows("SELECT * FROM audit WHERE action = 'draw flow'")
+    assert len(logged) == 1 and logged[0]["detail"].endswith(", 2000 tokens") and "town" not in logged[0]["detail"]
+    assert client.get("/api/connectors").json()["connectors"] == []  # a draft, and nothing else
+
+
+def test_the_model_is_told_only_of_storage_that_the_person_may_use(tmp_path):
+    plane, asked = drawn_by(tmp_path, "gemini", json.dumps(small({"kind": "website", "address": ""})))
+    plane.connectors.places = lambda groups=None: ["Homes"]
+    assert plane.client("operator").post("/api/drawings", json={"description": TOWN}).status_code == 200
+    sent = asked[0].content.decode()
+    assert "Homes" in sent and "sk-secret" not in sent and asked[0].headers["x-goog-api-key"] == "sk-secret"
+
+
+def test_when_it_does_not_work(tmp_path):
+    plane, _ = drawn_by(tmp_path, "gemini", "no", "no", "no")
+    client = plane.client("operator")
+    ask = lambda **data: client.post("/api/drawings", json=data)  # noqa: E731
+    failed = ask(description=TOWN)
+    assert failed.status_code == 400 and "other words" in failed.json()["error"]
+    for wrong in ({}, {"description": " "}, {"description": "x" * 5000}, {"description": TOWN, "zone": "Mars"}, {"description": 3},
+                  {"description": TOWN, "provider": "nobody"}, {"description": TOWN, "flow": "x"}):
+        assert ask(**wrong).status_code == 400, wrong
+    plane.http._transport = httpx.MockTransport(lambda request: httpx.Response(400, json={"error": {"message": "bad key sk-secret"}}))
+    failed = ask(description=TOWN)
+    assert failed.status_code == 502 and "sk-secret" not in failed.text
+    assert plane.client("viewer").post("/api/drawings", json={"description": TOWN}).status_code == 403
+
+
+def test_it_uses_what_most_agents_use(tmp_path):
+    plane, _ = drawn_by(tmp_path, "openai")
+    plane.client("admin").put("/api/providers/anthropic", json={"kind": "anthropic", "key": "k"})
+    for name in ("One", "Two"):
+        plane.create(name=name, provider="openai", model="gpt-x")
+    assert plane.client("operator").get("/api/drawings").json() == {"provider": "openai", "model": "gpt-x"}

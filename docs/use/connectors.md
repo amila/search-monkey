@@ -36,6 +36,20 @@ A flow has one start, and up to 20 websites and lists. The line below the canvas
 Web pages are saved as they are, with their address and the time they were fetched in front. A page counts as changed only if its text has.
 Which kinds of file it collects is the same as [what agents can read](../agents/formats.md); the page says how many others it left out.
 
+## Describe it instead
+
+On the page of a new connector, **Describe it** draws the flow for you. Say what to collect, when, and where to keep it:
+
+> Every night, get the PDFs from www.example.com/planning. Put those about housing in the bucket Homes, and the rest here.
+
+- It is a draft. Check each step, since models make mistakes, small ones more often. Nothing is saved or collected until you start it.
+- An address that you did not write is left empty for you to enter, and never guessed.
+- If you ask for something that connectors cannot do yet, it usually says so and draws the rest.
+- **Put back what was there** undoes it.
+
+The model is the one that most of your agents answer with. It gets your description and the names of the storage you may use, and nothing else. With a hosted
+model, that leaves your server. The box is not there if no provider has a model that answers.
+
 ## How files are named
 
 You need not change this. Click the storage step to do so. **How files are named** is a pattern of parts in curly brackets, with your own words between them.

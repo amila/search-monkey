@@ -2464,7 +2464,7 @@ async function openConnector({ id }) {
   $("connector-crumb").textContent = `› ${one ? one.title : "New"}`;
   $("connector-what").textContent = one ? "What this connector collects, and how it is doing. Change its flow, then press Save."
     : `A connector brings documents in from somewhere else and keeps them up to date. Click where they come from, such as a website. The rest is already there, and you can add as many steps as you need.${me.accounts ? " Only you can use it until you share it." : ""}`;
-  for (const [node, shown] of [["connector-now", one], ["connector-save", one], ["connector-away", one?.decides], ["connector-share", one && me.accounts], ["connector-begin", !one]]) $(node).hidden = !shown;
+  for (const [node, shown] of [["connector-now", one], ["connector-save", one], ["connector-away", one?.decides], ["connector-share", one && me.accounts], ["connector-begin", !one], ["connector-describe", false]]) $(node).hidden = !shown;
   $("connector-form").querySelector(".cancel").hidden = !one;
   $("connector-name").value = one?.title ?? "";
   $("connector-may").checked = false;
@@ -2472,6 +2472,7 @@ async function openConnector({ id }) {
   $("connector-goes").textContent = buckets.length ? `The documents that it put in ${inARow(buckets)} stay there. Everyone who may build a monkey on a whole bucket can then use them.` : "The documents that it collected are deleted too. This cannot be done while monkeys use it.";
   say($("connector-problem"), "");
   drawLibrary();
+  if (!one) offerDrawing();
   canvas.show(one ? one.flow : { steps: [{ id: "start", kind: "timed", ...STEPS.timed[4](), x: 24, y: 24 }, { id: "storage", kind: "storage", ...STEPS.storage[4](), x: 24 + 2 * CARD.apart, y: 24 }], lines: [] });
   drawStep(null);
   drawHint();
@@ -2581,6 +2582,66 @@ const collectNow = (body) => attempt($("connector-problem"), async () => {
   connector = await api(`/api/connectors/${encodeURIComponent(connector.name)}/collect`, "POST", body);
   drawConnectorNow();
 });
+
+// --- a flow that a model draws from a description
+
+let drawingNow = 0; // counts up, so that a reply that nobody waits for any more is dropped
+let beforeDrawing = null; // what was on the canvas
+
+async function offerDrawing() {
+  const mine = drawingNow += 1;
+  beforeDrawing = null;
+  $("describe-text").value = "";
+  $("describe-draw").disabled = false;
+  $("describe-draw").textContent = "Draw it for me";
+  $("describe-back").hidden = true;
+  $("describe-said").replaceChildren();
+  // Without a model, there is nothing to offer, and the steps are there anyway.
+  const { provider, model } = await api("/api/drawings").catch(() => ({}));
+  if (mine !== drawingNow || !provider) return;
+  $("describe-what").textContent = `Say in your own words what to collect and where to keep it. A model draws the flow, and you check it before anything starts. Or choose the steps yourself below. ${provider} (${model}) reads your description and the names of your storage, but no documents.`;
+  $("connector-describe").hidden = false;
+}
+
+$("describe-draw").onclick = async () => {
+  const description = $("describe-text").value.trim();
+  if (!description) return say($("describe-said"), "Say first what it should do.");
+  const mine = drawingNow += 1;
+  $("describe-draw").disabled = true;
+  $("describe-draw").textContent = "Drawing…";
+  say($("describe-said"), "This takes from a few seconds to a minute or two.");
+  try {
+    const { title, flow, cannot } = await api("/api/drawings", "POST", { description, zone: zoneHere });
+    if (mine !== drawingNow) return;
+    beforeDrawing ??= { flow: structuredClone(canvas.flow), title: $("connector-name").value };
+    putOnCanvas(flow);
+    if (title) $("connector-name").value = title;
+    $("describe-back").hidden = false;
+    $("describe-said").replaceChildren(element("p", "", "Here it is. Models make mistakes, so check each step. Nothing has started yet."),
+      ...(cannot ? [element("p", "trouble", `Left out: ${cannot}`)] : []));
+  } catch (error) {
+    if (error.status === 401) return signedOut();
+    if (mine === drawingNow) say($("describe-said"), error.message);
+  }
+  if (mine !== drawingNow) return;
+  $("describe-draw").disabled = false;
+  $("describe-draw").textContent = "Draw it again";
+};
+$("describe-back").onclick = () => {
+  putOnCanvas(beforeDrawing.flow, false);
+  $("connector-name").value = beforeDrawing.title;
+  beforeDrawing = null;
+  $("describe-back").hidden = true;
+  $("describe-said").replaceChildren();
+};
+
+function putOnCanvas(flow, tidy = true) {
+  canvas.show(flow);
+  if (tidy) canvas.tidy();
+  canvas.draw();
+  drawStep(null);
+  drawHint();
+}
 
 // --- the flow
 

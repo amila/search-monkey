@@ -93,7 +93,7 @@ async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str
     """One short question, one text for a vector ("search") or two texts to sort ("rerank"), as an agent would ask it. Raises NoReply, never with the key in it."""
     kind, words = provider["kind"], "Reply with the word OK."
     said = [{"role": "user", "content": words}]
-    usual, allowed, _ = KINDS[kind]
+    allowed = KINDS[kind][1]
     path, body, holds = {
         "ollama": ("api/chat", {"model": model, "messages": said, "stream": False, "think": False}, "message"),
         "gemini": (f"v1beta/models/{model}:generateContent", {"contents": [{"role": "user", "parts": [{"text": words}]}]},
@@ -116,6 +116,41 @@ async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str
             "cohere": ("v2/embed", {"model": model, "input_type": "search_query", "texts": [words],
                                     "embedding_types": ["float"]}, "embeddings"),
         }[kind]
+    await _ask(http, provider, key, path, body, holds, allowed)
+
+
+async def ask_text(http: httpx.AsyncClient, provider: dict, key: str, model: str, said: list[dict]) -> tuple[str, int]:
+    """What a model says to these messages, of which the first is the system's, and the tokens that took. For what the control
+    plane asks itself, not for an agent. Raises NoReply, never with the key in it."""
+    kind, (system, *turns) = provider["kind"], said
+    path, body, holds = {
+        "ollama": lambda: ("api/chat", {"model": model, "messages": said, "stream": False, "think": False, "format": "json",
+                                        "options": {"num_ctx": 8192}}, "message"),
+        "gemini": lambda: (f"v1beta/models/{model}:generateContent", {
+            "systemInstruction": {"parts": [{"text": system["content"]}]},
+            "contents": [{"role": "model" if one["role"] == "assistant" else "user", "parts": [{"text": one["content"]}]} for one in turns],
+            "generationConfig": {"responseMimeType": "application/json"}}, "candidates"),
+        "openai": lambda: ("chat/completions", {"model": model, "messages": said}, "choices"),
+        "anthropic": lambda: ("v1/messages", {"model": model, "max_tokens": 8000, "system": system["content"], "messages": turns}, "content"),
+    }[kind]()
+    data = await _ask(http, provider, key, path, body, holds, KINDS[kind][1])
+    try:
+        text = {
+            "ollama": lambda: data["message"]["content"],
+            "gemini": lambda: "".join(one.get("text", "") for one in data["candidates"][0]["content"]["parts"] if not one.get("thought")),
+            "openai": lambda: data["choices"][0]["message"]["content"] or "",
+            "anthropic": lambda: "".join(one["text"] for one in data["content"] if one["type"] == "text"),
+        }[kind]()
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise NoReply("It gave no answer.") from None
+    if not isinstance(text, str):
+        raise NoReply("It gave no answer.")
+    return text, sum(tokens_of(kind, json.dumps(body).encode(), json.dumps(data).encode()))
+
+
+async def _ask(http: httpx.AsyncClient, provider: dict, key: str, path: str, body: dict, holds: str, allowed) -> dict:
+    """The reply, which has the field that it holds in one of this kind."""
+    kind, usual = provider["kind"], KINDS[provider["kind"]][0]
     if not allowed or not allowed.fullmatch(path):
         raise ValueError("That is not the name of a model.")
     headers = _with_key(kind, key) | ({"anthropic-version": "2023-06-01"} if kind == "anthropic" else {})
@@ -129,7 +164,7 @@ async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str
     except ValueError:
         data = None
     if response.is_success and isinstance(data, dict) and holds in data:
-        return
+        return data
     why = data.get("error") or data.get("message") if isinstance(data, dict) else None
     if isinstance(why, dict):
         why = why.get("message")
