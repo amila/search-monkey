@@ -110,6 +110,38 @@ def test_not_found_needs_a_search_but_no_citation(setup):
     assert answer.not_found and answer.flags == []
 
 
+def test_not_found_is_sent_back_if_no_good_page_was_opened(setup):
+    conn, settings = setup
+    llm = ScriptedLLM(
+        call("search", query="rate", doc_id=1),
+        say("Not found what you looked for."),
+        call("read_pages", doc_id=1, start=1, end=1),
+        say("The rate is $45 [doc 1, p. 1]."),
+    )
+    answer = agent.ask(conn, llm, "Tell me about the rate", settings)
+    assert not answer.not_found and answer.citations[0].verified and answer.flags == []
+    assert llm.requests[2]["messages"][-1]["content"] == agent.GAVE_UP
+
+    # Asked once. It may well be that nothing fits, which is no fault to flag.
+    llm = ScriptedLLM(call("search", query="rate", doc_id=1), say("Not found."), say("Not found."))
+    answer = agent.ask(conn, llm, "What is the bonus?", settings)
+    assert answer.not_found and answer.flags == [] and llm.replies == []
+
+    # Nor at all, if it did read one of them, or found no document to look in.
+    for steps in (
+        [call("search", query="rate", doc_id=1), call("read_pages", doc_id=1, start=1, end=1)],
+        [call("search", query="rate")],
+    ):
+        llm = ScriptedLLM(*steps, say("Not found."))
+        assert agent.ask(conn, llm, "How did Tesla do?", settings).not_found and llm.replies == []
+
+
+@pytest.mark.parametrize("search", ["words", "meaning"])
+def test_told_what_to_do_with_a_broad_question(search):
+    told = agent.system_prompt(search)
+    assert "A broad question" in told and "answer only a part" in told
+
+
 def test_tool_limit_forces_an_answer(setup):
     conn, settings = setup
     settings = replace(settings, max_tool_calls=2)

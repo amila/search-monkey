@@ -26,9 +26,14 @@ How to work:
 - For exact figures, codes, IDs and section numbers, use search with exact set to true.
 - Always read a page with read_pages before citing it. A search snippet is not enough.
 - If a table or clause continues, read the neighbouring pages too.
+- A broad question, such as "how did Acme do?" or "tell me about Acme", names no figure or period. If
+  the catalogue has documents about the subject, choose for the person: take the latest one, read the
+  pages with the main points (for a company, its business, results and outlook), and sum them up. Say
+  which document and period that is, and which others there are.
 
 Rules for the answer:
 - Answer only from the documents. Never use outside knowledge or guess.
+- If they answer only a part, give that part and say what is missing. That is not "Not found".
 - If the documents do not contain the answer, begin your answer with "Not found" and say what
   you looked for. A similar figure for another company or year is not the answer.
 - Search before answering "Not found", and never say you searched or read something
@@ -192,6 +197,24 @@ def _problem(text: str, citations: list[Citation], tool_calls: list[dict]) -> st
     if not citations and not _is_not_found(text):
         return "the answer has no citations"
     return None
+
+
+BEST = 3  # of each search
+
+
+def _gave_up(text: str, answer: Answer) -> bool:
+    """Whether it says "Not found" although it chose a document to search, and read none of the best pages there.
+    Small models do so when a question is broad: no page in a list of results looks like the answer. A search of all
+    documents does not count, because it also gives pages for a subject that none of them is about."""
+    best = {page for call in answer.tool_calls if call["args"].get("doc_id") for page in call["found"][:BEST]}
+    return _is_not_found(text) and bool(best) and best.isdisjoint(answer.pages_read) and not answer.hit_limit
+
+
+GAVE_UP = (
+    'You answered "Not found", but you read none of the best pages that your searches found in the document you '
+    "chose. Read them with read_pages now, and answer with what they say about the subject, also if it is only a "
+    'part. If they say nothing about it, begin your answer with "Not found" again.'
+)
 
 
 def _size(messages: list[dict]) -> int:
@@ -370,6 +393,9 @@ def ask(
             return check_citations(text, documents, set(answer.pages_read), text_of)
 
         raw = conversation.reply()
+        if _gave_up(raw, answer):
+            conversation.messages.append({"role": "user", "content": GAVE_UP})
+            raw = conversation.reply()
         answer.text, answer.citations = check(raw)
         if problem := _problem(raw, answer.citations, answer.tool_calls):
             conversation.messages.append(
