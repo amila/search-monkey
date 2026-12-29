@@ -42,7 +42,7 @@ from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
 from .passwords import Caretaker, Passwords, VaultError
 from .people import AccountsError, People
 from .settings import KEYCLOAK_PATH, ROLES, TOOLS_CLIENT, ControlSettings, SetupError, is_agent_id, load_settings
-from .stores import StoreError, Stores, share_of
+from .stores import BUCKETS, StoreError, Stores, share_of
 from .supervisor import Supervisor
 
 PORT = 8000
@@ -571,7 +571,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         """Reads the list of its files, as an agent would."""
         found = await run_in_threadpool(_store, request.path_params["name"])
         try:
-            if found["kind"] == "s3":
+            if found["kind"] in BUCKETS:
                 hidden = await run_in_threadpool(left_out, db, stores, found["name"]) if settings.issuer else ()
                 listed = await stores.bucket(found["name"], leave_out=hidden).list()
                 count = sum(Path(file["name"]).suffix.lower() in READERS for file in listed)

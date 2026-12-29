@@ -29,7 +29,7 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 | **Choose a path** | Sends the documents that fit one way, and all others another way, such as each to its own bucket |
 | **Convert to Markdown** | [Turns documents into Markdown](#convert-to-markdown), a simple kind of text, also scanned ones |
 | **Search Monkey** | Keeps the documents on the server |
-| **Bucket** | Puts them in an S3 bucket, in a folder of their own. An administrator [opens a bucket for this](documents.md#let-connectors-put-documents-in-a-bucket) first, and chooses who may use it |
+| **Bucket** | Puts them in a bucket at S3, Azure or Google, in a folder of their own. An administrator [opens a bucket for this](documents.md#let-connectors-put-documents-in-a-bucket) first, and chooses who may use it |
 
 - **Set up a step**: click it. Its settings open below the canvas.
 - **Put a step between two others**: drag it onto their line.

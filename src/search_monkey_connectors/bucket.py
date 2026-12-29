@@ -6,7 +6,6 @@ see reach.py. The key is one that may only read.
 
 import base64
 import hashlib
-import hmac
 import json
 import re
 import time
@@ -14,22 +13,20 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from email.utils import formatdate, parsedate_to_datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 import httpx
 
+from .clouds import READ, TOKEN_SECONDS, TOKENS, for_azure, google_claim
 from .flow import bucket_host
 from .reach import Refused, look_up, near, public
 from .s3 import NOTHING, reason, signed
 
 MAX_LISTING = 20 * 1024**2  # one page of it
 GIVE_UP = 5  # connections that fail in a row
-AZURE_VERSION = "2023-11-03"
-TOKENS = "https://oauth2.googleapis.com/token"
-TOKEN_SECONDS = 3000  # they last an hour
 
 
 class File(NamedTuple):
@@ -193,7 +190,7 @@ class Bucket:
     def _signed(self, path: str, query: dict[str, str], more: dict[str, str]) -> tuple[str, dict[str, str]]:
         service = self._step["service"]
         if service == "azure":
-            return self._for_azure(path, query, more)
+            return for_azure("GET", self._step["address"], self._secret, path, query, more, self._clock())
         if service == "google":
             line = f"?{urlencode(query, quote_via=quote)}"
             return f"https://{bucket_host(self._step)}{path}{line}", more | ({"authorization": f"Bearer {self._google_token()}"} if self._secret else {})
@@ -203,37 +200,16 @@ class Bucket:
             return f"{endpoint}{quote(path, safe='/-_.~')}" + (f"?{line}" if line else ""), more
         return signed("GET", endpoint, path, query, self._region, self._step["key_id"], self._secret, self._clock(), more, NOTHING)
 
-    def _for_azure(self, path: str, query: dict[str, str], more: dict[str, str]) -> tuple[str, dict[str, str]]:
-        account, path = self._step["address"], quote(path, safe="/-_.~")
-        headers = {"x-ms-date": formatdate(self._clock(), usegmt=True), "x-ms-version": AZURE_VERSION}
-        token = self._secret if "sig=" in self._secret else ""
-        if self._secret and not token:  # https://learn.microsoft.com/rest/api/storageservices/authorize-with-shared-key
-            lines = ["GET", *[""] * 7, more.get("if-match", ""), "", "", "", *(f"{name}:{headers[name]}" for name in sorted(headers)),
-                     f"/{account}{path}", *(f"{name}:{value}" for name, value in sorted(query.items()))]
-            signature = hmac.new(base64.b64decode(self._secret), "\n".join(lines).encode(), hashlib.sha256).digest()
-            headers["authorization"] = f"SharedKey {account}:{base64.b64encode(signature).decode()}"
-        line = "&".join(filter(None, (urlencode(query, quote_via=quote), token)))
-        return f"https://{bucket_host(self._step)}{path}" + (f"?{line}" if line else ""), headers | more
-
     def _google_token(self) -> str:
         if self._clock() < self._until:
             return self._token
-        from cryptography.hazmat.primitives import hashes, serialization
-        from cryptography.hazmat.primitives.asymmetric import padding
-
-        known, now = json.loads(self._secret), int(self._clock())
-        claim = {"iss": known["client_email"], "scope": "https://www.googleapis.com/auth/devstorage.read_only", "aud": TOKENS,
-                 "iat": now, "exp": now + 3600}
-        text = b".".join(_url64(json.dumps(one).encode()) for one in ({"alg": "RS256", "typ": "JWT"}, claim))
-        key = serialization.load_pem_private_key(known["private_key"].encode(), None)
-        asked = text + b"." + _url64(key.sign(text, padding.PKCS1v15(), hashes.SHA256()))
-        content = urlencode({"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": asked.decode()}).encode()
+        content = google_claim(self._secret, READ, self._clock())
         with self._send("POST", TOKENS, {"content-type": "application/x-www-form-urlencoded"}, content) as response:
             try:
                 self._token = str(json.loads(self._all_of(response, 100_000))["access_token"])
             except (ValueError, KeyError, TypeError):
                 raise Refused("Google does not accept this key file. It may have been deleted there") from None
-        self._until = now + TOKEN_SECONDS
+        self._until = self._clock() + TOKEN_SECONDS
         return self._token
 
     def _other_region(self, response: httpx.Response, body: bytes) -> str:
@@ -256,10 +232,6 @@ class Bucket:
         if opened and status in (401, 403):
             why = "it is not open to everyone, so a key is needed"
         return Refused(f"The storage refused: {why}")
-
-
-def _url64(content: bytes) -> bytes:
-    return base64.urlsafe_b64encode(content).rstrip(b"=")
 
 
 def _number(text) -> int:
