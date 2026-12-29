@@ -625,7 +625,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def list_connectors(call: Call) -> dict:
         return {"connectors": [_seen_by(call.person, one) for one in connectors.all()
                                if _opens(call.person, one) or call.person.at_least("admin")],
-                "places": connectors.places(_groups_that_count(call.person))}
+                "places": connectors.places(_groups_that_count(call.person)), "converts": connectors.can_convert()}
 
     def add_connector(call: Call) -> dict:
         try:

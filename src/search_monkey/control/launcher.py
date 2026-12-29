@@ -35,6 +35,11 @@ CONNECTOR, RUN = "search-monkey.connector", "search-monkey.run"
 CONNECTOR_PREFIX, CONNECTOR_NETWORK = "monkey-connector-", "monkey-connectors"
 CONNECTOR_COMMAND = ["python", "-m", "search_monkey_connectors", "/collect"]
 CONNECTOR_MEMORY_MB = 1024
+# The one that turns what was collected into Markdown. It takes the place of the connector's, and has no network at all.
+CONVERTER = "search-monkey.converter"
+CONVERTER_COMMAND = ["python", "-m", "search_monkey_connectors.convert", "/collect"]
+CONVERTER_MEMORY_MB, CONVERTER_CPUS = 4096, 2  # its models alone take 2 GB
+NO_CONVERTER = "This server cannot convert to Markdown yet. Whoever runs it can add that with ./monkey up --with-converter"
 NO_CONNECTORS = "The part of Search Monkey that collects documents is not here. Whoever runs the server can add it with ./monkey up"
 SHARE = "search-monkey.share"  # a label of the volumes that are shares, with the agent's id
 MOUNT_ERRORS = {
@@ -179,7 +184,13 @@ class Driver(Protocol):
         """Start the container of a connector. It sees its own job and out, and the internet, but no agent."""
 
     def collectors(self) -> Things:
-        """id, run, running and out_of_memory, for each of these containers there is."""
+        """id, run, running, converts and out_of_memory, for each of these containers there is, also those that convert."""
+
+    def can_convert(self) -> bool:
+        """Whether the image that converts documents is here. It is large, so whoever runs the server chooses to have it."""
+
+    def convert(self, name: str, run: str) -> None:
+        """Start the container that converts what this connector collected. It sees its job, out and made, and nothing else."""
 
     def drop_collector(self, name: str) -> None: ...
 
@@ -188,14 +199,14 @@ class DockerDriver:
     """One container and one network for each agent, on this machine."""
 
     def __init__(self, image: str, volume: str, control: str, subnets: str = "10.222.0.0/16",
-                 server_folders: str = "", connector_image: str = ""):
+                 server_folders: str = "", connector_image: str = "", converter_image: str = ""):
         import docker
 
         self._errors = docker.errors
         self._types = docker.types
         self._docker = docker.from_env(version="auto", timeout=60)
         self._tag, self._volume, self._control = image, volume, control
-        self._connector_image = connector_image
+        self._connector_image, self._converter_image = connector_image, converter_image
         self._subnets = ipaddress.ip_network(subnets)
         self._server_folders = server_folders  # the same place as FOLDERS, as Docker sees it
         self._utf8 = True  # until the kernel turns out not to have it
@@ -503,30 +514,48 @@ class DockerDriver:
             raise LaunchError(f"{CONNECTOR_PREFIX}{name} is not a container of ours")
         return found
 
-    def collect(self, name: str, run: str) -> None:
-        self.drop_collector(name)
-
-        def mount(part: str, read_only: bool):
-            return self._types.Mount(f"/collect/{part}", self._volume, type="volume", read_only=read_only, no_copy=True,
-                                     subpath=f"connectors/{name}/{part}")
-
-        try:
-            image = self._docker.images.get(self._connector_image).id
-        except (self._errors.ImageNotFound, self._errors.NullResource):
-            raise LaunchError(NO_CONNECTORS) from None
+    def _run_for(self, name: str, image: str, command: Names, labels: dict, network: dict, parts: dict[str, bool],
+                 tmp_mb: int, memory_mb: int, cpus: int, pids: int) -> None:
+        """parts: the folders of the connector that it sees, and whether it may only read them."""
+        mounts = [self._types.Mount(f"/collect/{part}", self._volume, type="volume", read_only=read_only, no_copy=True,
+                                    subpath=f"connectors/{name}/{part}") for part, read_only in parts.items()]
         self._docker.containers.create(
-            image, CONNECTOR_COMMAND, name=CONNECTOR_PREFIX + name, labels={CONNECTOR: name, RUN: run},
-            network=self._outside(), environment={"HOME": "/tmp"}, mounts=[mount("job", True), mount("out", False)],
-            user=USER, read_only=True, tmpfs={"/tmp": "size=64m,noexec,nosuid,nodev,mode=1777"}, cap_drop=["ALL"],
-            security_opt=["no-new-privileges:true"], mem_limit=f"{CONNECTOR_MEMORY_MB}m",
-            memswap_limit=f"{CONNECTOR_MEMORY_MB}m", nano_cpus=10**9, pids_limit=64, init=True,
+            image, command, name=CONNECTOR_PREFIX + name, labels={CONNECTOR: name} | labels,
+            **network, environment={"HOME": "/tmp"}, mounts=mounts,
+            user=USER, read_only=True, tmpfs={"/tmp": f"size={tmp_mb}m,noexec,nosuid,nodev,mode=1777"}, cap_drop=["ALL"],
+            security_opt=["no-new-privileges:true"], mem_limit=f"{memory_mb}m",
+            memswap_limit=f"{memory_mb}m", nano_cpus=cpus * 10**9, pids_limit=pids, init=True,
             restart_policy={"Name": "no"},
             log_config=self._types.LogConfig(type="json-file", config={"max-size": "1m", "max-file": "1"}),
         ).start()
 
+    def _image_id(self, name: str) -> str | None:
+        try:
+            return self._docker.images.get(name).id if name else None
+        except (self._errors.ImageNotFound, self._errors.NullResource):
+            return None
+
+    def collect(self, name: str, run: str) -> None:
+        self.drop_collector(name)
+        if not (image := self._image_id(self._connector_image)):
+            raise LaunchError(NO_CONNECTORS)
+        self._run_for(name, image, CONNECTOR_COMMAND, {RUN: run}, {"network": self._outside()}, {"job": True, "out": False},
+                      64, CONNECTOR_MEMORY_MB, 1, 64)
+
+    def can_convert(self) -> bool:
+        return self._image_id(self._converter_image) is not None
+
+    def convert(self, name: str, run: str) -> None:
+        self.drop_collector(name)
+        if not (image := self._image_id(self._converter_image)):
+            raise LaunchError(NO_CONVERTER)
+        self._run_for(name, image, CONVERTER_COMMAND, {RUN: run, CONVERTER: ""}, {"network_mode": "none"},
+                      {"job": True, "out": True, "made": False}, 512, CONVERTER_MEMORY_MB,
+                      min(CONVERTER_CPUS, self._docker.info().get("NCPU") or 1), 256)
+
     def collectors(self) -> Things:
         return [{
-            "id": one.labels[CONNECTOR], "run": one.labels.get(RUN, ""),
+            "id": one.labels[CONNECTOR], "run": one.labels.get(RUN, ""), "converts": CONVERTER in one.labels,
             "running": one.attrs["State"]["Status"] in ("running", "paused", "restarting"),
             "out_of_memory": one.attrs["State"]["OOMKilled"],
         } for one in self._docker.containers.list(all=True, filters={"label": CONNECTOR}, ignore_removed=True)]
@@ -592,17 +621,21 @@ def create_app(driver: Driver) -> Starlette:
     async def collectors(request: Request) -> JSONResponse:
         return await do(driver.collectors)
 
+    async def can_convert(request: Request) -> JSONResponse:
+        return await do(driver.can_convert)
+
     async def collector(request: Request) -> JSONResponse:
         try:
             name = agent_id(request)
             if request.path_params["action"] == "drop":
                 return await do(driver.drop_collector, name)
             run = (await request.json())["run"]
-            if request.path_params["action"] != "collect" or not re.fullmatch(r"[0-9a-f]{16}", run):
+            work = {"collect": driver.collect, "convert": driver.convert}.get(request.path_params["action"])
+            if work is None or not re.fullmatch(r"[0-9a-f]{16}", run):
                 raise ValueError("not a run")
         except (KeyError, TypeError, ValueError) as exc:
             return JSONResponse({"error": f"Not understood: {exc}"}, 400)
-        return await do(driver.collect, name, run)
+        return await do(work, name, run)
 
     async def try_share(request: Request) -> JSONResponse:
         try:
@@ -643,6 +676,7 @@ def create_app(driver: Driver) -> Starlette:
         Route("/agents/{id}/logs", logs),
         Route("/agents/{id}/{action}", act, methods=["POST"]),
         Route("/connectors", collectors),
+        Route("/converter", can_convert),
         Route("/connectors/{id}/{action}", collector, methods=["POST"]),
     ])
 
@@ -709,6 +743,12 @@ class LauncherClient:
     def collectors(self) -> Things:
         return self._call("GET", "/connectors")
 
+    def can_convert(self) -> bool:
+        return self._call("GET", "/converter")
+
+    def convert(self, name: str, run: str) -> None:
+        self._call("POST", f"/connectors/{name}/convert", json={"run": run})
+
     def drop_collector(self, name: str) -> None:
         self._call("POST", f"/connectors/{name}/drop")
 
@@ -721,6 +761,7 @@ def main() -> None:
         os.environ["AGENT_IMAGE"], os.environ["DATA_VOLUME"], os.environ["CONTROL_CONTAINER"],
         os.environ.get("AGENT_SUBNETS") or "10.222.0.0/16",
         os.environ.get("SERVER_FOLDERS", "").rstrip("/"), os.environ.get("CONNECTOR_IMAGE", ""),
+        os.environ.get("CONVERTER_IMAGE", ""),
     )
     uvicorn.run(create_app(driver), uds=path, log_level="warning", access_log=False)
 

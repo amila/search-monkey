@@ -45,7 +45,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: connectors, namespace: search-monkey}
 spec:
-  podSelector: {matchExpressions: [{key: search-monkey.connector, operator: Exists}]}
+  podSelector: {matchExpressions: [{key: search-monkey.connector, operator: Exists}, {key: search-monkey.converter, operator: DoesNotExist}]}
   policyTypes: [Ingress, Egress]
   egress:
     - to:
@@ -54,6 +54,14 @@ spec:
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
     - to:
         - ipBlock: {cidr: 0.0.0.0/0, except: [0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3]}
+---
+# What converts documents to Markdown reaches nothing at all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: converters, namespace: search-monkey}
+spec:
+  podSelector: {matchExpressions: [{key: search-monkey.converter, operator: Exists}]}
+  policyTypes: [Ingress, Egress]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -127,6 +135,7 @@ spec:
           env:
             - {name: AGENT_IMAGE, value: "localhost:5000/search-monkey:local"}
             - {name: CONNECTOR_IMAGE, value: "localhost:5000/search-monkey-connectors:local"}
+            - {name: CONVERTER_IMAGE, value: ""} # ./monkey up --with-converter fills it in
             - {name: REGISTRY_URL, value: "http://registry.registry.svc.cluster.local:5000"} # only with our own registry
             - {name: VERSIONS_FILE, value: /versions/versions.json}
             - {name: DATA_CLAIM, value: data}

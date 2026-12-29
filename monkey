@@ -28,6 +28,7 @@ Options of "up", in both places:
   --with-ollama             also runs Ollama there, and fetches a model
   --model NAME              which one (qwen3.5:9b)
   --ollama-url URL          an Ollama that you have already. Counts at the very first start
+  --with-converter          adds the step "Convert to Markdown", for scans. A few GB. --no-converter removes it
   --no-accounts             without Keycloak: only links and API tokens. --accounts adds it again
   --no-build                starts the version that was built last
   --yes                     answers yes to questions, except those about deleting
@@ -74,7 +75,7 @@ saved() { [ ! -f "$target_file" ] || sed -n "s/^$1=//p" "$target_file"; }
 command=$1; shift
 place='' kube_context='' yes='' build=1 part=control
 url='' with_ollama='' model=qwen3.5:9b ollama_url=''
-accounts='' folder=''
+accounts='' converter='' folder=''
 image='' push='' pull_secret='' storage_class='' data_size=''
 ingress_class='' ingress_namespace=kube-system tls_secret='' cluster_issuer='' check_isolation=1
 only_kubernetes=''
@@ -86,6 +87,8 @@ while [ $# -gt 0 ]; do
     keycloak) part=$1; shift; continue ;;
     --accounts) accounts=yes; shift; continue ;;
     --no-accounts) accounts=no; shift; continue ;;
+    --with-converter) converter=yes; shift; continue ;;
+    --no-converter) converter=no; shift; continue ;;
     --yes|-y) yes=1; shift; continue ;;
     --with-ollama) with_ollama=1; shift; continue ;;
     --no-build) build=; shift; continue ;;

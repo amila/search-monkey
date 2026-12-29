@@ -29,6 +29,7 @@ flowchart LR
 | **Keycloak** | Accounts, passwords, two-step verification, and sign-in with other services | Its database, and those services |
 | **Agent** | Reads documents, keeps their index, answers questions | Port 8100 of the control plane, and nothing else |
 | **Connector** | Fetches documents from links and websites, then ends. Runs only while it works, from a small image of its own | Public sites, and nothing else |
+| **Converter** | Turns what a connector fetched into Markdown, then ends. A large image, which is there only if whoever runs the server asked for it | Nothing |
 
 The launcher is separate because the right to start containers is worth the most.
 
@@ -60,6 +61,11 @@ sides share only `job.json`, which says what to fetch, and `result.json`, which 
 When a [connector](../use/connectors.md) is due, the control plane writes down its flow and what it has already, and the launcher starts a container that fetches what is new
 into an empty folder, with the name and place that the flow gives each document. When that has ended, the control plane checks each file and puts it there: in a folder
 on the server, or one in a bucket. An agent then gets the documents from port 8100, like those of a bucket. At most two connectors work at a time.
+
+If the flow has the step [Convert to Markdown](../use/connectors.md#convert-to-markdown), a second container runs in between, of the image in `deploy/converter`. It reads what the first one left and
+`convert.json`, and writes Markdown into the folder `made`. [Docling](https://github.com/docling-project/docling), under the MIT licence, does the work there, as a library, with models for layout, tables
+and scanned text that are inside the image. It notes each document before it begins, so if one takes the container down, the next container leaves that one out. One connector converts at a time, since it takes
+4 GB of memory.
 
 ## What is kept, and where
 

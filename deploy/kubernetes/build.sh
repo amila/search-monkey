@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the two images of search-monkey on the cluster itself, from the files that are here now. No Docker is needed.
+# Builds the images of search-monkey on the cluster itself, from the files that are here now. No Docker is needed.
 # ./monkey up kubernetes runs it.
 #   KUBECONFIG=~/.kube/basement.yaml deploy/kubernetes/build.sh
 # The builder needs special rights, so it has a namespace of its own, which is deleted afterwards.
@@ -30,7 +30,7 @@ END
 kubectl -n $space wait --for=condition=Ready pod/builder --timeout=120s > /dev/null
 # Only what the images need, so that no key, document or index leaves this machine.
 COPYFILE_DISABLE=1 tar --exclude __pycache__ --exclude '*.egg-info' --exclude .DS_Store -cf - \
-  requirements.txt pyproject.toml README.md LICENSE src deploy/Dockerfile deploy/connectors |
+  requirements.txt pyproject.toml README.md LICENSE src deploy/Dockerfile deploy/connectors deploy/converter |
   kubectl -n $space exec -i builder -- sh -c 'mkdir /tmp/src && tar -xf - -C /tmp/src'
 build() { # the folder of its Dockerfile, and its name
   kubectl -n $space exec builder -- buildctl build --progress=plain --frontend dockerfile.v0 \
@@ -39,3 +39,4 @@ build() { # the folder of its Dockerfile, and its name
 }
 build deploy search-monkey
 build deploy/connectors search-monkey-connectors
+[ "${WITH_CONVERTER:-}" != yes ] || build deploy/converter search-monkey-converter

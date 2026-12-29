@@ -31,6 +31,7 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
+from .convert import write_json
 from .flow import Way, named, numbered, simple
 from .names import KINDS, folder_part, part, plain
 
@@ -357,8 +358,9 @@ class Collector:
 
     # --- one document
 
-    def _keep(self, address: str, suffix: str, facts: dict, digest: str, write, **more) -> None:
-        storage = self._way.end(self._source, facts, suffix)
+    def _keep(self, address: str, was: str, facts: dict, digest: str, write, **more) -> None:
+        """was: its suffix as it is fetched, which is not that of its name if the flow converts it."""
+        storage, suffix = self._way.end(self._source, facts, was)
         if storage is None:
             self.filtered += 1
             return
@@ -372,7 +374,7 @@ class Collector:
             return
         self._number = max(self._number, number)
         when = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        more |= {"number": number, "store": store}
+        more |= {"number": number, "store": store, "was": was if was != suffix else None}
         if stays and before["digest"] == digest and before["name"] == name:
             self.files[address] = before | more | {"file": None}
             return
@@ -424,11 +426,11 @@ class Collector:
     def fetch(self, address: str) -> tuple[str, Page | None]:
         """Keeps what is there. The address it came from, and the page if it is one. Raises Refused."""
         suffix = suffix_of(address)
-        if suffix in KINDS - {".html", ".htm"} and self._way.end(self._source, facts_of(address, suffix), suffix) is None:
+        if suffix in KINDS - {".html", ".htm"} and self._way.end(self._source, facts_of(address, suffix), suffix)[0] is None:
             self.filtered += 1  # without fetching it, since its address says enough
             return address, None
         before, headers = self._known.get(address), {}
-        if before and not before["name"].endswith(".html"):  # of a page, the links are needed too
+        if before and not (before.get("was") or before["name"]).endswith(".html"):  # of a page, the links are needed too
             headers = {name: before[key] for name, key in (("if-none-match", "etag"), ("if-modified-since", "modified"))
                        if before.get(key)}
         with self._web.open(address, headers) as (response, final):
@@ -617,8 +619,8 @@ def look(job: dict, out: Path, fetcher: Fetcher) -> dict:
         kind = suffix if suffix in KINDS - {".htm"} else ".html"
         title = page.title if page else ""
         facts = facts_of(address, kind, title=title, modified=(kept or {}).get("modified", ""))
-        end = way.end(source["id"], facts, kind)
-        saved = named(end["pattern"], facts | {"number": f"{len(found) + 1:03d}"}, kind) if end else ""
+        end, suffix = way.end(source["id"], facts, kind)
+        saved = named(end["pattern"], facts | {"number": f"{len(found) + 1:03d}"}, suffix) if end else ""
         if end:
             names[end["store"], saved.casefold()] += 1
         name = title or unquote(urlsplit(address).path.rstrip("/").rpartition("/")[2]) or address
@@ -665,12 +667,6 @@ def look(job: dict, out: Path, fetcher: Fetcher) -> dict:
         "clashes": sum(count - 1 for count in names.values()),
         "failed": dict(list(collector.failed.items())[:20]), "failures": len(collector.failed),
         "left_out": dict(collector.left_out.most_common(20))}
-
-
-def write_json(path: Path, data: dict) -> None:
-    new = path.with_suffix(".new")
-    new.write_text(json.dumps(data), encoding="utf-8")
-    new.replace(path)
 
 
 def main() -> None:

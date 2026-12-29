@@ -79,6 +79,7 @@ A package of its own with its own image. It must not import `search_monkey`, whi
 | File | What it does | Tests |
 |---|---|---|
 | `collect.py` | Fetches links and websites. Reads `job.json`, and writes files and `result.json` | `test_collect.py` |
+| `convert.py` | Turns what was fetched into Markdown, in an image of its own. Alone it needs Docling, and the tests do without | `test_convert.py` |
 | `flow.py` | What a flow may look like, when it is due, which way a document goes, and its name | `test_flow.py` |
 | `names.py` | Names that every file system takes | `test_collect.py` |
 
@@ -92,6 +93,7 @@ A package of its own with its own image. It must not import `search_monkey`, whi
 | `deploy/vault/`, `deploy/keys.sh` | How OpenBao starts and sets itself up, and its two secrets, made from the master key |
 | `deploy/compose.yaml`, `deploy/Dockerfile`, `deploy/Caddyfile` | Docker. One image for control plane, launcher and agents |
 | `deploy/connectors/` | The image of connectors, and what it needs |
+| `deploy/converter/` | The image that converts to Markdown, what it needs, and the exact versions of its models |
 | `deploy/kubernetes/*.yaml` | Kubernetes. `cluster.sh` fills in image, storage and address |
 | `deploy/backup.sh`, `deploy/restore.sh` | For Docker. `cluster.sh` has the same for Kubernetes |
 | `deploy/accounts.sh` | Puts accounts back, for both |

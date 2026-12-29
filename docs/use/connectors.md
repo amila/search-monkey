@@ -23,6 +23,7 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 | **List of links** | Collects exactly these pages and files, up to 500 |
 | **Keep only some** | Lets only documents of some kinds through, or with some words in their name, title or folder |
 | **Choose a path** | Sends the documents that fit one way, and all others another way, such as each to its own bucket |
+| **Convert to Markdown** | [Turns documents into Markdown](#convert-to-markdown), a simple kind of text, also scanned ones |
 | **Search Monkey** | Keeps the documents on the server |
 | **Bucket** | Puts them in an S3 bucket, in a folder of their own. An administrator [opens a bucket for this](documents.md#let-connectors-put-documents-in-a-bucket) first, and chooses who may use it |
 
@@ -35,6 +36,27 @@ A flow has one start, and up to 20 websites and lists. The line below the canvas
 
 Web pages are saved as they are, with their address and the time they were fetched in front. A page counts as changed only if its text has.
 Which kinds of file it collects is the same as [what agents can read](../agents/formats.md); the page says how many others it left out.
+
+## Convert to Markdown
+
+Put this step before the storage if the documents are scanned, or have complicated tables. Agents read ordinary documents just as well without it.
+
+- It converts PDF, Word, PowerPoint and web pages. Text and Markdown go through as they are.
+- **Citations still lead to the right page.** The Markdown says where each page or slide of the original begins, and what address it came from.
+- Only the Markdown is kept, not the original. Pictures and charts are left out, but not the text of scanned pages.
+- It is slow: count on about ten seconds for each page, on the server's processor. Only new and changed documents are converted.
+  After six hours it keeps what is done, and goes on with the rest.
+- A document that cannot be converted is listed on the connector's page. If there is an earlier version, that stays.
+- The documents do not leave your server.
+
+It needs a few GB of disk and 4 GB of memory while it works, so a server does not have it from the start. Whoever runs it adds it once, with the options of
+the last `up` left as they were:
+
+```bash
+./monkey up --with-converter
+```
+
+For a cluster, `./monkey up kubernetes --with-converter`. `--no-converter` removes it again.
 
 ## Describe it instead
 
@@ -108,6 +130,6 @@ A connector that **Needs a look** says why on its page, and [alerts](limits.md) 
 - **Sites with a sign-in**, FTP and cloud drives cannot be used yet.
 - **Sites in your own network** are refused. A connector reaches only public addresses.
 - It follows a site's `robots.txt`, and waits at least half a second between two requests.
-- A file can have up to 200 MB, a connector up to 50,000 documents, and a run up to six hours.
+- A file can have up to 200 MB, a connector up to 50,000 documents, and a run up to six hours, before converting.
 
 You need the right to use what you collect. A site being public does not give it.
