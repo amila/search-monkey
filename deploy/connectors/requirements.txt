@@ -1,3 +1,2 @@
 # What connectors need, in their own image. Where the main requirements.txt has the same, keep the two in step.
 httpx==0.29.0
-paramiko==5.1.0  # SFTP

@@ -21,21 +21,18 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path, PurePosixPath
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 import httpx
-from cryptography.hazmat.primitives.serialization import load_pem_private_key, load_ssh_private_key
 
 from search_monkey_connectors import collect, convert, flow
-from search_monkey_connectors.bucket import check_key
-from search_monkey_connectors.drive import check_drive_key
 
 from .alerts import Alerts
 from .db import Database
 from .launcher import NO_CONNECTORS, NO_CONVERTER, Driver, LaunchError
-from .passwords import Passwords, VaultError
+from .passwords import VaultError
 from .settings import ControlSettings, is_agent_id
-from .stores import BUCKETS, MAX_FILE, MAX_FILES, StoreError, Stores, names_of, same_bucket
+from .stores import MAX_FILE, MAX_FILES, StoreError, Stores, names_of
 from .supervisor import hash_of
 
 AT_ONCE = 2  # connectors at work at the same time
@@ -60,37 +57,8 @@ def check(given: dict) -> dict:
     return {"title": title.strip() or usual_title(found), "flow": found}
 
 
-def check_secret(step: dict, given) -> str:
-    """A password or a key. Raises ValueError, without any of it."""
-    if step["kind"] == "bucket":
-        return check_key(step["service"], given)
-    if step["kind"] == "drive":
-        return check_drive_key(step, given)
-    if not isinstance(given, str) or not 0 < len(given) <= 20_000:
-        raise ValueError("Enter a password, or a private key")
-    if not given.strip().startswith("-----BEGIN"):
-        if not given.isprintable():
-            raise ValueError("The password has characters that cannot be used. A private key begins with -----BEGIN")
-        return given
-    text = given.strip().replace("\r\n", "\n") + "\n"
-    try:
-        (load_ssh_private_key if "OPENSSH" in text.split("\n")[0] else load_pem_private_key)(text.encode(), None)
-    except TypeError:
-        raise ValueError("The key is protected with a passphrase. Use one without") from None
-    except Exception as exc:
-        if "password" in str(exc).lower():
-            raise ValueError("The key is protected with a passphrase. Use one without") from None
-        raise ValueError("The private key cannot be read. Paste all of it, with its first and last line") from None
-    return text
-
-
 def usual_title(found: dict) -> str:
     source = next(one for one in found["steps"] if one["kind"] in flow.SOURCES)
-    if source["kind"] == "drive":
-        inside = "" if "/:" in source["address"] else flow.drive_site(source["address"])[1].strip("/")
-        return (unquote(inside.rpartition("/")[2]) if source["service"] == "microsoft" and inside else flow.DRIVES[source["service"]])[:100]
-    if source["kind"] in ("sftp", "bucket"):
-        return f"{source.get('bucket') or source['address']}/{source['folder'].strip('/')}".rstrip("/")[:100]
     parts = urlsplit(source.get("address") or source["addresses"][0])
     return (parts.netloc.removeprefix("www.") + (parts.path.rstrip("/") if "address" in source else ""))[:100]
 
@@ -205,18 +173,18 @@ def reader(data_dir: Path, db: Database, stores: Stores, name: str):
 def left_out(db: Database, stores: Stores, name: str) -> tuple[str, ...]:
     """How the names begin of what connectors put in this bucket. It is for those whom a connector is shared with, and not
     for everyone who may choose the bucket for an agent. Another store can be the same bucket."""
-    all_of = {one["name"]: one for one in stores.all() if one["kind"] in BUCKETS}
+    all_of = {one["name"]: one["settings"] for one in stores.all() if one["kind"] == "s3"}
     if name not in all_of:
         return ()
-    mine, prefix, found = all_of[name], all_of[name]["settings"]["prefix"], []
+    mine, found = all_of[name], []
     for row in db.rows("SELECT name, stores FROM connectors"):
         for its in filter(None, map(all_of.get, json.loads(row["stores"]))):
-            if not same_bucket(its, mine):
+            if any(its[one] != mine[one] for one in ("endpoint", "bucket")):
                 continue
-            folder = f"{its['settings']['prefix']}{row['name']}/"
-            if folder.startswith(prefix):
-                found.append(folder[len(prefix):])
-            elif prefix.startswith(folder):
+            folder = f"{its['prefix']}{row['name']}/"
+            if folder.startswith(mine["prefix"]):
+                found.append(folder[len(mine["prefix"]):])
+            elif mine["prefix"].startswith(folder):
                 return ("",)  # all of it
     return tuple(found)
 
@@ -301,8 +269,8 @@ def _files(found, stores: list[str]) -> dict[str, dict]:
 
 class Connectors:
     def __init__(self, settings: ControlSettings, db: Database, driver: Driver, stores: Stores, alerts: Alerts,
-                 passwords: Passwords, clock=time.time, client=lambda: httpx.AsyncClient(trust_env=False)):
-        self._settings, self._db, self._driver, self._stores, self._passwords = settings, db, driver, stores, passwords
+                 clock=time.time, client=lambda: httpx.AsyncClient(trust_env=False)):
+        self._settings, self._db, self._driver, self._stores = settings, db, driver, stores
         self._alerts, self._clock, self._client = alerts, clock, client
         self._looks: dict[str, dict] = {}
         self._progress: dict[str, dict] = {}
@@ -339,75 +307,7 @@ class Connectors:
             **{key: json.loads(row[key]) for key in ("flow", "stores", "last", "groups", "people")},
             "state": "stopped" if row["stopped"] else "collecting" if row["run"] else "waiting" if due else row["state"],
             "progress": self._progress.get(row["name"]) if row["run"] else None,
-            "has_address": bool(row["call_hash"]),
-            "sign_ins": {step: one["server"] for step, one in self._sign_ins(row["name"]).items()}}
-
-    # --- passwords of the servers that documents come from
-
-    def _sign_ins(self, name: str) -> dict[str, dict]:
-        return {row["step"]: row for row in self._db.rows("SELECT * FROM sign_ins WHERE connector = ?", name)}
-
-    def _check_secrets(self, drawn: dict, given, name: str = "", only: str | None = None) -> dict[str, str]:
-        """Those that are new. One that is saved stays with its server and user: whoever may change the connector must not be
-        able to have it sent elsewhere. only: this step alone."""
-        servers = {one["id"]: one for one in drawn["steps"] if flow.signs_in(one) and only in (None, one["id"])}
-        if not isinstance(given, dict) or set(given) - {one["id"] for one in drawn["steps"] if flow.signs_in(one)}:
-            raise ValueError("passwords must have the ids of steps that need one")
-        new, saved = {one["id"]: check_secret(one, given[one["id"]]) for one in drawn["steps"] if one["id"] in given}, self._sign_ins(name)
-        for step, one in servers.items():
-            if step not in new and (step not in saved or saved[step]["server"] != flow.signs_in(one)):
-                raise ValueError(f"Enter the password or key for {flow.signs_in(one)}")
-        return new
-
-    def _keep_secrets(self, name: str, drawn: dict, new: dict[str, str]) -> None:
-        servers = {one["id"]: flow.signs_in(one) for one in drawn["steps"] if flow.signs_in(one)}
-        before, held = self._sign_ins(name), {step: self._passwords.keep(text) for step, text in new.items()}
-        for step, secret in held.items():
-            self._db.write("INSERT INTO sign_ins (connector, step, server, secret) VALUES (?, ?, ?, ?) ON CONFLICT (connector, step) DO UPDATE "
-                           "SET server = excluded.server, secret = excluded.secret, host_key = ''", name, step, servers[step], secret)
-        for step in before.keys() - servers.keys():
-            self._db.write("DELETE FROM sign_ins WHERE connector = ? AND step = ?", name, step)
-        for step, one in before.items():
-            if step in new or step not in servers:
-                self._passwords.forget(one["secret"])
-
-    def _secrets_for(self, drawn: dict, name: str, new: dict[str, str] | None = None) -> dict[str, dict]:
-        """What the container gets. Raises VaultError and ValueError."""
-        found, saved = {}, self._sign_ins(name)
-        for one in (one for one in drawn["steps"] if flow.signs_in(one)):
-            step = one["id"]
-            if step in (new or {}):
-                found[step] = {"secret": new[step], "host_key": ""}
-            elif step in saved and saved[step]["server"] == flow.signs_in(one):
-                found[step] = {"secret": self._passwords.open(saved[step]["secret"]), "host_key": saved[step]["host_key"]}
-            else:
-                raise ValueError(f"Enter the password or key for {flow.signs_in(one)}")
-        return found
-
-    def _note_host_keys(self, name: str, found) -> None:
-        """The first time decides; collect.py refuses another one after that."""
-        job = _json(self._folder(name) / "job" / "job.json") or {}  # what this run went by; the connector can be another by now
-        servers = {one["id"]: flow.signs_in(one) for one in job.get("flow", {}).get("steps", ()) if flow.signs_in(one)}
-        for step, key in found.items() if isinstance(found, dict) else ():
-            if isinstance(step, str) and isinstance(key, str) and re.fullmatch(r"[a-z0-9@.-]{3,60} SHA256:[A-Za-z0-9+/]{43}", key):
-                self._db.write("UPDATE sign_ins SET host_key = ? WHERE connector = ? AND step = ? AND server = ? AND host_key = ''",
-                               key, name, step, servers.get(step, ""))
-
-    def near(self) -> list[str]:
-        """Servers in private networks that an administrator allowed."""
-        row = self._db.row("SELECT value FROM choices WHERE name = 'near_servers'")
-        return json.loads(row["value"]) if row else []
-
-    def set_near(self, given) -> list[str]:
-        if not isinstance(given, list) or len(given) > 200:
-            raise ValueError("Send servers, a list of up to 200 names")
-        found = sorted({flow.host_of({"kind": "sftp", "address": flow.server(one)}) for one in given})
-        self._db.write("INSERT INTO choices VALUES ('near_servers', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", json.dumps(found))
-        return found
-
-    def _collect(self, name: str, run: str, drawn: dict) -> None:
-        near = self.near()
-        self._driver.collect(name, run, any(flow.host_of(one) in near for one in drawn["steps"] if one["kind"] in flow.SOURCES))
+            "has_address": bool(row["call_hash"])}
 
     def can_convert(self) -> bool:
         try:
@@ -421,10 +321,7 @@ class Connectors:
 
     def create(self, given: dict, taken, who: str, owner: str, groups=None) -> dict:
         """taken: names that folders and stores have. groups: the owner's, if they matter. Raises ValueError and StoreError."""
-        given = dict(given)
-        secrets_given = given.pop("passwords", {})
         found = check(given)
-        new = self._check_secrets(found["flow"], secrets_given)
         stores = flow.stores_of(found["flow"])
         self._may_fill(stores, groups)
         self._may_convert(found["flow"])
@@ -434,17 +331,10 @@ class Connectors:
             name, number = f"{slug}-{number}", number + 1
         self._must_be_empty(stores, name)
         now = self._clock()
-        # It begins when next_at is set, which is once its passwords are there.
         self._db.write(
             "INSERT INTO connectors (name, title, flow, drawn, stores, next_at, created_at, created_by, owner) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", name, found["title"], _text_of(found["flow"]), flow.drawn_by(found["flow"]),
-            json.dumps(stores), None, now, who, owner)
-        try:
-            self._keep_secrets(name, found["flow"], new)
-        except VaultError:
-            self._db.write("DELETE FROM connectors WHERE name = ?", name)
-            raise
-        self._db.write("UPDATE connectors SET next_at = ? WHERE name = ?", now, name)
+            json.dumps(stores), now, now, who, owner)
         self._wake.set()
         return self.get(name)
 
@@ -459,8 +349,6 @@ class Connectors:
 
     def change(self, name: str, given: dict, groups=None) -> dict:
         """groups: of who changes it, if they matter."""
-        given = dict(given)
-        secrets_given = given.pop("passwords", {})
         before = self.get(name)
         found = check({"title": before["title"], "flow": before["flow"]} | given)
         was, now_is = before["flow"], found["flow"]
@@ -468,9 +356,7 @@ class Connectors:
             self._may_convert(now_is)
         self._may_fill([one for one in flow.stores_of(now_is) if one not in flow.stores_of(was)], groups)
         self._must_be_empty([one for one in flow.stores_of(now_is) if one not in before["stores"]], name)
-        new = self._check_secrets(now_is, secrets_given, name)
-        self._keep_secrets(name, now_is, new)
-        again = bool(new) or flow.content_of(now_is) != flow.content_of(was)
+        again = flow.content_of(now_is) != flow.content_of(was)
         start, next_at = flow.start_of(now_is), before["next_at"]
         if again:
             next_at = self._clock()
@@ -557,10 +443,8 @@ class Connectors:
 
     # --- a look at what is there
 
-    def look(self, given: dict, source: str | None, who: str, passwords=None, name: str = "") -> str:
-        """source: only at this step of the flow, of which the others need not be ready then. passwords: by step. name: the
-        connector whose saved ones do for the others; it must be open to this person. Raises ValueError and VaultError."""
-        passwords = {} if passwords is None else passwords
+    def look(self, given: dict, source: str | None, who: str) -> str:
+        """source: only at this step of the flow, of which the others need not be ready then. Raises ValueError."""
         try:
             drawn, whole = flow.check(given), True
             if source is not None and source not in {one["id"] for one in drawn["steps"] if one["kind"] in flow.SOURCES}:
@@ -571,22 +455,15 @@ class Connectors:
             if source is None or step is None or step.get("kind") not in flow.SOURCES:
                 raise
             step = {key: value for key, value in flow.check_step(step).items() if key not in ("id", "x", "y")}
-            drawn, whole = flow.simple([step]), False
-            for one in (*drawn["steps"], *drawn["lines"]):  # it keeps its id, by which its password is known
-                one |= {key: source for key, value in one.items() if value == "source-0"}
-        if isinstance(passwords, dict) and source is not None:
-            passwords = {step: text for step, text in passwords.items() if step == source}
-        new = self._check_secrets(drawn, passwords, name, source)
-        looked_at = {"steps": [one for one in drawn["steps"] if source in (None, one["id"])]}
-        found = self._secrets_for(looked_at, name, new)
+            drawn, source, whole = flow.simple([step]), None, False
         with self._lock:
             if sum("found" not in one for one in self._looks.values()) >= LOOKS:
                 raise ValueError("Others are looking at sites right now. Try again in a moment")
             look = f"look-{secrets.token_hex(6)}"
             self._looks[look] = {"at": self._clock(), "run": secrets.token_hex(8), "who": who, "whole": whole}
         try:
-            self._prepare(look, {"flow": drawn, "source": source, "look": True, "near": self.near()}, found)
-            self._collect(look, self._looks[look]["run"], looked_at)
+            self._prepare(look, {"flow": drawn, "source": source, "look": True})
+            self._driver.collect(look, self._looks[look]["run"])
             self._looks[look]["began"] = True
         except (LaunchError, OSError):
             self._forget(look)
@@ -640,22 +517,13 @@ class Connectors:
 
     # --- the work
 
-    def _prepare(self, name: str, job: dict, passwords: dict | None = None) -> None:
+    def _prepare(self, name: str, job: dict) -> None:
         folder = self._folder(name)
         shutil.rmtree(folder / "out", ignore_errors=True)
         shutil.rmtree(folder / "made", ignore_errors=True)
         for part in ("job", "out"):
             (folder / part).mkdir(parents=True, exist_ok=True)
         collect.write_json(folder / "job" / "job.json", job)
-        self._burn(name)
-        if passwords:
-            path = folder / "job" / "passwords.json"
-            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
-                json.dump(passwords, file)
-
-    def _burn(self, name: str) -> None:
-        """The passwords that a container was given, once it has read them or is no more."""
-        (self._folder(name) / "job" / "passwords.json").unlink(missing_ok=True)
 
     async def _listed(self, stores: list[str], name: str) -> set[tuple[str, str]]:
         async with self._client() as http:
@@ -681,13 +549,9 @@ class Connectors:
         for name, row in rows.items():
             if row["deleted"]:
                 shutil.rmtree(self._folder(name), ignore_errors=True)
-                held = [one["secret"] for one in self._sign_ins(name).values()]
                 self._db.write("DELETE FROM connectors WHERE name = ?", name)
-                for one in held:
-                    self._passwords.forget(one)
             elif row["run"] and row["stopped"]:
                 self._driver.drop_collector(name)
-                self._burn(name)
                 self._progress.pop(name, None)
                 # What it was about to do is done once it is started again.
                 self._db.write("UPDATE connectors SET run = '', trim = 0, next_at = COALESCE(next_at, ?) WHERE name = ?",
@@ -709,13 +573,12 @@ class Connectors:
             if row["drawn"] == flow.drawn_by(drawn):  # otherwise all of it gets a new name or place
                 there = asyncio.run(self._listed(flow.stores_of(drawn), name))
                 known = {address: one for address, one in read_known(self._folder(name)).items() if (one["store"], one["name"]) in there}
-            self._prepare(name, {"flow": drawn, "known": known, "trim": bool(row["trim"]), "near": self.near()}, self._secrets_for(drawn, name))
+            self._prepare(name, {"flow": drawn, "known": known, "trim": bool(row["trim"])})
             # Written first: a container whose run is not known would be removed.
             self._db.write("UPDATE connectors SET run = ?, run_at = ?, trim = 0, next_at = NULL WHERE name = ?",
                            run, self._clock(), name)
-            self._collect(name, run, drawn)
-        except (LaunchError, StoreError, VaultError, OSError, ValueError) as exc:
-            self._burn(name)
+            self._driver.collect(name, run)
+        except (LaunchError, StoreError, VaultError, OSError) as exc:
             self._ended(row, f"It could not begin: {exc}", failed=True)
             return False
         self._progress[name] = {"done": 0, "total": None}
@@ -729,14 +592,11 @@ class Connectors:
             return False
         if container and container["run"] == row["run"] and container["running"]:
             if self._clock() - row["run_at"] <= RUN_SECONDS:
-                if (found := _json(self._folder(name) / "out" / "progress.json", 10**5) or {}):
-                    self._burn(name)
+                found = _json(self._folder(name) / "out" / "progress.json", 10**5) or {}
                 self._progress[name] = {"done": _count(found.get("done")), "total": _count(found.get("total")) or None}
                 return True
         self._driver.drop_collector(name)  # before anything is read, so that it cannot change meanwhile
-        self._burn(name)
         result = _json(self._folder(name) / "out" / "result.json")
-        self._note_host_keys(name, (result or {}).get("host_keys"))
         job = _json(self._folder(name) / "job" / "job.json") or {}
         try:
             files = _files((result or {}).get("files"), flow.stores_of(job.get("flow") or {"steps": []}))
@@ -820,9 +680,7 @@ class Connectors:
         failed, stopped = _reasons(result.get("failed")), _text(result.get("stopped"))
         few = not files or (len(known) >= FEW and 2 * len(gone) > len(known))
         note, held = "", 0
-        # Whoever waits for files to appear is not told each time that there are none.
-        calm = flow.start_of(job["flow"])["kind"] == "appears" and result.get("whole") is True and not (failed or stopped or problem)
-        if not files and not (calm and not known):
+        if not files:
             filtered = _count(result.get("filtered"))
             why = problem or ("No document fits the steps on the way" if filtered else "No documents were found there")
             note = f"Nothing could be collected. {next(iter(failed.values()), why)}."
@@ -843,7 +701,7 @@ class Connectors:
         self._db.write("UPDATE connectors SET drawn = ?, stores = ? WHERE name = ?", flow.drawn_by(job["flow"]), json.dumps(sorted(now_in)), row["name"])
         if stuck := counts.pop("stuck"):
             note = f"{note} Documents from before could not be removed from {', '.join(stuck)}.".strip()
-        self._ended(row, note, failed=not files and not calm and not job.get("trim"), last=counts | {
+        self._ended(row, note, failed=not files and not job.get("trim"), last=counts | {
             "held": held, "failed": failed, "failures": _count(result.get("failures")),
             "left_out": _counts(result.get("left_out")), "filtered": _count(result.get("filtered")),
             "clashes": _count(result.get("clashes")), "clashed": _reasons(result.get("clashed")), "later": later})
@@ -893,9 +751,7 @@ class Connectors:
         start = flow.start_of(json.loads(row["flow"]))
         next_at = flow.due(start, now)
         failures = row["failures"] + 1 if failed else 0
-        if failed and start["kind"] == "appears":  # less and less often, as servers lock out who keeps trying a wrong password
-            next_at = now + (flow.LOOK_AGAIN, *RETRY)[min(failures - 1, len(RETRY))]
-        elif failed and start["kind"] != "asked" and failures <= len(RETRY):
+        if failed and start["kind"] != "asked" and failures <= len(RETRY):
             next_at = min(next_at or math.inf, now + RETRY[failures - 1])
         state = "look" if note else "good"
         self._progress.pop(name, None)
@@ -905,10 +761,8 @@ class Connectors:
             "next_at = CASE WHEN run != '' AND next_at IS NOT NULL THEN next_at ELSE ? END WHERE name = ?",
             state, note[:1000], json.dumps(last or {}), now, failures, len(read_known(self._folder(name))),
             next_at, name)
-        # One that looks every few minutes would fill the log with nothing.
-        if start["kind"] != "appears" or note != row["note"] or row["state"] == "new" or any((last or {}).get(one) for one in ("added", "changed", "removed")):
-            self._db.log("control plane", "connector needs a look" if note else "connector collected", detail=f"{name}: {note}" if note else
-                         f"{name}: {last['added']} new, {last['changed']} changed, {last['removed']} removed")
+        self._db.log("control plane", "connector needs a look" if note else "connector collected", detail=f"{name}: {note}" if note else
+                     f"{name}: {last['added']} new, {last['changed']} changed, {last['removed']} removed")
         if note and row["state"] != "look":
             self._alerts.announce("connector_needs_a_look", f"The connector {row['title']} needs a look.", f"#connectors/{name}")
         elif not note and row["state"] == "look":

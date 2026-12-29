@@ -38,8 +38,7 @@ progress.far::-moz-progress-bar { background: var(--done); }
 .alert > .actions { margin-top: 8px; }
 
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
-.pairs:has(.key-file) { align-items: start; }
-legend, .named { padding: 0; color: var(--soft); }
+legend { padding: 0; color: var(--soft); }
 .tick { display: block; color: var(--ink); }
 .pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px 14px; align-items: end; margin: 10px 0; }
 #agent-form, .guided { max-width: 820px; }
@@ -138,12 +137,12 @@ code { overflow-wrap: anywhere; }
 .ground .pulled { stroke-dasharray: 7 5; }
 .ground .wide { stroke: transparent; stroke-width: 18; cursor: pointer; pointer-events: stroke; }
 .cut { position: absolute; width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-size: 18px; line-height: 1; }
-.step { position: absolute; box-sizing: border-box; width: 196px; height: 96px; display: flex; flex-direction: column; padding: 5px 12px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); cursor: grab; touch-action: none; user-select: none; scroll-margin: 24px; }
+.step { position: absolute; box-sizing: border-box; width: 196px; height: 96px; display: flex; flex-direction: column; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); cursor: grab; touch-action: none; user-select: none; scroll-margin: 24px; }
 .step.at-storage { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
 .step.chosen { box-shadow: 0 0 0 2px var(--accent); }
 .step.held { cursor: grabbing; z-index: 1; opacity: .9; }
 .step.target { box-shadow: 0 0 0 4px var(--accent); }
-.step > .note { flex: none; margin: 0; font-size: 12.5px; line-height: 1.25; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.step > .note { flex: none; margin: 0; font-size: 12.5px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .step > .note:first-child { font-size: 11.5px; }
 .step > .wrong { color: var(--warn); }
 .step:has(.dot + .dot) > .note, .step:has(.dot + .dot) > .open { margin-right: 38px; }
@@ -156,16 +155,12 @@ code { overflow-wrap: anywhere; }
 .dot .note { position: absolute; white-space: nowrap; right: 20px; top: -2px; font-size: 11.5px; line-height: 1.4; }
 .pieces { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .pieces button { min-height: 34px; padding: 4px 10px; font-size: 13px; }
-#part-fields .actions, #near-form .actions { margin: 8px 0 14px; }
-#part-fields > .tick { margin: 12px 0; }
-#near-form .alert { margin-bottom: 12px; }
 .pattern { font-family: var(--mono); }
 .example { overflow-wrap: anywhere; }
 #part-look, #connector-begin, #connector-about .actions { margin-top: 14px; }
 #connector-begin .actions { align-items: center; margin-top: 10px; }
 #look-found { margin-top: 10px; }
 .found { margin: 8px 0; padding: 0; list-style: none; }
-.howto { margin: 6px 0 14px; padding-left: 22px; list-style: decimal; }
 .found li { padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 #connector-about li { overflow-wrap: anywhere; margin: 6px 0; }
 

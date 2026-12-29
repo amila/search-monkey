@@ -1,44 +1,39 @@
-"""Fetches documents from lists of links, websites, SFTP servers, buckets and cloud drives. Runs once, in a container of its own.
+"""Fetches documents from lists of links and from websites. Runs once, in a container of its own.
 
     python -m search_monkey_connectors /collect
 
 It reads job/job.json, and writes what it fetched to out/: a numbered file for each document that is new or has
 changed, and result.json, which says what each is. The control plane checks that and puts the documents where they
-belong; see control/connectors.py of search_monkey. Nothing here knows a monkey or a store. For servers, buckets and drives there is also
-job/passwords.json, with the passwords and keys of those alone, which is deleted as soon as it was read.
+belong; see control/connectors.py of search_monkey. Nothing here knows a monkey, a key or a store.
 
 What comes from a site is never trusted. Only public addresses are asked, also after a redirect: the name is looked
-up here, and the connection goes to the very address that was checked. An administrator can allow single servers in a
-private network.
+up here, and the connection goes to the very address that was checked.
 """
 
 import hashlib
+import ipaddress
 import json
 import mimetypes
 import re
 import shutil
+import socket
 import sys
 import time
 from collections import Counter, deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
-from email.utils import formatdate, parsedate_to_datetime
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from itertools import chain
 from pathlib import Path, PurePosixPath
-from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
+from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
 
-from .asker import Asker
-from .bucket import Bucket
 from .convert import write_json
-from .drive import Drive
-from .flow import Way, host_of, named, numbered, simple, where
+from .flow import Way, named, numbered, simple
 from .names import KINDS, folder_part, part, plain
-from .reach import Refused, look_up, public
-from .sftp import Server
 
 NAME = "SearchMonkey"  # to sites, and in their robots.txt
 PAGES = ("text/html", "application/xhtml+xml")
@@ -57,7 +52,33 @@ NOT_DOCUMENTS = {".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".ico", ".css
                  ".mp4", ".mov", ".avi", ".webm", ".woff", ".woff2", ".ics", ".vcf"}
 
 
+class Refused(Exception):
+    """Why something was not fetched, for people. gone: the site says that it is there no more."""
+
+    def __init__(self, why: str, gone: bool = False):
+        super().__init__(why)
+        self.gone = gone
+
+
 # --- addresses
+
+
+def public(ip: str) -> bool:
+    found = ipaddress.ip_address(ip.partition("%")[0])
+    if found.version == 6:
+        # These hold an IPv4 address, which may be a private one.
+        if inner := found.ipv4_mapped or found.sixtofour or (found.teredo and found.teredo[1]):
+            return public(str(inner))
+        if found in ipaddress.ip_network("64:ff9b::/96"):
+            return public(str(ipaddress.IPv4Address(int(found) & 0xFFFFFFFF)))
+    return found.is_global and not found.is_multicast
+
+
+def look_up(host: str, port: int) -> list[str]:
+    try:
+        return list(dict.fromkeys(found[4][0] for found in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
+    except (OSError, UnicodeError):
+        raise Refused(f"There is no site called {host}") from None
 
 
 def below(address: str) -> str:
@@ -297,10 +318,7 @@ class Clash(Exception):
 
 
 class Collector:
-    def __init__(self, job: dict, out: Path, fetcher: Fetcher, server=None):
-        """server: opens the server or bucket of a step."""
-        self._server = server
-        self.host_keys: dict[str, str] = {}  # of the servers, by step
+    def __init__(self, job: dict, out: Path, fetcher: Fetcher):
         self._way, self._out, self._web = Way(job["flow"]), out, fetcher
         self._known: dict[str, dict] = job.get("known", {})
         # Whose each name is. Names that differ only in capitals are one, as they are on some disks.
@@ -399,9 +417,9 @@ class Collector:
         if (one := self.files.pop(address, None)) and one["file"]:
             (self._out / one["file"]).unlink(missing_ok=True)
 
-    def _unchanged(self, address: str, before: dict, facts: dict | None = None) -> None:
+    def _unchanged(self, address: str, before: dict) -> None:
         storage = next((one for one in self._way.storages if one["store"] == before["store"]), None)
-        if storage and self._claim(address, before["name"], storage, facts or facts_of(address, PurePosixPath(before["name"]).suffix),
+        if storage and self._claim(address, before["name"], storage, facts_of(address, PurePosixPath(before["name"]).suffix),
                                    PurePosixPath(before["name"]).suffix, before.get("modified", "")) == before["name"]:
             self.files[address] = before | {"file": None}
 
@@ -496,54 +514,6 @@ class Collector:
             if self._full():
                 return
 
-    def folder(self, step: dict) -> None:
-        """All documents of a folder on a server, in a bucket or in a drive. One that has the mark of before is not fetched again."""
-        start = start_of(step)
-        self._tell(start)
-        try:
-            with self._server(step) as server:
-                if server.host_key:
-                    self.host_keys[step["id"]] = server.host_key
-                for file in server.files(step.get("folder", "")):
-                    if self._full():
-                        break
-                    self._from_server(step, server, file)
-                for folder, why in server.failed.items():
-                    self.failed[where(step) + folder] = why
-                    self.whole = False
-        except Refused as exc:
-            self.failed[start] = str(exc)
-            self.whole = False
-
-    def _from_server(self, step: dict, server: Server | Asker, file) -> None:
-        address, suffix, facts = on_server(step, file)
-        self._tell(address)
-        if suffix not in KINDS:
-            self.left_out[suffix or "files without an ending"] += 1
-            return
-        if address in self.files:  # from another step
-            return
-        if self._way.end(self._source, facts, suffix)[0] is None:
-            self.filtered += 1
-            return
-        before, mark = self._known.get(address), getattr(file, "tag", "") or f"{file.size}-{file.modified}"
-        if before and before.get("etag") == mark:
-            return self._unchanged(address, before, facts)
-        part = self._out / "part"
-        try:
-            if file.size > MAX_FILE:
-                raise Refused(f"It is larger than {MAX_FILE // 1024**2} MB")
-            digest, size = server.fetch(file, part, MAX_FILE, FILE_SECONDS)
-            self._keep(address, suffix, facts, digest, lambda path, when: part.rename(path) and size, etag=mark,
-                       modified=formatdate(file.modified, usegmt=True))
-        except Refused as exc:
-            if not server.alive:
-                raise
-            self.failed[address] = str(exc)
-            self.whole &= exc.gone
-        finally:
-            part.unlink(missing_ok=True)
-
     def _is_document(self, address: str) -> bool:
         """Whether it was collected already and leads nowhere, as a page would."""
         return address in self.files and not self.files[address]["name"].endswith(".html")
@@ -589,35 +559,13 @@ class Collector:
         try:
             for source in self._way.sources:
                 self._source = source["id"]
-                if source["kind"] in FOLDERS:
-                    self.folder(source)
-                elif source["kind"] == "links":
-                    self.links(source["addresses"])
-                else:
-                    self.website(source["address"])
+                self.links(source["addresses"]) if source["kind"] == "links" else self.website(source["address"])
         except Clash as exc:
             clash = str(exc)
         return {
             "files": {} if clash else self.files, "clash": clash, "filtered": self.filtered,
             "clashed": dict(list(self.clashed.items())[:200]), "clashes": len(self.clashed), "failed": dict(list(self.failed.items())[:200]), "failures": len(self.failed),
-            "left_out": dict(self.left_out.most_common(20)), "whole": self.whole, "stopped": self.stopped, "host_keys": self.host_keys}
-
-
-FOLDERS = ("sftp", "bucket", "drive")  # sources that have a list of their files
-
-
-def start_of(step: dict) -> str:
-    return f"{where(step)}/{step.get('folder', '').lstrip('/')}".rstrip("/")
-
-
-def on_server(step: dict, file) -> tuple[str, str, dict]:
-    """The address of a file, its suffix, and what its name can be made of. Its folder is the one below the folder of the step."""
-    suffix = PurePosixPath(file.path).suffix.lower()
-    suffix = ".html" if suffix == ".htm" else suffix
-    below = file.path.removeprefix(step.get("folder", "").rstrip("/")).lstrip("/")
-    site = step["bucket"] if step["kind"] == "bucket" else host_of(step) or urlsplit(step["address"]).netloc
-    facts = facts_of(f"sftp://{site}/{quote(below)}", suffix, modified=formatdate(file.modified, usegmt=True))
-    return getattr(file, "address", "") or f"{where(step)}/{quote(file.path.lstrip('/'))}", suffix, facts
+            "left_out": dict(self.left_out.most_common(20)), "whole": self.whole, "stopped": self.stopped}
 
 
 OFFICE = {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".rtf", ".zip", ".epub"} - KINDS
@@ -653,7 +601,7 @@ def kind_of(address: str, content_type: str, head: bytes, given: str = "") -> tu
 # --- a first look
 
 
-def look(job: dict, out: Path, fetcher: Fetcher, server=None) -> dict:
+def look(job: dict, out: Path, fetcher: Fetcher) -> dict:
     """What a run would find, from the first pages of it, and what it would be called. Nothing of it is kept."""
     way, more, began = Way(job["flow"]), False, fetcher.clock()
     sources = [one for one in way.sources if job.get("source") in (None, one["id"])]
@@ -671,35 +619,17 @@ def look(job: dict, out: Path, fetcher: Fetcher, server=None) -> dict:
         kind = suffix if suffix in KINDS - {".htm"} else ".html"
         title = page.title if page else ""
         facts = facts_of(address, kind, title=title, modified=(kept or {}).get("modified", ""))
-        on_way(address, title or unquote(urlsplit(address).path.rstrip("/").rpartition("/")[2]) or address, facts, kind)
-
-    def on_way(address: str, name: str, facts: dict, kind: str) -> None:
         end, suffix = way.end(source["id"], facts, kind)
         saved = named(end["pattern"], facts | {"number": f"{len(found) + 1:03d}"}, suffix) if end else ""
         if end:
             names[end["store"], saved.casefold()] += 1
+        name = title or unquote(urlsplit(address).path.rstrip("/").rpartition("/")[2]) or address
         found[address] = {"name": name[:200], "kind": kind, "saved": saved, "store": end["store"] if end else None}
 
     def tired() -> bool:
         return fetcher.clock() - began > LOOK_SECONDS
 
     for source in sources:
-        if source["kind"] in FOLDERS:  # its lists say all that is needed, so nothing is fetched
-            try:
-                with server(source) as there:
-                    for file in there.files(source.get("folder", "")):
-                        address, suffix, facts = on_server(source, file)
-                        if suffix not in KINDS:
-                            collector.left_out[suffix or "files without an ending"] += 1
-                        elif address not in found:
-                            on_way(address, PurePosixPath(file.path).name, facts, suffix)
-                        if tired() or len(found) >= MAX_FILES:
-                            more = True
-                            break
-                    collector.failed |= {where(source) + folder: why for folder, why in there.failed.items()}
-            except Refused as exc:
-                collector.failed[start_of(source)] = str(exc)
-            continue
         if source["kind"] == "links":
             for i, address in enumerate(source["addresses"]):
                 if i >= LOOK_PAGES or tired():
@@ -743,20 +673,6 @@ def main() -> None:
     root = Path(sys.argv[1])
     job = json.loads((root / "job" / "job.json").read_text(encoding="utf-8"))
     out = root / "out"
-    try:
-        passwords = json.loads((root / "job" / "passwords.json").read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        passwords = {}
-    write_json(out / "progress.json", {"done": 0, "total": None, "now": ""})  # which says that they were read
-
-    def server(step: dict) -> Server | Asker:
-        known, allowed = passwords.get(step["id"], {"secret": "", "host_key": ""}), host_of(step) in job.get("near", ())
-        if step["kind"] == "bucket":
-            return Bucket(step, known["secret"], allowed)
-        if step["kind"] == "drive":
-            return Drive(step, known["secret"])
-        return Server(step["address"], step["user"], known["secret"], known["host_key"], allowed)
-
-    result = look(job, out, Fetcher(), server) if job.get("look") else Collector(job, out, Fetcher(), server).run()
+    result = look(job, out, Fetcher()) if job.get("look") else Collector(job, out, Fetcher()).run()
     write_json(out / "result.json", result)
 

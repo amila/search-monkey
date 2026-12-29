@@ -492,19 +492,6 @@ def test_a_database_from_before_connectors(tmp_path):
     assert db.rows("SELECT * FROM connectors") == [] and db.row("SELECT name FROM stores")["name"] == "docs"
 
 
-def test_a_database_from_before_passwords_of_connectors(tmp_path):
-    path = tmp_path / "control.db"
-    Database(path).close()
-    with closing(sqlite3.connect(path)) as old:
-        old.executescript("DROP TABLE sign_ins; DROP TABLE choices; ALTER TABLE connectors DROP COLUMN call_hash;")
-        old.execute("INSERT INTO connectors (name, title, created_at, created_by) VALUES ('town', 'Town', 0, 'x')")
-        old.execute("PRAGMA user_version = 15")
-        old.commit()
-    db = Database(path)
-    assert db.row("SELECT title FROM connectors")["title"] == "Town" and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
-    assert db.rows("SELECT * FROM sign_ins") == [] and db.rows("SELECT * FROM choices") == []
-
-
 BEFORE_FLOWS = """DROP TABLE connectors; DROP TABLE write_keys;
 CREATE TABLE write_keys (store TEXT PRIMARY KEY REFERENCES stores(name) ON DELETE CASCADE, secret BLOB NOT NULL);
 CREATE TABLE connectors (name TEXT PRIMARY KEY, title TEXT NOT NULL, sources TEXT NOT NULL, every TEXT NOT NULL,
@@ -574,3 +561,31 @@ def test_after_a_backup_is_put_back(plane):
     tick(plane)
     assert plane.driver.ran == [(agent, "other")]
     assert plane.db.agent(agent)["failures"] == 0
+
+
+def test_a_database_that_had_sources_with_a_password(tmp_path):
+    """Such as one of version 17 or 18. What was collected stays, and the passwords go."""
+    path = tmp_path / "control.db"
+    Database(path).close()
+    steps = [{"id": "start", "kind": "appears", "x": 24, "y": 120}, {"id": "files", "kind": "sftp", "address": "files.example", "user": "ana", "folder": "/", "x": 264, "y": 24},
+             {"id": "town", "kind": "website", "address": "https://town.example/", "x": 264, "y": 148}]
+    drawn = json.dumps({"steps": steps, "lines": []})
+    plain = json.dumps({"steps": [{"id": "start", "kind": "asked", "x": 0, "y": 0}, steps[2]], "lines": []})
+    with closing(sqlite3.connect(path)) as old:
+        old.execute("CREATE TABLE sign_ins (connector TEXT, step TEXT, server TEXT, secret BLOB, host_key TEXT)")
+        old.executemany("INSERT INTO connectors (name, title, created_at, created_by, documents, next_at, flow) VALUES (?, 'x', 0, 'x', 7, 5, ?)", [("files", drawn), ("town", plain)])
+        old.execute("INSERT INTO sign_ins VALUES ('files', 'files', 'ana@files.example', ?, '')", (b"kept:one",))
+        old.executemany("INSERT INTO stores (name, kind, settings, secret) VALUES (?, ?, '{}', ?)",
+                        [("cloud", "azure", b"kept:two"), ("own", "s3", b"kept:three")])
+        old.execute("INSERT INTO write_keys (store, secret) VALUES ('cloud', ?)", (b"kept:four",))
+        old.execute("PRAGMA user_version = 18")
+        old.commit()
+    db = Database(path)
+    files, town = db.rows("SELECT * FROM connectors ORDER BY name")
+    assert [(one["kind"], one.get("address")) for one in json.loads(files["flow"])["steps"]] == [
+        ("asked", None), ("website", ""), ("website", "https://town.example/")]
+    assert (files["stopped"], files["next_at"], files["documents"]) == ("user", None, 7)
+    assert (town["flow"], town["stopped"], town["next_at"]) == (plain, "", 5)
+    assert {row["name"] for row in db.rows("SELECT name FROM loose")} == {"one", "two", "four"}
+    assert [row["name"] for row in db.rows("SELECT name FROM stores")] == ["own"] and not db.rows("SELECT * FROM write_keys")
+    assert not db.rows("SELECT name FROM sqlite_master WHERE name = 'sign_ins'")

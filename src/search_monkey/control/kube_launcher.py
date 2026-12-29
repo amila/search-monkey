@@ -17,7 +17,7 @@ import httpx
 
 from .launcher import (
     AGENT_PORT, CONNECTOR, CONNECTOR_COMMAND, CONNECTOR_MEMORY_MB, CONNECTOR_PREFIX, CONVERTER, CONVERTER_COMMAND, CONVERTER_CPUS, CONVERTER_MEMORY_MB, INTERNAL_PORT, KEPT,
-    LABEL, LAUNCH, NEAR, NO_CONVERTER, RUN, STOP_SECONDS, USER, LaunchError, Names, Things, container_name, create_app,
+    LABEL, LAUNCH, NO_CONVERTER, RUN, STOP_SECONDS, USER, LaunchError, Names, Things, container_name, create_app,
 )
 
 ACCOUNT = Path("/var/run/secrets/kubernetes.io/serviceaccount")
@@ -318,9 +318,8 @@ class KubernetesDriver:
 
     # --- connectors, which the policy "connectors" lets reach the internet
 
-    def collect(self, name: str, run: str, near: bool = False) -> None:
-        """The policy "connectors-near" lets it into private networks."""
-        self._run_for(name, self._connector_image, CONNECTOR_COMMAND, {RUN: run} | ({NEAR: ""} if near else {}), {"job": True, "out": False}, CONNECTOR_MEMORY_MB, 1)
+    def collect(self, name: str, run: str) -> None:
+        self._run_for(name, self._connector_image, CONNECTOR_COMMAND, {RUN: run}, {"job": True, "out": False}, CONNECTOR_MEMORY_MB, 1)
 
     def can_convert(self) -> bool:
         return bool(self._converter_image)

@@ -56,7 +56,7 @@ OpenAI or Anthropic. [Install](docs/get-started/install.md) goes through it step
 - **Many agents in one place**, each shut in a container of its own, without internet access or your model provider's key.
 - **Access for each person and group**: documents that someone may not use are left out before the model searches.
 - **Accounts built in**, with a page to manage people, and sign-in with Microsoft, Google and others.
-- **Documents from uploads or buckets** at S3, Azure and Google, and with Docker also from SMB and NFS shares and folders of the server.
+- **Documents from uploads or S3 buckets**, and with Docker also from SMB and NFS shares and folders of the server.
 - **Check questions**, which an agent can draft from its own documents for you to approve, that show whether it still answers well, daily token limits, and alerts to a webhook.
 
 | | |

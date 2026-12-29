@@ -1,4 +1,4 @@
-"""Connectors that start by themselves when a file appears, or when another system calls their address."""
+"""Connectors that start by themselves when another system calls their address."""
 
 import json
 
@@ -6,9 +6,7 @@ import pytest
 from control_fakes import Plane
 from test_connectors import SITE, connector, finish
 
-from search_monkey_connectors.flow import LOOK_AGAIN, simple
-
-SERVER = {"kind": "sftp", "address": "files.example.com", "user": "ana"}
+from search_monkey_connectors.flow import simple
 
 
 @pytest.fixture
@@ -21,9 +19,8 @@ def operator(plane):
     return plane.client("operator")
 
 
-def begun(plane, start, source=SITE):
-    body = {"title": "Reports", "flow": simple([source], {"kind": start})}
-    reply = plane.client("operator").post("/api/connectors", json=body | ({"passwords": {"source-0": "pw"}} if source is SERVER else {}))
+def begun(plane, start):
+    reply = plane.client("operator").post("/api/connectors", json={"title": "Reports", "flow": simple([SITE], {"kind": start})})
     assert reply.status_code == 201, reply.text
     plane.connectors.tick()
     return reply.json()["name"]
@@ -37,53 +34,6 @@ def again(plane, name, seconds):
 
 def logged(plane, action):
     return [row for row in plane.db.rows("SELECT * FROM audit") if row["action"] == action]
-
-
-# --- when a file appears
-
-
-def test_it_looks_every_few_minutes(plane):
-    name = begun(plane, "appears", SERVER)
-    finish(plane, name, {})  # an empty folder is what it waits for, and no trouble
-    now = connector(plane, name)
-    assert (now["state"], now["note"], now["next_at"]) == ("good", "", plane.clock.now + LOOK_AGAIN)
-    assert not again(plane, name, LOOK_AGAIN - 1) and again(plane, name, 1)
-    finish(plane, name, {"a.pdf": b"%PDF a"})
-    assert connector(plane, name)["documents"] == 1
-    count = len(logged(plane, "connector collected"))
-    for _ in range(3):
-        assert again(plane, name, LOOK_AGAIN)
-        finish(plane, name, {}, same=["a.pdf"])
-    assert count == 2 and len(logged(plane, "connector collected")) == 2  # not each time that there was nothing
-
-
-def test_files_that_go_are_kept_and_it_goes_on_looking(plane):
-    name = begun(plane, "appears", SERVER)
-    finish(plane, name, {"a.pdf": b"%PDF a"})
-    for _ in range(3):
-        assert again(plane, name, LOOK_AGAIN)
-        finish(plane, name, {})
-        now = connector(plane, name)
-        assert now["state"] == "look" and now["documents"] == 1 and now["next_at"] == plane.clock.now + LOOK_AGAIN
-    assert len(logged(plane, "connector needs a look")) == 1
-
-
-def test_a_server_that_refuses_is_asked_less_and_less(plane):
-    name = begun(plane, "appears", SERVER)
-    waits = []
-    for _ in range(4):
-        finish(plane, name, {}, failed={"sftp://ana@files.example.com": "The server does not take the password"}, whole=False)
-        waits.append(connector(plane, name)["next_at"] - plane.clock.now)
-        assert again(plane, name, waits[-1])
-    assert waits == pytest.approx([LOOK_AGAIN, 3600, 6 * 3600, 6 * 3600])
-
-
-def test_a_website_cannot_be_watched(plane, operator):
-    reply = operator.post("/api/connectors", json={"flow": simple([SITE], {"kind": "appears"})})
-    assert reply.status_code == 400 and "cloud drives" in reply.json()["error"]
-
-
-# --- when another system calls
 
 
 @pytest.fixture

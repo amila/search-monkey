@@ -51,24 +51,6 @@ def test_an_address_comes_from_the_person_and_not_from_the_model(said, given, ke
     assert links == ([given] if kept == given else [])
 
 
-@pytest.mark.parametrize("said, server, kept", [
-    ("reports from files.town.example as ana, folder /reports/2026", ("sftp://ana@files.town.example/x", "ana", "/reports/2026/"), ("files.town.example", "ana", "/reports/2026")),
-    ("what is on files.town.example:2222", ("files.town.example:2222", "admin", "/home"), ("files.town.example:2222", "", "/")),
-    ("our SFTP server", (None, None, None), ("", "", "/")), ("our SFTP server", ("sftp.example.com", 5, []), ("", "", "/"))])
-def test_a_server_comes_from_the_person_too(said, server, kept):
-    drawn = read(small({"kind": "sftp"} | dict(zip(("address", "user", "folder"), server))), said)["flow"]["steps"][1]
-    assert (drawn["address"], drawn["user"], drawn["folder"]) == kept
-
-
-@pytest.mark.parametrize("said, given, kept", [
-    ("what is in the Amazon bucket town-reports, folder 2026", {"service": "amazon", "bucket": "town-reports", "folder": "/2026/", "key_id": "AKIA"}, ("amazon", "town-reports", "2026", "")),
-    ("our Azure container", {"service": "azure", "bucket": "docs", "address": "contoso"}, ("azure", "", "", "")),
-    ("our storage", {"service": "other"}, ("other", "", "", "")), ("a bucket", {"service": "x", "bucket": 5}, ("amazon", "", "", ""))])
-def test_a_bucket_comes_from_the_person_too(said, given, kept):
-    drawn = read(small({"kind": "bucket"} | given), said)["flow"]["steps"][1]
-    assert (drawn["service"], drawn["bucket"], drawn["folder"], drawn["key_id"]) == kept and drawn["address"] == "" and drawn["open"] is False
-
-
 @pytest.mark.parametrize("wrong", [
     "I cannot do that", "{", '{"steps": 3}', '{"steps": [1]}', "[" * 100_000 + "{}",
     json.dumps({"steps": FORM["steps"][:1]}),  # only a start
@@ -213,24 +195,6 @@ def test_a_step_that_converts():
     assert [one["kind"] for one in drawn["steps"]] == ["timed", "website", "markdown", "storage"] and len(drawn["lines"]) == 3
 
 
-def test_a_start_by_an_event():
-    def drawn(start, source):
-        found = draw.read(json.dumps({"steps": [{"id": "s", "kind": start}, source | {"id": "a", "next": "z"}, {"id": "z", "kind": "storage"}]}),
-                          "files.example.com and a.example", [], "UTC")
-        return found["flow"]["steps"][0]["kind"], found["flow"]["steps"][0].get("every"), found["cannot"]
-
-    server, site = {"kind": "sftp", "address": "files.example.com", "user": ""}, {"kind": "website", "address": "a.example"}
-    assert drawn("appears", server) == ("appears", None, "") and drawn("called", site) == ("called", None, "")
-    kind, every, cannot = drawn("appears", site)
-    assert (kind, every) == ("timed", "hour") and "every hour" in cannot
-
-
-@pytest.mark.parametrize("said, given, kept", [
-    ("Get the files in https://drive.google.com/drive/folders/1AbC_d-EfGh", {"address": "https://drive.google.com/drive/folders/1AbC_d-EfGh"},
-     ["google", "https://drive.google.com/drive/folders/1AbC_d-EfGh", "", ""]),
-    ("Get our files from Google Drive", {"address": "https://drive.google.com/drive/folders/made-up-one"}, ["google", "", "", ""]),
-    ("Get our files from SharePoint", {"service": "microsoft", "address": ""}, ["microsoft", "", "", ""]),
-])
-def test_a_drive_comes_from_the_person_too(said, given, kept):
-    source = read(small({"kind": "drive", **given}), said)["flow"]["steps"][1]
-    assert [source[key] for key in ("service", "address", "user", "tenant")] == kept
+def test_a_start_by_another_system():
+    found = read({"steps": [{"id": "s", "kind": "called"}, {"id": "a", "kind": "website", "address": "", "next": "z"}, {"id": "z", "kind": "storage"}]})
+    assert found["flow"]["steps"][0]["kind"] == "called"
