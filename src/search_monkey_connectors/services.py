@@ -84,7 +84,7 @@ SERVICES: dict[str, dict] = {
         "set": {"host": "{host}", "port": "{port}", "username": "{user}", "password": "{password}",
                 "remote_url": "sftp://{host}:{port}/{folder?}", "recursive": True}},
     "s3": {
-        "title": "S3 bucket", "group": "files", "tried": True, "about": "Files in a bucket of Amazon S3, or of other storage that speaks S3.",
+        "title": "S3 bucket", "group": "files", "tried": True, "about": "A bucket that connectors collect from. For a monkey alone, take S3 bucket above.",
         "help": "Make a key that may only list and read this bucket.",
         "fields": [_ask("bucket", "Bucket", pattern=r"[A-Za-z0-9][A-Za-z0-9._-]{1,62}"), _FOLDER,
                    _ask("endpoint", "Address of the storage", "Leave it empty for Amazon.", example="https://s3.company.com", free=True, to=True,

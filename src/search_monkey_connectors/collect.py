@@ -23,6 +23,7 @@ import tempfile
 import time
 from collections import Counter, deque
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html import escape
@@ -134,6 +135,49 @@ def facts_in(service: str, path: str, title: str = "", modified: str = "", by_ti
         day = datetime.now(timezone.utc)
     return {"site": folder_part(service), "folder": "/".join(folder_part(one) for one in folders), "name": part(title) or name if by_title else name,
             "title": title or name, "year": f"{day.year:04d}", "month": f"{day.month:02d}", "day": f"{day.day:02d}"}
+
+
+@dataclass
+class Becomes:
+    """What agents get of a file of a service."""
+
+    suffix: str
+    digest: str
+    title: str = ""
+    content: str | None = None  # instead of what is in the file
+
+    @property
+    def empty(self) -> bool:
+        return self.content == ""
+
+    def told(self, url: str, when: str) -> bytes:
+        return b"" if self.empty else with_source(self.content, url, when) if self.suffix == ".html" and url else self.content.encode("utf-8", errors="replace")
+
+
+def becomes(file: Path, suffix: str, url: str) -> Becomes:
+    """Raises Refused."""
+    size, page = file.stat().st_size, suffix in (".html", ".htm")
+    if not size:
+        return Becomes(suffix, hashlib.sha256().hexdigest(), content="")
+    if size > (MOST if suffix in MADE or page else MAX_FILE):
+        raise Refused("It is too large")
+    if suffix in MADE:
+        try:
+            title, text = made(file.read_bytes(), suffix)
+        except ValueError:
+            raise Refused("It is damaged, or not what its name says") from None
+        content = "".join((source_of(url) if url else "", f"# {title}\n\n" if title else "", text, "\n")) if text else ""
+    elif page:
+        content = decoded(file.read_bytes(), "")
+        title, text = heading(content), words_of(content)
+        if not text:
+            content = ""
+        elif title and not re.search(r"<title", content, re.I):
+            content = f"<title>{escape(title)}</title>\n{content}"
+    else:
+        with file.open("rb") as opened:
+            return Becomes(suffix, hashlib.file_digest(opened, "sha256").hexdigest())
+    return Becomes(MADE.get(suffix, ".html"), hashlib.sha256(f"{title}\n{text}".encode(errors="replace")).hexdigest(), title, content)
 
 
 # --- web pages
@@ -537,45 +581,23 @@ class Collector:
             self._file(address if i == 0 else f"{address}/{quote(PurePosixPath(path).name)}", service, group, path, suffix, file, mark, entry)
 
     def _file(self, address: str, service: str, group: str, path: str, suffix: str, file: Path, mark: str, entry) -> None:
-        size, title, content = file.stat().st_size, "", None
-        if not size:
-            self.left_out["empty files"] += 1
+        size = file.stat().st_size
+        found = becomes(file, suffix, entry.url)
+        if found.empty:
+            self.left_out["pages without text" if size else "empty files"] += 1
             return
-        if size > (MOST if suffix in MADE or suffix in (".html", ".htm") else MAX_FILE):
-            raise Refused("It is too large")
-        if suffix in MADE:
-            try:
-                title, text = made(file.read_bytes(), suffix)
-            except ValueError:
-                raise Refused("It is damaged, or not what its name says") from None
-            digest = hashlib.sha256(f"{title}\n{text}".encode(errors="replace")).hexdigest()
-            content = "".join((source_of(entry.url) if entry.url else "", f"# {title}\n\n" if title else "", text, "\n")) if text else ""
-            suffix = MADE[suffix]
-        elif suffix in (".html", ".htm"):
-            page = decoded(file.read_bytes(), "")
-            title, text, suffix = heading(page), words_of(page), ".html"
-            digest = hashlib.sha256(f"{title}\n{text}".encode(errors="replace")).hexdigest()
-            content = page if text else ""
-            if text and title and not re.search(r"<title", page, re.I):
-                content = f"<title>{escape(title)}</title>\n{page}"
-        else:
-            with file.open("rb") as opened:
-                digest = hashlib.file_digest(opened, "sha256").hexdigest()
-        if content == "":
-            self.left_out["pages without text"] += 1
-            return
+        suffix, content = found.suffix, found.content
 
         def write(place: Path, when: str) -> int:
             if content is None:
                 file.rename(place)
                 return size
-            told = with_source(content, entry.url, when) if suffix == ".html" and entry.url else content.encode("utf-8", errors="replace")
-            place.write_bytes(told)
+            place.write_bytes(told := found.told(entry.url, when))
             return len(told)
 
         # What a service writes itself is often called by a number, which tells people nothing.
-        facts = facts_in(service, path, title, entry.modified, by_title=group == "pages")
-        self._keep(address, suffix, facts, digest, write, etag=mark, modified=entry.modified)
+        facts = facts_in(service, path, found.title, entry.modified, by_title=group == "pages")
+        self._keep(address, suffix, facts, found.digest, write, etag=mark, modified=entry.modified)
 
     # --- a source
 
@@ -832,5 +854,9 @@ def main() -> None:
         resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE + 1024**2,) * 2)
         os.environ["TMPDIR"] = tempfile.tempdir = str(out / "tmp")
         (out / "tmp").mkdir(exist_ok=True)
+    if job.get("hand"):
+        from .hand import Hand
+
+        return Hand(root, job["hand"], open_service).run()
     result = look(job, out, Fetcher(), open_service) if job.get("look") else Collector(job, out, Fetcher(), open_service).run()
     write_json(out / "result.json", result)

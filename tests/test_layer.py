@@ -162,6 +162,17 @@ def test_documents_of_a_server(server, tmp_path):
     assert [one.path for one in Service("sftp", server, room, "v1.2", opened.host_key).entries()] == ["notes.md"]
 
 
+def test_a_document_is_found_again_from_what_was_written_of_it(server, tmp_path):
+    """By another container than the one that made the list."""
+    first = Service("sftp", server, tmp_path / "one")
+    written = {one.path: first.written(one) for one in first.entries()}
+    second = Service("sftp", server, tmp_path / "two", host_key=first.host_key)
+    entry = second.again(written["2026/plan #1.pdf"])
+    [(name, file)] = second.get(entry)
+    assert name == entry.path == "2026/plan #1.pdf" and file.read_bytes() == b"%PDF x" and entry.mark
+    assert "right" not in "".join(written.values())
+
+
 def test_a_folder_that_cannot_be_listed_is_not_taken_for_empty(server, tmp_path):
     opened, found = Service("sftp", server, tmp_path / "room"), []
     CLOSED.add("docs/v1.2")

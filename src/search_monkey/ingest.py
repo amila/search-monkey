@@ -289,6 +289,8 @@ def ingest(
                 if not pages:
                     raise ValueError("no pages found")
                 doc = replace(doc, address=web_address(path))
+                if isinstance(file.source, RemoteFile) and not entry and (title := remote.title_of(path)):
+                    doc = replace(doc, title=title)
                 if settings.vision_model and is_pdf(rel_path):
                     reader = figures.reader_id(settings)
                     pages = figures.merge(pages, readings.get(file.sha256), reader)

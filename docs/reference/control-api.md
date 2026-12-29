@@ -23,7 +23,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/providers/{name}/installed` | The models that an Ollama has, each with what it is `for`: `answers` or `search` |
 | `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
 | `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown. A bucket with `write_key_id` and `write_secret_key` is open for connectors, of all operators or of the groups in `connector_groups` (`null`: all; left out: as before) |
-| `GET /api/services`, `PUT` and `DELETE /api/services/{name}` | [Services](../use/connectors.md#collect-from-a-service) that connectors collect from. Send `kind`, `groups` (`null`: everyone's connectors), `near` (`true`: in your own network) and the fields of that kind, which are in `kinds` of the reply to an administrator. Passwords are never shown; left out, they stay. Others than administrators get the names of those they may use |
+| `GET /api/services`, `PUT` and `DELETE /api/services/{name}` | [Services](../use/connectors.md#collect-from-a-service) that agents and connectors read. Send `kind`, `groups` (`null`: everyone who sets up agents or connectors), `near` (`true`: in your own network) and the fields of that kind, which are in `kinds` of the reply to an administrator. Passwords are never shown; left out, they stay. `problem` says why an agent could not read it at the last try. Others than administrators get the names of those they may use |
 | `GET`, `POST /api/connectors`, `PUT` and `DELETE /api/connectors/{name}` | [Connectors](../use/connectors.md) and how they are doing. Send `flow`, [as below](#a-flow), and `title` if you like. Use its `name` in an agent's `folders`. With accounts you get those that are [yours or shared with you](../use/connectors.md#who-can-use-a-connector). Administrators also get the others, with `"open": false` and only their name, title, owner and state |
 | `POST /api/connectors/{name}/address` | Makes the `address` that [starts the connector](../use/connectors.md#let-another-system-start-it), if its start is `called`. It is shown only here, and the one before no longer works |
 | `POST /start/{secret}` | That address. It needs no token and no body, and answers 202, or 404 if there is no such address, or 409 if the connector is stopped |
@@ -67,7 +67,7 @@ Upload a document like this:
 curl -T leave.pdf http://localhost:8400/api/agents/$AGENT/documents/handbook/ -H "Authorization: Bearer $TOKEN"
 ```
 
-To use a document store for a datasource, name it in `folders`: `"folders": {"contracts": "legal"}`.
+To use a document store or a service for a datasource, name it in `folders`: `"folders": {"contracts": "legal"}`.
 
 ## A flow
 

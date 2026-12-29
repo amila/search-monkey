@@ -17,6 +17,7 @@ from starlette.routing import Route
 
 from .connectors import left_out, reader
 from .db import Database
+from .feeds import Feed, Feeds
 from .passwords import Passwords, VaultError
 from .settings import ControlSettings
 from .stores import MAX_FILE, StoreError, Stores
@@ -71,8 +72,8 @@ async def read_body(request: Request, limit: int) -> bytes:
 class _Passing(StreamingResponse):
     """A file on its way through. done runs in any case, also if the agent has gone away."""
 
-    def __init__(self, pieces, size: str, done):
-        super().__init__(pieces, headers={"content-length": size}, media_type="application/octet-stream")
+    def __init__(self, pieces, size: str, title: str, done):
+        super().__init__(pieces, headers={"content-length": size} | ({"x-title": title} if title else {}), media_type="application/octet-stream")
         self._done = done
 
     async def __call__(self, scope, receive, send) -> None:
@@ -270,7 +271,7 @@ def tidy(report: dict) -> dict:
 
 
 def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervisor,
-                   http: httpx.AsyncClient) -> Starlette:
+                   http: httpx.AsyncClient, feeds: Feeds | None = None) -> Starlette:
     calls: Counter[str] = Counter()  # under way, by agent
     fetching: Counter[str] = Counter()
     passwords = Passwords(settings.vault, db, settings.box)
@@ -371,16 +372,16 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
         return Response(content, response.status_code, media_type="application/json")
 
     def bucket(agent: dict, source: str):
-        """The bucket or connector that this datasource of the agent is, if any."""
+        """The bucket, connector or service that this datasource of the agent is, if any."""
         definition = db.definition(agent["id"], agent["launched_version"])
         if source not in definition["folders"]:
             return None
         name = definition["folders"][source]
         hidden = left_out(db, stores, name) if settings.issuer else ()
-        return stores.bucket(name, leave_out=hidden) or reader(settings.data_dir, db, stores, name)
+        return stores.bucket(name, leave_out=hidden) or reader(settings.data_dir, db, stores, name) or feeds and feeds.reader(name)
 
     async def documents(request: Request) -> Response:
-        """What is in a bucket or a connector, or one file of it."""
+        """What is in a bucket, a connector or a service, or one file of it."""
         agent = await run_in_threadpool(caller, request)
         if agent is None:
             return _error(401, "Not known.")
@@ -410,7 +411,7 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
                 await opened.__aexit__(None, None, None)
 
             handed_over = True
-            return _Passing(file.aiter_raw(), size, done)
+            return _Passing(file.aiter_raw(), size, file.headers.get("x-title", "") if feeds and isinstance(found, Feed) else "", done)
         except StoreError as exc:
             return _error(502, str(exc))
         finally:

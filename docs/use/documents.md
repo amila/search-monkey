@@ -2,20 +2,33 @@
 
 Agents can also read documents where they are, without uploading. An administrator adds the place under **Document
 stores**, and an operator then chooses it as a datasource of an agent. **Any operator can give an agent any store**, and
-so read it. Agents cannot change what is there.
+so read it, but for [services](#services), which can be kept to some groups. Agents cannot change what is there.
 
 | Kind | How agents read it | What you need |
 |---|---|---|
 | S3 bucket | Each document is fetched, indexed and deleted again. Only its text stays | Address, bucket, and a key that may only read |
 | SMB share (Samba, Windows) | Where it is; nothing is copied | Server, share, and a user that may only read |
 | NFS share | Where it is; nothing is copied | Server and exported folder. The files must be readable for everyone, or for user 10001 |
-| [SharePoint, Google Drive, SFTP and other services](connectors.md#collect-from-a-service) | Not directly. A connector collects from them | An account or key that may only read |
+| [SharePoint, Google Drive, SFTP and other services](#services) | Each document is fetched, indexed and deleted again. Only its text stays | An account or key that may only read |
 | Folder on this server | Where it is; nothing is copied | `SERVER_FOLDERS`, see below |
 
 **Add a store** asks for the kind of place, then where exactly it is, and sums it up. **Add and test** then says whether it can be read; a folder on this server is checked as it is saved. Click a store in the list to change it, and choose *Monkeys* there to see
 which agents use it.
 
 If a store cannot be reached, its documents stay in the index, the agent's page says so, and it is tried again at every look.
+
+## Services
+
+An agent can read all of a service, such as a SharePoint site, a Google Drive folder or a Slack channel. [Which services there are](connectors.md#collect-from-a-service), and how
+to add one, is the same for agents and connectors. Then choose **They are in a shared place** for a new monkey, or the service as a datasource under **Settings → Edit → Documents**.
+
+- **Whoever may ask the agent can get answers from all of it**, also people who may not open it in SharePoint themselves. So add only what everyone of them may know.
+- It looks for new, changed and deleted documents about once an hour. **Re-scan folders** on the agent's own page does so at once. The first list of a large service can take a while; the agent's page says so until it is there.
+- Tables, emails and records become text, as with [connectors](connectors.md#collect-from-a-service). Pages and messages are called by their title in answers.
+- Some services, such as Discord and Airtable, do not say what has changed. Their documents are fetched each time to compare them.
+- An agent from before this needs **Upgrade** first.
+
+Use a connector instead to take only a part, to name or sort files, to convert them to Markdown, or to keep a copy.
 
 ## S3 buckets
 

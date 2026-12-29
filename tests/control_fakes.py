@@ -12,6 +12,7 @@ from search_monkey.control.alerts import Alerts
 from search_monkey.control.auth import Auth, Person
 from search_monkey.control.connectors import Connectors
 from search_monkey.control.db import Database
+from search_monkey.control.feeds import Feeds
 from search_monkey.control.launcher import LaunchError, NoAnswer
 from search_monkey.control.passwords import AWAY, Passwords, VaultError
 from search_monkey.control.services import Services
@@ -172,8 +173,9 @@ class Plane:
         self.connectors = Connectors(
             self.settings, self.db, self.driver, Stores(passwords, self.db, None), Services(passwords, self.db), self.alerts, self.clock,
             lambda: httpx.AsyncClient(transport=httpx.MockTransport(upstream)))
+        self.feeds = Feeds(self.settings, self.driver, Services(passwords, self.db), self.clock)
         self.app = control.create_app(self.settings, self.db, self.driver, self.auth, self.supervisor, self.http,
-                                      alerts=self.alerts, connectors=self.connectors)
+                                      alerts=self.alerts, connectors=self.connectors, feeds=self.feeds)
 
     def _hook(self, request):
         self.posted.append((str(request.url), json.loads(request.content)))

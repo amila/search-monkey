@@ -161,6 +161,25 @@ def folder_of(data_dir: Path, name: str) -> Path:
     return data_dir / "connectors" / name
 
 
+def prepare(folder: Path, job: dict, passwords: dict | None = None) -> None:
+    """What a container gets to see."""
+    shutil.rmtree(folder / "out", ignore_errors=True)
+    shutil.rmtree(folder / "made", ignore_errors=True)
+    for part in ("job", "out"):
+        (folder / part).mkdir(parents=True, exist_ok=True)
+    collect.write_json(folder / "job" / "job.json", job)
+    burn(folder)
+    if passwords:
+        path = folder / "job" / "passwords.json"
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+            json.dump(passwords, file)
+
+
+def burn(folder: Path) -> None:
+    """The passwords that a container was given, once it has read them or is no more."""
+    (folder / "job" / "passwords.json").unlink(missing_ok=True)
+
+
 def reader(data_dir: Path, db: Database, stores: Stores, name: str):
     """What an agent reads that has this connector as a datasource; None if there is no such connector."""
     row = db.row("SELECT flow FROM connectors WHERE name = ?", name)
@@ -281,6 +300,7 @@ class Connectors:
         self._converting = ""  # the connector whose documents are being converted. It takes much memory, so there is one at a time
         self._wake, self._stopping = threading.Event(), threading.Event()
         self.problem = ""
+        self.others = lambda name: False  # whether a container is not a connector's; see feeds.py
 
     def _folder(self, name: str) -> Path:
         return folder_of(self._settings.data_dir, name)
@@ -542,21 +562,10 @@ class Connectors:
     # --- the work
 
     def _prepare(self, name: str, job: dict, passwords: dict | None = None) -> None:
-        folder = self._folder(name)
-        shutil.rmtree(folder / "out", ignore_errors=True)
-        shutil.rmtree(folder / "made", ignore_errors=True)
-        for part in ("job", "out"):
-            (folder / part).mkdir(parents=True, exist_ok=True)
-        collect.write_json(folder / "job" / "job.json", job)
-        self._burn(name)
-        if passwords:
-            path = folder / "job" / "passwords.json"
-            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
-                json.dump(passwords, file)
+        prepare(self._folder(name), job, passwords)
 
     def _burn(self, name: str) -> None:
-        """The passwords that a container was given, once it has read them or is no more."""
-        (self._folder(name) / "job" / "passwords.json").unlink(missing_ok=True)
+        burn(self._folder(name))
 
     def _note_host_keys(self, name: str, result: dict | None) -> None:
         told = (_json(self._folder(name) / "job" / "job.json") or {}).get("services")  # what this run went by; it can be another by now
@@ -574,7 +583,7 @@ class Connectors:
         self._converting = next((name for name, one in there.items() if one.get("converts") and one["running"]), "")
         rows = {row["name"]: row for row in self._db.rows("SELECT * FROM connectors ORDER BY next_at")}
         for name, one in there.items():
-            if name not in self._looks and (name not in rows or rows[name]["run"] != one["run"] or rows[name]["deleted"]):
+            if name not in self._looks and not self.others(name) and (name not in rows or rows[name]["run"] != one["run"] or rows[name]["deleted"]):
                 self._driver.drop_collector(name)
         for look, one in list(self._looks.items()):
             if self._clock() - one["at"] > LOOK_KEPT:

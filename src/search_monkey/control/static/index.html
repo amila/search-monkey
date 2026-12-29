@@ -186,6 +186,7 @@
               <p class="note what">What the monkey reads. It answers from these and nothing else. You can add more places later, in its settings.</p>
               <div id="f-where" class="kinds" role="radiogroup" aria-labelledby="f-where-title"></div>
               <label id="f-store-label">Document store<select id="f-store"></select></label>
+              <p id="f-store-note" class="note" hidden></p>
               <p id="f-no-stores" class="note" hidden></p>
               <label id="f-connector-label">Connector<select id="f-connector"></select></label>
               <p id="f-connector-note" class="note"><a href="#add-connector">Set up a new connector</a></p>
@@ -395,7 +396,7 @@
 
       <main id="folders" hidden>
         <div class="head"><h1 tabindex="-1">Document stores</h1><div class="actions"><a class="button primary" href="#add-store" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a store</span></a></div></div>
-        <p class="note what">Shared places, such as a folder or a bucket, that monkeys can read documents from. You do not need one to upload files. Administrators add them here, and operators then choose one as a datasource of a monkey. Monkeys read them and cannot change them. Services such as SharePoint, Google Drive or Slack are added here too: connectors then bring their documents in.</p>
+        <p class="note what">Shared places, such as a folder or a bucket, that monkeys can read documents from. You do not need one to upload files. Administrators add them here, and operators then choose one as a datasource of a monkey. Monkeys read them and cannot change them. Services such as SharePoint, Google Drive or Slack are added here too, for monkeys and for connectors.</p>
         <section class="panel" aria-label="All document stores"><table id="store-list" class="list"></table>
           <p id="no-stores" class="empty" hidden>None yet. Documents can always be uploaded to a monkey instead.</p></section>
       </main>
