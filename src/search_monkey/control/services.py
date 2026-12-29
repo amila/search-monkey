@@ -43,14 +43,24 @@ class Services:
         """Those whose documents connectors of these groups may collect; None: of anyone."""
         return [one for one in self.all() if groups is None or one["groups"] is None or not set(groups).isdisjoint(one["groups"])]
 
-    def set(self, name: str, given: dict) -> dict:
-        """Raises ValueError and VaultError. Without a secret in it, the present one stays, unless it would go elsewhere."""
+    @staticmethod
+    def _parts(given: dict) -> tuple[dict, str, bool, list[str] | None]:
+        """The answers alone, then the kind, whether it is near, and whose it is. Raises ValueError."""
         given = dict(given)
         kind, near, groups = given.pop("kind", None), given.pop("near", False), given.pop("groups", None)
         if type(near) is not bool:
             raise ValueError("near must be true or false")
-        if groups is not None:
-            groups = names_of(groups, "groups")
+        return given, kind, near, None if groups is None else names_of(groups, "groups")
+
+    def not_saved(self, given: dict) -> tuple[dict, dict]:
+        """One to try before it is added: what goes in a job, and apart from that its passwords. Raises ValueError."""
+        given, kind, near, _ = self._parts(given)
+        settings, secret = known.check(kind, given, near)
+        return {"kind": kind, "given": settings, "near": near and bool(known.hosts(kind, settings)), "host_key": ""}, secret
+
+    def set(self, name: str, given: dict) -> dict:
+        """Raises ValueError and VaultError. Without a secret in it, the present one stays, unless it would go elsewhere."""
+        given, kind, near, groups = self._parts(given)
         before = self._row(name)
         if before and before["kind"] != kind:
             raise ValueError("Its kind cannot be changed. Delete it, or choose another name.")

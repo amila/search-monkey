@@ -253,7 +253,7 @@ def test_only_an_allowed_connector_reaches_private_networks(driver, cluster):
 
 
 def test_what_converts_reaches_nothing_but_the_documents(driver, cluster):
-    assert driver.can_convert() is False
+    assert driver.can_convert() is False and driver.can_attach() is False
     with pytest.raises(LaunchError, match="--with-converter"):
         driver.convert("town", LAUNCH)
     driver._converter_image = "localhost:5000/search-monkey-converter:local"

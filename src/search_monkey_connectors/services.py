@@ -27,20 +27,58 @@ def _secret(name: str, label: str, hint: str = "", **more) -> dict:
     return _ask(name, label, hint, secret=True, **more)
 
 
-_TENANT = _ask("tenant", "Directory (tenant) ID", "On the page of your app in Microsoft Entra.", to=True)
-_CLIENT = _ask("client_id", "Application (client) ID", "On the same page.")
+def _step(title: str, text: str, *fields: str, link: tuple[str, str] | None = None, copy: str = "") -> dict:
+    """One thing to do before a service can be read, as people see it. fields: what they enter there. link: what it is called, and where
+    it leads. copy: what has to be typed elsewhere exactly like this."""
+    return {"title": title, "text": text, "fields": list(fields), "link": link and {"title": link[0], "address": link[1]}, "copy": copy}
+
+
+_TENANT = _ask("tenant", "Directory (tenant) ID", to=True)
+_CLIENT = _ask("client_id", "Application (client) ID")
 _CLIENT_SECRET = _secret("client_secret", "Client secret", "Its value, not its ID. Under Certificates & secrets.")
 _ATLASSIAN_EMAIL = _ask("email", "Email of the account", "Only for sites that end in .atlassian.net.", free=True)
 _ATLASSIAN_KEY = _secret("key", "API token", "For .atlassian.net: from id.atlassian.com. For a server of your own: a personal access token.")
 _FOLDER = _ask(**FOLDER, free=True)
 
+
+def _microsoft(right: str) -> list[dict]:
+    """How a program is let in to Microsoft 365. right: the one thing that it may do."""
+    return [
+        _step("Introduce Search Monkey to Microsoft", "Go to App registrations and press New registration. Call it Search Monkey, keep the rest as it is, and press "
+              "Register. The page that opens shows these two.", "client_id", "tenant", link=("Open Microsoft Entra", "https://entra.microsoft.com")),
+        _step("Let it read, and nothing more", "Under API permissions, press Add a permission, then Microsoft Graph, then Application permissions. Find this one and add it. "
+              "Then press Grant admin consent.", copy=right),
+        _step("Give it a password", "Under Certificates & secrets, press New client secret. Copy what is under Value, not the Secret ID. It is shown only once, "
+              "and it ends on the day you choose there.", "client_secret")]
+
+
+def _google(api: str, *more: str) -> list[dict]:
+    """How a program is let in to Google Cloud."""
+    return [
+        _step("Make an account for Search Monkey", f"{api}Under IAM & Admin, open Service Accounts and press Create service account. Call it search-monkey.",
+              link=("Open Google Cloud", "https://console.cloud.google.com/iam-admin/serviceaccounts")),
+        _step("Let it read", *more),
+        _step("Give Search Monkey its key", "Open the account, then Keys, and press Add key, Create new key, JSON. A file is downloaded. Open it with a text editor, "
+              "and paste all of it here.", "account")]
+
+
+_ATLASSIAN = _step(
+    "Let Search Monkey in", "If the address ends in .atlassian.net, sign in with an account that may read only what monkeys should know, press Create API token, and "
+    "enter its email address too. On a server of your own, make a personal access token in your profile there, and leave the email empty.",
+    "email", "key", link=("Open Atlassian's API tokens", "https://id.atlassian.com/manage-profile/security/api-tokens"))
+
 # group: files, or pages for all that is written in the service itself. set: what the library is told, by the names it has. In a
 # text, {name} is what was entered; if any of them is empty, it is not told. when: (question, pattern, set if it fits, set if not).
-# environment: the same, for what is read from there. pick: takes an ID out of a link. inside: the question for a folder, if a flow can take a smaller one below it.
+# steps: what people do to add it, in order. Each question is in one of them; those that may stay empty can be left out, and are then
+# offered below the first. mark and tint: its letters and their ground. also: other words to find it by. usual: shown first.
+# called: the question whose answer gives the store its name. environment: the same as set, for what is read from
+# there. pick: takes an ID out of a link. inside: the question for a folder, if a flow can take a smaller one below it.
 SERVICES: dict[str, dict] = {
     "sharepoint": {
         "title": "SharePoint", "group": "files", "about": "Files of a SharePoint site, with all folders in it.",
         "help": "An administrator of Microsoft 365 registers an app in Microsoft Entra, with the application permission Sites.Read.All.",
+        "mark": "SP", "tint": "#03696c", "also": "microsoft office 365", "usual": True, "called": "site",
+        "steps": [_step("Which site?", "Open the site in your browser and copy its address.", "site"), *_microsoft("Sites.Read.All")],
         "fields": [_ask("site", "Address of the site", example="https://company.sharepoint.com/sites/Finance"),
                    _ask("library", "Document library", "Leave it empty for the usual one, called Documents.", free=True), _FOLDER,
                    _TENANT, _CLIENT, _CLIENT_SECRET],
@@ -50,6 +88,8 @@ SERVICES: dict[str, dict] = {
     "onedrive": {
         "title": "OneDrive", "group": "files", "about": "Files in one person's OneDrive for work.",
         "help": "An administrator of Microsoft 365 registers an app in Microsoft Entra, with the application permission Files.Read.All.",
+        "mark": "OD", "tint": "#0a5ca8", "also": "microsoft office 365", "usual": True,
+        "steps": [_step("Whose OneDrive?", "The address that this person signs in with.", "user"), *_microsoft("Files.Read.All")],
         "fields": [_ask("user", "Whose OneDrive", example="ana@company.com"), _FOLDER, _TENANT, _CLIENT, _CLIENT_SECRET],
         "inside": "folder", "where": "{user}",
         "set": {"user_pname": "{user}", "path": "{folder}", "tenant": "{tenant}", "client_id": "{client_id}",
@@ -57,6 +97,10 @@ SERVICES: dict[str, dict] = {
     "google_drive": {
         "title": "Google Drive", "group": "files", "about": "A folder or shared drive, also Google's own documents and slides.",
         "help": "Make a service account in Google Cloud, allow the Drive API, and share the folder with the account's email address.",
+        "mark": "GD", "tint": "#1a6b3c", "also": "docs slides gsuite workspace", "usual": True,
+        "steps": [_step("Which folder?", "Open the folder or shared drive in your browser and copy its address.", "drive"),
+                  *_google("In Google Cloud, find the Google Drive API and press Enable. ",
+                           "In Google Drive, share the folder with the email address of that account, as a Viewer. It sees nothing else.")],
         "fields": [_ask("drive", "Link to the folder or shared drive", example="https://drive.google.com/drive/folders/1AbC…",
                         pick=r"/(?:folders|drives|d)/([\w-]+)|[?&]id=([\w-]+)|^([\w-]{10,})$"),
                    _secret("account", "Key file of the service account", "Paste all of the JSON file.", long=True)],
@@ -64,6 +108,14 @@ SERVICES: dict[str, dict] = {
     "dropbox": {
         "title": "Dropbox", "group": "files", "about": "Files in a Dropbox.",
         "help": "Make an app on dropbox.com/developers with the permissions files.metadata.read and files.content.read.",
+        "mark": "Db", "tint": "#0b50c4", "usual": True,
+        "steps": [
+            _step("Make an app for Search Monkey", "Press Create app, choose Scoped access and Full Dropbox, and call it Search Monkey. Its page shows these two.", "app_key", "app_secret",
+                  link=("Open Dropbox's app console", "https://www.dropbox.com/developers/apps")),
+            _step("Let it read, and nothing more", "Under Permissions, tick these two and press Submit.", copy="files.metadata.read, files.content.read"),
+            _step("Connect your Dropbox to it", "This step needs someone who knows a terminal. Open dropbox.com/oauth2/authorize?token_access_type=offline&response_type=code&client_id= with the "
+                  "app key at its end, and press Allow. Put the code that you get, the app key and the app secret into this command. It answers with a refresh_token.",
+                  "refresh_token", copy="curl https://api.dropbox.com/oauth2/token -d grant_type=authorization_code -d code=CODE -u APP_KEY:APP_SECRET")],
         "fields": [_FOLDER, _ask("app_key", "App key"), _secret("app_secret", "App secret"),
                    _secret("refresh_token", "Refresh token", "The long-lasting one. An access token ends after a few hours.")],
         "inside": "folder", "where": "Dropbox",
@@ -72,11 +124,20 @@ SERVICES: dict[str, dict] = {
     "box": {
         "title": "Box", "group": "files", "about": "Files in a Box account.",
         "help": "Make a custom app with server authentication (JWT) in Box, have an administrator approve it, and share the folder with it.",
+        "mark": "Bx", "tint": "#0a5a9c",
+        "steps": [
+            _step("Make an app for Search Monkey", "Press New App, choose Server, then JWT, and call it Search Monkey. Under Configuration, press Generate a Public/Private Keypair. "
+                  "A file is downloaded. Open it with a text editor, and paste all of it here.", "config", link=("Open Box's developer console", "https://app.box.com/developers/console")),
+            _step("Have it approved", "Under Configuration, submit the app. An administrator of your Box then approves it."),
+            _step("Share the folder with it", "The app has an email address of its own, as its Service Account. In Box, invite that address to the folder, as a Viewer.")],
         "fields": [_FOLDER, _secret("config", "Settings file of the app", "Paste all of the JSON file that Box gives you.", long=True)],
         "inside": "folder", "where": "Box", "set": {"remote_url": "box://{folder?}", "box_app_config": "{config}", "recursive": True}},
     "sftp": {
         "title": "SFTP server", "group": "files", "tried": True, "about": "Files on a server that you sign in to with a name and a password.",
         "help": "Whoever runs the server can give you these. A sign-in with a key file is not possible yet.",
+        "mark": "SF", "tint": "#3d4f61", "also": "ftp server",
+        "steps": [_step("Which server?", "Whoever runs it can give you all of this.", "host", "port"),
+                  _step("Let Search Monkey in", "Best with an account that may only read. A sign-in with a key file is not possible yet.", "user", "password")],
         "fields": [_ask("host", "Server", example="files.company.com", to=True, own=True),
                    _ask("port", "Port", usual="22", number=True), _ask("user", "User name"), _secret("password", "Password"),
                    _ask("folder", "Folder", "From where you are after signing in. Leave it empty for everything there.", free=True)],
@@ -84,8 +145,11 @@ SERVICES: dict[str, dict] = {
         "set": {"host": "{host}", "port": "{port}", "username": "{user}", "password": "{password}",
                 "remote_url": "sftp://{host}:{port}/{folder?}", "recursive": True}},
     "s3": {
-        "title": "S3 bucket", "group": "files", "tried": True, "about": "A bucket that connectors collect from. For a monkey alone, take S3 bucket above.",
+        "title": "S3 bucket to collect from", "group": "files", "tried": True, "about": "A bucket that connectors collect from.",
         "help": "Make a key that may only list and read this bucket.",
+        "mark": "S3", "tint": "#8a4b08", "also": "amazon aws garage r2 b2 minio", "called": "bucket",
+        "steps": [_step("Which bucket?", "Its name, as your storage shows it.", "bucket", "endpoint", "region"),
+                  _step("Let Search Monkey in", "Make a key that may only list and read this bucket.", "key_id", "secret")],
         "fields": [_ask("bucket", "Bucket", pattern=r"[A-Za-z0-9][A-Za-z0-9._-]{1,62}"), _FOLDER,
                    _ask("endpoint", "Address of the storage", "Leave it empty for Amazon.", example="https://s3.company.com", free=True, to=True,
                         own=True, web=True),
@@ -97,6 +161,10 @@ SERVICES: dict[str, dict] = {
     "azure": {
         "title": "Azure Blob Storage", "group": "files", "tried": True, "about": "Files in a container of a storage account.",
         "help": "In the Azure portal, open the storage account, then Access keys, and copy a connection string.",
+        "mark": "Az", "tint": "#1b57a0", "also": "microsoft", "called": "container",
+        "steps": [_step("Which container?", "Open your storage account in the Azure portal. It lists them under Containers.", "container",
+                        link=("Open the Azure portal", "https://portal.azure.com")),
+                  _step("Let Search Monkey in", "In the same storage account, under Security + networking, open Access keys. Press Show beside a connection string, and copy it.", "connection")],
         "fields": [_ask("container", "Container", pattern=r"[$a-z0-9][a-z0-9-]{1,62}"), _FOLDER,
                    _secret("connection", "Connection string", "It begins with DefaultEndpointsProtocol.")],
         "inside": "folder", "where": "{container}",
@@ -104,6 +172,9 @@ SERVICES: dict[str, dict] = {
     "gcs": {
         "title": "Google Cloud Storage", "group": "files", "about": "Files in a bucket.",
         "help": "Make a service account in Google Cloud with the role Storage Object Viewer, and a JSON key for it.",
+        "mark": "GC", "tint": "#2f5fb3", "also": "google gcs bucket", "called": "bucket",
+        "steps": [_step("Which bucket?", "Its name, as Google Cloud shows it under Buckets.", "bucket"),
+                  *_google("", "Open the bucket, then Permissions, and press Grant access. Enter the email address of that account, with the role Storage Object Viewer.")],
         "fields": [_ask("bucket", "Bucket", pattern=r"[a-z0-9][a-z0-9._-]{1,221}"), _FOLDER,
                    _secret("account", "Key file of the service account", "Paste all of the JSON file.", long=True)],
         "inside": "folder", "where": "{bucket}",
@@ -111,18 +182,31 @@ SERVICES: dict[str, dict] = {
     "github": {
         "title": "GitHub", "group": "files", "about": "Documents in a repository.",
         "help": "Make a fine-grained token on GitHub that may read the contents of this repository.",
+        "mark": "GH", "tint": "#24292f", "also": "microsoft code repository", "called": "url",
+        "steps": [_step("Which repository?", "Open it in your browser and copy its address.", "url"),
+                  _step("Let Search Monkey in", "Under Repository access, choose Only select repositories and this one. Under Permissions, set Contents to Read-only. Then generate the token. If it "
+                        "belongs to an organization, an administrator there may have to approve it.", "token",
+                        link=("Make a token on GitHub", "https://github.com/settings/personal-access-tokens/new"))],
         "fields": [_ask("url", "Address of the repository", example="https://github.com/company/handbook", to=True, own=True, web=True),
                    _ask("branch", "Branch", "Leave it empty for the main one.", free=True), _secret("token", "Token")],
         "where": "{url}", "set": {"url": "{url}", "branch": "{branch}", "access_token": "{token}", "recursive": True}},
     "gitlab": {
         "title": "GitLab", "group": "files", "about": "Documents in a project.",
         "help": "Make a token on GitLab with the scope read_api.",
+        "mark": "GL", "tint": "#a63d12", "also": "code repository", "called": "url",
+        "steps": [_step("Which project?", "Open it in your browser and copy its address.", "url"),
+                  _step("Let Search Monkey in", "In the project, open Settings, then Access tokens, and press Add new token. Choose the role Reporter and this scope. If your plan has no tokens for projects, "
+                        "make a personal one in your own settings.", "token", copy="read_api")],
         "fields": [_ask("url", "Address of the project", example="https://gitlab.com/company/handbook", to=True, own=True, web=True),
                    _ask("branch", "Branch", "Leave it empty for the main one.", free=True), _secret("token", "Token")],
         "where": "{url}", "set": {"url": "{url}", "git_branch": "{branch}", "access_token": "{token}", "recursive": True}},
     "databricks_volumes": {
         "title": "Databricks volume", "group": "files", "about": "Files in a volume of Unity Catalog.",
         "help": "Make a token for a service principal that may read the volume.",
+        "mark": "DB", "tint": "#a83222", "also": "unity catalog", "called": "volume",
+        "steps": [_step("Which volume?", "Open it in Catalog Explorer. The three names are at its top, with dots between them.", "host", "catalog", "schema", "volume"),
+                  _step("Let Search Monkey in", "Make a service principal that has these three on the volume and what holds it, and a token for it.", "token",
+                        copy="USE CATALOG, USE SCHEMA, READ VOLUME")],
         "fields": [_ask("host", "Address of the workspace", example="https://company.cloud.databricks.com", to=True, web=True),
                    _ask("catalog", "Catalog"), _ask("schema", "Schema", usual="default"), _ask("volume", "Volume"), _FOLDER,
                    _secret("token", "Token")],
@@ -132,6 +216,8 @@ SERVICES: dict[str, dict] = {
     "confluence": {
         "title": "Confluence", "group": "pages", "about": "Pages of your company's wiki.",
         "help": "Use an account that may read only what monkeys should know.",
+        "mark": "Cf", "tint": "#1d4fa3", "also": "atlassian wiki", "usual": True,
+        "steps": [_step("Which Confluence?", "Open it in your browser and copy the address, up to and with /wiki.", "url"), _ATLASSIAN],
         "fields": [_ask("url", "Address", example="https://company.atlassian.net/wiki", to=True, own=True, web=True),
                    _ask("spaces", "Spaces", "Their keys, such as HR, IT. Leave it empty for all.", free=True), _ATLASSIAN_EMAIL, _ATLASSIAN_KEY],
         "where": "{url}", "set": {"url": "{url}", "spaces": "{spaces}", "max_num_of_docs_from_each_space": MANY, "max_num_of_spaces": MANY},
@@ -139,6 +225,11 @@ SERVICES: dict[str, dict] = {
     "notion": {
         "title": "Notion", "group": "pages", "about": "Pages and tables of a Notion workspace.",
         "help": "Make an integration on notion.so/my-integrations, and add it to the pages under Connections.",
+        "mark": "No", "tint": "#2f2f2f", "also": "wiki", "usual": True,
+        "steps": [
+            _step("Make a connection for Search Monkey", "An owner of the workspace presses New connection, calls it Search Monkey, chooses API token and creates it. The token is under Configuration.", "key",
+                  link=("Open Notion's connections", "https://app.notion.com/developers/connections")),
+            _step("Choose what it may read", "On the same page, under Content access, press Edit access and tick the pages and tables. What is below a page comes too.")],
         "fields": [_ask("pages", "Links to the pages", "One on each line. What is below them comes too.", several=True, free=True,
                         pick=r"([0-9a-f]{32})(?:[?#].*)?$|([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})"),
                    _ask("tables", "Links to the tables", "One on each line. Leave pages and tables empty for all that the integration may see.",
@@ -148,6 +239,8 @@ SERVICES: dict[str, dict] = {
     "jira": {
         "title": "Jira", "group": "pages", "about": "Issues, with their description and comments.",
         "help": "Use an account that may read only what monkeys should know.",
+        "mark": "Ji", "tint": "#1f56b5", "also": "atlassian issues tickets",
+        "steps": [_step("Which projects?", "The key of a project is at the beginning of its issues: HELP in HELP-12.", "url", "projects"), _ATLASSIAN],
         "fields": [_ask("url", "Address", example="https://company.atlassian.net", to=True, own=True, web=True),
                    _ask("projects", "Projects", "Their keys, such as HELP, OPS."), _ATLASSIAN_EMAIL, _ATLASSIAN_KEY],
         "where": "{projects} at {url}", "set": {"url": "{url}", "projects": "{projects}"},
@@ -155,6 +248,10 @@ SERVICES: dict[str, dict] = {
     "zendesk": {
         "title": "Zendesk", "group": "pages", "about": "Articles of a help centre, or tickets.",
         "help": "In the Admin Center, under Apps and integrations, allow API tokens and make one.",
+        "mark": "Zd", "tint": "#03363d", "also": "support tickets help centre", "called": "subdomain",
+        "steps": [_step("Which Zendesk?", "Its name is the first part of the address that you open it with.", "subdomain", "items"),
+                  _step("Let Search Monkey in", "This needs an API token that you have already. Zendesk gives out no new ones since October 27, 2026, and those from before end on April 30, 2027. "
+                        "They are in the Admin Center, under Apps and integrations, API tokens.", "email", "token")],
         "fields": [_ask("subdomain", "Name of your Zendesk", "What comes before .zendesk.com.", to=True, pattern=r"[A-Za-z0-9-]{1,63}"),
                    _ask("items", "What to collect", choices={"articles": "Articles of the help centre", "tickets": "Tickets"}, usual="articles"),
                    _ask("email", "Email of the account"), _secret("token", "API token")],
@@ -163,6 +260,12 @@ SERVICES: dict[str, dict] = {
     "slack": {
         "title": "Slack", "group": "pages", "about": "Messages of channels, with the answers to them, and files that were sent there.",
         "help": "Make an app on api.slack.com with channels:history, channels:read and files:read, install it, and invite it to the channels.",
+        "mark": "Sl", "tint": "#4a154b", "also": "messages chat", "usual": True,
+        "steps": [
+            _step("Make an app for Search Monkey", "Press Create New App, call it Search Monkey, and choose your workspace. Then open OAuth & Permissions, and add these three under Bot Token Scopes.",
+                  link=("Open Slack's apps", "https://api.slack.com/apps"), copy="channels:history, channels:read, files:read"),
+            _step("Let it in", "At the top of the same page, press Install to Workspace and Allow. The token is then shown there.", "token"),
+            _step("Which channels?", "In each channel, type /invite @Search Monkey. Then copy the link of the channel, and paste it here.", "channels")],
         "fields": [_ask("channels", "IDs of the channels", "At the end of a channel's link, such as C0123ABCD. One on each line.", several=True,
                         pick=r"/(?:archives|client/\w+)/([A-Z0-9]+)|^([A-Z0-9]{6,})$"),
                    _ask("since", "Only from this day on", example="2026-01-01", free=True, pattern=r"\d{4}-\d\d-\d\d"),
@@ -171,12 +274,21 @@ SERVICES: dict[str, dict] = {
     "discord": {
         "title": "Discord", "group": "pages", "about": "Messages of channels.",
         "help": "Make an app with a bot on discord.com/developers, allow it to read messages, and invite it to your server.",
+        "mark": "Dc", "tint": "#4650b5", "also": "messages chat",
+        "steps": [
+            _step("Make a bot for Search Monkey", "Press New Application and call it Search Monkey. Under Bot, turn on Message Content Intent, press Reset Token, and copy the token.", "token",
+                  link=("Open Discord's developer portal", "https://discord.com/developers/applications")),
+            _step("Invite it to your server", "Under OAuth2, in the URL Generator, tick bot, then these two. Open the address that it makes, and choose your server.",
+                  copy="View Channels, Read Message History"),
+            _step("Which channels?", "Right-click a channel in Discord and choose Copy Link.", "channels")],
         "fields": [_ask("channels", "Links to the channels", "One on each line.", several=True, pick=r"/channels/\d+/(\d+)|^(\d{15,})$"),
                    _secret("token", "Token of the bot")],
         "where": "Discord", "set": {"channels": "{channels}", "token": "{token}", "limit": MANY}},
     "outlook": {
         "title": "Outlook email", "group": "pages", "about": "Emails in folders of one mailbox, such as a shared one. Attachments stay out.",
         "help": "An administrator of Microsoft 365 registers an app in Microsoft Entra, with the application permission Mail.Read.",
+        "mark": "Ol", "tint": "#0b5a9e", "also": "microsoft office 365 mail",
+        "steps": [_step("Which mailbox?", "A shared one, such as for support, is best.", "mailbox", "folders"), *_microsoft("Mail.Read")],
         "fields": [_ask("mailbox", "Mailbox", example="support@company.com"), _ask("folders", "Folders", "Such as Inbox. One on each line.",
                                                                                    several=True, usual="Inbox"),
                    _TENANT, _CLIENT, _CLIENT_SECRET],
@@ -186,6 +298,13 @@ SERVICES: dict[str, dict] = {
     "salesforce": {
         "title": "Salesforce", "group": "pages", "about": "Accounts, cases, campaigns, leads or emails, each as a document.",
         "help": "Make a connected app with a certificate, and allow a user for it who may read only what monkeys should know.",
+        "mark": "Sf", "tint": "#05628f", "also": "crm cases",
+        "steps": [
+            _step("What should it read?", "And as whom. Best is a user who may read only what monkeys should know.", "kinds", "user"),
+            _step("Make a certificate", "This needs someone who knows a terminal. The command makes two files. Paste all of server.key here, and keep server.crt for the next step.", "private_key",
+                  copy="openssl req -x509 -newkey rsa:2048 -nodes -keyout server.key -out server.crt -days 730 -subj /CN=search-monkey"),
+            _step("Introduce Search Monkey to Salesforce", "In Setup, open App Manager and press New External Client App. Enable OAuth with the scopes api and refresh_token, enable the JWT Bearer Flow, and "
+                  "upload server.crt. Under Policies, choose Admin approved users are pre-authorized, and allow the user from above. The consumer key is under Settings, OAuth Settings.", "consumer_key")],
         "fields": [_ask("kinds", "What to collect", "Any of Account, Case, Campaign, EmailMessage and Lead.", several=True, usual="Case",
                         pattern=r"Account|Case|Campaign|EmailMessage|Lead"),
                    _ask("user", "User name"), _secret("consumer_key", "Consumer key"),
@@ -194,6 +313,9 @@ SERVICES: dict[str, dict] = {
     "airtable": {
         "title": "Airtable", "group": "pages", "about": "Tables, each as one document with all its rows.",
         "help": "Make a personal access token on airtable.com/create/tokens with data.records:read and schema.bases:read.",
+        "mark": "At", "tint": "#7a4a00", "also": "tables",
+        "steps": [_step("Let Search Monkey in", "Press Create token and call it Search Monkey. Add these two scopes, then the bases that monkeys should know.", "token",
+                        link=("Make a token on Airtable", "https://airtable.com/create/tokens"), copy="data.records:read, schema.bases:read")],
         "fields": [_ask("bases", "Links to the bases", "One on each line. Leave it empty for all that the token may see.", several=True, free=True,
                         pick=r"(app\w{14}(?:/tbl\w{14})?)"),
                    _secret("token", "Personal access token")],
@@ -223,7 +345,10 @@ def about(kind: str) -> dict:
 def shown(kind: str) -> dict:
     """What the page needs to ask for it."""
     one = about(kind)
-    return {"kind": kind, "title": one["title"], "group": one["group"], "about": one["about"], "help": one["help"],
+    steps = one.get("steps") or [_step("What it needs", "", *(field["name"] for field in one["fields"] if not field.get("free")))]
+    return {"kind": kind, "title": one["title"], "group": one["group"], "about": one["about"], "help": one["help"], "steps": steps,
+            "mark": one.get("mark", one["title"][:2]), "tint": one.get("tint", "#3d4f61"), "also": one.get("also", ""), "usual": bool(one.get("usual")),
+            "called": one.get("called", ""),
             "tried": bool(one.get("tried")), "folders": bool(one.get("inside")), "own": any(field.get("own") for field in one["fields"]),
             "fields": [{key: value for key, value in field.items() if key not in ("pick", "pattern")} for field in one["fields"]]}
 

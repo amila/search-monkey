@@ -56,9 +56,12 @@ An agent can also [read a service directly](documents.md#services), without a co
 To add one, as an administrator:
 
 1. Under **Document stores**, choose **Add a store**, then the service.
-2. Enter where it is, and an account or key. The form says how to get one. Take one that may only read, and only what monkeys should know.
-3. Choose who may use it for monkeys and connectors: everyone who sets these up, or some groups. **Whoever may use it can get all that its key can read.** What uses it already goes on if you change this.
-4. Tick **It is in our own network** if it is a server of yours that is not on the internet. Connectors are otherwise kept out of your network.
+2. Follow the steps. Each says where to go and what to press there, and has the field for what you find. If someone else looks after the service, **Copy the message** gives you
+   these steps to send. Let the account or key only read, and only what monkeys should know.
+3. Press **Connect and look inside**. You see how many documents there are and the names of some. Nothing is saved before you press **Add store**.
+4. Choose who may use it for monkeys and connectors: everyone who sets these up, or some groups. **Whoever may use it can get all that its key can read.** What uses it already goes on if you change this.
+
+Tick **It is in our own network** in the first step if it is a server of yours that is not on the internet. Connectors are otherwise kept out of your network.
 
 Then put it on the canvas of a connector. For most services that hold files, a folder limits it to a part. **See what is there** says whether it works.
 

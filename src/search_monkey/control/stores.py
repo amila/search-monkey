@@ -89,6 +89,12 @@ def names_of(given, what: str) -> list[str]:
     return sorted(set(given))
 
 
+def _secret(what: str, value) -> str | None:
+    if value is not None and (not isinstance(value, str) or not 0 < len(value) <= 1000 or not value.isprintable()):
+        raise ValueError(f"{what} must be text")
+    return value
+
+
 def _plain(name: str) -> bool:
     """Whether it means the same to everyone on the way: no part that leads up, or is empty."""
     return name.isprintable() and all(part not in ("", ".", "..") for part in name.split("/"))
@@ -306,6 +312,20 @@ class Stores:
         key = self._db.row("SELECT secret FROM write_keys WHERE store = ?", name)
         return row, row and row["secret"], key and key["secret"]
 
+    def not_saved(self, given: dict) -> dict:
+        """One to try before it is added: its kind, settings and secret. Raises ValueError."""
+        given = dict(given)
+        kind = given.pop("kind", None)
+        field = SECRETS.get(kind) if isinstance(kind, str) else None
+        secret = _secret(field, given.pop(field, None)) if field else None
+        store = {"kind": kind, "settings": check(kind, given), "secret": secret or ""}
+        if kind != "s3":
+            check_share(share_of(store))
+        return store
+
+    def bucket_of(self, store: dict) -> Bucket:
+        return Bucket(self._http, store["settings"], store["secret"])
+
     def set(self, name: str, given: dict) -> dict:
         """Raises ValueError. Without a secret in it, the present one stays, unless it would go elsewhere."""
         given = dict(given)
@@ -320,8 +340,7 @@ class Stores:
             groups = names_of(groups, "connector_groups")
         settings = check(kind, given)
         for what, value in ((field, secret), (WRITE_SECRET, write_secret)):
-            if value is not None and (not isinstance(value, str) or not 0 < len(value) <= 1000 or not value.isprintable()):
-                raise ValueError(f"{what} must be text")
+            _secret(what, value)
         before, held, write_held = self._row(name)
         old, old_write = held, write_held
         was = json.loads(before["settings"]) if before else {}
