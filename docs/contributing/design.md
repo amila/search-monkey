@@ -47,6 +47,15 @@ there reaches every flow. For a new one:
 3. Call `start(true)` when the form opens for something new, and `start(false)` for a change. When the form is sent, go on only if `done()` says so, and
    save inside `run()`.
 
+### The one exception: the board of a connector
+
+A new connector is put together on a board: parts from a library go into three boxes, *Get from*, *How often* and *Put in*. Amila chose it over a guided flow
+in December 2026, since it shows at a glance how documents travel. Do not take it as a pattern for other forms. It stays simple because:
+
+1. Two of the three boxes are filled from the start. Only the place is missing.
+2. A click does the same as dragging, for phones and keyboards. A part lands in the right box wherever it is dropped.
+3. One line says what to do next, until **Start collecting** can be pressed.
+
 ## On every page
 
 - Each page, section and form [says what it is for](rules.md#words).

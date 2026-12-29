@@ -28,7 +28,7 @@ if [ -n "$(inside sh -c 'ls -A /data/agents; ls -A /control')" ] && [ -z "$repla
 fi
 
 docker compose -f compose.yaml stop control launcher
-for name in $(docker ps -aq --filter label=search-monkey.agent); do docker rm -f "$name" > /dev/null; done
+for name in $(docker ps -aq --filter label=search-monkey.agent; docker ps -aq --filter label=search-monkey.connector); do docker rm -f "$name" > /dev/null; done
 inside sh -c 'find /data /control -mindepth 1 -delete'
 inside tar -C / -xpf - < "$backup/state.tar"
 inside tar -C / -xpf - < "$backup/documents.tar"

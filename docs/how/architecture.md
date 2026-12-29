@@ -14,6 +14,8 @@ flowchart LR
   C --> S[(S3 buckets)]
   C -->|start, stop| L[launcher]
   L -->|containers or pods| A
+  L -->|containers or pods| N[connector]
+  N -->|fetches documents| W[public sites]
 ```
 
 ## The parts
@@ -21,9 +23,10 @@ flowchart LR
 | Part | What it does | What it may reach |
 |---|---|---|
 | **Control plane** | Web page, API, sign-in, agents' settings, model keys, daily limits. Port 8000 is for people, 8100 for agents | Agents, model providers, buckets, Keycloak |
-| **Launcher** | Starts and stops agents, on a Unix socket that only the control plane shares | Docker, or the Kubernetes API for pods and services of one namespace |
+| **Launcher** | Starts and stops agents and connectors, on a Unix socket that only the control plane shares | Docker, or the Kubernetes API for pods and services of one namespace |
 | **Keycloak** | Accounts, passwords, two-step verification, and sign-in with other services | Its database, and those services |
 | **Agent** | Reads documents, keeps their index, answers questions | Port 8100 of the control plane, and nothing else |
+| **Connector** | Fetches documents from links and websites, then ends. Runs only while it works | Public sites, and nothing else |
 
 The launcher is separate because the right to start containers is worth the most.
 
@@ -47,6 +50,12 @@ The control plane keeps in its database what is wanted, and every two seconds ma
 again, up to five times, with longer waits between. A new version of search-monkey must report within two minutes and run for 30 seconds, or the
 agent gets its earlier version and state back.
 
+## How connectors work
+
+When a [connector](../use/connectors.md) is due, the control plane writes down its addresses and what it has already, and the launcher starts a container that fetches what is new
+into an empty folder. When that has ended, the control plane checks each file and puts it in the connector's place: a folder on the server, or one in a
+bucket. An agent then gets the documents from port 8100, like those of a bucket. At most two connectors work at a time.
+
 ## What is kept, and where
 
 | What | Where | Can it be made again? |
@@ -54,6 +63,7 @@ agent gets its earlier version and state back.
 | Agents, settings, access, tokens, the audit log | `/control/control.db`, SQLite | No |
 | Accounts, groups and connected sign-in services | Keycloak's Postgres, in the volume `monkey-accounts` or `accounts` | No |
 | Uploaded documents | `/data/agents/<id>/documents` | No |
+| What connectors collected | `/data/connectors/<name>/kept`, or their bucket. `known.json` beside it says where each came from | Yes, from the sites, if they still have it |
 | Questions and checks of an agent | `/data/agents/<id>/state/history.db`, SQLite | No |
 | By words: the Tantivy index | `/data/agents/<id>/state/workspace/index` | Yes, from the documents |
 | By meaning: pages and vectors, in LanceDB | `/data/agents/<id>/state/workspace/lancedb` | Yes, with calls to the embedding model |

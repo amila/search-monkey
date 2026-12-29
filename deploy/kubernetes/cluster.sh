@@ -466,6 +466,7 @@ stop_all() {
   monkey scale deployment/control --replicas=0 > /dev/null
   monkey wait --for=delete pod -l app=control --timeout=90s > /dev/null 2>&1 || :
   monkey delete pod -l search-monkey.agent > /dev/null
+  monkey delete pod -l search-monkey.connector > /dev/null
 }
 
 start_helper() { # sees the volumes, and has no network. "true" as the first word: only to read
@@ -516,14 +517,15 @@ backup() {
   stopped=1 unfinished=$target
   stop_all
   start_helper true
-  inside tar -C / --exclude='data/agents/*/documents' --exclude='data/agents/*/incoming' -cf - data control > "$target/state.tar"
+  inside tar -C / --exclude='data/agents/*/documents' --exclude='data/agents/*/incoming' \
+    --exclude='data/connectors/*/kept' --exclude='data/connectors/*/out' --exclude='data/connectors/*/job' -cf - data control > "$target/state.tar"
   monkey scale deployment/control --replicas=1 > /dev/null
   stopped=''
   if [ -n "$(setting KEYCLOAK_URL)" ]; then
     in_db pg_dump -U keycloak -Fc keycloak > "$target/accounts.dump"
     in_db pg_restore -l < "$target/accounts.dump" > /dev/null
   fi
-  inside sh -c 'cd / && find data/agents -mindepth 2 -maxdepth 2 -name documents -print0 2> /dev/null | tar --null -T - -cf -' > "$target/documents.tar"
+  inside sh -c 'cd / && find data -mindepth 3 -maxdepth 3 \( -path "data/agents/*/documents" -o -path "data/connectors/*/kept" \) -print0 2> /dev/null | tar --null -T - -cf -' > "$target/documents.tar"
   for name in state documents; do tar -tf "$target/$name.tar" > /dev/null; done
   end_helper
   unfinished=''

@@ -10,9 +10,11 @@ from starlette.testclient import TestClient
 from search_monkey.control import app as control
 from search_monkey.control.alerts import Alerts
 from search_monkey.control.auth import Auth, Person
+from search_monkey.control.connectors import Connectors
 from search_monkey.control.db import Database
 from search_monkey.control.launcher import LaunchError, NoAnswer
 from search_monkey.control.settings import ControlSettings
+from search_monkey.control.stores import Stores
 from search_monkey.control.supervisor import Supervisor
 
 URL = "http://localhost:8400"
@@ -32,6 +34,7 @@ class FakeDriver:
     def __init__(self):
         self.containers, self.done, self.broken, self.attached = {}, [], "", True
         self.shares, self.silent = {}, set()  # hosts of shares that do not answer
+        self.at_work = {}  # containers of connectors
         self.image, self.built, self.ran = "one", {"one": "2026-01-01"}, []
 
     def _do(self, *what):
@@ -99,6 +102,18 @@ class FakeDriver:
     def logs(self, agent_id, lines):
         return "2026-01-01T00:00:00Z the last words"
 
+    def collect(self, name, run):
+        self._do("collect", name)
+        self.at_work[name] = {"id": name, "run": run, "running": True, "out_of_memory": False}
+
+    def collectors(self):
+        if self.broken:
+            raise LaunchError(self.broken)
+        return [dict(one) for one in self.at_work.values()]
+
+    def drop_collector(self, name):
+        self.at_work.pop(name, None)
+
 
 class Plane:
     """The whole of it, with a client for any person."""
@@ -117,8 +132,11 @@ class Plane:
         self.auth = Auth(self.settings, self.db, self.clock)
         self.http = httpx.AsyncClient(transport=httpx.ASGITransport(agent)) if agent else httpx.AsyncClient(
             transport=httpx.MockTransport(upstream or (lambda request: httpx.Response(200, json={}))))
+        self.connectors = Connectors(
+            self.settings, self.db, self.driver, Stores(self.settings.box, self.db, None), self.alerts, self.clock,
+            lambda: httpx.AsyncClient(transport=httpx.MockTransport(upstream)))
         self.app = control.create_app(self.settings, self.db, self.driver, self.auth, self.supervisor, self.http,
-                                      alerts=self.alerts)
+                                      alerts=self.alerts, connectors=self.connectors)
 
     def _hook(self, request):
         self.posted.append((str(request.url), json.loads(request.content)))

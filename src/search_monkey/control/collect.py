@@ -1,0 +1,629 @@
+"""Fetches documents from lists of links and from websites. Runs once, in a container of its own.
+
+    python -m search_monkey.control.collect /collect
+
+It reads job/job.json, and writes what it fetched to out/: a numbered file for each document that is new or has
+changed, and result.json, which says what each is. The control plane checks that and puts the documents where they
+belong; see connectors.py. Nothing here knows a monkey, a key or a store.
+
+What comes from a site is never trusted. Only public addresses are asked, also after a redirect: the name is looked
+up here, and the connection goes to the very address that was checked.
+"""
+
+import hashlib
+import ipaddress
+import json
+import mimetypes
+import re
+import shutil
+import socket
+import sys
+import time
+import unicodedata
+from collections import Counter, deque
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+from itertools import chain
+from pathlib import Path, PurePosixPath
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.robotparser import RobotFileParser
+
+import httpx
+
+from ..extract import READERS
+
+NAME = "SearchMonkey"  # to sites, and in their robots.txt
+KINDS = {*READERS, ".html"}  # what is kept
+PAGES = ("text/html", "application/xhtml+xml")
+MAX_FILE = 200 * 1024**2
+MAX_PAGE = 20 * 1024**2
+MAX_FILES = 50_000
+MAX_SECONDS = 6 * 3600
+FILE_SECONDS = 600
+KEEP_FREE = 1024**3
+PAUSE, LONGEST_PAUSE = 0.5, 10.0  # seconds between two requests to one site
+REDIRECTS = 5
+LOOK_PAGES, LOOK_SECONDS, LOOK_SHOWN = 12, 40, 8
+LEAST_TEXT = 40  # letters of a page. One with less shows its text only in a browser, or has none
+# Links to these are not documents, so they are not worth a word.
+NOT_DOCUMENTS = {".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".ico", ".css", ".js", ".json", ".xml", ".rss", ".mp3",
+                 ".mp4", ".mov", ".avi", ".webm", ".woff", ".woff2", ".ics", ".vcf"}
+
+
+class Refused(Exception):
+    """Why something was not fetched, for people. gone: the site says that it is there no more."""
+
+    def __init__(self, why: str, gone: bool = False):
+        super().__init__(why)
+        self.gone = gone
+
+
+# --- addresses
+
+
+def plain(address: str) -> str:
+    """One way to write each address. Raises ValueError for what is not a web address."""
+    parts = urlsplit(address.strip())
+    host = (parts.hostname or "").rstrip(".")
+    if parts.scheme not in ("http", "https") or not host or "@" in parts.netloc:
+        raise ValueError("not a web address")
+    host = f"[{host}]" if ":" in host else host.encode("idna").decode() if not host.isascii() else host
+    if not re.fullmatch(r"[a-z0-9._-]+|\[[0-9a-f:.]+\]", host):
+        raise ValueError("not a web address")
+    port = parts.port
+    usual = port in (None, 443 if parts.scheme == "https" else 80)
+    query = parts.query
+    if "utm_" in query:  # says only where a visitor came from
+        query = urlencode([(k, v) for k, v in parse_qsl(query, keep_blank_values=True) if not k.startswith("utm_")])
+    safe = "/:@!$&'()*+,;=-._~%"
+    return urlunsplit((parts.scheme, host if usual else f"{host}:{port}", quote(parts.path, safe=safe) or "/",
+                       quote(query, safe=safe + "?"), ""))
+
+
+def public(ip: str) -> bool:
+    found = ipaddress.ip_address(ip.partition("%")[0])
+    if found.version == 6:
+        # These hold an IPv4 address, which may be a private one.
+        if inner := found.ipv4_mapped or found.sixtofour or (found.teredo and found.teredo[1]):
+            return public(str(inner))
+        if found in ipaddress.ip_network("64:ff9b::/96"):
+            return public(str(ipaddress.IPv4Address(int(found) & 0xFFFFFFFF)))
+    return found.is_global and not found.is_multicast
+
+
+def look_up(host: str, port: int) -> list[str]:
+    try:
+        return list(dict.fromkeys(found[4][0] for found in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)))
+    except (OSError, UnicodeError):
+        raise Refused(f"There is no site called {host}") from None
+
+
+def below(address: str) -> str:
+    """The folder that a website's address stands for. Only what is in it is collected."""
+    path = urlsplit(address).path
+    last = path.rpartition("/")[2]
+    return path if path.endswith("/") else path.rpartition("/")[0] + "/" if "." in last else path + "/"
+
+
+def same_site(one: str, other: str) -> bool:
+    return urlsplit(one).netloc.removeprefix("www.") == urlsplit(other).netloc.removeprefix("www.")
+
+
+def suffix_of(address: str) -> str:
+    return PurePosixPath(unquote(urlsplit(address).path)).suffix.lower()
+
+
+# --- names of files
+
+
+def _part(text: str, most: int = 150) -> str:
+    text = "".join(c if c.isprintable() and c not in '\\/:*?"<>|' else "-" for c in unicodedata.normalize("NFC", text))
+    text = text.strip().lstrip(".~").strip()
+    while len(text.encode()) > most:
+        text = text[:-1]
+    return text.strip()
+
+
+def _folder(text: str) -> str:
+    """Never one that looks like a document, which could have the same name."""
+    text = _part(text) or "-"
+    stem, dot, end = text.rpartition(".")
+    return f"{stem}-{end}" if dot and f".{end.lower()}" in {*KINDS, ".htm"} else text
+
+
+def file_name(address: str, suffix: str, given: str = "") -> str:
+    """Where a document goes: the site, the folders of its address and its own name."""
+    parts = urlsplit(address)
+    *folders, last = [unquote(part) for part in parts.path.split("/") if part] or [""]
+    if given and PurePosixPath(last).suffix.lower() != suffix:
+        last = given
+    stem = PurePosixPath(last)
+    base = _part(stem.stem if stem.suffix.lower() in (suffix, ".htm", ".php", ".asp", ".aspx", ".jsp") else last) or "index"
+    if parts.query and not given:
+        base += "-" + hashlib.sha256(parts.query.encode()).hexdigest()[:8]
+    folders = [_folder(one) for one in folders]
+    if len(folders) > 7:
+        folders = [*folders[:6], _part("-".join(folders[6:]))]
+    return "/".join([_folder(parts.netloc.replace(":", "-")), *folders, base + suffix])
+
+
+# --- web pages
+
+
+class Page(HTMLParser):
+    """The links of a web page, its title and its text."""
+
+    SILENT = ("script", "style", "template", "noscript")
+
+    def __init__(self, text: str, address: str):
+        super().__init__(convert_charrefs=True)
+        self.links: list[str] = []
+        self._base, self._title, self._words, self._silent, self._in_title = address, [], [], 0, False
+        self.feed(text)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        given = dict(attrs)
+        if tag in self.SILENT:
+            self._silent += 1
+        elif tag == "title" and not self._title:  # those of drawings come later
+            self._in_title = True
+        elif tag == "base" and given.get("href"):
+            self._join(given["href"], lambda found: setattr(self, "_base", found))
+        elif tag in ("a", "area", "iframe", "frame") and (to := given.get("href") or given.get("src")):
+            self._join(to, self.links.append)
+
+    def _join(self, to: str, keep) -> None:
+        try:
+            keep(plain(urljoin(self._base, to.strip())))
+        except (ValueError, UnicodeError):
+            pass  # mail, phone numbers and the like
+
+    def handle_endtag(self, tag):
+        if tag in self.SILENT:
+            self._silent = max(0, self._silent - 1)
+        elif tag == "title":
+            self._in_title = False
+
+    def handle_data(self, data):
+        if self._in_title:
+            self._title.append(data)
+        elif not self._silent:
+            self._words.append(data)
+
+    @property
+    def title(self) -> str:
+        return " ".join("".join(self._title).split())[:200]
+
+    @property
+    def text(self) -> str:
+        return " ".join(" ".join(self._words).split())
+
+
+def decoded(content: bytes, content_type: str) -> str:
+    """By what the server says, then by what the page says."""
+    names = re.findall(r"charset=[\"']?([\w-]+)", content_type, re.I)
+    names += [found.decode() for found in re.findall(rb"<meta[^>]+charset=[\"']?([\w-]+)", content[:4096], re.I)]
+    for name in ("utf-8-sig" if content.startswith(b"\xef\xbb\xbf") else None, *names, "utf-8"):
+        try:
+            if name:
+                return content.decode(name)
+        except (LookupError, UnicodeDecodeError):
+            pass
+    return content.decode("cp1252", errors="replace")
+
+
+def with_source(page: str, address: str, when: str) -> bytes:
+    """The page, with where it came from in front, which the reader of web pages looks for."""
+    address = re.sub("--+", lambda run: "%2D" * len(run[0]), address)
+    return (f"<!-- search-monkey-source: {address} -->\n<!-- search-monkey-fetched: {when} -->\n"
+            f"{page}").encode("utf-8", errors="replace")
+
+
+# --- fetching
+
+
+class Fetcher:
+    def __init__(self, transport: httpx.BaseTransport | None = None, look_up=look_up, sleep=time.sleep, clock=time.monotonic):
+        # A connection is never used again: it is to an address, and another site may be there too.
+        self._http = httpx.Client(
+            transport=transport, trust_env=False, follow_redirects=False, timeout=httpx.Timeout(30, connect=10),
+            limits=httpx.Limits(max_keepalive_connections=0),
+            headers={"user-agent": f"{NAME}/1.0 (collects documents for a knowledge base)", "accept-encoding": "identity"})
+        self._look_up, self._sleep, self.clock = look_up, sleep, clock
+        self._robots: dict[str, RobotFileParser] = {}
+        self._down: dict[str, Refused] = {}  # so that nobody waits for a site that is not there again and again
+        self._pauses: dict[str, float] = {}
+        self._last: dict[str, float] = {}
+
+    @contextmanager
+    def _ask(self, address: str, headers: dict[str, str]):
+        parts = urlsplit(address)
+        port = parts.port or (443 if parts.scheme == "https" else 80)
+        host = parts.hostname
+        found = self._look_up(host, port)
+        if not found or not all(map(public, found)):
+            raise Refused("This address is inside a private network, and connectors reach only public sites")
+        wait = self._last.get(host, float("-inf")) + self._pauses.get(host, PAUSE) - self.clock()
+        if wait > 0:
+            self._sleep(wait)
+        ip = next((one for one in found if ":" not in one), found[0])
+        there = f"[{ip}]" if ":" in ip else ip
+        request = self._http.build_request(
+            "GET", urlunsplit((parts.scheme, f"{there}:{port}", parts.path, parts.query, "")),
+            headers=headers | {"host": parts.netloc}, extensions={"sni_hostname": host} | {
+                "timeout": httpx.Timeout(30, connect=10).as_dict()})
+        try:
+            response = self._http.send(request, stream=True)
+        finally:
+            self._last[host] = self.clock()
+        try:
+            yield response
+        finally:
+            response.close()
+
+    def _allowed(self, address: str) -> bool:
+        parts = urlsplit(address)
+        site = f"{parts.scheme}://{parts.netloc}"
+        if site not in self._robots:
+            if site in self._down:
+                raise self._down[site]
+            rules = RobotFileParser()
+            try:
+                rules.parse(self._rules(f"{site}/robots.txt"))
+            except (Refused, httpx.HTTPError) as exc:
+                self._down[site] = exc if isinstance(exc, Refused) else self._broken(exc)
+                raise self._down[site] from None
+            self._robots[site] = rules
+            if pause := rules.crawl_delay(NAME):
+                self._pauses[parts.hostname] = max(PAUSE, min(float(pause), LONGEST_PAUSE))
+        return self._robots[site].can_fetch(NAME, address)
+
+    def _rules(self, address: str) -> list[str]:
+        """None there means that all is allowed. If the site cannot say, nothing is."""
+        for _ in range(REDIRECTS):
+            with self._ask(address, {}) as response:
+                if response.is_redirect:
+                    address = plain(urljoin(address, response.headers.get("location", "")))
+                    continue
+                if response.status_code >= 500 or response.status_code == 429:
+                    raise Refused(f"The site is in trouble: it answered with status {response.status_code}")
+                if response.status_code != 200:
+                    return []
+                found = b""
+                for piece in response.iter_bytes():
+                    found += piece
+                    if len(found) > 500_000:
+                        break
+                return found.decode("utf-8", errors="replace").lstrip("\ufeff").splitlines()
+        return []
+
+    @staticmethod
+    def _broken(exc: Exception) -> Refused:
+        why = "its certificate is not valid" if "CERTIFICATE" in str(exc).upper() else type(exc).__name__
+        return Refused(f"The site cannot be read ({why})")
+
+    @contextmanager
+    def open(self, address: str, headers: dict[str, str] | None = None):
+        """The answer and the address it came from. Raises Refused."""
+        try:
+            for _ in range(REDIRECTS + 1):
+                if not self._allowed(address):
+                    raise Refused("The site asks programs not to read this, in its robots.txt", gone=True)
+                with self._ask(address, headers or {}) as response:
+                    if response.is_redirect and response.headers.get("location"):
+                        address = plain(urljoin(address, response.headers["location"]))
+                        continue
+                    status = response.status_code
+                    if status in (404, 410):
+                        raise Refused("The site says that there is no such page or file", gone=True)
+                    if status in (401, 403):
+                        raise Refused("The site does not let programs read this, or asks for a sign-in")
+                    if status not in (200, 304):
+                        raise Refused(f"The site answered with status {status}")
+                    yield response, address
+                    return
+            raise Refused("The site keeps sending on to other addresses")
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
+            raise self._broken(exc) from None
+        except (ValueError, UnicodeError):
+            raise Refused("The site sends on to something that is not a web address") from None
+
+
+# --- the work
+
+
+class Collector:
+    def __init__(self, job: dict, out: Path, fetcher: Fetcher):
+        self._job, self._out, self._web = job, out, fetcher
+        self._known: dict[str, dict] = job.get("known", {})
+        self._names = {one["name"]: address for address, one in self._known.items()}
+        self._began, self._told = fetcher.clock(), float("-inf")
+        self.files: dict[str, dict] = {}
+        self.failed: dict[str, str] = {}
+        self.left_out: Counter[str] = Counter()
+        self.whole, self.stopped = True, ""
+
+    # --- limits
+
+    def _full(self) -> bool:
+        if len(self.files) >= MAX_FILES:
+            self.stopped = f"It stopped at {MAX_FILES:,} documents, the most that a connector collects"
+        elif self._web.clock() - self._began > MAX_SECONDS:
+            self.stopped = f"It stopped after {MAX_SECONDS // 3600} hours, the longest that a connector works at a time"
+        elif shutil.disk_usage(self._out).free < KEEP_FREE:
+            self.stopped = "It stopped because the server's disk is nearly full"
+        if self.stopped:
+            self.whole = False
+        return bool(self.stopped)
+
+    def _tell(self, now: str) -> None:
+        if self._web.clock() - self._told > 2:
+            self._told = self._web.clock()
+            write_json(self._out / "progress.json", {"done": len(self.files), "total": self._total(), "now": now})
+
+    def _total(self) -> int | None:
+        """Only known beforehand if all are links."""
+        links = [one for one in self._job["sources"] if one["kind"] == "links"]
+        return sum(len(one["addresses"]) for one in links) if len(links) == len(self._job["sources"]) else None
+
+    # --- one document
+
+    def _name(self, address: str, suffix: str, given: str) -> str:
+        before = self._known.get(address, {}).get("name", "")
+        if before.endswith(suffix):
+            return before
+        name = file_name(address, suffix, given)
+        if self._names.get(name, address) != address:
+            name = f"{name.removesuffix(suffix)}-{hashlib.sha256(address.encode()).hexdigest()[:8]}{suffix}"
+        return name
+
+    def _keep(self, address: str, name: str, digest: str, write, **more) -> None:
+        before = self._known.get(address)
+        self._names[name] = address
+        when = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if before and before["digest"] == digest and before["name"] == name:
+            self.files[address] = before | more | {"file": None}
+            return
+        place = f"{len(self.files) + 1:06d}"
+        size = write(self._out / place, when)
+        self.files[address] = {"name": name, "digest": digest, "size": size, "fetched": when, **more, "file": place}
+
+    def fetch(self, address: str) -> tuple[str, Page | None]:
+        """Keeps what is there. The address it came from, and the page if it is one. Raises Refused."""
+        before, headers = self._known.get(address), {}
+        if before and not before["name"].endswith(".html"):  # of a page, the links are needed too
+            headers = {name: before[key] for name, key in (("if-none-match", "etag"), ("if-modified-since", "modified"))
+                       if before.get(key)}
+        with self._web.open(address, headers) as (response, final):
+            if response.status_code == 304:
+                if not before:
+                    raise Refused("The site answered with status 304")
+                self.files[address] = before | {"file": None}
+                return final, None
+            pieces = response.iter_bytes()
+            head = next(pieces, b"")
+            given = _given_name(response.headers.get("content-disposition", ""))
+            suffix, what = kind_of(final, response.headers.get("content-type", ""), head, given)
+            if suffix is None:
+                self.left_out[what] += 1
+                return final, None
+            asked = suffix_of(address)
+            if suffix == ".html" and asked in KINDS - {".html", ".htm"}:
+                raise Refused("The site sent a web page in place of the document. It may ask for a sign-in")
+            until = self._web.clock() + FILE_SECONDS
+
+            def whole(most: int):
+                got = 0
+                for piece in chain([head], pieces):
+                    got += len(piece)
+                    if got > most:
+                        raise Refused(f"It is larger than {most // 1024**2} MB")
+                    if self._web.clock() > until:
+                        raise Refused("The site sends it too slowly")
+                    yield piece
+
+            if suffix == ".html":
+                text = decoded(b"".join(whole(MAX_PAGE)), response.headers.get("content-type", ""))
+                page = Page(text, final)
+                if final in self.files:
+                    return final, page
+                if len(page.text) < LEAST_TEXT:
+                    self.left_out["pages that show their text only in a browser, or have none"] += 1
+                    return final, page
+                digest = hashlib.sha256(f"{page.title}\n{page.text}".encode(errors="replace")).hexdigest()
+
+                def write_page(path: Path, when: str) -> int:
+                    content = with_source(text, final, when)
+                    path.write_bytes(content)
+                    return len(content)
+
+                self._keep(final, self._name(final, suffix, ""), digest, write_page)
+                return final, page
+
+            part, hashed = self._out / "part", hashlib.sha256()
+            with part.open("wb") as file:
+                for piece in whole(MAX_FILE):
+                    hashed.update(piece)
+                    file.write(piece)
+            told = {key: value for name, key in (("etag", "etag"), ("last-modified", "modified"))
+                    if (value := response.headers.get(name, "")) and len(value) < 300 and value.isprintable()}
+            size = part.stat().st_size
+            # By the address that was asked for, or the next run would not know it again.
+            self._keep(address, self._name(address, suffix, given), hashed.hexdigest(),
+                       lambda path, when: part.rename(path) and size, etag=told.get("etag", ""), modified=told.get("modified", ""))
+            part.unlink(missing_ok=True)
+            return final, None
+
+    # --- a source
+
+    def links(self, addresses: list[str]) -> None:
+        for address in addresses:
+            if self._full():
+                return
+            self._tell(address)
+            if address in self.files:
+                continue
+            try:
+                self.fetch(address)
+            except Refused as exc:
+                self.failed[address] = str(exc)
+                self.whole &= exc.gone
+
+    def website(self, start: str) -> None:
+        for address, _, _ in self._walk(start):
+            self._tell(address)
+            if self._full():
+                return
+
+    def _is_document(self, address: str) -> bool:
+        """Whether it was collected already and leads nowhere, as a page would."""
+        return address in self.files and not self.files[address]["name"].endswith(".html")
+
+    def _walk(self, start: str):
+        """Follows the links from one page to the next. Gives each address, its page, and what is still to come."""
+        seen, waiting, scope = {start}, deque([start]), None
+        while waiting:
+            address = waiting.popleft()
+            page, final = None, address
+            try:
+                before = set(self.files)
+                if not self._is_document(address):
+                    final, page = self.fetch(address)
+            except Refused as exc:
+                if scope is None or not exc.gone:
+                    self.failed[address] = str(exc)
+                if scope is None or (not exc.gone and suffix_of(address) not in KINDS - {".html", ".htm"}):
+                    self.whole = False  # what it leads to is not seen
+            if scope is None:
+                scope = final, below(final)  # such as after a redirect from http to https
+                seen.add(final)
+            elif page and not inside(final, scope):
+                if final not in before:
+                    self.files.pop(final, None)
+                page = None
+            for found in page.links if page else ():
+                if found in seen:
+                    continue
+                seen.add(found)
+                suffix = suffix_of(found)
+                if not same_site(found, scope[0]) or suffix in NOT_DOCUMENTS:
+                    continue
+                if suffix in KINDS - {".html", ".htm"} or inside(found, scope):
+                    if len(seen) < 4 * MAX_FILES:
+                        waiting.append(found)
+                elif suffix in OFFICE:
+                    self.left_out[suffix] += 1
+            yield address, page, waiting
+
+    def run(self) -> dict:
+        for source in self._job["sources"]:
+            self.links(source["addresses"]) if source["kind"] == "links" else self.website(source["address"])
+        return {
+            "files": self.files, "failed": dict(list(self.failed.items())[:200]), "failures": len(self.failed),
+            "left_out": dict(self.left_out.most_common(20)), "whole": self.whole, "stopped": self.stopped}
+
+
+OFFICE = {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".rtf", ".zip", ".epub"} - KINDS
+
+
+def inside(address: str, scope: tuple[str, str]) -> bool:
+    path = urlsplit(address).path
+    return same_site(address, scope[0]) and (path.startswith(scope[1]) or path == scope[1].rstrip("/") or address == scope[0])
+
+
+def _given_name(header: str) -> str:
+    """The name of a download, as the server gives it."""
+    if found := re.search(r"filename\*\s*=\s*UTF-8''([^;]+)", header, re.I):
+        return unquote(found[1])
+    found = re.search(r'filename\s*=\s*"?([^";]+)', header, re.I)
+    return found[1].strip() if found else ""
+
+
+def kind_of(address: str, content_type: str, head: bytes, given: str = "") -> tuple[str | None, str]:
+    """The suffix to keep it with, or None and what it is instead."""
+    media = content_type.partition(";")[0].strip().lower()
+    if head.lstrip()[:5] == b"%PDF-":
+        return ".pdf", ""
+    if media in PAGES or (not media and re.match(rb"\s*<(!doctype html|html)", head, re.I)):
+        return ".html", ""
+    suffixes = [suffix_of(address), PurePosixPath(given).suffix.lower(), mimetypes.guess_extension(media) or ""]
+    for suffix in suffixes:
+        if suffix in KINDS - {".pdf", ".html", ".htm"}:
+            return suffix, ""
+    return None, next(filter(None, suffixes), "") or media[:60] or "other files"
+
+
+# --- a first look
+
+
+def look(job: dict, out: Path, fetcher: Fetcher) -> dict:
+    """What a run would find, from the first pages of it. Nothing of it is kept."""
+    found: dict[str, tuple[str, str]] = {}  # name and kind for each address
+    more, began, collector = False, fetcher.clock(), Collector(job | {"known": {}}, out, fetcher)
+
+    def add(address: str, page: Page | None = None) -> None:
+        kept = collector.files.get(address)
+        suffix = PurePosixPath(kept["name"]).suffix if kept else suffix_of(address)
+        kind = suffix if suffix in KINDS - {".htm"} else ".html"
+        name = (page.title if page else "") or unquote(urlsplit(address).path.rstrip("/").rpartition("/")[2]) or address
+        found[address] = (name[:200], kind)
+
+    def tired() -> bool:
+        return fetcher.clock() - began > LOOK_SECONDS
+
+    for source in job["sources"]:
+        if source["kind"] == "links":
+            for i, address in enumerate(source["addresses"]):
+                if i >= LOOK_PAGES or tired():
+                    add(address)
+                    continue
+                try:
+                    before = len(collector.files)
+                    final, page = collector.fetch(address)
+                    if len(collector.files) > before:
+                        add(final if page else address, page)
+                except Refused as exc:
+                    collector.failed[address] = str(exc)
+            continue
+        pages, waiting = 0, ()
+        for address, page, waiting in collector._walk(source["address"]):
+            pages += 1
+            if page:
+                add(address, page)
+            elif address in collector.files:
+                add(address)
+            # Documents are only counted. A page is opened, for what it leads to.
+            for one in [one for one in waiting if suffix_of(one) in KINDS - {".html", ".htm"}]:
+                add(one)
+                waiting.remove(one)
+            if pages >= LOOK_PAGES or tired():
+                break
+        for address in waiting:
+            add(address)
+        more |= bool(waiting)
+    kinds = Counter(kind for _, kind in found.values())
+    return {
+        "count": len(found), "more": more, "kinds": dict(kinds),
+        "first": [{"name": name, "kind": kind} for name, kind in list(found.values())[:LOOK_SHOWN]],
+        "failed": dict(list(collector.failed.items())[:20]), "failures": len(collector.failed),
+        "left_out": dict(collector.left_out.most_common(20))}
+
+
+def write_json(path: Path, data: dict) -> None:
+    new = path.with_suffix(".new")
+    new.write_text(json.dumps(data), encoding="utf-8")
+    new.replace(path)
+
+
+def main() -> None:
+    root = Path(sys.argv[1])
+    job = json.loads((root / "job" / "job.json").read_text(encoding="utf-8"))
+    out = root / "out"
+    result = look(job, out, Fetcher()) if job.get("look") else Collector(job, out, Fetcher()).run()
+    write_json(out / "result.json", result)
+
+
+if __name__ == "__main__":
+    main()

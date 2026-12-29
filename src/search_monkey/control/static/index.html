@@ -28,6 +28,12 @@
     <symbol id="i-delete" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
     <symbol id="i-alert" viewBox="0 0 24 24"><path d="M6 17V10a6 6 0 0 1 12 0v7l2 2H4zM10 21h4"/></symbol>
     <symbol id="i-newer" viewBox="0 0 24 24"><path d="M12 20V8M6 13l6-6 6 6M5 4h14"/></symbol>
+    <symbol id="i-connector" viewBox="0 0 24 24"><path d="M12 3v10M8 9l4 4 4-4M4 14v6h16v-6"/></symbol>
+    <symbol id="i-web" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+    <symbol id="i-links" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4 7h1M4 12h1M4 17h1"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3 2"/></symbol>
+    <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
     <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h11M16 8l4 4-4 4"/></symbol>
   </svg>
 
@@ -46,6 +52,7 @@
         <a id="people-link" href="#people" data-view="people" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span>People</span></a>
         <a href="#access" data-view="access" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-access"/></svg><span>Access</span></a>
         <a href="#models" data-view="models" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span>Model providers</span></a>
+        <a href="#connectors" data-view="connectors" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-connector"/></svg><span>Connectors</span></a>
         <a href="#folders" data-view="folders" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Document stores</span></a>
         <a href="#tokens" data-view="tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>API tokens</span></a>
         <a href="#alerts" data-view="alerts" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>Alerts</span></a>
@@ -169,6 +176,8 @@
               <div id="f-where" class="kinds" role="radiogroup" aria-labelledby="f-where-title"></div>
               <label id="f-store-label">Document store<select id="f-store"></select></label>
               <p id="f-no-stores" class="note" hidden></p>
+              <label id="f-connector-label">Connector<select id="f-connector"></select></label>
+              <p id="f-connector-note" class="note"><a href="#add-connector">Set up a new connector</a></p>
             </section>
             <section id="part-sources" class="panel"><div class="head"><h2>Datasources</h2><div class="actions"><button id="add-source" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add</span></button></div></div>
               <p class="note what">The sets of documents that the monkey answers from. One is enough for most. Access is given for each datasource. To keep some documents to some people, put them in one of their own.</p>
@@ -304,6 +313,44 @@
             <section id="provider-away" class="panel danger-zone"><div class="line"><span>Delete this provider<br><span class="note">Its key goes too. This cannot be done while monkeys use it.</span></span><button id="provider-delete" type="button" class="danger">Delete</button></div></section>
           </div>
           <section id="provider-view-monkeys" class="panel" aria-label="Monkeys that use it"></section>
+        </form>
+      </main>
+
+      <main id="connectors" hidden>
+        <div class="head"><h1 tabindex="-1">Connectors</h1><div class="actions"><a class="button primary" href="#add-connector"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New connector</span></a></div></div>
+        <p class="note what">A connector brings documents in from somewhere else, such as a website, and keeps them up to date. Monkeys can then answer from them.</p>
+        <section class="panel" aria-label="All connectors"><table id="connector-list" class="list"></table>
+          <p id="no-connectors" class="empty" hidden>None yet. Set one up to collect documents from a website or a list of links.</p></section>
+      </main>
+
+      <main id="connector-view" hidden>
+        <p class="crumb"><a href="#connectors">Connectors</a> <span id="connector-crumb" class="note"></span></p>
+        <form id="connector-form" novalidate>
+          <div class="head"><h1 id="connector-title" tabindex="-1"></h1><span id="connector-state"></span><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="connector-save" class="primary">Save</button><a class="button cancel" href="#connectors">Cancel</a></div></div>
+          <p id="connector-what" class="note what"></p>
+          <p id="connector-problem" class="alert bad" role="alert" hidden></p>
+          <section id="connector-now" class="panel" aria-labelledby="connector-now-title"><div class="head"><h2 id="connector-now-title"></h2></div><p class="note what">What it has collected so far, for monkeys to answer from.</p><div id="connector-about"></div></section>
+          <div class="workbench">
+            <section id="connector-library" class="panel" aria-labelledby="library-title"><div class="head"><h2 id="library-title">Library</h2></div>
+              <p class="note what">Drag a part onto the board, or click it.</p><div id="library"></div></section>
+            <div>
+              <section class="panel" aria-labelledby="board-title"><div class="head"><h2 id="board-title">Board</h2></div>
+                <p class="note what">Documents travel from left to right. Click a part to set it up.</p>
+                <div id="board" class="board"></div></section>
+              <section id="connector-part" class="panel form" aria-labelledby="part-title" hidden><div class="head"><h2 id="part-title"></h2></div>
+                <p id="part-what" class="note what"></p><div id="part-fields"></div>
+                <div id="part-look"><button id="look" type="button">See what is there</button><div id="look-found" role="status"></div></div></section>
+              <section class="panel form" aria-labelledby="connector-name-title"><div class="head"><h2 id="connector-name-title">Name</h2></div>
+                <p class="note what">What you and others see when choosing it for a monkey. Leave it empty to use the address.</p>
+                <label>Name (optional)<input id="connector-name" maxlength="100" autocomplete="off"></label></section>
+              <div id="connector-begin">
+                <label class="tick"><input id="connector-may" type="checkbox"> I may use these documents for this.</label>
+                <div class="actions"><button id="connector-start" class="primary">Start collecting</button><span id="connector-hint" class="note" aria-live="polite"></span></div>
+              </div>
+              <input id="connector-held" type="hidden">
+            </div>
+          </div>
+          <section id="connector-away" class="panel danger-zone"><div class="line"><span>Delete this connector<br><span id="connector-goes" class="note"></span></span><button id="connector-delete" type="button" class="danger">Delete it</button></div></section>
         </form>
       </main>
 

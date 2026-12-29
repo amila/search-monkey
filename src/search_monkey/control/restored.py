@@ -4,6 +4,7 @@ Sessions end. API tokens keep working, and so do those that were revoked after t
 """
 
 import sys
+import time
 
 from .db import Database
 from .settings import load_settings
@@ -17,6 +18,7 @@ def ready(db: Database) -> dict:
     db.write("DELETE FROM links")
     # Their containers are not there, or are from a launch that this database does not know. That is no crash.
     db.write("UPDATE agents SET ended = launch, failures = 0, next_try = 0, restart = 0, upgrade = 0")
+    db.write("UPDATE connectors SET run = '', next_at = ? WHERE run != ''", time.time())
     db.log("control plane", "restore a backup")
     return {name: db.row(f"SELECT count(*) AS n FROM {name}")["n"] for name in ("agents", "tokens")}
 

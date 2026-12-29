@@ -30,6 +30,11 @@ USER = "10001:10001"
 LABEL, LAUNCH = "search-monkey.agent", "search-monkey.launch"
 KEPT = "search-monkey-kept"  # a name for each version that agents use, as Docker may drop one without a name
 PREFIX = "monkey-agent-"
+# Those that collect documents from the internet. They are no agents: neither can reach the other.
+CONNECTOR, RUN = "search-monkey.connector", "search-monkey.run"
+CONNECTOR_PREFIX, CONNECTOR_NETWORK = "monkey-connector-", "monkey-connectors"
+CONNECTOR_COMMAND = ["python", "-m", "search_monkey.control.collect", "/collect"]
+CONNECTOR_MEMORY_MB = 1024
 SHARE = "search-monkey.share"  # a label of the volumes that are shares, with the agent's id
 MOUNT_ERRORS = {
     "permission denied": "it refuses this user and password, or this machine",
@@ -50,6 +55,7 @@ LOG_LINES = 1000
 FOLDERS = Path("/folders")  # where the launcher itself sees the folders that may be attached
 MAX_FOLDERS = 500  # shown at once
 Names = list[str]  # since list is also the name of a method below
+Things = list[dict]
 
 
 def container_name(agent_id: str) -> str:
@@ -167,6 +173,14 @@ class Driver(Protocol):
     def kill(self, agent_id: str) -> None: ...
     def remove(self, agent_id: str) -> None: ...
     def logs(self, agent_id: str, lines: int) -> str: ...
+
+    def collect(self, name: str, run: str) -> None:
+        """Start the container of a connector. It sees its own job and out, and the internet, but no agent."""
+
+    def collectors(self) -> Things:
+        """id, run, running and out_of_memory, for each of these containers there is."""
+
+    def drop_collector(self, name: str) -> None: ...
 
 
 class DockerDriver:
@@ -464,6 +478,57 @@ class DockerDriver:
         container = self._container(agent_id)
         return container.logs(tail=lines, timestamps=True).decode(errors="replace") if container else ""
 
+    # --- connectors
+
+    def _outside(self) -> str:
+        """A network with the internet. Containers in it cannot reach each other, and the control plane is not in it."""
+        with self._network_lock:
+            for network in self._docker.networks.list(filters={"label": CONNECTOR}):
+                if network.name == CONNECTOR_NETWORK:
+                    return network.name
+            return self._docker.networks.create(
+                CONNECTOR_NETWORK, driver="bridge", labels={CONNECTOR: ""},
+                options={"com.docker.network.bridge.enable_icc": "false"},
+                ipam=self._types.IPAMConfig(pool_configs=[self._types.IPAMPool(subnet=self._free_subnet())]),
+            ).name
+
+    def _collector(self, name: str):
+        try:
+            found = self._docker.containers.get(CONNECTOR_PREFIX + name)
+        except self._errors.NotFound:
+            return None
+        if found.labels.get(CONNECTOR) != name:
+            raise LaunchError(f"{CONNECTOR_PREFIX}{name} is not a container of ours")
+        return found
+
+    def collect(self, name: str, run: str) -> None:
+        self.drop_collector(name)
+
+        def mount(part: str, read_only: bool):
+            return self._types.Mount(f"/collect/{part}", self._volume, type="volume", read_only=read_only, no_copy=True,
+                                     subpath=f"connectors/{name}/{part}")
+
+        self._docker.containers.create(
+            self.images()["current"], CONNECTOR_COMMAND, name=CONNECTOR_PREFIX + name, labels={CONNECTOR: name, RUN: run},
+            network=self._outside(), environment={"HOME": "/tmp"}, mounts=[mount("job", True), mount("out", False)],
+            user=USER, read_only=True, tmpfs={"/tmp": "size=64m,noexec,nosuid,nodev,mode=1777"}, cap_drop=["ALL"],
+            security_opt=["no-new-privileges:true"], mem_limit=f"{CONNECTOR_MEMORY_MB}m",
+            memswap_limit=f"{CONNECTOR_MEMORY_MB}m", nano_cpus=10**9, pids_limit=64, init=True,
+            restart_policy={"Name": "no"},
+            log_config=self._types.LogConfig(type="json-file", config={"max-size": "1m", "max-file": "1"}),
+        ).start()
+
+    def collectors(self) -> Things:
+        return [{
+            "id": one.labels[CONNECTOR], "run": one.labels.get(RUN, ""),
+            "running": one.attrs["State"]["Status"] in ("running", "paused", "restarting"),
+            "out_of_memory": one.attrs["State"]["OOMKilled"],
+        } for one in self._docker.containers.list(all=True, filters={"label": CONNECTOR}, ignore_removed=True)]
+
+    def drop_collector(self, name: str) -> None:
+        if container := self._collector(name):
+            container.remove(force=True)
+
 
 # --- the service
 
@@ -518,6 +583,21 @@ def create_app(driver: Driver) -> Starlette:
             return JSONResponse({"error": f"Not understood: {exc}"}, 400)
         return await do(driver.start, name, launch, memory, cpus, folders, image, shares)
 
+    async def collectors(request: Request) -> JSONResponse:
+        return await do(driver.collectors)
+
+    async def collector(request: Request) -> JSONResponse:
+        try:
+            name = agent_id(request)
+            if request.path_params["action"] == "drop":
+                return await do(driver.drop_collector, name)
+            run = (await request.json())["run"]
+            if request.path_params["action"] != "collect" or not re.fullmatch(r"[0-9a-f]{16}", run):
+                raise ValueError("not a run")
+        except (KeyError, TypeError, ValueError) as exc:
+            return JSONResponse({"error": f"Not understood: {exc}"}, 400)
+        return await do(driver.collect, name, run)
+
     async def try_share(request: Request) -> JSONResponse:
         try:
             share = check_share(await request.json())
@@ -556,6 +636,8 @@ def create_app(driver: Driver) -> Starlette:
         Route("/images/forget", forget, methods=["POST"]),
         Route("/agents/{id}/logs", logs),
         Route("/agents/{id}/{action}", act, methods=["POST"]),
+        Route("/connectors", collectors),
+        Route("/connectors/{id}/{action}", collector, methods=["POST"]),
     ])
 
 
@@ -614,6 +696,15 @@ class LauncherClient:
 
     def logs(self, agent_id: str, lines: int) -> str:
         return self._call("GET", f"/agents/{agent_id}/logs", params={"lines": lines})
+
+    def collect(self, name: str, run: str) -> None:
+        self._call("POST", f"/connectors/{name}/collect", json={"run": run})
+
+    def collectors(self) -> Things:
+        return self._call("GET", "/connectors")
+
+    def drop_collector(self, name: str) -> None:
+        self._call("POST", f"/connectors/{name}/drop")
 
 
 def main() -> None:

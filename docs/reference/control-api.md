@@ -21,7 +21,10 @@ Send `Authorization: Bearer <token>` with each request.
 | `POST /api/providers/{name}/test` | Asks it one short question. `model` says which model; without it, the first in its list. With `"for": "search"` it tries an embedding model, and with `"for": "rerank"` a reranking one |
 | `GET /api/providers/{name}/installed` | The models that an Ollama has, each with what it is `for`: `answers` or `search` |
 | `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
-| `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown |
+| `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown. A bucket with `write_key_id` and `write_secret_key` is open for connectors |
+| `GET`, `POST /api/connectors`, `PUT` and `DELETE /api/connectors/{name}` | [Connectors](../use/connectors.md) and how they are doing. `sources` is a list of `{"kind": "website", "address": "..."}` and `{"kind": "links", "addresses": [...]}`; `every` is `day`, `week` or `asked`; `store` is a bucket from `places`, or empty for the server; `title` is optional. Use its `name` in an agent's `folders` |
+| `POST /api/connectors/{name}/collect` | Collect now. With `"remove": true`, also remove documents if most of them are gone from the site |
+| `POST /api/looks`, `GET /api/looks/{id}` | What is there, without collecting it: send `sources`, then ask until `found` is not `null` |
 | `PUT /api/notices` | `upto`: this administrator has seen the notices up to that id. They are in `GET /api/me`: who gave themselves access, or reset someone's password |
 | `GET /api/webhooks`, `PUT` and `DELETE /api/webhooks/{name}`, `POST .../test` | Where alerts go; `PUT` needs a `url` |
 | `GET`, `POST /api/people`, `PUT` and `DELETE /api/people/{id}` | Accounts: `user`, `name`, `role` and `groups`. `POST` gives a temporary password |

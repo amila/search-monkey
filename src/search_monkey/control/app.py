@@ -33,6 +33,7 @@ from ..server.app import PAGE_HEADERS
 from . import agents, keycloak, proxy
 from .alerts import Alerts
 from .auth import LOCAL, Auth, Person, SignInError
+from .connectors import Connectors
 from .db import Database
 from .gateway import KINDS, NoReply, TooLarge, ask_once, create_gateway, installed_models, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
@@ -84,11 +85,13 @@ class Call:
 
 def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Auth,
                supervisor: Supervisor, http: httpx.AsyncClient, agent_address=proxy.agent_address,
-               alerts: Alerts | None = None, people: People | None = None) -> Starlette:
+               alerts: Alerts | None = None, people: People | None = None,
+               connectors: Connectors | None = None) -> Starlette:
     host = urlsplit(settings.public_url).netloc
     files = agents.Folders(settings.data_dir)
     alerts = alerts or Alerts(settings, db)
     stores = Stores(settings.box, db, http)
+    connectors = connectors or Connectors(settings, db, driver, stores, alerts)
     if settings.issuer and people is None:
         people = People(settings)
 
@@ -243,10 +246,14 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def _folders() -> dict[str, str]:
         return {row["name"]: row["path"] for row in db.rows("SELECT * FROM folders ORDER BY name")}
 
+    def _places() -> list[str]:
+        """All that a datasource can be instead of uploads."""
+        return [*_folders(), *stores.names(), *(one["name"] for one in connectors.all())]
+
     def create(call: Call) -> dict:
         if call.person.agents is not None:
             raise Problem(403, "This token is only for some monkeys, so it cannot create others.")
-        definition = agents.check(call.data, _providers(), [*_folders(), *stores.names()])
+        definition = agents.check(call.data, _providers(), _places())
         _only_known(call, definition)
         agent_id = agents.new_id(definition["name"])
         db.add_agent(agent_id, definition, call.person.name)
@@ -268,7 +275,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise ValueError(f"Nobody here has the user name {', '.join(gone)}. An administrator can add them under People.")
 
     def _save(call: Call, agent: dict, expected, definition: dict, action: str) -> dict:
-        definition = agents.check(definition, _providers(), [*_folders(), *stores.names()])
+        definition = agents.check(definition, _providers(), _places())
         if type(expected) is not int:
             raise ValueError("Send the version that you are changing.")
         _only_known(call, definition, db.definition(agent["id"], agent["version"]))
@@ -491,6 +498,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise ValueError("Send path, as text.")
         if name in stores.names():
             raise Problem(409, "There is a bucket or share of this name.")
+        if name in connectors.names():
+            raise Problem(409, "There is a connector of this name.")
         path = path.strip()
         try:
             driver.folders(path)  # the launcher's to decide, and it looks again at every start
@@ -521,6 +530,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise ValueError("Use small letters, digits and dashes in the name.")
         if name in _folders():
             raise Problem(409, "There is a server folder of this name.")
+        if name in connectors.names():
+            raise Problem(409, "There is a connector of this name.")
         saved = stores.set(name, call.data)
         db.log(call.person.name, "set document store", detail=f"{name}: {saved['kind']}, {saved['where']}")
         return saved
@@ -535,6 +546,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         _store(name)
         if users := _using(lambda definition: name in definition["folders"].values()):
             raise Problem(409, f"These monkeys use it: {', '.join(users)}")
+        if filled := [one["title"] for one in connectors.all() if one["store"] == name]:
+            raise Problem(409, f"These connectors put documents in it: {', '.join(filled)}")
         db.write("DELETE FROM stores WHERE name = ?", name)
         db.log(call.person.name, "delete document store", detail=name)
         return {"deleted": name}
@@ -552,6 +565,60 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                                 headers=API_HEADERS)
         except (StoreError, LaunchError) as exc:
             raise Problem(502, str(exc)) from None
+
+    # --- connectors, which bring documents in from elsewhere
+
+    def _connector(call: Call) -> dict:
+        found = connectors.get(call.params["name"]) if is_agent_id(call.params["name"]) else None
+        if found is None:
+            raise Problem(404, "There is no such connector.")
+        return found
+
+    def list_connectors(call: Call) -> dict:
+        return {"connectors": connectors.all(), "places": connectors.places()}
+
+    def add_connector(call: Call) -> dict:
+        try:
+            made = connectors.create(call.data, [*_folders(), *stores.names()], call.person.name)
+        except StoreError as exc:
+            raise Problem(502, str(exc)) from None
+        db.log(call.person.name, "create connector", detail=f"{made['name']}: {_from(made)}")
+        return made
+
+    def _from(connector: dict) -> str:
+        return ", ".join(one.get("address") or f"{len(one['addresses'])} links" for one in connector["sources"])
+
+    def change_connector(call: Call) -> dict:
+        found = connectors.change(_connector(call)["name"], call.data)
+        db.log(call.person.name, "change connector", detail=f"{found['name']}: {_from(found)}")
+        return found
+
+    def delete_connector(call: Call) -> dict:
+        name = _connector(call)["name"]
+        if users := _using(lambda definition: name in definition["folders"].values()):
+            raise Problem(409, f"These monkeys use it: {', '.join(users)}")
+        connectors.delete(name)
+        db.log(call.person.name, "delete connector", detail=name)
+        return {"deleted": name}
+
+    def collect_now(call: Call) -> dict:
+        name, trim = _connector(call)["name"], call.data.get("remove", False)
+        if set(call.data) - {"remove"} or type(trim) is not bool:
+            raise ValueError("Send nothing, or remove as true or false.")
+        connectors.collect(name, trim)
+        db.log(call.person.name, "collect documents", detail=f"{name}{', removing those that are gone' if trim else ''}")
+        return connectors.get(name)
+
+    def look(call: Call) -> dict:
+        if set(call.data) != {"sources"}:
+            raise ValueError("Send sources.")
+        return {"id": connectors.look(call.data["sources"])}
+
+    def looked(call: Call) -> dict:
+        try:
+            return {"found": connectors.looked(call.params["look"])}
+        except KeyError:
+            raise Problem(404, "That look is over. Look again.") from None
 
     # --- providers
 
@@ -1156,6 +1223,13 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/stores/{name}", "PUT", "admin", set_store),
         api("/api/stores/{name}", "DELETE", "admin", delete_store),
         route("/api/stores/{name}/test", "POST", "admin", try_store),
+        api("/api/connectors", "GET", "operator", list_connectors),
+        api("/api/connectors", "POST", "operator", add_connector, 201),
+        api("/api/connectors/{name}", "PUT", "operator", change_connector),
+        api("/api/connectors/{name}", "DELETE", "operator", delete_connector),
+        api("/api/connectors/{name}/collect", "POST", "operator", collect_now, 202),
+        api("/api/looks", "POST", "operator", look, 201),
+        api("/api/looks/{look}", "GET", "operator", looked),
         api("/api/providers", "GET", "operator", list_providers),
         api("/api/providers/{name}", "PUT", "admin", set_provider),
         api("/api/providers/{name}", "DELETE", "admin", delete_provider),
@@ -1199,12 +1273,13 @@ async def serve(settings: ControlSettings) -> None:
     alerts = Alerts(settings, db)
     supervisor = Supervisor(settings, db, driver, alerts=alerts)
     auth = Auth(settings, db)
+    collecting = Connectors(settings, db, driver, Stores(settings.box, db, None), alerts)
     limits = httpx.Limits(max_connections=500, max_keepalive_connections=50)
     async with httpx.AsyncClient(limits=limits, trust_env=False) as http:
         options = {"log_level": "warning", "access_log": False, "server_header": False, "proxy_headers": False,
                    "host": "0.0.0.0", "timeout_graceful_shutdown": 5}
         public = uvicorn.Server(uvicorn.Config(
-            create_app(settings, db, driver, auth, supervisor, http, alerts=alerts), port=PORT, **options))
+            create_app(settings, db, driver, auth, supervisor, http, alerts=alerts, connectors=collecting), port=PORT, **options))
         internal = uvicorn.Server(uvicorn.Config(
             create_gateway(settings, db, supervisor, http), port=INTERNAL_PORT, **options))
         for server in (public, internal):  # one handler for the two of them, instead of each its own
@@ -1217,10 +1292,12 @@ async def serve(settings: ControlSettings) -> None:
             asyncio.get_running_loop().add_signal_handler(name, leave)
         alerts.begin()
         supervisor.begin()
+        collecting.begin()
         print(f"The control plane is running at {settings.public_url}", file=sys.stderr, flush=True)
         try:
             await asyncio.gather(public.serve(), internal.serve())
         finally:
+            collecting.end()
             supervisor.end()
             db.close()
 

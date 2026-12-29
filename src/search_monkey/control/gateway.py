@@ -15,6 +15,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from .connectors import reader
 from .db import Database
 from .settings import ControlSettings
 from .stores import MAX_FILE, StoreError, Stores
@@ -330,12 +331,15 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
         return Response(content, response.status_code, media_type="application/json")
 
     def bucket(agent: dict, source: str):
-        """The one that this datasource of the agent is, if any."""
+        """The bucket or connector that this datasource of the agent is, if any."""
         definition = db.definition(agent["id"], agent["launched_version"])
-        return stores.bucket(definition["folders"][source]) if source in definition["folders"] else None
+        if source not in definition["folders"]:
+            return None
+        name = definition["folders"][source]
+        return stores.bucket(name) or reader(settings.data_dir, db, stores, name)
 
     async def documents(request: Request) -> Response:
-        """What is in a bucket, or one file of it."""
+        """What is in a bucket or a connector, or one file of it."""
         agent = await run_in_threadpool(caller, request)
         if agent is None:
             return _error(401, "Not known.")

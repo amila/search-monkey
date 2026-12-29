@@ -1,6 +1,6 @@
 # Roadmap
 
-What comes next for Search Monkey. Phases 1 and 7 are built, phases 3 and 4 in part, and the rest is not. The pages in `docs/` describe only what exists, which is why this file is not among them.
+What comes next for Search Monkey. Phases 1 and 7 are built, phases 3, 4 and 6 in part, and the rest is not. The pages in `docs/` describe only what exists, which is why this file is not among them.
 
 ## Where this is going
 
@@ -23,7 +23,7 @@ For phase 1 the test is: *does a person have to open Keycloak to give someone an
 | [3. Questions without the work](#phase-3-questions-without-the-work) | **Mostly built.** The system drafts the check questions; people approve them | M | 2 |
 | [4. Search by meaning](#phase-4-search-by-meaning) | A second kind of agent, with embeddings and a vector index | L | 2; 3 to judge it |
 | [5. The tuner](#phase-5-the-tuner) | **Begun.** An agent that improves the others, with proof | L | 3, 4 |
-| [6. Collectors](#phase-6-collectors) | Websites and downloads as sources, kept up to date | L | 2 |
+| [6. Collectors](#phase-6-collectors) | **Begun.** Websites and downloads as sources, kept up to date | L | 2 |
 | [7. Easier screens](#phase-7-easier-screens) | **Built.** Change something on a page of its own, not in a form elsewhere on the screen | M | – |
 
 Phase 1 came first: Search Monkey is made for several people, and each install needed a sign-in service that someone set up elsewhere.
@@ -179,6 +179,10 @@ anyone touching a setting.
 
 ## Phase 6: Collectors
 
+**6b and most of 6c were built in December 2026**, as [connectors](docs/use/connectors.md): lists of links and websites, put together on a board, once a day, once a week or when asked. Decided on
+the way: they are called connectors, and operators may set one up for any public site. Still to do of these: feeds and sitemaps, pages that need a browser, and addresses inside a
+private network that an administrator allows. FTP, SFTP and cloud drives come after.
+
 People describe where data is, and it arrives and stays current. A **collector** fetches; an agent reads what it fetched. Several agents can use one
 collector, chosen as a datasource like a bucket is today.
 
@@ -281,4 +285,4 @@ new changes a person's access without being shown how.
 | Elasticsearch itself, or keep Tantivy? | Keep Tantivy. It ranks by keyword relevance as Elasticsearch does, without a server to run. Search an existing Elasticsearch later, if a user has one | Phase 4 |
 | Is *Both* a kind of its own? | Yes. It costs little once the other two exist, and suits people who do not know which to choose | Phase 4 |
 | Does the tuner apply changes by itself? | No. It proposes and a person clicks | Phase 5 |
-| Who may create collectors? | Operators, for sites an administrator allowed. Logins and own code: administrators only | Phase 6 |
+| Who may create connectors? | Operators, as built, for any public site. An administrator could allow each site first, which is safer and one more step. Logins and own code: administrators only | 6e |
