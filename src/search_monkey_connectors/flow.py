@@ -17,7 +17,8 @@ from .convert import CONVERTED
 from .names import KINDS, folder_part, part, plain
 
 MAX_STEPS, MAX_SOURCES, MAX_LINKS = 60, 20, 500
-STARTS, SOURCES, MIDDLES = ("timed", "asked"), ("website", "links", "sftp", "bucket"), ("keep", "sort", "markdown")
+STARTS, SOURCES, MIDDLES = ("timed", "appears", "called", "asked"), ("website", "links", "sftp", "bucket"), ("keep", "sort", "markdown")
+WATCHED, LOOK_AGAIN = ("sftp", "bucket"), 300  # what can be looked at every few minutes, and after how many seconds
 EVERY = ("hour", "day", "week", "month")
 SAME = ("number", "pattern", "replace", "skip", "stop")  # what to do if a name is taken
 USUAL = "{site}/{folder}/{name}"
@@ -25,7 +26,7 @@ PARTS = ("year", "month", "day", "site", "folder", "title", "name", "number")
 CHANGES = {"upper": str.upper, "lower": str.lower, "short": lambda text: text if len(text) <= 40 else text[:41].rpartition(" ")[0] or text[:40]}
 DOCUMENTS = {"pdf": (".pdf",), "word": (".docx",), "slides": (".pptx",), "pages": (".html", ".htm"), "text": (".md", ".markdown", ".txt")}
 ONWARD = {"start": ("source",), "source": ("middle", "storage"), "middle": ("middle", "storage"), "storage": ()}
-CALLED = {"timed": "On a schedule", "asked": "When I ask", "website": "Website", "links": "List of links", "sftp": "SFTP server", "bucket": "Cloud bucket",
+CALLED = {"timed": "On a schedule", "appears": "When a file appears", "called": "When another system calls", "asked": "When I ask", "website": "Website", "links": "List of links", "sftp": "SFTP server", "bucket": "Cloud bucket",
           "keep": "Keep only some", "sort": "Choose a path", "markdown": "Convert to Markdown", "storage": "Storage"}
 
 
@@ -75,9 +76,11 @@ def content_of(flow: dict) -> list:
 
 
 def due(start: dict, after: float) -> float | None:
-    """When it starts next; None: only when someone asks."""
-    if start["kind"] == "asked":
+    """When it starts next; None: only when someone asks, or another system calls."""
+    if start["kind"] in ("asked", "called"):
         return None
+    if start["kind"] == "appears":
+        return after + LOOK_AGAIN
     every = start["every"]
     if every == "hour" or not start["at"]:
         return after + {"hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400}[every]
@@ -110,6 +113,8 @@ def check(given) -> dict:
         raise ValueError("A flow needs one step that says how it starts")
     if not 0 < roles.count("source") <= MAX_SOURCES:
         raise ValueError(f"A flow needs one to {MAX_SOURCES} places to get documents from")
+    if any(one["kind"] == "appears" for one in steps) and any(one["kind"] in SOURCES and one["kind"] not in WATCHED for one in steps):
+        raise ValueError(f"“{CALLED['appears']}” is for SFTP servers and buckets. For websites and links, choose “{CALLED['timed']}”")
     if "storage" not in roles:
         raise ValueError("A flow needs a place to keep the documents")
     lines, taken = [], set()
@@ -327,7 +332,7 @@ def _storage(store="", pattern=USUAL, same="number", second="") -> dict:
     return {"store": store, "pattern": check_pattern(pattern), "same": same, "second": second}
 
 
-SETTINGS = {"timed": _timed, "asked": lambda: {}, "website": lambda address: {"address": _address(address)}, "links": _links, "sftp": _sftp, "bucket": _bucket,
+SETTINGS = {"timed": _timed, "appears": lambda: {}, "called": lambda: {}, "asked": lambda: {}, "website": lambda address: {"address": _address(address)}, "links": _links, "sftp": _sftp, "bucket": _bucket,
             "keep": _some, "sort": _some, "markdown": lambda: {}, "storage": _storage}
 _address = address  # which the setting of a website hides
 

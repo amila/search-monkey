@@ -10,6 +10,7 @@ What the container left is not trusted: it has read web pages.
 import asyncio
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -34,11 +35,13 @@ from .launcher import NO_CONNECTORS, NO_CONVERTER, Driver, LaunchError
 from .passwords import Passwords, VaultError
 from .settings import ControlSettings, is_agent_id
 from .stores import MAX_FILE, MAX_FILES, StoreError, Stores, names_of
+from .supervisor import hash_of
 
 AT_ONCE = 2  # connectors at work at the same time
 LOOKS, LOOK_SECONDS, LOOK_KEPT = 3, 150, 900
 RUN_SECONDS = collect.MAX_SECONDS + 1800  # by itself it stops before that
 RETRY = (3600, 6 * 3600)  # after a run that brought nothing
+CALM = 60  # seconds between the start of a run, or its end, and the next one that another system calls for
 FEW = 10  # with fewer documents than this, half of them can well go at once
 MAX_RESULT = 100 * 1024**2
 CONVERT_SECONDS = convert.SECONDS + convert.FILE_SECONDS + 600  # by itself it stops before that
@@ -330,6 +333,7 @@ class Connectors:
             **{key: json.loads(row[key]) for key in ("flow", "stores", "last", "groups", "people")},
             "state": "stopped" if row["stopped"] else "collecting" if row["run"] else "waiting" if due else row["state"],
             "progress": self._progress.get(row["name"]) if row["run"] else None,
+            "has_address": bool(row["call_hash"]),
             "sign_ins": {step: one["server"] for step, one in self._sign_ins(row["name"]).items()}}
 
     # --- passwords of the servers that documents come from
@@ -480,6 +484,27 @@ class Connectors:
             raise ValueError("It is stopped. Start it again first")
         self._db.write("UPDATE connectors SET next_at = ?, trim = max(trim, ?) WHERE name = ?", self._clock(), int(trim), name)
         self._wake.set()
+
+    def new_code(self, name: str) -> str:
+        """What is secret in the address that starts it. Only its hash is kept, and the one before no longer works."""
+        if flow.start_of(self.get(name)["flow"])["kind"] != "called":
+            raise ValueError(f"Only a connector that starts “{flow.CALLED['called']}” has an address")
+        code = secrets.token_urlsafe(32)
+        self._db.write("UPDATE connectors SET call_hash = ? WHERE name = ?", hash_of(code), name)
+        return code
+
+    def called(self, code: str) -> str:
+        """Another system says that there is something new. The connector's name, if this is news and not one of many calls in
+        a row. Raises KeyError if there is no such address, and ValueError if it is stopped."""
+        row = self._db.row("SELECT * FROM connectors WHERE call_hash = ? AND NOT deleted", hash_of(code))
+        if row is None or flow.start_of(json.loads(row["flow"]))["kind"] != "called":
+            raise KeyError(code)
+        if row["stopped"]:
+            raise ValueError("This connector is stopped")
+        then = max(self._clock(), max(row["last_at"] or 0, row["run_at"]) + CALM)
+        new = self._db.write("UPDATE connectors SET next_at = ? WHERE name = ? AND (next_at IS NULL OR next_at > ?)", then, row["name"], then)
+        self._wake.set()
+        return row["name"] if new else ""
 
     def delete(self, name: str) -> None:
         self._db.write("UPDATE connectors SET deleted = 1 WHERE name = ?", name)
@@ -789,7 +814,9 @@ class Connectors:
         failed, stopped = _reasons(result.get("failed")), _text(result.get("stopped"))
         few = not files or (len(known) >= FEW and 2 * len(gone) > len(known))
         note, held = "", 0
-        if not files:
+        # Whoever waits for files to appear is not told each time that there are none.
+        calm = flow.start_of(job["flow"])["kind"] == "appears" and result.get("whole") is True and not (failed or stopped or problem)
+        if not files and not (calm and not known):
             filtered = _count(result.get("filtered"))
             why = problem or ("No document fits the steps on the way" if filtered else "No documents were found there")
             note = f"Nothing could be collected. {next(iter(failed.values()), why)}."
@@ -810,7 +837,7 @@ class Connectors:
         self._db.write("UPDATE connectors SET drawn = ?, stores = ? WHERE name = ?", flow.drawn_by(job["flow"]), json.dumps(sorted(now_in)), row["name"])
         if stuck := counts.pop("stuck"):
             note = f"{note} Documents from before could not be removed from {', '.join(stuck)}.".strip()
-        self._ended(row, note, failed=not files and not job.get("trim"), last=counts | {
+        self._ended(row, note, failed=not files and not calm and not job.get("trim"), last=counts | {
             "held": held, "failed": failed, "failures": _count(result.get("failures")),
             "left_out": _counts(result.get("left_out")), "filtered": _count(result.get("filtered")),
             "clashes": _count(result.get("clashes")), "clashed": _reasons(result.get("clashed")), "later": later})
@@ -857,10 +884,13 @@ class Connectors:
 
     def _ended(self, row: dict, note: str, failed: bool = False, last: dict | None = None) -> None:
         name, now = row["name"], self._clock()
-        next_at = flow.due(flow.start_of(json.loads(row["flow"])), now)
+        start = flow.start_of(json.loads(row["flow"]))
+        next_at = flow.due(start, now)
         failures = row["failures"] + 1 if failed else 0
-        if failed and next_at is not None and failures <= len(RETRY):
-            next_at = min(next_at, now + RETRY[failures - 1])
+        if failed and start["kind"] == "appears":  # less and less often, as servers lock out who keeps trying a wrong password
+            next_at = now + (flow.LOOK_AGAIN, *RETRY)[min(failures - 1, len(RETRY))]
+        elif failed and start["kind"] != "asked" and failures <= len(RETRY):
+            next_at = min(next_at or math.inf, now + RETRY[failures - 1])
         state = "look" if note else "good"
         self._progress.pop(name, None)
         self._db.write(
@@ -869,8 +899,10 @@ class Connectors:
             "next_at = CASE WHEN run != '' AND next_at IS NOT NULL THEN next_at ELSE ? END WHERE name = ?",
             state, note[:1000], json.dumps(last or {}), now, failures, len(read_known(self._folder(name))),
             next_at, name)
-        self._db.log("control plane", "connector needs a look" if note else "connector collected", detail=f"{name}: {note}" if note else
-                     f"{name}: {last['added']} new, {last['changed']} changed, {last['removed']} removed")
+        # One that looks every few minutes would fill the log with nothing.
+        if start["kind"] != "appears" or note != row["note"] or row["state"] == "new" or any((last or {}).get(one) for one in ("added", "changed", "removed")):
+            self._db.log("control plane", "connector needs a look" if note else "connector collected", detail=f"{name}: {note}" if note else
+                         f"{name}: {last['added']} new, {last['changed']} changed, {last['removed']} removed")
         if note and row["state"] != "look":
             self._alerts.announce("connector_needs_a_look", f"The connector {row['title']} needs a look.", f"#connectors/{name}")
         elif not note and row["state"] == "look":

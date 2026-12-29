@@ -2405,6 +2405,8 @@ const zoneHere = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 // For each kind of step: its group, name and picture, what it is for, and what a new one begins with.
 const STEPS = {
   timed: ["start", "On a schedule", "clock", "Starts by itself, and looks for new, changed and deleted documents.", () => ({ every: "week", at: "03:00", day: 0, zone: zoneHere })],
+  appears: ["start", "When a file appears", "inbox", "Looks every five minutes whether a server or bucket has new or changed files, and collects them. It is for SFTP servers and cloud buckets.", () => ({})],
+  called: ["start", "When another system calls", "call", "Gives you a private address. Another system, such as a script or an automation tool, calls it when there is something new.", () => ({})],
   asked: ["start", "When I ask", "play", "Collects once, and again whenever you press Collect now.", () => ({})],
   website: ["source", "Website", "web", "Follows the links of a website, and collects its pages and the documents they lead to.", () => ({ address: "" })],
   links: ["source", "List of links", "links", "Collects exactly the pages and files you name, and nothing else.", () => ({ addresses: [] })],
@@ -2441,8 +2443,8 @@ const fileKind = (kind, count = 1) => `${FILE_KINDS[kind] ?? `${kind.slice(1).to
 const sourcesOf = ({ flow }) => flow.steps.filter((one) => STEPS[one.kind][0] === "source");
 const startOf = ({ flow }) => flow.steps.find((one) => STEPS[one.kind][0] === "start");
 /** When it starts, in short. */
-const startText = ({ kind, every, at, day }) => (kind === "asked" ? "Only when asked"
-  : `${every === "week" && at ? `Every ${DAYS[day]}` : EVERY[every]}${every === "month" && at ? ` on day ${day}` : ""}${at && every !== "hour" ? ` at ${at}` : ""}`);
+const startText = ({ kind, every, at, day }) => ({ asked: "Only when asked", appears: "Every five minutes", called: "When its address is called" }[kind]
+  ?? `${every === "week" && at ? `Every ${DAYS[day]}` : EVERY[every]}${every === "month" && at ? ` on day ${day}` : ""}${at && every !== "hour" ? ` at ${at}` : ""}`);
 const cameFrom = (one) => sourcesOf(one).map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : source.kind === "sftp" ? source.address : source.kind === "bucket" ? source.bucket : plural(source.addresses.length, "link"))).join(", ");
 
 function keepConnectors(found) {
@@ -2547,8 +2549,31 @@ async function openConnector({ id }) {
   $("connector-state").hidden = !one;
   if (one) drawConnectorNow();
   if (one && me.accounts) drawShared();
+  drawAddress();
   watch($("connector-form"));
 }
+
+/** The address that starts it, which is only known here right after it was made. */
+function drawAddress(made = "") {
+  $("connector-address").hidden = !connector || startOf(connector).kind !== "called";
+  const has = connector?.has_address;
+  $("address-now").textContent = made ? "Copy it now. It is not shown again." : has ? "It has an address, which was shown when it was made. If nobody has it any more, or someone has it who should not, make a new one." : "It has no address yet, so nothing can call it.";
+  $("address-made").hidden = !made;
+  $("address-text").textContent = made;
+  $("address-try").textContent = made ? `curl -X POST ${made}` : "";
+  $("address-copy").hidden = !made || !navigator.clipboard;
+  $("address-new").textContent = has ? "Make a new address" : "Make the address";
+  $("address-new").classList.toggle("primary", !has);
+}
+$("address-copy").onclick = () => copy($("address-copy"), $("address-text").textContent);
+$("address-new").onclick = () => attempt($("connector-problem"), async () => {
+  const one = connector;
+  if (one.has_address && !await confirmed("Make a new address?", "The one from before stops working at once. Whatever calls it needs the new one.", "Make a new one")) return;
+  const { address } = await api(`/api/connectors/${encodeURIComponent(one.name)}/address`, "POST");
+  if (connector?.name !== one.name) return;
+  connector.has_address = true;
+  drawAddress(address);
+});
 
 function drawShared() {
   const { owner, groups, people, decides } = connector;
@@ -2608,7 +2633,7 @@ function drawConnectorNow() {
   paint($("connector-about"), [one.state, one.stopped, one.note, one.last, one.last_at, one.next_at, one.documents, done, total, one.progress?.converts], () => {
     const { last } = one;
     const shown = [];
-    if (busy) shown.push(element("p", "note", `You can leave this page. ${startOf(one).kind === "asked" ? "It collects once." : `New and changed documents arrive by themselves, ${EVERY[startOf(one).every].toLowerCase()}.`}`));
+    if (busy) shown.push(element("p", "note", `You can leave this page. ${{ asked: "It collects once.", called: "It collects again whenever its address is called.", appears: "New and changed files arrive by themselves, within a few minutes." }[startOf(one).kind] ?? `New and changed documents arrive by themselves, ${EVERY[startOf(one).every].toLowerCase()}.`}`));
     if (one.state === "collecting" && total) {
       const bar = element("progress", "far");
       [bar.max, bar.value] = [total, done];
@@ -2868,7 +2893,7 @@ function drawStep(step) {
     drawHint();
     if (again) drawStep(step);
   };
-  const fields = { timed: timedFields, website: sourceFields, links: sourceFields, sftp: serverFields, bucket: bucketFields, keep: fitFields, sort: fitFields, markdown: convertFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
+  const fields = { timed: timedFields, called: calledFields, website: sourceFields, links: sourceFields, sftp: serverFields, bucket: bucketFields, keep: fitFields, sort: fitFields, markdown: convertFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
   $("part-fields").replaceChildren(...fields, ...onwardFields(step));
 }
 $("part-remove").onclick = () => { canvas.remove(canvas.chosen); drawHint(); };
@@ -2881,6 +2906,11 @@ function timedFields(step, set) {
   return [element("div", "pairs", labelled("How often", chooser(EVERY, step.every, (every) => set({ every, day: every === "week" ? 0 : every === "month" ? 1 : null }, true))),
     ...(step.every === "week" || step.every === "month" ? [day] : []), ...(step.every === "hour" ? [] : [labelled("At", time)])),
   element("p", "note", `It also collects as soon as you set it up.${step.every === "hour" ? "" : ` Times are those of ${step.zone.replaceAll("_", " ")}.${step.at ? "" : " Without a time, it starts so long after the last run."}`}`)];
+}
+
+function calledFields() {
+  const now = connector && startOf(connector).kind === "called";
+  return [element("p", "note", now ? "Its address is further down on this page." : `You get the address on this page once ${connector ? "this is saved" : "it is set up"}. It also collects as soon as you set it up.`)];
 }
 
 function sourceFields(step, set) {
@@ -3083,6 +3113,8 @@ function missingPart() {
   const of = (group) => steps.filter((one) => groupOf(one) === group);
   if (!of("start").length) return "Next: choose how it should start.";
   if (!of("source").length) return "Next: choose where to get documents from. Click Website, or drag it onto the canvas.";
+  const slow = of("source").find((one) => !["sftp", "bucket"].includes(one.kind));
+  if (slow && of("start")[0].kind === "appears") return `Next: choose another start, such as “On a schedule”. “When a file appears” cannot watch “${stepTitle(slow)}”.`;
   if (!of("storage").length) return "Next: choose where to keep the documents.";
   const unready = steps.find((one) => !isReady(one));
   if (unready) return `Next: click “${stepTitle(unready)}”. ${troubleOf(unready)}`;

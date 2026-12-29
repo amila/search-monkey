@@ -24,6 +24,8 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
 | `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown. A bucket with `write_key_id` and `write_secret_key` is open for connectors, of all operators or of the groups in `connector_groups` (`null`: all; left out: as before) |
 | `GET`, `POST /api/connectors`, `PUT` and `DELETE /api/connectors/{name}` | [Connectors](../use/connectors.md) and how they are doing. Send `flow`, [as below](#a-flow), `title` if you like, and `passwords` for sources that need one: by the id of the step, a password, a private key, the key of a bucket, or the text of Google's key file. They are never shown; `sign_ins` says whom each saved one is for. Use its `name` in an agent's `folders`. With accounts you get those that are [yours or shared with you](../use/connectors.md#who-can-use-a-connector). Administrators also get the others, with `"open": false` and only their name, title, owner and state |
+| `POST /api/connectors/{name}/address` | Makes the `address` that [starts the connector](../use/connectors.md#let-another-system-start-it), if its start is `called`. It is shown only here, and the one before no longer works |
+| `POST /start/{secret}` | That address. It needs no token and no body, and answers 202, or 404 if there is no such address, or 409 if the connector is stopped |
 | `PUT /api/connectors/{name}/access` | `groups` and `people` that it is shared with. For its owner, and administrators who can open it |
 | `POST /api/connectors/{name}/open` | An administrator gives themselves access. The other administrators are told |
 | `PUT /api/connectors/{name}/stopped` | `"stopped": true` or `false`. If an administrator stopped it, only an administrator can start it again |
@@ -82,7 +84,7 @@ What a [connector](../use/connectors.md) does is a list of steps and the lines b
 | `kind` | What else it has |
 |---|---|
 | `timed` | `every`: `hour`, `day`, `week` or `month`. `at`: a time, or empty for so long after the last run. `day`: 0 (Monday) to 6 for a week, 1 to 28 for a month. `zone`: a time zone |
-| `asked` | Nothing |
+| `appears`, `called`, `asked` | Nothing. With `appears`, all sources are `sftp` or `bucket` |
 | `website`, `links` | `address`, or a list `addresses` |
 | `sftp` | `address`, with `:port` if it is not 22, `user` and `folder`. The password is not part of the flow |
 | `bucket` | `service`: `amazon`, `azure`, `google` or `other`. `bucket`: also a container of Azure. `address`: the storage account for `azure`, and the address for `other`. `key_id` for `amazon` and `other`, and `folder` if you like. `open`: `true` if it needs no key. The key is not part of the flow |

@@ -41,6 +41,9 @@ SFTP servers and buckets that it collects from.
 - On Kubernetes a network policy also keeps it from private addresses. The policy `connectors-near` opens the ports 22 and 443 to private networks, all of them, while a connector collects from a server that was allowed. With Docker nothing outside the program does, so someone who took the program over could reach your network from there.
 - The control plane trusts nothing it leaves: it checks names, sizes and contents, follows no links, and only then puts the files in their place. It alone has the key of the bucket.
 
+A connector can have [an address that starts it](../use/connectors.md#let-another-system-start-it), which works without signing in. It ends in 32 random bytes, of which the database has only the hash.
+It takes only POST requests, reads nothing that is sent along, says nothing about the connector, and starts it at most about once a minute. Someone whom the connector is no longer shared with may still know it: make a new one then.
+
 [Converting to Markdown](../use/connectors.md#convert-to-markdown) opens documents that anyone may have written with a large library. That container has no network at all, may only read what was fetched,
 and is locked down like the rest. The control plane checks what it leaves in the same way. On Kubernetes the policy `converters` cuts it off.
 

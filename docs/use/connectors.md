@@ -18,6 +18,8 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 | Step | What it does |
 |---|---|
 | **On a schedule** | Looks for new, changed and deleted documents every hour, day, week or month, at the time you choose |
+| **When a file appears** | Looks every five minutes for new, changed and deleted files. For SFTP servers and cloud buckets, not for websites |
+| **When another system calls** | [Gives you a private address](#let-another-system-start-it) that a script or an automation tool calls when there is something new |
 | **When I ask** | Collects once, and again when you choose **Collect now** |
 | **Website** | Starts at the address and follows links. It collects the pages below that address, and the documents that they lead to on the same site |
 | **List of links** | Collects exactly these pages and files, up to 500 |
@@ -38,6 +40,24 @@ A flow has one start, and up to 20 sources. The line below the canvas says what 
 
 Web pages are saved as they are, with their address and the time they were fetched in front. A page counts as changed only if its text has.
 Which kinds of file it collects is the same as [what agents can read](../agents/formats.md); the page says how many others it left out.
+
+## Let another system start it
+
+Choose **When another system calls** as the start if some other program knows best when there is something new, such as the one that exports your reports.
+
+1. Set up the connector. It collects a first time at once.
+2. On its page, under **Address that starts it**, choose **Make the address**, and copy it. It is shown only this once.
+3. Have the other system send a POST request to it, with nothing in it. Most automation tools call this a webhook. In a script it is one line:
+
+```bash
+curl -X POST https://monkeys.example.com/start/THE-SECRET-PART
+```
+
+- The answer is `{"started": true}` as soon as the call is understood, not when the documents are there.
+- Many calls in a row count as one: it waits until a minute after the last run began or ended. A call while it collects has it collect once more after that.
+- **Whoever knows the address can start the connector**, and nothing else: not see it, change it or read a document. If it got into the wrong hands, **Make a new address** ends the old one at once.
+- The other system must be able to reach Search Monkey, at the address that you open it with.
+- A stopped connector does not start, and the call is answered with an error.
 
 ## SFTP servers
 
@@ -156,6 +176,7 @@ under **Who else can use it** on its page.
 A connector that **Needs a look** says why on its page, and [alerts](limits.md) tell it to a webhook. The last good copy stays:
 
 - If a site does not answer, nothing is removed, and it tries again after an hour.
+- One that starts **when a file appears** tries again after five minutes, then after an hour, and then every six hours, so that no server locks it out for a wrong password.
 - If more than half of the documents are gone from the site, or all of them, they are kept until you choose **Remove the … that are gone** on the connector's page.
 - If only some of a site could be read, what is new is added and nothing is removed.
 
