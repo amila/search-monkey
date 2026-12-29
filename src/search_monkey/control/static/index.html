@@ -33,6 +33,8 @@
     <symbol id="i-links" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4 7h1M4 12h1M4 17h1"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3 2"/></symbol>
     <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0"/></symbol>
+    <symbol id="i-keep" viewBox="0 0 24 24"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></symbol>
+    <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 12h6M10 12l5-6h5M10 12l5 6h5"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
     <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h11M16 8l4 4-4 4"/></symbol>
   </svg>
@@ -340,13 +342,14 @@
           <p id="connector-problem" class="alert bad" role="alert" hidden></p>
           <section id="connector-now" class="panel" aria-labelledby="connector-now-title"><div class="head"><h2 id="connector-now-title"></h2></div><p class="note what">What it has collected so far, for monkeys to answer from.</p><div id="connector-about"></div></section>
           <div class="workbench">
-            <section id="connector-library" class="panel" aria-labelledby="library-title"><div class="head"><h2 id="library-title">Library</h2></div>
-              <p class="note what">Drag a part onto the board, or click it.</p><div id="library"></div></section>
+            <section id="connector-library" class="panel" aria-labelledby="library-title"><div class="head"><h2 id="library-title">Steps</h2></div>
+              <p class="note what">Drag a step onto the canvas, or click it.</p><div id="library"></div></section>
             <div>
-              <section class="panel" aria-labelledby="board-title"><div class="head"><h2 id="board-title">Board</h2></div>
-                <p class="note what">Documents travel from left to right. Click a part to set it up.</p>
-                <div id="board" class="board"></div></section>
-              <section id="connector-part" class="panel form" aria-labelledby="part-title" hidden><div class="head"><h2 id="part-title"></h2></div>
+              <section class="panel" aria-labelledby="canvas-title"><div class="head"><h2 id="canvas-title">Flow</h2><div class="actions"><button id="canvas-tidy" type="button">Tidy up</button></div></div>
+                <p class="note what">Documents travel along the lines, from left to right. Click a step to set it up. Pull a line from the dot of one step to the next.</p>
+                <div id="canvas" class="canvas" role="group" aria-label="The steps of this flow"></div>
+                <p id="connector-hint" class="note" aria-live="polite"></p></section>
+              <section id="connector-part" class="panel form" aria-labelledby="part-title" hidden><div class="head"><h2 id="part-title" tabindex="-1"></h2><div class="actions"><button id="part-remove" type="button">Remove this step</button></div></div>
                 <p id="part-what" class="note what"></p><div id="part-fields"></div>
                 <div id="part-look"><button id="look" type="button">See what is there</button><div id="look-found" role="status"></div></div></section>
               <section class="panel form" aria-labelledby="connector-name-title"><div class="head"><h2 id="connector-name-title">Name</h2></div>
@@ -354,7 +357,7 @@
                 <label>Name (optional)<input id="connector-name" maxlength="100" autocomplete="off"></label></section>
               <div id="connector-begin">
                 <label class="tick"><input id="connector-may" type="checkbox"> I may use these documents for this.</label>
-                <div class="actions"><button id="connector-start" class="primary">Start collecting</button><span id="connector-hint" class="note" aria-live="polite"></span></div>
+                <div class="actions"><button id="connector-start" class="primary">Start collecting</button></div>
               </div>
               <input id="connector-held" type="hidden">
             </div>
@@ -628,6 +631,7 @@
     <label><span id="small-label"></span><input id="small-field" required maxlength="100" autocomplete="off"></label>
     <p id="small-note" class="note"></p><p id="small-problem" class="bad" role="alert"></p>
     <div class="actions"><button id="small-yes" class="primary"></button><button id="small-no" type="button">Cancel</button></div></form></dialog>
+  <script src="/static/flow.js"></script>
   <script src="/static/control.js"></script>
 </body>
 </html>

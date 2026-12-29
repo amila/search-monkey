@@ -57,9 +57,9 @@ agent gets its earlier version and state back.
 What fetches documents is a package of its own, `src/search_monkey_connectors`, with its own image. Agents never contain it, and it contains nothing of theirs. The two
 sides share only `job.json`, which says what to fetch, and `result.json`, which says what came.
 
-When a [connector](../use/connectors.md) is due, the control plane writes down its addresses and what it has already, and the launcher starts a container that fetches what is new
-into an empty folder. When that has ended, the control plane checks each file and puts it in the connector's place: a folder on the server, or one in a
-bucket. An agent then gets the documents from port 8100, like those of a bucket. At most two connectors work at a time.
+When a [connector](../use/connectors.md) is due, the control plane writes down its flow and what it has already, and the launcher starts a container that fetches what is new
+into an empty folder, with the name and place that the flow gives each document. When that has ended, the control plane checks each file and puts it there: in a folder
+on the server, or one in a bucket. An agent then gets the documents from port 8100, like those of a bucket. At most two connectors work at a time.
 
 ## What is kept, and where
 

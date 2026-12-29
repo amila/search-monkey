@@ -2342,24 +2342,33 @@ function drawStoreFields() {
 
 // --- connectors: the board on which people put together where documents come from, how often, and where they go
 
-const EVERY = {
-  day: ["Every day", "Looks for new, changed and deleted documents each day."],
-  week: ["Every week", "Looks for new, changed and deleted documents each week. A good start for most sites."],
-  asked: ["Only when I ask", "Collects once, and again whenever you press Collect now."],
+const EVERY = { hour: "Every hour", day: "Every day", week: "Every week", month: "Every month" };
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const zoneHere = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+// For each kind of step: its group, name and picture, what it is for, and what a new one begins with.
+const STEPS = {
+  timed: ["start", "On a schedule", "clock", "Starts by itself, and looks for new, changed and deleted documents.", () => ({ every: "week", at: "03:00", day: 0, zone: zoneHere })],
+  asked: ["start", "When I ask", "play", "Collects once, and again whenever you press Collect now.", () => ({})],
+  website: ["source", "Website", "web", "Follows the links of a website, and collects its pages and the documents they lead to.", () => ({ address: "" })],
+  links: ["source", "List of links", "links", "Collects exactly the pages and files you name, and nothing else.", () => ({ addresses: [] })],
+  keep: ["middle", "Keep only some", "keep", "Lets the documents through that fit, and leaves out all others.", () => ({ kinds: [], words: "" })],
+  sort: ["middle", "Choose a path", "sort", "Sends the documents that fit one way, and all others the other way.", () => ({ kinds: [], words: "" })],
+  storage: ["storage", "", "store", "", () => ({ store: "", pattern: USUAL_NAME, same: "number", second: "" })],
 };
-const SOURCES = {
-  website: ["Website", "web", "Follows the links of a website, and collects its pages and the documents they lead to."],
-  links: ["List of links", "links", "Collects exactly the pages and files you name, and nothing else."],
-};
+const GROUPS = { start: ["Start", "Start"], source: ["Source", "Source"], middle: ["In between", "In between"], storage: ["Your storage", "Storage"] };
+const ONWARD = { start: ["source"], source: ["middle", "storage"], middle: ["middle", "storage"], storage: [] };
+const WAYS = { sort: [["fits", "fit"], ["others", "others"]], storage: [] };
+const DOCUMENTS = { pdf: "PDF", word: "Word", slides: "PowerPoint", pages: "Web pages", text: "Text and Markdown" };
+const USUAL_NAME = "{site}/{folder}/{name}";
+const NAME_PARTS = { year: "Year", month: "Month", day: "Day", site: "Site", folder: "Folder at the source", title: "Title", name: "Original name", number: "Number" };
+const NAME_CHANGES = { upper: (text) => text.toUpperCase(), lower: (text) => text.toLowerCase(), short: (text) => (text.length > 40 ? text.slice(0, 41).replace(/ [^ ]*$/, "").slice(0, 40) : text) };
+const SAME = { number: "Add a number, and keep both", pattern: "Use another pattern for the second one", replace: "Keep only the newer one", skip: "Keep only the first one", stop: "Stop, and save nothing" };
 const CONNECTOR_STATE = { good: ["good", "Up to date"], look: ["bad", "Needs a look"], collecting: ["warn", "Collecting"], waiting: ["warn", "Waiting its turn"], stopped: ["off", "Stopped"], new: ["", "New"] };
 const FILE_KINDS = { ".html": "web page", ".pdf": "PDF", ".docx": "Word document", ".pptx": "PowerPoint file", ".md": "Markdown file", ".txt": "text file" };
-const SLOTS = [["sources", "1. Get from", "One or more places"], ["every", "2. How often", "When to look for changes"], ["store", "3. Put in", "Where monkeys find them"]];
 let connectors = []; // those that this person can open
 let othersConnectors = []; // of which an administrator only knows that they are there
 let connectorPlaces = []; // buckets that connectors may put documents in
 let connector = null; // whose page is open; null for a new one
-let board = { sources: [], every: "week", store: "" }; // every and store are null while their box is empty
-let chosenPart = null; // the slot, or the source, whose settings are shown
 let dragged = null;
 let lookingAt = 0; // which look the page waits for
 
@@ -2367,7 +2376,12 @@ const connectorState = (one) => element("span", `state ${CONNECTOR_STATE[one.sta
 const storeTitle = (name) => (name ? `Bucket “${name}”` : "Search Monkey");
 const addresses = (text) => text.split(/\s+/).filter(Boolean);
 const fileKind = (kind, count = 1) => `${FILE_KINDS[kind] ?? `${kind.slice(1).toUpperCase()} file`}${count === 1 ? "" : "s"}`;
-const cameFrom = (one) => one.sources.map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : plural(source.addresses.length, "link"))).join(", ");
+const sourcesOf = ({ flow }) => flow.steps.filter((one) => STEPS[one.kind][0] === "source");
+const startOf = ({ flow }) => flow.steps.find((one) => STEPS[one.kind][0] === "start");
+/** When it starts, in short. */
+const startText = ({ kind, every, at, day }) => (kind === "asked" ? "Only when asked"
+  : `${every === "week" && at ? `Every ${DAYS[day]}` : EVERY[every]}${every === "month" && at ? ` on day ${day}` : ""}${at && every !== "hour" ? ` at ${at}` : ""}`);
+const cameFrom = (one) => sourcesOf(one).map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : plural(source.addresses.length, "link"))).join(", ");
 
 function keepConnectors(found) {
   connectors = found.connectors.filter((one) => one.open);
@@ -2397,11 +2411,11 @@ function drawOthers() {
 }
 
 function drawConnectors() {
-  paint($("connector-list"), connectors.map((one) => [one.name, one.title, cameFrom(one), one.documents, one.every, one.state, one.last_at]), () => {
+  paint($("connector-list"), connectors.map((one) => [one.name, one.title, cameFrom(one), one.documents, startOf(one), one.state, one.last_at]), () => {
     const list = element("table");
     drawRows(list, ["Name", "From", "Documents", "Looks for changes", "State", ""], connectors.map((one) => ({
       key: one.name, href: `#connectors/${encodeURIComponent(one.name)}`,
-      cells: [one.title, cameFrom(one), number(one.documents), EVERY[one.every][0], connectorState(one),
+      cells: [one.title, cameFrom(one), number(one.documents), startText(startOf(one)), connectorState(one),
         actions(link("Edit", `#connectors/${encodeURIComponent(one.name)}`, "edit"))] })));
     return [...list.children];
   });
@@ -2446,21 +2460,21 @@ async function openConnector({ id }) {
     : `There is no connector called ${id}, or it is not shared with you.`), false;
   connector = one;
   lookingAt += 1;
-  chosenPart = null;
-  board = one ? { every: one.every, store: one.store, sources: one.sources.map((source) => ({ kind: source.kind, text: source.address ?? source.addresses.join("\n") })) }
-    : { sources: [], every: "week", store: "" };
   $("connector-title").textContent = one ? one.title : "New connector";
   $("connector-crumb").textContent = `› ${one ? one.title : "New"}`;
-  $("connector-what").textContent = one ? "What this connector collects, and how it is doing. Change it on the board, then press Save."
-    : `A connector brings documents in from somewhere else and keeps them up to date. Drag the place you want onto the board, or click it. The rest is already there.${me.accounts ? " Only you can use it until you share it." : ""}`;
+  $("connector-what").textContent = one ? "What this connector collects, and how it is doing. Change its flow, then press Save."
+    : `A connector brings documents in from somewhere else and keeps them up to date. Click where they come from, such as a website. The rest is already there, and you can add as many steps as you need.${me.accounts ? " Only you can use it until you share it." : ""}`;
   for (const [node, shown] of [["connector-now", one], ["connector-save", one], ["connector-away", one?.decides], ["connector-share", one && me.accounts], ["connector-begin", !one]]) $(node).hidden = !shown;
   $("connector-form").querySelector(".cancel").hidden = !one;
   $("connector-name").value = one?.title ?? "";
   $("connector-may").checked = false;
-  $("connector-goes").textContent = one?.store ? `The documents that it put in the bucket ${one.store} stay there. Everyone who may build a monkey on that bucket can then use them.` : "The documents that it collected are deleted too. This cannot be done while monkeys use it.";
+  const buckets = (one?.stores ?? []).filter(Boolean).map(storeTitle);
+  $("connector-goes").textContent = buckets.length ? `The documents that it put in ${inARow(buckets)} stay there. Everyone who may build a monkey on a whole bucket can then use them.` : "The documents that it collected are deleted too. This cannot be done while monkeys use it.";
   say($("connector-problem"), "");
   drawLibrary();
-  drawBoard();
+  canvas.show(one ? one.flow : { steps: [{ id: "start", kind: "timed", ...STEPS.timed[4](), x: 24, y: 24 }, { id: "storage", kind: "storage", ...STEPS.storage[4](), x: 24 + 2 * CARD.apart, y: 24 }], lines: [] });
+  drawStep(null);
+  drawHint();
   $("connector-state").hidden = !one;
   if (one) drawConnectorNow();
   if (one && me.accounts) drawShared();
@@ -2524,7 +2538,7 @@ function drawConnectorNow() {
   paint($("connector-about"), [one.state, one.stopped, one.note, one.last, one.last_at, one.next_at, one.documents, done, total], () => {
     const { last } = one;
     const shown = [];
-    if (busy) shown.push(element("p", "note", `You can leave this page. ${one.every === "asked" ? "It collects once." : `New and changed documents arrive by themselves, ${EVERY[one.every][0].toLowerCase()}.`}`));
+    if (busy) shown.push(element("p", "note", `You can leave this page. ${startOf(one).kind === "asked" ? "It collects once." : `New and changed documents arrive by themselves, ${EVERY[startOf(one).every].toLowerCase()}.`}`));
     if (one.state === "collecting" && total) {
       const bar = element("progress", "far");
       [bar.max, bar.value] = [total, done];
@@ -2536,7 +2550,8 @@ function drawConnectorNow() {
       if (one.note) shown.push(element("p", "trouble", one.note));
       const more = last.added === undefined ? "" : ` ${number(last.added)} new, ${number(last.changed)} changed, ${number(last.removed)} removed.`;
       if (one.last_at) shown.push(element("p", "note", `Last looked: ${ago(one.last_at)}.${more}${one.next_at && !one.stopped ? ` It looks again on ${date(one.next_at)}.` : ""}`));
-      shown.push(...leftOut(last.left_out), ...failures(last));
+      if (last.filtered) shown.push(element("p", "note", `${plural(last.filtered, "document")} did not fit the steps on the way.`));
+      shown.push(...leftOut(last.left_out), ...failures(last), ...failures({ failed: last.clashed, failures: last.clashes }, "left out, because another document has the name"));
     }
     const buttons = [];
     if (one.documents) buttons.push(link("Create a monkey from these", `#new/${encodeURIComponent(one.name)}`, "", "button primary"));
@@ -2554,10 +2569,10 @@ function leftOut(counts = {}) {
   return some.length ? [element("p", "note", `Left out, because monkeys cannot read them: ${inARow(some)}.`)] : [];
 }
 
-function failures({ failed = {}, failures: count = 0 }) {
+function failures({ failed = {}, failures: count = 0 }, what = "could not be read") {
   const rows = Object.entries(failed);
   if (!rows.length) return [];
-  const box = element("details", "", element("summary", "", `${number(count)} could not be read`));
+  const box = element("details", "", element("summary", "", `${number(count)} ${what}`));
   box.append(element("ul", "", ...rows.map(([address, why]) => element("li", "", address, element("br"), element("span", "note", why)))));
   return [box];
 }
@@ -2567,158 +2582,280 @@ const collectNow = (body) => attempt($("connector-problem"), async () => {
   drawConnectorNow();
 });
 
-// --- the board
+// --- the flow
 
-/** What can go on it, by box. */
-function parts() {
-  return {
-    sources: Object.entries(SOURCES).map(([value, [title, picture]]) => ({ slot: "sources", value, title, picture })),
-    every: Object.entries(EVERY).map(([value, [title]]) => ({ slot: "every", value, title, picture: "clock" })),
-    store: ["", ...connectorPlaces].map((value) => ({ slot: "store", value, title: storeTitle(value), picture: "store" })),
-  };
+const groupOf = (step) => STEPS[step.kind][0];
+const waysOf = (step) => WAYS[step.kind] ?? [["", ""]];
+const isReady = (step) => !troubleOf(step);
+/** What a step still needs, or "". */
+function troubleOf({ kind, ...step }) {
+  if (kind === "website") return step.address.trim() ? "" : "Enter the address of the website.";
+  if (kind === "links") return step.addresses.length ? "" : "Enter the links.";
+  if (kind === "keep" || kind === "sort") return step.kinds.length || step.words.replace(/[\s,;]/g, "") ? "" : "Say which documents fit.";
+  return kind === "storage" ? wrongName(step.pattern) || (step.same === "pattern" ? wrongName(step.second) : "") : "";
 }
+const stepTitle = (step) => (groupOf(step) === "storage" ? storeTitle(step.store) : STEPS[step.kind][1]);
+function stepNote(step) {
+  if (!isReady(step)) return groupOf(step) === "storage" ? "Look at the name of the files" : "Not set up yet";
+  if (groupOf(step) === "start") return startText(step);
+  if (groupOf(step) === "storage") return step.pattern;
+  if (step.kind === "website") return step.address.trim().replace(/^https?:\/\//, "");
+  if (step.kind === "links") return plural(step.addresses.length, "link");
+  return [step.kinds.map((kind) => DOCUMENTS[kind]).join(", "), step.words.trim()].filter(Boolean).join(": ");
+}
+
+const canvas = new Canvas($("canvas"), {
+  about: (step) => ({ title: stepTitle(step), note: stepNote(step), picture: STEPS[step.kind][2], group: groupOf(step), words: GROUPS[groupOf(step)][1], ways: waysOf(step), wrong: !isReady(step) }),
+  fits: (from, to) => ONWARD[groupOf(from)].includes(groupOf(to)),
+  changed: () => { drawStep(canvas.step(canvas.chosen) ?? null); drawHint(); },
+  picked: (step) => { drawStep(step); drawHint(); },
+});
+$("canvas-tidy").onclick = () => { canvas.tidy(); canvas.draw(); drawHint(); };
 
 function drawLibrary() {
-  $("library").replaceChildren(...SLOTS.map(([slot, title]) => {
-    const fixed = slot === "store" && connector; // the documents are there already
-    return element("div", "shelf", element("h3", "", title.slice(3)), ...parts()[slot].map((part) => {
-      const node = button(part.title, part.picture, () => addPart(part), "part");
-      node.draggable = !fixed;
-      node.disabled = Boolean(fixed);
-      node.ondragstart = (event) => { dragged = part; event.dataTransfer.setData("text/plain", part.title); event.dataTransfer.effectAllowed = "copy"; };
-      node.ondragend = () => { dragged = null; $("board").classList.remove("over"); };
-      return node;
-    }), ...(fixed ? [element("p", "note", "Where the documents are kept cannot be changed. For another place, make a new connector.")] : []));
-  }));
+  const tiles = (group) => (group === "storage" ? ["", ...connectorPlaces].map((store) => ({ kind: "storage", title: storeTitle(store), more: { store } }))
+    : Object.keys(STEPS).filter((kind) => STEPS[kind][0] === group).map((kind) => ({ kind, title: STEPS[kind][1] })));
+  $("library").replaceChildren(...Object.entries(GROUPS).map(([group, [title]]) => element("div", "shelf", element("h3", "", title), ...tiles(group).map((tile) => {
+    const node = button(tile.title, STEPS[tile.kind][2], () => addStep(tile), "part");
+    node.draggable = true;
+    node.ondragstart = (event) => { dragged = tile; event.dataTransfer.setData("text/plain", tile.title); event.dataTransfer.effectAllowed = "copy"; };
+    node.ondragend = () => { dragged = null; $("canvas").classList.remove("over"); };
+    return node;
+  }))));
 }
 
-/** It lands in the right box, wherever it was dropped. */
-function addPart({ slot, value }) {
-  if (slot === "sources") {
-    chosenPart = { kind: value, text: "" };
-    board.sources.push(chosenPart);
-  } else {
-    board[slot] = value;
-    chosenPart = slot;
+/** at: where it was dropped. A click puts it where it most likely belongs. */
+function addStep({ kind, more = {} }, at = null) {
+  const group = STEPS[kind][0];
+  const { steps } = canvas;
+  const fresh = { kind, ...STEPS[kind][4](), ...more };
+  const of = (one) => steps.filter((step) => groupOf(step) === one);
+  const [start] = of("start");
+  const only = of("storage").length === 1 ? of("storage")[0] : null;
+  if (group === "start" && start) { // there is one, so this takes its place
+    for (const key of Object.keys(start)) if (!["id", "x", "y"].includes(key)) delete start[key];
+    Object.assign(start, fresh);
+    return settled(start);
   }
-  drawBoard();
-  $("part-fields").querySelector("input, textarea")?.focus();
+  if (group === "storage" && !at && only && !canvas.loose().some(([step]) => groupOf(step) !== "start")) {
+    only.store = more.store;
+    return settled(only);
+  }
+  const before = canvas.step(canvas.chosen);
+  const step = canvas.add({ ...fresh, ...(at && { x: Math.max(0, Math.round(at.x - CARD.width / 2)), y: Math.max(0, Math.round(at.y - CARD.height / 2)) }) });
+  const ways = () => canvas.loose().filter(([one]) => one !== step && ONWARD[groupOf(one)].includes(group));
+  if (at) canvas.dropped(step);
+  if (group === "start") for (const one of of("source")) canvas.join(step.id, "", one.id);
+  else if (group === "source") {
+    if (start) canvas.join(start.id, "", step.id);
+    const other = steps.find((one) => groupOf(one) === "source" && one !== step && canvas.out(one.id).length);
+    const next = other ? canvas.out(other.id)[0].to : (steps.find((one) => ["middle", "storage"].includes(groupOf(one)) && !canvas.into(one.id).length) ?? only)?.id;
+    if (next && canvas.mayJoin(step.id, next)) canvas.join(step.id, "", next);
+  } else if (!canvas.into(step.id).length) {
+    if (group === "middle" && !at) {
+      // After the step that is open, or else in front of the storage.
+      const lines = before && canvas.out(before.id).length && groupOf(before) !== "start" ? canvas.out(before.id).slice(0, 1) : only ? canvas.into(only.id) : [];
+      if (lines.length) canvas.between(lines, step);
+    }
+    if (!canvas.into(step.id).length && ways().length) canvas.join(ways()[0][0].id, ways()[0][1], step.id);
+  }
+  if (!at) canvas.tidy();
+  settled(step);
 }
 
-$("board").ondragover = (event) => {
+function settled(step) {
+  canvas.choose(step.id);
+  canvas.cardOf(step.id).scrollIntoView({ block: "nearest", inline: "nearest" });
+  $("part-fields").querySelector("input, textarea, select")?.focus();
+}
+
+$("canvas").ondragover = (event) => {
   if (!dragged) return;
   event.preventDefault();
-  $("board").classList.add("over");
+  $("canvas").classList.add("over");
 };
-$("board").ondragleave = (event) => { if (!$("board").contains(event.relatedTarget)) $("board").classList.remove("over"); };
-$("board").ondrop = (event) => {
+$("canvas").ondragleave = (event) => { if (!$("canvas").contains(event.relatedTarget)) $("canvas").classList.remove("over"); };
+$("canvas").ondrop = (event) => {
   event.preventDefault();
-  $("board").classList.remove("over");
-  if (dragged) addPart(dragged);
+  $("canvas").classList.remove("over");
+  if (dragged) addStep(dragged, canvas.point(event));
   dragged = null;
 };
 
-function drawBoard() {
-  const card = (key, title, picture, remove) => {
-    const open = button(title, picture, () => { chosenPart = key; drawBoard(); $("board").querySelector(".chosen .open").focus(); }, "open");
-    open.setAttribute("aria-pressed", String(chosenPart === key));
-    const box = element("div", chosenPart === key ? "card chosen" : "card", open);
-    if (remove) {
-      const away = button("×", "", () => { remove(); if (chosenPart === key) chosenPart = null; drawBoard(); }, "away");
-      away.setAttribute("aria-label", `Remove ${title}`);
-      box.append(away);
-    }
-    return box;
-  };
-  const cards = {
-    sources: () => board.sources.map((source) => card(source, sourceTitle(source), SOURCES[source.kind][1],
-      () => { board.sources = board.sources.filter((one) => one !== source); })),
-    every: () => (board.every === null ? [] : [card("every", EVERY[board.every][0], "clock", () => { board.every = null; })]),
-    store: () => (board.store === null ? [] : [card("store", storeTitle(board.store), "store", connector ? null : () => { board.store = null; })]),
-  };
-  $("board").replaceChildren(...SLOTS.flatMap(([slot, title, what], i) => {
-    const box = element("div", "slot", element("h3", "", title), element("p", "note", what), ...cards[slot]());
-    return i ? [icon("next"), box] : [box];
-  }));
-  drawPart();
-  drawHint();
+// --- the settings of a step
+
+const labelled = (text, field) => element("label", "", text, field);
+function chooser(options, value, changed) {
+  const field = element("select", "", ...Object.entries(options).map(([one, text]) => new Option(text, one)));
+  field.value = value;
+  field.onchange = () => changed(field.value);
+  return field;
+}
+function typed(tag, value, placeholder, changed) {
+  const field = element(tag);
+  Object.assign(field, { value, placeholder, spellcheck: false, autocomplete: "off" });
+  field.oninput = () => changed(field.value);
+  return field;
 }
 
-const sourceTitle = ({ kind, text }) => (!text.trim() ? SOURCES[kind][0] : kind === "website" ? text.trim().replace(/^https?:\/\//, "") : plural(addresses(text).length, "link"));
-
-/** The settings of the part that was clicked. */
-function drawPart() {
-  const source = typeof chosenPart === "object" ? chosenPart : null;
+/** The settings of the step that was clicked; null: none. */
+function drawStep(step) {
   lookingAt += 1;
-  $("connector-part").hidden = !chosenPart;
-  $("part-look").hidden = !source;
-  $("look-found").replaceChildren();
-  $("look").disabled = false;
-  $("look").textContent = "See what is there";
-  $("part-fields").replaceChildren();
-  if (!chosenPart) return;
-  if (!source) {
-    const [title, what] = chosenPart === "every" ? EVERY[board.every] : [storeTitle(board.store), board.store
-      ? "An S3 bucket that an administrator opened for connectors. The documents get a folder of their own in it, and monkeys read them from there."
-      : "Keeps the documents on this server. Nothing to set up."];
-    $("part-title").textContent = title;
-    $("part-what").textContent = what;
-    return;
-  }
-  const website = source.kind === "website";
-  [$("part-title").textContent, , $("part-what").textContent] = SOURCES[source.kind];
-  const field = element(website ? "input" : "textarea");
-  if (!website) field.rows = 5;
-  field.value = source.text;
-  field.spellcheck = false;
-  field.autocomplete = "off";
-  field.placeholder = website ? "https://www.example.com/planning" : "https://www.example.com/budget.pdf";
-  field.oninput = () => {
-    source.text = field.value;
-    lookingAt += 1;
-    $("look").disabled = false;
-    $("look").textContent = "See what is there";
-    $("look-found").replaceChildren();
-    const card = $("board").querySelector(".card.chosen .open span");
-    if (card) card.textContent = sourceTitle(source);
+  $("connector-part").hidden = !step;
+  $("part-look").hidden = !step || groupOf(step) !== "source";
+  forgetLook();
+  if (!step) return $("part-fields").replaceChildren();
+  const storage = groupOf(step) === "storage";
+  $("part-title").textContent = stepTitle(step);
+  $("part-what").textContent = !storage ? STEPS[step.kind][3] : step.store
+    ? "A bucket that an administrator opened for connectors. The documents get a folder of their own in it, and monkeys read them from there."
+    : "Keeps the documents on this server. It works as it is; change the names of the files if you like.";
+  // The card says what the settings are, so it is drawn again while someone types.
+  const set = (more, again = false) => {
+    Object.assign(step, more);
+    canvas.draw();
     drawHint();
+    if (again) drawStep(step);
   };
-  field.onkeydown = (event) => { if (website && event.key === "Enter") { event.preventDefault(); $("look").click(); } };
-  $("part-fields").append(element("label", "", website ? "Address" : "Links, one on each line", field),
-    element("p", "note", website ? "Only pages below this address are collected, and the documents they lead to on the same site."
-      : "Links to pages work too. Only that page is then collected, and not what it leads to."));
+  const fields = { timed: timedFields, website: sourceFields, links: sourceFields, keep: fitFields, sort: fitFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
+  $("part-fields").replaceChildren(...fields, ...onwardFields(step));
+}
+$("part-remove").onclick = () => { canvas.remove(canvas.chosen); drawHint(); };
+
+function timedFields(step, set) {
+  const time = typed("input", step.at, "", (at) => set({ at }));
+  time.type = "time";
+  const day = step.every === "week" ? labelled("On", chooser(Object.fromEntries(DAYS.map((name, i) => [i, name])), step.day ?? 0, (value) => set({ day: Number(value) })))
+    : labelled("On day", chooser(Object.fromEntries(Array.from({ length: 28 }, (_, i) => [i + 1, i + 1])), step.day ?? 1, (value) => set({ day: Number(value) })));
+  return [element("div", "pairs", labelled("How often", chooser(EVERY, step.every, (every) => set({ every, day: every === "week" ? 0 : every === "month" ? 1 : null }, true))),
+    ...(step.every === "week" || step.every === "month" ? [day] : []), ...(step.every === "hour" ? [] : [labelled("At", time)])),
+  element("p", "note", `It also collects as soon as you set it up.${step.every === "hour" ? "" : ` Times are those of ${step.zone.replaceAll("_", " ")}.${step.at ? "" : " Without a time, it starts so long after the last run."}`}`)];
 }
 
-const asSources = (some) => some.map(({ kind, text }) => (kind === "website" ? { kind, address: text.trim() } : { kind, addresses: addresses(text) }));
+function sourceFields(step, set) {
+  const website = step.kind === "website";
+  const field = typed(website ? "input" : "textarea", website ? step.address : step.addresses.join("\n"), website ? "https://www.example.com/planning" : "https://www.example.com/budget.pdf",
+    (text) => { set(website ? { address: text } : { addresses: addresses(text) }); lookingAt += 1; forgetLook(); });
+  if (!website) field.rows = 5;
+  field.onkeydown = (event) => { if (website && event.key === "Enter") { event.preventDefault(); $("look").click(); } };
+  return [labelled(website ? "Address" : "Links, one on each line", field),
+    element("p", "note", website ? "Only pages below this address are collected, and the documents they lead to on the same site."
+      : "Links to pages work too. Only that page is then collected, and not what it leads to.")];
+}
+
+function fitFields(step, set) {
+  const ticks = element("div", "ticks", ...Object.entries(DOCUMENTS).map(([kind, text]) => {
+    const box = element("input");
+    Object.assign(box, { type: "checkbox", checked: step.kinds.includes(kind) });
+    box.onchange = () => set({ kinds: Object.keys(DOCUMENTS).filter((one) => (one === kind ? box.checked : step.kinds.includes(one))) });
+    return element("label", "tick", box, ` ${text}`);
+  }));
+  return [element("fieldset", "", element("legend", "", "Documents that fit are of one of these kinds"), ticks),
+    labelled("And their name, title or folder has one of these words (optional)", typed("input", step.words, "housing, homes", (words) => set({ words }))),
+    element("p", "note", "Without a tick, every kind fits. Words also find longer ones that begin with them: house finds houses.")];
+}
+
+function storageFields(step, set) {
+  const example = element("p", "note example");
+  const show = () => {
+    const wrong = wrongName(step.pattern) || (step.same === "pattern" && wrongName(step.second));
+    example.className = wrong ? "bad" : "note example";
+    example.textContent = wrong || `For example: ${exampleName(step.pattern)}${step.same === "pattern" ? `, and for the second one: ${exampleName(step.second)}` : ""}`;
+  };
+  const patternField = (label, key) => {
+    const field = typed("input", step[key], USUAL_NAME, (text) => { set({ [key]: text }); show(); });
+    field.className = "pattern";
+    const add = element("div", "pieces", ...Object.entries(NAME_PARTS).map(([part, text]) => button(text, "", () => {
+      const at = field.selectionStart ?? field.value.length;
+      field.setRangeText(`{${part}}`, at, field.selectionEnd ?? at, "end");
+      field.oninput();
+      field.focus();
+    })));
+    return [labelled(label, field), add];
+  };
+  show();
+  return [...patternField("How files are named", "pattern"),
+    element("p", "note", "Click a part to put it in. A slash makes a folder. Your own words can stand between the parts, and {title|upper}, {title|lower} or {title|short} change a part."),
+    labelled("If two documents get the same name", chooser(SAME, step.same, (same) => set({ same, second: same === "pattern" ? step.second || "{folder}-{name}" : "" }, true))),
+    ...(step.same === "pattern" ? [...patternField("Name of the second one", "second"), element("p", "note", "If that name is taken too, it gets a number.")] : []), example,
+    element("p", "note", "A new version of a document always takes the place of its older one. After a change of the names, all documents are collected again.")];
+}
+
+/** The lines, for those who do not pull them on the canvas. */
+function onwardFields(step) {
+  const to = canvas.steps.filter((one) => canvas.mayJoin(step.id, one.id));
+  const name = (one) => `${stepTitle(one)}${isReady(one) && groupOf(one) !== "start" ? `: ${stepNote(one)}` : ""}`;
+  if (groupOf(step) === "start" || !to.length) return [];
+  return [element("div", "pairs", ...waysOf(step).map(([way, text]) => labelled(text ? `Those that ${text === "fit" ? "fit" : "do not fit"} go on to` : "Goes on to",
+    chooser({ "": "Nowhere yet", ...Object.fromEntries(to.map((one) => [one.id, name(one)])) }, canvas.out(step.id, way)[0]?.to ?? "", (id) => { canvas.join(step.id, way, id); canvas.draw(); drawHint(); }))))];
+}
+
+// --- names of files. What is used is made by flow.py of the connectors; this only shows an example, and what is wrong.
+
+function wrongName(pattern) {
+  const parts = [...pattern.matchAll(/\{([^{}]*)\}/g)].map(([, inside]) => inside.split("|").map((one) => one.trim()));
+  const unknown = parts.find(([part, ...changes]) => !Object.hasOwn(NAME_PARTS, part) || changes.some((one) => !Object.hasOwn(NAME_CHANGES, one)));
+  if (unknown) return `{${unknown.join("|")}} is not a part of a name. Click one of the parts below it.`;
+  if (/[{}]/.test(pattern.replace(/\{[^{}]*\}/g, ""))) return "A part is in curly brackets, such as {title}.";
+  return parts.length ? "" : "Put in at least one part, such as {title}, or all files would have the same name.";
+}
+
+function exampleName(pattern) {
+  const now = new Date();
+  const [address] = canvas.steps.flatMap((one) => (one.kind === "website" ? one.address : one.addresses?.[0]) || []);
+  const site = (address ?? "").trim().replace(/^https?:\/\//, "").split("/")[0].replace(/^www\./, "") || "example.com";
+  const two = (value) => String(value).padStart(2, "0");
+  const sample = { year: now.getFullYear(), month: two(now.getMonth() + 1), day: two(now.getDate()), site, folder: "planning/2026", title: "Rules for new houses", name: "houses", number: "001" };
+  const name = pattern.replace(/\{([^{}]*)\}/g, (_, inside) => {
+    const [part, ...changes] = inside.split("|").map((one) => one.trim());
+    return changes.reduce((text, one) => NAME_CHANGES[one](text), String(sample[part]));
+  });
+  return `${name.split("/").map((one) => one.trim()).filter(Boolean).join("/")}.pdf`;
+}
+
+// --- whether it is ready
 
 /** What is missing, or "" if it can begin. */
 function missingPart() {
-  const empty = board.sources.find(({ text }) => !text.trim());
-  if (!board.sources.length) return "Next: drag a place to get documents from into box 1, or click it.";
-  if (empty) return empty.kind === "website" ? "Next: enter the address of the website." : "Next: enter the links.";
-  if (board.every === null) return "Next: drag how often into box 2, or click it.";
-  if (board.store === null) return "Next: drag a place to keep them into box 3, or click it.";
+  const { steps } = canvas;
+  const of = (group) => steps.filter((one) => groupOf(one) === group);
+  if (!of("start").length) return "Next: choose how it should start.";
+  if (!of("source").length) return "Next: choose where to get documents from. Click Website, or drag it onto the canvas.";
+  if (!of("storage").length) return "Next: choose where to keep the documents.";
+  const unready = steps.find((one) => !isReady(one));
+  if (unready) return `Next: click “${stepTitle(unready)}”. ${troubleOf(unready)}`;
+  const [loose] = canvas.loose();
+  if (loose) return `Next: draw a line from “${stepTitle(loose[0])}”${loose[1] ? `, for those that ${loose[1] === "fits" ? "fit" : "do not fit"},` : ""} to the next step.`;
+  const alone = steps.find((one) => groupOf(one) !== "start" && !canvas.into(one.id).length);
+  if (alone) return `Next: draw a line to “${stepTitle(alone)}”, or remove it.`;
   return !connector && !$("connector-may").checked ? "Next: tick the box to say that you may use the documents." : "";
 }
 
 function drawHint() {
   const missing = missingPart();
-  $("connector-held").value = JSON.stringify(board);
-  $("connector-hint").textContent = missing || "Ready.";
+  $("connector-held").value = JSON.stringify(canvas.flow);
+  $("connector-hint").textContent = missing || (connector ? "" : "Ready.");
   $("connector-start").disabled = Boolean(missing);
-  $("connector-name").placeholder = board.sources[0]?.text.trim() ? sourceTitle(board.sources[0]) : "Town planning";
+  const [source] = canvas.steps.filter((one) => groupOf(one) === "source");
+  $("connector-name").placeholder = source && isReady(source) ? (source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Town planning";
 }
 $("connector-may").onchange = drawHint;
 
+function forgetLook() {
+  $("look").disabled = false;
+  $("look").textContent = "See what is there";
+  $("look-found").replaceChildren();
+}
+
 $("look").onclick = async () => {
-  const source = chosenPart;
-  if (!source?.text.trim()) return say($("look-found"), source?.kind === "website" ? "Enter the address first." : "Enter a link first.");
+  const source = canvas.step(canvas.chosen);
+  if (!source || !isReady(source)) return say($("look-found"), source?.kind === "website" ? "Enter the address first." : "Enter a link first.");
   const mine = lookingAt += 1;
   $("look").disabled = true;
   $("look").textContent = "Looking…";
   say($("look-found"), "This takes up to a minute.");
   try {
-    const { id } = await api("/api/looks", "POST", { sources: asSources([source]) });
+    const { id } = await api("/api/looks", "POST", { flow: canvas.flow, source: source.id });
     let found = null;
     while (!found && mine === lookingAt && me) {
       await new Promise((done) => { setTimeout(done, 1500); });
@@ -2738,10 +2875,13 @@ function drawFound(found) {
   if (found.problem) return [element("p", "trouble", found.problem)];
   const { count, more, kinds, first, failed } = found;
   if (!count) return [element("p", "trouble", Object.values(failed)[0] ? `${Object.values(failed)[0]}.` : "There are no documents that monkeys can read."), ...leftOut(found.left_out)];
+  const goes = ({ saved, store }) => (saved === undefined ? "" : store === null ? "left out by a step on the way" : `saved as ${saved}${Object.keys(found.stores).length > 1 ? ` in ${storeTitle(store)}` : ""}`);
   const some = Object.entries(kinds).map(([kind, many]) => `${number(many)} ${fileKind(kind, many)}`);
   return [
     element("p", "", element("strong", "", `We found ${more ? "at least " : ""}${plural(count, "document")}: ${inARow(some)}.${count > first.length ? " The first ones:" : ""}`)),
-    element("ul", "found", ...first.map((one) => element("li", "", one.name, " ", element("span", "note", fileKind(one.kind))))),
+    element("ul", "found", ...first.map((one) => element("li", "", one.name, " ", element("span", "note", [fileKind(one.kind), goes(one)].filter(Boolean).join(", "))))),
+    ...(found.filtered ? [element("p", "note", `The steps on the way would leave out ${plural(found.filtered, "document")} of these.`)] : []),
+    ...(found.clashes ? [element("p", "trouble", `${plural(found.clashes, "document")} would get a name that another one has. What happens then is set in the storage step.`)] : []),
     ...leftOut(found.left_out), ...failures(found),
     element("p", "note", "Nothing is collected yet. If this is not what you expected, change the address.")];
 }
@@ -2750,7 +2890,7 @@ $("connector-form").onsubmit = async (event) => {
   event.preventDefault();
   const missing = missingPart();
   if (missing) return say($("connector-problem"), connector ? missing.replace("Next: ", "Not saved yet: ") : "");
-  const data = { title: $("connector-name").value.trim(), sources: asSources(board.sources), every: board.every, store: board.store };
+  const data = { title: $("connector-name").value.trim(), flow: canvas.flow };
   const go_ = $(connector ? "connector-save" : "connector-start");
   if (go_.disabled) return;
   go_.disabled = true;

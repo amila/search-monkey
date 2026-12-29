@@ -69,15 +69,17 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `passwords.py` | Keeps passwords and keys in a vault, and the one place that knows which vault it is | `test_passwords.py` |
 | `import_agent.py` | `search-monkey import` | `test_control_daily.py` |
 | `make_token.py`, `sign_in_link.py`, `reachable.py`, `restored.py` | Small commands that scripts run inside the container | `test_control_auth.py`, `test_deploy.py` |
-| `static/` | The control plane's web page | by hand |
+| `static/` | The control plane's web page. `flow.js` is the canvas of a connector | by hand |
 
 ## What runs in a connector's container: `src/search_monkey_connectors/`
 
-A package of its own with its own image. It must not import `search_monkey`, which is not in that image. The control plane may import `collect.py`.
+A package of its own with its own image. It must not import `search_monkey`, which is not in that image. The control plane may import from it.
 
 | File | What it does | Tests |
 |---|---|---|
 | `collect.py` | Fetches links and websites. Reads `job.json`, and writes files and `result.json` | `test_collect.py` |
+| `flow.py` | What a flow may look like, when it is due, which way a document goes, and its name | `test_flow.py` |
+| `names.py` | Names that every file system takes | `test_collect.py` |
 
 ## Around it
 

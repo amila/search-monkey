@@ -46,7 +46,7 @@ garage key create search-monkey-connectors
 garage bucket allow --read --write documents --key search-monkey-connectors
 ```
 
-Enter it in the store's settings, under **For connectors**. The bucket is then on the board of every connector. Each one gets a folder of its own there, named after the
+Enter it in the store's settings, under **For connectors**. The bucket is then among the steps of every connector. Each one gets a folder of its own there, named after the
 connector, and changes nothing else. Agents still read with the first key.
 
 - With accounts, **Who may put documents here** in the store's settings limits this to some groups. Administrators can always choose the bucket. Connectors that use it already go on.

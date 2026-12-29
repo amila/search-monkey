@@ -3,28 +3,65 @@
 A connector brings documents in from somewhere else and keeps them up to date, so that nobody has to download and upload them. Operators and
 administrators set them up under **Connectors**, without writing code.
 
-1. Choose **New connector**. *Every week* and *Search Monkey* are on the board already.
-2. Drag **Website** or **List of links** onto the board, or click it, and enter the address.
-3. **See what is there** shows what it would collect, and collects nothing yet.
+1. Choose **New connector**. The canvas has a start, *every Monday at 03:00*, and a storage, *Search Monkey*, already.
+2. Click **Website** or **List of links**, or drag it onto the canvas, and enter the address. The lines to and from it draw themselves.
+3. **See what is there** shows what it would collect and how it would name it, and collects nothing yet.
 4. Tick that you may use the documents, and choose **Start collecting**. You can leave the page.
 5. **Create a monkey from these** opens the form for a new monkey with the connector chosen.
 
 An agent that exists can use one too: choose it as a datasource under **Settings → Edit → Documents**.
 
-## The parts
+## The steps
 
-| Part | What it does |
+What you draw is a flow. Documents travel along its lines, from left to right. Four steps do for most connectors, and one can have up to 60.
+
+| Step | What it does |
 |---|---|
+| **On a schedule** | Looks for new, changed and deleted documents every hour, day, week or month, at the time you choose |
+| **When I ask** | Collects once, and again when you choose **Collect now** |
 | **Website** | Starts at the address and follows links. It collects the pages below that address, and the documents that they lead to on the same site |
 | **List of links** | Collects exactly these pages and files, up to 500 |
-| **Every day**, **Every week**, **Only when I ask** | When it looks for new, changed and deleted documents |
+| **Keep only some** | Lets only documents of some kinds through, or with some words in their name, title or folder |
+| **Choose a path** | Sends the documents that fit one way, and all others another way, such as each to its own bucket |
 | **Search Monkey** | Keeps the documents on the server |
 | **Bucket** | Puts them in an S3 bucket, in a folder of their own. An administrator [opens a bucket for this](documents.md#let-connectors-put-documents-in-a-bucket) first, and chooses who may use it |
 
-One connector can have up to 20 places to get documents from. Where the documents are kept cannot be changed later.
+- **Set up a step**: click it. Its settings open below the canvas.
+- **Put a step between two others**: drag it onto their line.
+- **Draw a line**: pull it from the dot of a step to the next one. **Goes on to** in a step's settings does the same without a mouse.
+- **Remove a line**: click it, then the **×** on it.
+
+A flow has one start, and up to 20 websites and lists. The line below the canvas says what is still missing.
 
 Web pages are saved as they are, with their address and the time they were fetched in front. A page counts as changed only if its text has.
 Which kinds of file it collects is the same as [what agents can read](../agents/formats.md); the page says how many others it left out.
+
+## How files are named
+
+You need not change this. Click the storage step to do so. **How files are named** is a pattern of parts in curly brackets, with your own words between them.
+A slash makes a folder. `{year}/{site}/{title}` gives `2026/example.com/Rules for new houses.pdf`.
+
+| Part | What it is |
+|---|---|
+| `{year}`, `{month}`, `{day}` | The date of the document, or the day it was collected if the site does not say |
+| `{site}`, `{folder}`, `{name}` | Where it was: `example.com`, `planning/2026`, and the name of its file |
+| `{title}` | The title of a web page. For other files, the name again |
+| `{number}` | Counts the documents: `001`, `002` |
+
+`{title|upper}`, `{title|lower}` and `{title|short}` write a part in capitals, in small letters, or in at most 40 letters.
+
+**If two documents get the same name**, you choose what happens:
+
+| Choice | What happens |
+|---|---|
+| **Add a number, and keep both** | The usual one. The second becomes `Rules-2.pdf` |
+| **Use another pattern for the second one** | You enter that pattern too |
+| **Keep only the newer one**, **Keep only the first one** | The other is left out. The connector's page says which |
+| **Stop, and save nothing** | The connector needs a look, and what it had stays |
+
+A new version of a document is not a second document. It takes the place of the older one, under the same name.
+
+If you change names, storage or the steps on the way, the connector collects everything again, and then removes the documents under their old names.
 
 ## Who can use a connector
 

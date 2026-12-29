@@ -19,20 +19,22 @@ import shutil
 import socket
 import sys
 import time
-import unicodedata
 from collections import Counter, deque
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from itertools import chain
 from pathlib import Path, PurePosixPath
-from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import unquote, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
 
+from .flow import Way, named, numbered, simple
+from .names import KINDS, folder_part, part, plain
+
 NAME = "SearchMonkey"  # to sites, and in their robots.txt
-KINDS = {".pdf", ".docx", ".pptx", ".html", ".htm", ".md", ".markdown", ".txt"}  # what is kept: all that agents read
 PAGES = ("text/html", "application/xhtml+xml")
 MAX_FILE = 200 * 1024**2
 MAX_PAGE = 20 * 1024**2
@@ -58,25 +60,6 @@ class Refused(Exception):
 
 
 # --- addresses
-
-
-def plain(address: str) -> str:
-    """One way to write each address. Raises ValueError for what is not a web address."""
-    parts = urlsplit(address.strip())
-    host = (parts.hostname or "").rstrip(".")
-    if parts.scheme not in ("http", "https") or not host or "@" in parts.netloc:
-        raise ValueError("not a web address")
-    host = f"[{host}]" if ":" in host else host.encode("idna").decode() if not host.isascii() else host
-    if not re.fullmatch(r"[a-z0-9._-]+|\[[0-9a-f:.]+\]", host):
-        raise ValueError("not a web address")
-    port = parts.port
-    usual = port in (None, 443 if parts.scheme == "https" else 80)
-    query = parts.query
-    if "utm_" in query:  # says only where a visitor came from
-        query = urlencode([(k, v) for k, v in parse_qsl(query, keep_blank_values=True) if not k.startswith("utm_")])
-    safe = "/:@!$&'()*+,;=-._~%"
-    return urlunsplit((parts.scheme, host if usual else f"{host}:{port}", quote(parts.path, safe=safe) or "/",
-                       quote(query, safe=safe + "?"), ""))
 
 
 def public(ip: str) -> bool:
@@ -115,21 +98,6 @@ def suffix_of(address: str) -> str:
 # --- names of files
 
 
-def _part(text: str, most: int = 150) -> str:
-    text = "".join(c if c.isprintable() and c not in '\\/:*?"<>|' else "-" for c in unicodedata.normalize("NFC", text))
-    text = text.strip().lstrip(".~").strip()
-    while len(text.encode()) > most:
-        text = text[:-1]
-    return text.strip()
-
-
-def _folder(text: str) -> str:
-    """Never one that looks like a document, which could have the same name."""
-    text = _part(text) or "-"
-    stem, dot, end = text.rpartition(".")
-    return f"{stem}-{end}" if dot and f".{end.lower()}" in {*KINDS, ".htm"} else text
-
-
 def file_name(address: str, suffix: str, given: str = "") -> str:
     """Where a document goes: the site, the folders of its address and its own name."""
     parts = urlsplit(address)
@@ -137,13 +105,25 @@ def file_name(address: str, suffix: str, given: str = "") -> str:
     if given and PurePosixPath(last).suffix.lower() != suffix:
         last = given
     stem = PurePosixPath(last)
-    base = _part(stem.stem if stem.suffix.lower() in (suffix, ".htm", ".php", ".asp", ".aspx", ".jsp") else last) or "index"
+    base = part(stem.stem if stem.suffix.lower() in (suffix, ".htm", ".php", ".asp", ".aspx", ".jsp") else last) or "index"
     if parts.query and not given:
         base += "-" + hashlib.sha256(parts.query.encode()).hexdigest()[:8]
-    folders = [_folder(one) for one in folders]
+    folders = [folder_part(one) for one in folders]
     if len(folders) > 7:
-        folders = [*folders[:6], _part("-".join(folders[6:]))]
-    return "/".join([_folder(parts.netloc.replace(":", "-")), *folders, base + suffix])
+        folders = [*folders[:6], part("-".join(folders[6:]))]
+    return "/".join([folder_part(parts.netloc.replace(":", "-")), *folders, base + suffix])
+
+
+def facts_of(address: str, suffix: str, given: str = "", title: str = "", modified: str = "") -> dict:
+    """What a name can be made of; see flow.py. The date is that of the document, or today if the site does not say."""
+    site, *folders, last = file_name(address, suffix, given).split("/")
+    name = last.removesuffix(suffix)
+    try:
+        day = parsedate_to_datetime(modified)
+    except (ValueError, TypeError):
+        day = datetime.now(timezone.utc)
+    return {"site": site.removeprefix("www."), "folder": "/".join(folders), "name": name, "title": title or name,
+            "year": f"{day.year:04d}", "month": f"{day.month:02d}", "day": f"{day.day:02d}"}
 
 
 # --- web pages
@@ -332,11 +312,20 @@ class Fetcher:
 # --- the work
 
 
+class Clash(Exception):
+    """Two documents have one name, and the flow is to stop then."""
+
+
 class Collector:
     def __init__(self, job: dict, out: Path, fetcher: Fetcher):
-        self._job, self._out, self._web = job, out, fetcher
+        self._way, self._out, self._web = Way(job["flow"]), out, fetcher
         self._known: dict[str, dict] = job.get("known", {})
-        self._names = {one["name"]: address for address, one in self._known.items()}
+        # Whose each name is. Names that differ only in capitals are one, as they are on some disks.
+        self._names = {(one["store"], one["name"].casefold()): address for address, one in self._known.items()}
+        self._source = self._way.sources[0]["id"]
+        self._placed, self._number = 0, max((one.get("number", 0) for one in self._known.values()), default=0)
+        self.filtered = 0
+        self.clashed: dict[str, str] = {}
         self._began, self._told = fetcher.clock(), float("-inf")
         self.files: dict[str, dict] = {}
         self.failed: dict[str, str] = {}
@@ -363,33 +352,81 @@ class Collector:
 
     def _total(self) -> int | None:
         """Only known beforehand if all are links."""
-        links = [one for one in self._job["sources"] if one["kind"] == "links"]
-        return sum(len(one["addresses"]) for one in links) if len(links) == len(self._job["sources"]) else None
+        links = [one for one in self._way.sources if one["kind"] == "links"]
+        return sum(len(one["addresses"]) for one in links) if len(links) == len(self._way.sources) else None
 
     # --- one document
 
-    def _name(self, address: str, suffix: str, given: str) -> str:
-        before = self._known.get(address, {}).get("name", "")
-        if before.endswith(suffix):
-            return before
-        name = file_name(address, suffix, given)
-        if self._names.get(name, address) != address:
-            name = f"{name.removesuffix(suffix)}-{hashlib.sha256(address.encode()).hexdigest()[:8]}{suffix}"
-        return name
-
-    def _keep(self, address: str, name: str, digest: str, write, **more) -> None:
-        before = self._known.get(address)
-        self._names[name] = address
+    def _keep(self, address: str, suffix: str, facts: dict, digest: str, write, **more) -> None:
+        storage = self._way.end(self._source, facts, suffix)
+        if storage is None:
+            self.filtered += 1
+            return
+        before, store = self._known.get(address), storage["store"]
+        number = before["number"] if before and before.get("number") else self._number + 1
+        facts = facts | {"number": f"{number:03d}"}
+        stays = before and before["store"] == store and before["name"].endswith(suffix)
+        name = self._claim(address, before["name"] if stays else named(storage["pattern"], facts, suffix), storage, facts, suffix,
+                           more.get("modified", ""))
+        if name is None:
+            return
+        self._number = max(self._number, number)
         when = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        if before and before["digest"] == digest and before["name"] == name:
+        more |= {"number": number, "store": store}
+        if stays and before["digest"] == digest and before["name"] == name:
             self.files[address] = before | more | {"file": None}
             return
-        place = f"{len(self.files) + 1:06d}"
+        self._placed += 1
+        place = f"{self._placed:06d}"
         size = write(self._out / place, when)
         self.files[address] = {"name": name, "digest": digest, "size": size, "fetched": when, **more, "file": place}
 
+    def _claim(self, address: str, name: str, storage: dict, facts: dict, suffix: str, modified: str) -> str | None:
+        """The name that the document gets, or None if it is left out since another one has it."""
+        same, store = storage["same"], storage["store"]
+        holder = self._names.get((store, name.casefold()), address)
+        if holder != address:
+            if same == "stop":
+                raise Clash(f"Two documents would get the name {name}: {holder} and {address}")
+            if same == "skip" or (same == "replace" and not self._newer(modified, holder)):
+                self.clashed[address] = name
+                return None
+            if same == "replace":
+                self.clashed[holder] = name
+                self.drop(holder)
+            else:
+                if same == "pattern":
+                    name = named(storage["second"], facts, suffix)
+                first, count = name, 2
+                while self._names.get((store, name.casefold()), address) != address:
+                    name, count = numbered(first, count), count + 1
+        self._names[store, name.casefold()] = address
+        return name
+
+    def _newer(self, modified: str, holder: str) -> bool:
+        """Than the one that has the name. If a site does not say, it is the one that comes later."""
+        try:
+            other = (self.files.get(holder) or self._known[holder])["modified"]
+            return parsedate_to_datetime(modified) >= parsedate_to_datetime(other)
+        except (KeyError, ValueError, TypeError):
+            return True
+
+    def drop(self, address: str) -> None:
+        if (one := self.files.pop(address, None)) and one["file"]:
+            (self._out / one["file"]).unlink(missing_ok=True)
+
+    def _unchanged(self, address: str, before: dict) -> None:
+        storage = next((one for one in self._way.storages if one["store"] == before["store"]), None)
+        if storage and self._claim(address, before["name"], storage, facts_of(address, PurePosixPath(before["name"]).suffix),
+                                   PurePosixPath(before["name"]).suffix, before.get("modified", "")) == before["name"]:
+            self.files[address] = before | {"file": None}
+
     def fetch(self, address: str) -> tuple[str, Page | None]:
         """Keeps what is there. The address it came from, and the page if it is one. Raises Refused."""
+        suffix = suffix_of(address)
+        if suffix in KINDS - {".html", ".htm"} and self._way.end(self._source, facts_of(address, suffix), suffix) is None:
+            self.filtered += 1  # without fetching it, since its address says enough
+            return address, None
         before, headers = self._known.get(address), {}
         if before and not before["name"].endswith(".html"):  # of a page, the links are needed too
             headers = {name: before[key] for name, key in (("if-none-match", "etag"), ("if-modified-since", "modified"))
@@ -398,7 +435,7 @@ class Collector:
             if response.status_code == 304:
                 if not before:
                     raise Refused("The site answered with status 304")
-                self.files[address] = before | {"file": None}
+                self._unchanged(address, before)
                 return final, None
             pieces = response.iter_bytes()
             head = next(pieces, b"")
@@ -437,7 +474,7 @@ class Collector:
                     path.write_bytes(content)
                     return len(content)
 
-                self._keep(final, self._name(final, suffix, ""), digest, write_page)
+                self._keep(final, suffix, facts_of(final, suffix, title=page.title), digest, write_page)
                 return final, page
 
             part, hashed = self._out / "part", hashlib.sha256()
@@ -449,7 +486,7 @@ class Collector:
                     if (value := response.headers.get(name, "")) and len(value) < 300 and value.isprintable()}
             size = part.stat().st_size
             # By the address that was asked for, or the next run would not know it again.
-            self._keep(address, self._name(address, suffix, given), hashed.hexdigest(),
+            self._keep(address, suffix, facts_of(address, suffix, given, modified=told.get("modified", "")), hashed.hexdigest(),
                        lambda path, when: part.rename(path) and size, etag=told.get("etag", ""), modified=told.get("modified", ""))
             part.unlink(missing_ok=True)
             return final, None
@@ -499,7 +536,7 @@ class Collector:
                 seen.add(final)
             elif page and not inside(final, scope):
                 if final not in before:
-                    self.files.pop(final, None)
+                    self.drop(final)
                 page = None
             for found in page.links if page else ():
                 if found in seen:
@@ -516,10 +553,16 @@ class Collector:
             yield address, page, waiting
 
     def run(self) -> dict:
-        for source in self._job["sources"]:
-            self.links(source["addresses"]) if source["kind"] == "links" else self.website(source["address"])
+        clash = ""
+        try:
+            for source in self._way.sources:
+                self._source = source["id"]
+                self.links(source["addresses"]) if source["kind"] == "links" else self.website(source["address"])
+        except Clash as exc:
+            clash = str(exc)
         return {
-            "files": self.files, "failed": dict(list(self.failed.items())[:200]), "failures": len(self.failed),
+            "files": {} if clash else self.files, "clash": clash, "filtered": self.filtered,
+            "clashed": dict(list(self.clashed.items())[:200]), "clashes": len(self.clashed), "failed": dict(list(self.failed.items())[:200]), "failures": len(self.failed),
             "left_out": dict(self.left_out.most_common(20)), "whole": self.whole, "stopped": self.stopped}
 
 
@@ -557,21 +600,34 @@ def kind_of(address: str, content_type: str, head: bytes, given: str = "") -> tu
 
 
 def look(job: dict, out: Path, fetcher: Fetcher) -> dict:
-    """What a run would find, from the first pages of it. Nothing of it is kept."""
-    found: dict[str, tuple[str, str]] = {}  # name and kind for each address
-    more, began, collector = False, fetcher.clock(), Collector(job | {"known": {}}, out, fetcher)
+    """What a run would find, from the first pages of it, and what it would be called. Nothing of it is kept."""
+    way, more, began = Way(job["flow"]), False, fetcher.clock()
+    sources = [one for one in way.sources if job.get("source") in (None, one["id"])]
+    # It only looks, so what the steps on the way leave out is still there to be counted.
+    collector = Collector({"flow": simple([{k: v for k, v in one.items() if k not in ("id", "x", "y")} for one in sources])}, out, fetcher)
+    found: dict[str, dict] = {}
+    names: Counter[tuple[str, str]] = Counter()
+    source = sources[0]
 
     def add(address: str, page: Page | None = None) -> None:
+        if address in found:
+            return
         kept = collector.files.get(address)
         suffix = PurePosixPath(kept["name"]).suffix if kept else suffix_of(address)
         kind = suffix if suffix in KINDS - {".htm"} else ".html"
-        name = (page.title if page else "") or unquote(urlsplit(address).path.rstrip("/").rpartition("/")[2]) or address
-        found[address] = (name[:200], kind)
+        title = page.title if page else ""
+        facts = facts_of(address, kind, title=title, modified=(kept or {}).get("modified", ""))
+        end = way.end(source["id"], facts, kind)
+        saved = named(end["pattern"], facts | {"number": f"{len(found) + 1:03d}"}, kind) if end else ""
+        if end:
+            names[end["store"], saved.casefold()] += 1
+        name = title or unquote(urlsplit(address).path.rstrip("/").rpartition("/")[2]) or address
+        found[address] = {"name": name[:200], "kind": kind, "saved": saved, "store": end["store"] if end else None}
 
     def tired() -> bool:
         return fetcher.clock() - began > LOOK_SECONDS
 
-    for source in job["sources"]:
+    for source in sources:
         if source["kind"] == "links":
             for i, address in enumerate(source["addresses"]):
                 if i >= LOOK_PAGES or tired():
@@ -601,10 +657,12 @@ def look(job: dict, out: Path, fetcher: Fetcher) -> dict:
         for address in waiting:
             add(address)
         more |= bool(waiting)
-    kinds = Counter(kind for _, kind in found.values())
+    stored = [one for one in found.values() if one["store"] is not None]
     return {
-        "count": len(found), "more": more, "kinds": dict(kinds),
-        "first": [{"name": name, "kind": kind} for name, kind in list(found.values())[:LOOK_SHOWN]],
+        "count": len(found), "more": more, "kinds": dict(Counter(one["kind"] for one in found.values())),
+        "first": [*stored, *(one for one in found.values() if one["store"] is None)][:LOOK_SHOWN],
+        "stores": dict(Counter(one["store"] for one in stored)), "filtered": len(found) - len(stored),
+        "clashes": sum(count - 1 for count in names.values()),
         "failed": dict(list(collector.failed.items())[:20]), "failures": len(collector.failed),
         "left_out": dict(collector.left_out.most_common(20))}
 

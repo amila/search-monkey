@@ -55,6 +55,7 @@ AGENT_STATIC = Path(__file__).parents[1] / "server" / "static"
 PAGES = {
     "/": STATIC / "index.html",
     "/static/control.js": STATIC / "control.js",
+    "/static/flow.js": STATIC / "flow.js",
     "/static/control.css": STATIC / "control.css",
     "/agents/{id}/": AGENT_STATIC / "index.html",
     "/static/app.js": AGENT_STATIC / "app.js",
@@ -557,7 +558,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise Problem(404, "There is no such bucket or share.")
         if users := _using(lambda definition: name in definition["folders"].values()):
             raise Problem(409, f"These monkeys use it: {', '.join(users)}")
-        if filled := [one["title"] for one in connectors.all() if one["store"] == name]:
+        if filled := [one["title"] for one in connectors.all() if name in one["stores"]]:
             raise Problem(409, f"These connectors put documents in it: {', '.join(filled)}")
         stores.delete(name)
         db.log(call.person.name, "delete document store", detail=name)
@@ -632,7 +633,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         return _seen_by(call.person, made)
 
     def change_connector(call: Call) -> dict:
-        found = connectors.change(_connector(call)["name"], call.data)
+        found = connectors.change(_connector(call)["name"], call.data, _groups_that_count(call.person))
         db.log(call.person.name, "change connector", detail=found["name"])
         return _seen_by(call.person, found)
 
@@ -687,9 +688,10 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         return _seen_by(call.person, connectors.get(name))
 
     def look(call: Call) -> dict:
-        if set(call.data) != {"sources"}:
-            raise ValueError("Send sources.")
-        return {"id": connectors.look(call.data["sources"], call.person.user)}
+        source = call.data.get("source")
+        if "flow" not in call.data or set(call.data) - {"flow", "source"} or not isinstance(source, str | None):
+            raise ValueError("Send flow and, to look at only one of its sources, the id of that step as source.")
+        return {"id": connectors.look(call.data["flow"], source, call.person.user)}
 
     def looked(call: Call) -> dict:
         try:

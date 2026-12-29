@@ -13,9 +13,16 @@ from test_stores import S3, FakeS3, response
 from search_monkey.control.connectors import AT_ONCE, Kept
 from search_monkey.control.gateway import create_gateway
 from search_monkey.control.launcher import create_app as create_launcher
+from search_monkey_connectors.flow import simple
 
 SITE = {"kind": "website", "address": "town.example/planning"}
-NEW = {"sources": [SITE], "every": "week"}
+NEW = {"flow": simple([SITE])}
+
+
+def into(store, **storage):
+    return {"flow": simple([SITE], store=store, **storage)}
+
+
 WRITES = S3 | {"write_key_id": "GK2", "write_secret_key": "very-secret-too"}
 
 
@@ -68,14 +75,15 @@ def folder(plane, name):
     return plane.settings.data_dir / "connectors" / name
 
 
-def finish(plane, name, documents, same=(), result=None, **more):
+def finish(plane, name, documents, same=(), result=None, store=None, **more):
     """As the container would leave it. documents: content by address; same: addresses that have not changed."""
     out, files = folder(plane, name) / "out", {}
     job = json.loads((folder(plane, name) / "job" / "job.json").read_text())
+    store = next(one["store"] for one in job["flow"]["steps"] if one["kind"] == "storage") if store is None else store
     for i, (address, content) in enumerate(documents.items()):
         (out / f"{i:06d}").write_bytes(content)
         files[address] = {"name": f"town.example/{address}", "digest": hashlib.sha256(content).hexdigest(),
-                          "size": len(content), "fetched": "2026-12-28T00:00:00Z", "file": f"{i:06d}"}
+                          "size": len(content), "fetched": "2026-12-28T00:00:00Z", "file": f"{i:06d}", "store": store}
     for address in same:
         files[address] = job["known"][address] | {"file": None}
     (out / "result.json").write_text(json.dumps(
@@ -174,13 +182,13 @@ def test_an_incomplete_run_removes_nothing(plane, operator, made):
 
 
 def file(name="town.example/x.pdf", **more):
-    return {"name": name, "digest": hashlib.sha256(b"%PDF").hexdigest(), "size": 4, "file": "000009"} | more
+    return {"name": name, "digest": hashlib.sha256(b"%PDF").hexdigest(), "size": 4, "file": "000009", "store": ""} | more
 
 
 @pytest.mark.parametrize("files", [
     None, [], {"x": None}, {"x": file("../x.pdf")}, {"x": file("/x.pdf")}, {"x": file("x/../../y.pdf")}, {"x": file(".x.pdf")},
     {"x": file("x.exe")}, {"x": file(file="../job/job.json")}, {"x": file(size=-1)}, {"x": file(digest="x")},
-    {"x": file(), "y": file()}, {"x": file(size=10**12)}, {"x": file(file=None)}, {"x": file(size=5)}, {"x": file("a\nb.pdf")},
+    {"x": file(), "y": file("Town.example/X.pdf")}, {"x": file(store="docs")}, {"x": file(store=None)}, {"x": file(size=10**12)}, {"x": file(file=None)}, {"x": file(size=5)}, {"x": file("a\nb.pdf")},
 ])
 def test_what_the_container_left_is_not_trusted(plane, operator, made, files):
     operator.post(f"/api/connectors/{made}/collect")
@@ -211,7 +219,7 @@ def test_links_that_it_left_are_not_followed(plane, operator, made, tmp_path):
 
 def test_without_its_image_it_says_so(plane, operator, made):
     operator.post(f"/api/connectors/{made}/collect")
-    look = operator.post("/api/looks", json={"sources": [SITE]}).json()["id"]
+    look = operator.post("/api/looks", json=NEW).json()["id"]
     plane.connectors.tick()
     for name in (made, look):
         plane.driver.at_work[name] |= {"running": False, "no_image": True}
@@ -222,17 +230,17 @@ def test_without_its_image_it_says_so(plane, operator, made):
 
 def test_documents_in_a_bucket(plane, operator, s3):
     admin = plane.client("admin")
-    assert operator.post("/api/connectors", json=NEW | {"store": "docs"}).status_code == 400
+    assert operator.post("/api/connectors", json=into("docs")).status_code == 400
     assert admin.put("/api/stores/docs", json=WRITES | {"write_secret_key": ""}).status_code == 400
     assert admin.put("/api/stores/docs", json=S3).json()["for_connectors"] is False
-    assert operator.post("/api/connectors", json=NEW | {"store": "docs"}).status_code == 400
+    assert operator.post("/api/connectors", json=into("docs")).status_code == 400
     assert admin.put("/api/stores/docs", json=WRITES).status_code == 200
     assert "very-secret" not in admin.get("/api/stores").text and operator.get("/api/connectors").json()["places"] == ["docs"]
     s3.files["hr/planning/old.pdf"] = b"%PDF"
-    taken = operator.post("/api/connectors", json=NEW | {"store": "docs", "title": "Planning"})
+    taken = operator.post("/api/connectors", json=into("docs") | {"title": "Planning"})
     assert taken.status_code == 400 and "already" in taken.text
     del s3.files["hr/planning/old.pdf"]
-    name = operator.post("/api/connectors", json=NEW | {"store": "docs", "title": "Planning"}).json()["name"]
+    name = operator.post("/api/connectors", json=into("docs") | {"title": "Planning"}).json()["name"]
     plane.connectors.tick()
     finish(plane, name, {"a.pdf": b"%PDF a", "b.pdf": b"%PDF b"})
     assert connector(plane, name)["state"] == "good", connector(plane, name)
@@ -267,9 +275,8 @@ def test_a_secret_for_writing_goes_nowhere_else(plane):
 
 
 @pytest.mark.parametrize("change", [
-    {"sources": []}, {"sources": "x"}, {"sources": [{"kind": "ftp", "address": "x"}]}, {"every": "hour"}, {"every": ["day"]},
-    {"sources": [{"kind": "website", "address": "file:///etc/passwd"}]}, {"sources": [{"kind": "links", "addresses": []}]},
-    {"sources": [SITE | {"more": 1}]}, {"title": 5}, {"title": "x" * 101}, {"other": 1}, {"store": "none"}, {"store": 5},
+    {"flow": None}, {"flow": {}}, {"flow": simple([SITE]) | {"lines": []}}, {"title": 5}, {"title": "x" * 101}, {"other": 1}, into("none"),
+    {"flow": simple([{"kind": "website", "address": "file:///etc/passwd"}])}, {"flow": simple([])},
 ])
 def test_settings_that_are_refused(plane, operator, change):
     assert operator.post("/api/connectors", json=NEW | change).status_code == 400
@@ -278,12 +285,12 @@ def test_settings_that_are_refused(plane, operator, change):
 
 def test_change_and_delete(plane, operator, made):
     links = {"kind": "links", "addresses": ["https://a.example/x.pdf"]}
-    changed = operator.put(f"/api/connectors/{made}", json={"title": "Town", "sources": [links], "every": "asked"}).json()
+    changed = operator.put(f"/api/connectors/{made}", json={"title": "Town", "flow": simple([links], {"kind": "asked"})}).json()
     assert changed["title"] == "Town" and changed["state"] == "waiting" and changed["name"] == made
     plane.connectors.tick()
     finish(plane, made, {"x.pdf": b"%PDF x"})  # other places: what came from the old ones goes
     assert connector(plane, made)["documents"] == 1 and connector(plane, made)["next_at"] is None
-    assert operator.put(f"/api/connectors/{made}", json=NEW | {"store": "docs"}).status_code == 400
+    assert operator.put(f"/api/connectors/{made}", json=into("docs")).status_code == 400
     assert plane.client("admin").put(f"/api/folders/{made}", json={"path": "hr"}).status_code == 409
     assert plane.client("admin").put(f"/api/stores/{made}", json=S3).status_code == 409
     operator.post(f"/api/connectors/{made}/collect")
@@ -311,7 +318,7 @@ def test_only_some_at_once_and_strays_are_removed(plane, operator):
 
 
 def test_a_look_at_what_is_there(plane, operator):
-    look = operator.post("/api/looks", json={"sources": [SITE]}).json()["id"]
+    look = operator.post("/api/looks", json=NEW).json()["id"]
     assert operator.get(f"/api/looks/{look}").json() == {"found": None}
     plane.connectors.tick()
     assert look in plane.driver.at_work
@@ -319,18 +326,18 @@ def test_a_look_at_what_is_there(plane, operator):
         "count": 43, "more": True, "kinds": {".pdf": 12, ".html": 31}, "first": [{"name": "Plan", "kind": ".pdf"}, 5],
         "failed": {}, "failures": 0, "left_out": {".docx": 2}}))
     found = operator.get(f"/api/looks/{look}").json()["found"]
-    assert found["count"] == 43 and found["first"] == [{"name": "Plan", "kind": ".pdf"}] and found["left_out"] == {".docx": 2}
+    assert found["count"] == 43 and [one["name"] for one in found["first"]] == ["Plan"] and found["left_out"] == {".docx": 2}
     assert not plane.driver.at_work and not folder(plane, look).exists()
     assert operator.get(f"/api/looks/{look}").json()["found"] == found
     assert operator.get("/api/looks/other").status_code == 404
-    late = operator.post("/api/looks", json={"sources": [SITE]}).json()["id"]
+    late = operator.post("/api/looks", json=NEW).json()["id"]
     plane.clock.now += 200
     assert "in time" in operator.get(f"/api/looks/{late}").json()["found"]["problem"]
 
 
 def test_a_launcher_that_does_not_answer(plane, operator, made):
     plane.driver.broken = "no Docker"
-    assert operator.post("/api/looks", json={"sources": [SITE]}).status_code == 503
+    assert operator.post("/api/looks", json=NEW).status_code == 503
     assert not plane.connectors._looks
     assert connector(plane, made)["state"] == "good"  # the page still works
 
@@ -352,3 +359,101 @@ def test_nothing_is_kept_in_a_folder_left_empty(tmp_path):
     asyncio.run(kept.put("a/b/x.pdf", tmp_path / "x", 1, ""))
     asyncio.run(kept.remove("a/b/x.pdf"))
     assert list((tmp_path / "kept").iterdir()) == []
+
+
+TWO = {"title": "Planning", "flow": {
+    "steps": [{"id": "a", "kind": "asked"}, SITE | {"id": "b"}, {"id": "c", "kind": "sort", "kinds": ["pdf"]},
+              {"id": "d", "kind": "storage", "store": "docs"}, {"id": "e", "kind": "storage"}],
+    "lines": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}, {"from": "c", "to": "d", "way": "fits"}, {"from": "c", "to": "e", "way": "others"}]}}
+
+
+def read(plane, name):
+    """What a monkey sees that has the connector as its documents."""
+    client = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http),
+                        headers={"Authorization": f"Bearer {plane.run(plane.create(folders={'documents': name}))}"})
+    names = [one["name"] for one in client.get("/documents/documents").json()["files"]]
+    return {one: client.get(f"/documents/documents/{one}").content for one in names}
+
+
+def test_documents_in_two_places(plane, operator, s3):
+    plane.client("admin").put("/api/stores/docs", json=WRITES)
+    name = operator.post("/api/connectors", json=TWO).json()["name"]
+    plane.connectors.tick()
+    out = folder(plane, name) / "out"
+    files = {}
+    for number, (address, store, end) in enumerate((("a", "docs", "pdf"), ("b", "", "txt")), 1):
+        content = f"%PDF {address}".encode()
+        (out / f"{number:06d}").write_bytes(content)
+        files[address] = {"name": f"x.{end}", "store": store, "digest": hashlib.sha256(content).hexdigest(), "size": len(content), "file": f"{number:06d}"}
+    finish(plane, name, {}, result={"files": files, "whole": True, "filtered": 3, "clashes": 1, "clashed": {"c": "x.pdf"}})
+    found = connector(plane, name)
+    assert (found["state"], found["documents"], found["stores"]) == ("good", 2, ["", "docs"])
+    assert (found["last"]["filtered"], found["last"]["clashes"], found["last"]["clashed"]) == (3, 1, {"c": "x.pdf"})
+    assert read(plane, name) == {"docs/x.pdf": b"%PDF a", "Search Monkey/x.txt": b"%PDF b"}
+    assert plane.client("admin").delete("/api/stores/docs").status_code == 409
+
+
+def test_a_flow_with_another_place_or_other_names_is_done_anew(plane, operator, s3, made):
+    plane.client("admin").put("/api/stores/docs", json=WRITES)
+    operator.put(f"/api/connectors/{made}", json=into("docs", pattern="{title}"))
+    assert set(read(plane, made)) == {"town.example/a.pdf", "town.example/b.pdf"}  # until the next run is done
+    plane.connectors.tick()
+    assert json.loads((folder(plane, made) / "job" / "job.json").read_text())["known"] == {}
+    finish(plane, made, {"a.pdf": b"%PDF a", "b.pdf": b"%PDF b"})
+    assert set(s3.files) == {"hr/other.pdf", f"hr/{made}/town.example/a.pdf", f"hr/{made}/town.example/b.pdf"}
+    assert not (folder(plane, made) / "kept" / "town.example").exists() and connector(plane, made)["stores"] == ["docs"]
+    # Back again, but the bucket is no longer open for connectors. What is in it stays there, and someone is told.
+    operator.put(f"/api/connectors/{made}", json=NEW)
+    plane.client("admin").put("/api/stores/docs", json={k: v for k, v in WRITES.items() if "write" not in k})
+    plane.connectors.tick()
+    finish(plane, made, {"a.pdf": b"%PDF a"})
+    found = connector(plane, made)
+    assert found["documents"] == 1 and "could not be removed from docs" in found["note"] and list(read(plane, made)) == ["town.example/a.pdf"]
+
+
+def test_what_only_changes_the_picture_collects_nothing(plane, operator, made):
+    before = connector(plane, made)
+    moved = simple([SITE])
+    moved["steps"][1]["x"] = 400
+    assert operator.put(f"/api/connectors/{made}", json={"flow": moved}).json()["next_at"] == before["next_at"]
+    nightly = simple([SITE], {"kind": "timed", "every": "day", "at": "03:00", "zone": "America/Toronto"})
+    later = operator.put(f"/api/connectors/{made}", json={"flow": nightly}).json()
+    assert later["state"] == "good" and 0 < later["next_at"] - plane.clock.now <= 86400
+    assert operator.put(f"/api/connectors/{made}", json={"flow": simple([SITE], {"kind": "asked"})}).json()["next_at"] is None
+
+
+def test_two_documents_with_one_name_can_stop_it(plane, operator, made):
+    operator.post(f"/api/connectors/{made}/collect")
+    plane.connectors.tick()
+    finish(plane, made, {}, result={"files": {}, "clash": "Two documents would get the name x.pdf: a and b", "whole": True})
+    found = connector(plane, made)
+    assert found["state"] == "look" and "Nothing was saved" in found["note"] and found["documents"] == 2
+
+
+def test_a_look_at_a_flow_that_is_not_ready(plane, operator):
+    unready = {"steps": [SITE | {"id": "b", "x": 5}, {"id": "c", "kind": "keep"}], "lines": []}
+    assert operator.post("/api/looks", json={"flow": unready}).status_code == 400
+    assert operator.post("/api/looks", json={"flow": unready, "source": "c"}).status_code == 400
+    result = {"count": 1, "first": [{"name": "Plan", "kind": ".pdf", "saved": "x.pdf", "store": ""}], "stores": {"": 1}, "filtered": 0, "clashes": 2}
+    for body, whole in (({"flow": unready, "source": "b"}, False), (NEW, True), (NEW | {"source": "source-0"}, True)):
+        look = operator.post("/api/looks", json=body).json()["id"]
+        (folder(plane, look) / "out" / "result.json").write_text(json.dumps(result))
+        found = operator.get(f"/api/looks/{look}").json()["found"]
+        assert ("clashes" in found, "saved" in found["first"][0]) == (whole, whole)
+    assert operator.post("/api/looks", json=NEW | {"source": "storage"}).status_code == 400
+
+
+def test_documents_from_before_flows(plane, operator, made):
+    kept = folder(plane, made) / "known.json"
+    known = json.loads(kept.read_text())
+    kept.write_text(json.dumps({address: {k: v for k, v in one.items() if k not in ("store", "number")} for address, one in known.items()}))
+    plane.connectors.settle()
+    assert {one["store"] for one in json.loads(kept.read_text()).values()} == {""}
+    operator.post(f"/api/connectors/{made}/collect")
+    plane.connectors.tick()
+    finish(plane, made, {}, same=["a.pdf", "b.pdf"])
+    assert connector(plane, made)["state"] == "good" and connector(plane, made)["last"]["added"] == 0
+
+
+def test_a_shared_flow_cannot_go_where_someone_may_not(plane, operator, made):
+    assert operator.put(f"/api/connectors/{made}", json=into("docs")).status_code == 400

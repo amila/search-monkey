@@ -47,14 +47,19 @@ there reaches every flow. For a new one:
 3. Call `start(true)` when the form opens for something new, and `start(false)` for a change. When the form is sent, go on only if `done()` says so, and
    save inside `run()`.
 
-### The one exception: the board of a connector
+### The one exception: the canvas of a connector
 
-A new connector is put together on a board: parts from a library go into three boxes, *Get from*, *How often* and *Put in*. Amila chose it over a guided flow
-in December 2026, since it shows at a glance how documents travel. Do not take it as a pattern for other forms. It stays simple because:
+A connector is drawn on a canvas: steps from a library, and lines between them. Amila chose it over a guided flow in December 2026, since people must be able to
+draw flows of many steps and see how documents travel. Do not take it as a pattern for other forms. It stays simple because:
 
-1. Two of the three boxes are filled from the start. Only the place is missing.
-2. A click does the same as dragging, for phones and keyboards. A part lands in the right box wherever it is dropped.
+1. A start and a storage are there from the beginning. Only the place to get documents from is missing.
+2. A click does the same as dragging, for phones and keyboards. The step lands where it most likely belongs, with its lines. **Goes on to** draws lines without a mouse.
 3. One line says what to do next, until **Start collecting** can be pressed.
+4. Each step works as it is or asks for one thing. Names of files and what happens when they collide have a usual setting.
+5. A line can only be drawn to a step that it may lead to, and never in a circle.
+
+`flow.js` draws and moves steps and knows nothing of what they do. `STEPS` in `control.js` says that. It is our own, since a library (JointJS was looked at) would add
+half a megabyte, draw steps that are not real buttons, and still leave the arranging to us.
 
 ## On every page
 

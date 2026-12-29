@@ -6,6 +6,8 @@ import threading
 import time
 from pathlib import Path
 
+from search_monkey_connectors import flow
+
 from .groups import as_typed, from_keycloak, to_keycloak
 
 SCHEMA = """
@@ -65,9 +67,9 @@ CREATE TABLE IF NOT EXISTS write_keys (  -- of the buckets that connectors may p
 CREATE TABLE IF NOT EXISTS connectors (  -- no name is also one of folders or stores; see connectors.py
     name TEXT PRIMARY KEY,
     title TEXT NOT NULL,
-    sources TEXT NOT NULL,               -- JSON
-    every TEXT NOT NULL,                 -- day, week or asked
-    store TEXT NOT NULL DEFAULT '',      -- a bucket of stores; empty: this server's disk
+    flow TEXT NOT NULL DEFAULT '{}',     -- JSON; see flow.py of search_monkey_connectors
+    drawn TEXT NOT NULL DEFAULT '',      -- the part of the flow that its documents were named and placed by
+    stores TEXT NOT NULL DEFAULT '[]',   -- JSON, where it may have documents: buckets of stores; empty: this server's disk
     run TEXT NOT NULL DEFAULT '',        -- names the container at work; empty: there is none
     run_at REAL NOT NULL DEFAULT 0,      -- when it began
     next_at REAL,                        -- NULL: only when someone asks
@@ -148,7 +150,7 @@ CREATE TABLE IF NOT EXISTS loose (       -- names in the vault that may be unuse
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -189,6 +191,14 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
         "UPDATE connectors SET owner = CASE WHEN instr(created_by, ' (token ') THEN "
         "substr(created_by, 1, instr(created_by, ' (token ') - 1) ELSE created_by END",
     ),
+    15: (
+        "ALTER TABLE connectors ADD COLUMN flow TEXT NOT NULL DEFAULT '{}'",
+        "ALTER TABLE connectors ADD COLUMN drawn TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE connectors ADD COLUMN stores TEXT NOT NULL DEFAULT '[]'",
+        "UPDATE connectors SET flow = flow_of(sources, every, store), stores = json_array(store)",
+        "UPDATE connectors SET drawn = drawn_by(flow)",  # so that nothing is fetched again
+        *(f"ALTER TABLE connectors DROP COLUMN {name}" for name in ("sources", "every", "store")),
+    ),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},
@@ -218,6 +228,11 @@ def _plain_groups(groups: str) -> str:
     return json.dumps(sorted({name for group in json.loads(groups) if (name := from_keycloak(group))}))
 
 
+def _flow_of(sources: str, every: str, store: str) -> str:
+    start = {"kind": "asked"} if every == "asked" else {"kind": "timed", "every": every}
+    return json.dumps(flow.check(flow.simple(json.loads(sources), start, store)), ensure_ascii=False)
+
+
 class Database:
     """Any thread may use it. One connection, one statement or transaction at a time."""
 
@@ -231,6 +246,8 @@ class Database:
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._conn.create_function("plain_access", 1, _plain_access)
         self._conn.create_function("plain_groups", 1, _plain_groups)
+        self._conn.create_function("flow_of", 3, _flow_of)
+        self._conn.create_function("drawn_by", 1, lambda text: flow.drawn_by(json.loads(text)))
         found = self._conn.execute("PRAGMA user_version").fetchone()[0]
         if found > SCHEMA_VERSION:
             raise RuntimeError(f"{path} was made by a newer version of the control plane")
