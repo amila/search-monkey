@@ -13,6 +13,7 @@ import signal
 import sqlite3
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -26,16 +27,18 @@ from starlette.requests import ClientDisconnect, Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Route
 
+from search_monkey_connectors import flow
+
 from ..config import KNOWN_ANSWER_MODELS, KNOWN_EMBEDDING_MODELS, KNOWN_RERANK_MODELS, PROVIDERS
 from ..extract import READERS, check_start
 from ..server import oidc
 from ..server.app import PAGE_HEADERS
-from . import agents, keycloak, proxy
+from . import agents, draw, keycloak, proxy
 from .alerts import Alerts
 from .auth import LOCAL, Auth, Person, SignInError
 from .connectors import Connectors, left_out, may_open
 from .db import Database
-from .gateway import KINDS, NoReply, TooLarge, ask_once, create_gateway, installed_models, read_body, today
+from .gateway import KINDS, NoReply, TooLarge, ask_once, ask_text, create_gateway, installed_models, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
 from .passwords import Caretaker, Passwords, VaultError
 from .people import AccountsError, People
@@ -49,6 +52,7 @@ UPKEEP_ONLY = "upkeep"
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,199}")
 MAX_DOCUMENT = 200 * 1024 * 1024
 MAX_STATE = 1024 * 1024 * 1024
+MAX_DRAWN = 4  # flows that models draw at once
 STATIC = Path(__file__).parent / "static"
 AGENT_STATIC = Path(__file__).parents[1] / "server" / "static"
 # The page of every agent is our own copy. What an agent sends is only ever shown as data.
@@ -699,6 +703,68 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         except KeyError:
             raise Problem(404, "That look is over. Look again.") from None
 
+    def _drawer(name: str = "") -> tuple[dict, str]:
+        """The provider and model that draw flows: the one that was named, or what most agents answer with, or the first there is."""
+        every = _providers()
+        able = {one: p for one, p in every.items() if agents.answer_models(p)}
+        if name:
+            if name not in able:
+                raise ValueError("That provider has no models that answer.")
+            return able[name], agents.answer_models(able[name])[0]
+        used = Counter()
+        for agent in db.agents():
+            definition = db.definition(agent["id"], agent["version"])
+            if own := every.get(definition["provider"]):
+                used[own["name"], definition["model"] or PROVIDERS[own["kind"]][0]] += 1
+        if used:
+            (provider, model), _ = used.most_common(1)[0]
+            return every[provider], model
+        # Ollama is always listed, also where nobody has installed it.
+        for found in sorted(able.values(), key=lambda p: p["kind"] == "ollama"):
+            return found, agents.answer_models(found)[0]
+        raise Problem(409, "No model is set up yet that could draw it. Choose the steps yourself.")
+
+    def drawer(call: Call) -> dict:
+        try:
+            provider, model = _drawer()
+        except Problem:
+            return {"provider": None, "model": None}
+        return {"provider": provider["name"], "model": model}
+
+    drawing: set[str] = set()  # who waits for a model
+
+    async def draw_flow(request: Request, person: Person) -> Response:
+        """A draft of a flow, from a description. Nothing is saved or started."""
+        data = json.loads(await read_body(request, MAX_BODY))
+        if not isinstance(data, dict) or "description" not in data or set(data) - {"description", "zone", "provider"} or not all(
+                isinstance(one, str) for one in data.values()):
+            raise ValueError("Send description and, if you like, zone and provider, as text.")
+        description, zone = draw.described(data["description"]), flow.check_zone(data.get("zone", "UTC"))
+        provider, model = await run_in_threadpool(_drawer, data.get("provider", ""))
+        if person.user in drawing:
+            raise Problem(429, "One is being drawn for you already.")
+        if len(drawing) >= MAX_DRAWN:
+            raise Problem(429, "Others are having flows drawn right now. Try again in a moment.")
+        drawing.add(person.user)
+        spent = 0
+
+        async def ask(said: list[dict]) -> str:
+            nonlocal spent
+            text, tokens = await ask_text(http, provider, key, model, said)
+            spent += tokens
+            return text
+
+        try:
+            key = await run_in_threadpool(passwords.open, provider["key"])
+            drawn = await draw.draw(ask, description, await run_in_threadpool(connectors.places, _groups_that_count(person)), zone)
+        except NoReply as exc:
+            raise Problem(502, f"{provider['name']} did not help. {exc}") from None
+        finally:
+            drawing.discard(person.user)
+            if spent:
+                await run_in_threadpool(db.log, person.name, "draw flow", detail=f"{model}, {spent} tokens")
+        return JSONResponse(drawn, headers=API_HEADERS)
+
     # --- providers
 
     def list_providers(call: Call) -> dict:
@@ -1323,6 +1389,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/connectors/{name}/access", "PUT", "operator", share_connector),
         api("/api/connectors/{name}/open", "POST", "admin", open_connector),
         api("/api/connectors/{name}/stopped", "PUT", "operator", stop_connector),
+        api("/api/drawings", "GET", "operator", drawer),
+        route("/api/drawings", "POST", "operator", draw_flow),
         api("/api/looks", "POST", "operator", look, 201),
         api("/api/looks/{look}", "GET", "operator", looked),
         api("/api/providers", "GET", "operator", list_providers),

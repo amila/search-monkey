@@ -14,7 +14,7 @@ A change is finished when the pages that describe it are right. The site is plai
 | Roles, accounts or sign-in: `control/auth.py`, `people.py`, `keycloak.py`, `set_up_accounts.py` | `deploy/sign-in.md`, `use/access.md` |
 | `control/stores.py` | `use/documents.md` |
 | `control/passwords.py`, `deploy/vault/` | `how/security.md` |
-| `control/connectors.py`, `search_monkey_connectors/` | `use/connectors.md`, `how/security.md` |
+| `control/connectors.py`, `control/draw.py`, `search_monkey_connectors/` | `use/connectors.md`, `how/security.md` |
 | `control/gateway.py`, a launcher | `how/architecture.md`, `how/security.md` |
 | `server/agent_config.py` | `agents/settings.md`, `examples/agent.yaml` |
 | `server/access.py`, `server/oidc.py` | `agents/access.md`, `examples/access.yaml` |

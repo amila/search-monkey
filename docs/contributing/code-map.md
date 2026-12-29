@@ -65,6 +65,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |
 | `stores.py` | S3 buckets, SMB and NFS shares | `test_stores.py` |
 | `connectors.py` | When connectors collect, checks what they left, and puts it on the disk or in a bucket. Also whose they are | `test_connectors.py`, `test_connector_owners.py` |
+| `draw.py` | What a model is told so that it draws a flow, and what is made of its reply | `test_draw.py` |
 | `alerts.py` | Webhooks, also when someone who runs agents gives themselves access | `test_control_daily.py` |
 | `passwords.py` | Keeps passwords and keys in a vault, and the one place that knows which vault it is | `test_passwords.py` |
 | `import_agent.py` | `search-monkey import` | `test_control_daily.py` |

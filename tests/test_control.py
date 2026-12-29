@@ -95,6 +95,8 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("GET", "/api/sign-in-services/{name}"): "admin",
     ("PUT", "/api/sign-in-services/{name}"): "admin",
     ("DELETE", "/api/sign-in-services/{name}"): "admin",
+    ("GET", "/api/drawings"): "operator",
+    ("POST", "/api/drawings"): "operator",
     ("GET", "/api/tokens"): "viewer",
     ("POST", "/api/tokens"): "viewer",
     ("DELETE", "/api/tokens/{token}"): "viewer",
