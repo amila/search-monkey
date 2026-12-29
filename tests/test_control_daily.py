@@ -540,6 +540,16 @@ def test_a_connector_from_before_gets_an_owner_and_a_flow(tmp_path):
     assert not {"sources", "every", "store"} & set(found[0])
 
 
+def test_a_database_from_before_choices(tmp_path):
+    path = tmp_path / "control.db"
+    Database(path).close()
+    with closing(sqlite3.connect(path)) as old:
+        old.executescript("DROP TABLE choices; INSERT INTO providers (name, kind) VALUES ('gemini', 'gemini'); PRAGMA user_version = 15;")
+    db = Database(path)
+    assert db.rows("SELECT * FROM choices") == [] and db.row("PRAGMA user_version")["user_version"] == 17
+    assert db.row("SELECT name FROM providers")["name"] == "gemini"
+
+
 def test_after_a_backup_is_put_back(plane):
     agent = plane.create()
     plane.run(agent)

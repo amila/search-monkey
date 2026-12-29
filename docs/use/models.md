@@ -22,6 +22,16 @@ another Ollama, or any server that speaks OpenAI's language, each with its addre
 - Its tab *Monkeys* shows which agents use it, with their models, whether these write answers, read pictures, [search by meaning](search.md) or re-sort results, and the agents' states.
 - A provider that agents answer or search with cannot be deleted.
 
+## The model for Search Monkey's own work
+
+Below the list, **Model for Search Monkey's own work** says which model Search Monkey uses when it builds something for you. Today that is [drawing a connector from a
+description](connectors.md#describe-it-instead). It happens rarely, so a stronger model than your monkeys have is worth it.
+
+- If nobody chooses, it is the default model of the provider that was added first, and Ollama's only if no other provider has a model that answers.
+- **Save and test** saves your choice and asks that model a short question. A model that is chosen here cannot be removed, nor its provider, until you choose another.
+- It never reads an agent's documents. Answers, [check questions](../agents/checks.md), their drafts, tuning and finding the best way to cut pages all use the agent's own model. So this
+  choice sends no documents to another provider, and the scores are of the agent that people use.
+
 ## On Kubernetes
 
 Without `--ollama-url` or `--with-ollama` at the first start, the provider `ollama` leads nowhere. An administrator changes its address, to an

@@ -86,7 +86,7 @@ On the page of a new connector, **Describe it** draws the flow for you. Say what
 - Do not write passwords into it. You enter them in the step itself.
 - **Put back what was there** undoes it.
 
-The model is the one that most of your agents answer with. It gets your description and the names of the storage you may use, and nothing else. With a hosted
+The model is the one for [Search Monkey's own work](models.md#the-model-for-search-monkeys-own-work), which an administrator can change. It gets your description and the names of the storage you may use, and nothing else. With a hosted
 model, that leaves your server. The box is not there if no provider has a model that answers.
 
 ## How files are named
