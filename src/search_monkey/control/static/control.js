@@ -209,6 +209,7 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
   let shown = Object.keys(steps)[0];
   let more = false;
   let busy = false;
+  let turn = 0; // of saving, and of opening the form: what an earlier one still waits for is no longer about what is shown
   let faulted = null; // the field that a check found wrong
   const parts = () => (adding ? steps : tabs ?? {});
   const isLast = (step) => adding && step === Object.keys(steps).at(-1);
@@ -286,6 +287,11 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
     return true;
   }
 
+  function lock(shut) {
+    busy = shut;
+    for (const node of moving) node.disabled = shut;
+  }
+
   at("back").onclick = () => goTo(Object.keys(steps)[Object.keys(steps).indexOf(shown) - 1]);
   if (finer.length) at("more").onclick = () => { more = !more; show(shown); };
 
@@ -293,6 +299,8 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
     right,
     /** When the form is opened. For a change there are tabs, or no steps at all. */
     start(isNew) {
+      turn += 1;
+      lock(false); // it may still be waiting for the thing that was open before
       adding = isNew;
       more = false;
       form.classList.toggle("guided", adding);
@@ -319,14 +327,34 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
       if (right([shown])) goTo(Object.keys(steps)[Object.keys(steps).indexOf(shown) + 1]);
       return false;
     },
-    /** Saves, once at a time. */
+    /** Saves, once at a time. If work goes on after that, such as with a test, it calls saved() in between: from then on people can leave
+        without being asked, and change and save more. saved(true) is for a form that was just filled in with what was saved. here() says whether what was saved is still what is shown. */
     async run(work) {
       if (busy) return;
-      busy = true;
-      for (const node of moving) node.disabled = true;
-      const good = await attempt(at("problem"), work);
-      for (const node of moving) node.disabled = false;
-      busy = false;
+      const mine = turn += 1;
+      const place = shownPlace;
+      const sent = held(form);
+      const here = () => mine === turn && place === shownPlace;
+      const saved = (asItIs = false) => {
+        if (!here()) return;
+        watched = { form, was: asItIs ? held(form) : sent, said: "Saved. Testing…" };
+        if (!adding) lock(false); // something new is not there twice
+        tellUnsaved();
+      };
+      lock(true);
+      if (watched) watched.said = "Saving…";
+      tellUnsaved();
+      const good = await attempt(at("problem"), async () => {
+        try {
+          await work({ here, saved });
+        } catch (error) {
+          if (here() || error.status === 401) throw error;
+        }
+      });
+      if (!here()) return;
+      lock(false);
+      if (watched) watched.said = "";
+      tellUnsaved();
       if (!good) scrollTo(0, 0);
     },
   };
@@ -334,7 +362,7 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
 
 // --- what is not saved yet
 
-let watched = null; // the form that is open, and what it held then
+let watched = null; // the form that is open, what it held when it was last saved, and what is said beside Save while it is being saved or tested
 let asking = false; // whether someone is being asked if they want to leave it
 let historyAt = history.state?.at ?? 0; // where in the browser's history this page is
 if (history.state?.at === undefined) history.replaceState({ at: historyAt }, "");
@@ -353,9 +381,22 @@ function watch(form) {
   watched = { form, was: held(form) };
   tellUnsaved();
 }
+/** Says beside the Save button how things are: not saved yet, being saved, or saved and being tested. */
 function tellUnsaved() {
-  const changed = unsaved();
-  for (const node of document.querySelectorAll(".unsaved")) node.hidden = !changed || !watched.form.contains(node);
+  const saving = watched?.said === "Saving…";
+  const text = unsaved() && !saving ? "Not saved yet" : watched?.said ?? "";
+  for (const node of document.querySelectorAll(".unsaved")) {
+    const says = watched?.form.contains(node) ? text : "";
+    node.hidden = !says;
+    node.classList.toggle("good", Boolean(says) && !saving && !unsaved());
+    if (node.textContent !== says) node.textContent = says;
+  }
+}
+/** Says what a test after saving found: in the view that comes next, or in node if something was changed meanwhile, which would be lost. */
+function tested(node, address, said, replace = false) {
+  if (!unsaved()) return go(address, said, replace);
+  node.className = said.bad ? "bad" : "good";
+  say(node, `${said.text} What you changed since then is not saved yet.`);
 }
 for (const kind of ["input", "change", "click"]) document.addEventListener(kind, () => setTimeout(tellUnsaved));
 document.addEventListener("click", (event) => {
@@ -2159,33 +2200,41 @@ const drawProviderUsers = () => drawUsers($("provider-view-monkeys"), ["Model", 
 $("provider-form").onsubmit = async (event) => {
   event.preventDefault();
   if (!providerFlow.done()) return;
-  await providerFlow.run(async () => {
-    const here = shownPlace;
+  const kind = chosenKind("provider-kind");
+  for (const what of Object.keys(MODELS)) if (MODELS[what].known[kind]) addTyped(what);
+  await providerFlow.run(async ({ here, saved }) => {
     const one = provider;
     const name = one ? one.name : $("provider-name").value.trim();
-    const kind = one ? one.kind : chosenKind("provider-kind");
     const [key, url] = [$("provider-key").value.trim(), $("provider-url").value.trim()];
     if (one?.has_key && !key && kind !== "ollama" && url.replace(/\/+$/, "") !== one.base_url) throw new Error("With another address, enter the key again too, so that it only goes where you mean it to.");
-    const lists = {};
-    for (const what of Object.keys(MODELS)) {
-      if (MODELS[what].known[kind]) addTyped(what);
-      lists[`${what}_models`] = MODELS[what].known[kind] ? modelsOf(what) : [];
+    const lists = Object.fromEntries(Object.keys(MODELS).map((what) => [`${what}_models`, MODELS[what].known[kind] ? modelsOf(what) : []]));
+    const now = await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, ...lists, ...(key && { key }) });
+    if (!here()) return;
+    saved();
+    if (one) {
+      provider = now;
+      if (!unsaved()) { // what it holds now is what the server has
+        $("provider-key").value = "";
+        $("provider-key").placeholder = now.has_key ? "Empty: it stays" : "";
+        $("provider-url").value = now.base_url;
+        saved(true);
+      }
     }
-    await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, ...lists, ...(key && { key }) });
     const what = Object.keys(MODELS).find((some) => lists[`${some}_models`].length);
-    if (!what) return go("#models", { text: `${name} is saved. It has no models yet, so monkeys cannot use it. Open it to add some.`, key: name });
+    const said = $(one ? "provider-reached" : "provider-doing");
+    if (!what) return tested(said, "#models", { text: `${name} is saved. It has no models yet, so monkeys cannot use it. Open it to add some.`, key: name });
+    const model = lists[`${what}_models`][0];
+    said.className = "note";
+    say(said, `Saved. Now asking ${model} a short question, to see that it answers. A model on your own machine may have to be loaded first…`);
     try {
-      say($(one ? "provider-reached" : "provider-doing"), `Saved. Asking ${lists[`${what}_models`][0]}. A model on your own machine may have to be loaded first…`);
-      const said = await askModel(name, what, lists[`${what}_models`][0]);
-      if (here === shownPlace) go("#models", { text: `${name} is saved. ${said}`, key: name });
+      const answer = await askModel(name, what, model);
+      if (here()) tested(said, "#models", { text: `${name} is saved. ${answer}`, key: name });
     } catch (error) {
       if (error.status === 401) throw error;
-      if (here !== shownPlace) return;
       // It has a page of its own by now, where everything typed is still there.
-      go(`#models/${name}`, { text: `${name} is saved, but its default model, ${lists[`${what}_models`][0]}, did not answer. ${error.message}`, bad: true }, true);
+      if (here()) tested(said, `#models/${name}`, { text: `${name} is saved, but its default model, ${model}, did not answer. ${error.message}`, bad: true }, true);
     }
   });
-  say($("provider-doing"), "");
 };
 $("provider-delete").onclick = async () => {
   const { name } = provider;
@@ -2663,6 +2712,8 @@ async function openStore({ id }) {
   say($("store-problem"), "");
   say($("store-said"), "");
   say($("store-doing"), "");
+  testing = null;
+  $("store-test").disabled = false;
   drawStoreUsers();
   storeFlow.start(!one);
   watch($("store-form"));
@@ -2670,31 +2721,34 @@ async function openStore({ id }) {
 
 const drawStoreUsers = () => drawUsers($("store-view-monkeys"), ["As datasource"], store ? usersOfStore(store.name) : []);
 
+let testing = null; // the last test of a store, which is the one that the page tells about
 async function testStore(one) {
+  const mine = testing = {};
   const said = $(store ? "store-said" : "store-doing");
-  said.className = store ? "" : "note";
+  said.className = "note";
   say(said, `Testing ${one.name}…`);
   try {
     return (await api(`${storeAt(one)}/test`, "POST")).said;
   } finally {
-    say(said, "");
+    if (mine === testing) say(said, "");
   }
 }
 $("store-test").onclick = async () => {
   if (!savedFirst($("store-problem"))) return;
-  $("store-test").disabled = $("store-save").disabled = true;
-  await attempt($("store-problem"), async () => {
-    const said = await testStore(store);
-    $("store-said").className = "good";
-    say($("store-said"), said);
-  });
-  $("store-test").disabled = $("store-save").disabled = false;
+  $("store-test").disabled = true;
+  const going = testStore(store);
+  const mine = testing;
+  const [said, error] = await going.then((text) => [text], (problem) => [null, problem]);
+  if (error?.status === 401) return signedOut();
+  if (mine !== testing) return; // it was saved or another was opened, and that says how it is
+  $("store-said").className = error ? "bad" : "good";
+  say($("store-said"), error ? error.message : said);
+  $("store-test").disabled = false;
 };
 $("store-form").onsubmit = async (event) => {
   event.preventDefault();
   if (!storeFlow.done()) return;
-  await storeFlow.run(async () => {
-    const here = shownPlace;
+  await storeFlow.run(async ({ here, saved }) => {
     const kind = store ? store.kind : chosenKind("store-kind");
     const one = { kind, name: store ? store.name : $("store-name").value.trim() };
     const data = kind === "folder" ? {} : { kind };
@@ -2703,14 +2757,19 @@ $("store-form").onsubmit = async (event) => {
       if (value || type !== "password") data[name] = value;
     }
     await api(storeAt(one), "PUT", data);
+    if (!here()) return;
     if (kind === "folder") return go("#folders", { text: `${one.name} is saved.`, key: one.name });
+    saved();
+    const node = $(store ? "store-said" : "store-doing");
+    $("store-test").disabled = true; // it is being tested already
     try {
       const said = await testStore(one);
-      if (here === shownPlace) go("#folders", { text: `${one.name} is saved. ${said}`, key: one.name });
+      if (here()) tested(node, "#folders", { text: `${one.name} is saved. ${said}`, key: one.name });
     } catch (error) {
       if (error.status === 401) throw error;
-      if (here === shownPlace) go(`#folders/${one.name}`, { text: `${one.name} is saved, but it cannot be read yet. ${error.message}`, bad: true }, true);
+      if (here()) tested(node, `#folders/${one.name}`, { text: `${one.name} is saved, but it cannot be read yet. ${error.message}`, bad: true }, true);
     }
+    if (here()) $("store-test").disabled = false;
   });
 };
 $("store-delete").onclick = async () => {

@@ -121,7 +121,7 @@
         <div id="tab-documents"><p class="note what">What this monkey reads. It answers only from these documents. A new one can be used once it has been read.</p><div id="sources"></div></div>
 
         <form id="tab-access" class="panel">
-          <div class="head"><h2>Who may ask</h2><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group or person</span></button><button class="primary">Save access</button></div></div>
+          <div class="head"><h2>Who may ask</h2><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group or person</span></button><button class="primary">Save access</button></div></div>
           <p class="note what">These groups and people see this monkey, and get answers only from the datasources ticked for them. <span class="with-accounts">Operators and administrators run every monkey, but need access like anyone else to ask it. </span>A change applies at once.</p>
           <p id="access-problem" class="bad" role="alert"></p>
           <p id="access-saved" class="good" role="status"></p>
@@ -160,7 +160,7 @@
 
       <main id="form-view" hidden>
         <form id="agent-form" novalidate>
-          <div class="head"><h1 id="form-title" tabindex="-1"></h1><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="save" type="button" class="primary">Save</button><button id="save-restart" type="button">Save and restart</button><a id="cancel" class="button cancel">Cancel</a></div></div>
+          <div class="head"><h1 id="form-title" tabindex="-1"></h1><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="save" type="button" class="primary">Save</button><button id="save-restart" type="button">Save and restart</button><a id="cancel" class="button cancel">Cancel</a></div></div>
           <p id="form-what" class="note what"></p>
           <p id="form-problem" class="alert bad" role="alert" hidden></p>
           <ol id="form-steps" class="steps" aria-label="Parts of this form"></ol>
@@ -254,7 +254,7 @@
       <main id="provider-view" hidden>
         <p class="crumb"><a href="#models">Model providers</a> <span id="provider-crumb" class="note"></span></p>
         <form id="provider-form" novalidate>
-          <div class="head"><h1 id="provider-title" tabindex="-1"></h1><p id="provider-about" class="note"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button id="provider-save" class="primary">Save and test</button><a class="button cancel" href="#models">Cancel</a></div></div>
+          <div class="head"><h1 id="provider-title" tabindex="-1"></h1><p id="provider-about" class="note"></p><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="provider-save" class="primary">Save and test</button><a class="button cancel" href="#models">Cancel</a></div></div>
           <p id="provider-problem" class="alert bad" role="alert" hidden></p>
           <nav id="provider-view-tabs" class="tabs" aria-label="Parts of this provider"></nav>
           <ol id="provider-steps" class="steps" aria-label="Steps"></ol>
@@ -326,7 +326,7 @@
       <main id="connector-view" hidden>
         <p class="crumb"><a href="#connectors">Connectors</a> <span id="connector-crumb" class="note"></span></p>
         <form id="connector-form" novalidate>
-          <div class="head"><h1 id="connector-title" tabindex="-1"></h1><span id="connector-state"></span><div class="actions"><span class="unsaved" hidden>Not saved yet</span><button id="connector-save" class="primary">Save</button><a class="button cancel" href="#connectors">Cancel</a></div></div>
+          <div class="head"><h1 id="connector-title" tabindex="-1"></h1><span id="connector-state"></span><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="connector-save" class="primary">Save</button><a class="button cancel" href="#connectors">Cancel</a></div></div>
           <p id="connector-what" class="note what"></p>
           <p id="connector-problem" class="alert bad" role="alert" hidden></p>
           <section id="connector-now" class="panel" aria-labelledby="connector-now-title"><div class="head"><h2 id="connector-now-title"></h2></div><p class="note what">What it has collected so far, for monkeys to answer from.</p><div id="connector-about"></div></section>
@@ -364,7 +364,7 @@
       <main id="store-view" hidden>
         <p class="crumb"><a href="#folders">Document stores</a> <span id="store-crumb" class="note"></span></p>
         <form id="store-form" novalidate>
-          <div class="head"><h1 id="store-title" tabindex="-1"></h1><p id="store-about" class="note"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button id="store-save" class="primary"></button><a class="button cancel" href="#folders">Cancel</a></div></div>
+          <div class="head"><h1 id="store-title" tabindex="-1"></h1><p id="store-about" class="note"></p><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="store-save" class="primary"></button><a class="button cancel" href="#folders">Cancel</a></div></div>
           <p id="store-problem" class="alert bad" role="alert" hidden></p>
           <nav id="store-view-tabs" class="tabs" aria-label="Parts of this store"></nav>
           <ol id="store-steps" class="steps" aria-label="Steps"></ol>
@@ -410,7 +410,7 @@
       <main id="person-view" hidden>
         <p class="crumb"><a href="#people">People</a> <span id="person-crumb" class="note"></span></p>
         <form id="person-form">
-          <div class="head"><h1 id="person-title" tabindex="-1"></h1><p id="person-state"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button id="person-save" class="primary"></button><a class="button cancel" href="#people">Cancel</a></div></div>
+          <div class="head"><h1 id="person-title" tabindex="-1"></h1><p id="person-state"></p><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="person-save" class="primary"></button><a class="button cancel" href="#people">Cancel</a></div></div>
           <p id="person-problem" class="alert bad" role="alert" hidden></p>
           <nav id="person-view-tabs" class="tabs" aria-label="Parts of this person"></nav>
           <section id="person-view-about" class="panel" aria-label="Role and groups">
@@ -443,7 +443,7 @@
       <main id="group-view" hidden>
         <p class="crumb"><a href="#people">People</a> <span class="note">›</span> <a href="#groups">Groups</a> <span id="group-crumb" class="note"></span></p>
         <form id="group-form">
-          <div class="head"><h1 id="group-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save</button><a class="button cancel" href="#groups">Cancel</a></div></div>
+          <div class="head"><h1 id="group-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button class="primary">Save</button><a class="button cancel" href="#groups">Cancel</a></div></div>
           <p id="group-view-problem" class="alert bad" role="alert" hidden></p>
           <nav id="group-view-tabs" class="tabs" aria-label="Parts of this group"></nav>
           <section id="group-view-people" class="panel" aria-labelledby="members-title">
@@ -469,7 +469,7 @@
       <main id="service-view" hidden>
         <p class="crumb"><a href="#people">People</a> <span class="note">›</span> <a href="#sign-in-services">Sign-in services</a> <span id="service-crumb" class="note"></span></p>
         <form id="service-form" novalidate>
-          <div class="head"><h1 id="service-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save service</button><a class="button cancel" href="#sign-in-services">Cancel</a></div></div>
+          <div class="head"><h1 id="service-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button class="primary">Save service</button><a class="button cancel" href="#sign-in-services">Cancel</a></div></div>
           <p id="service-problem" class="alert bad" role="alert" hidden></p>
           <ol id="service-steps" class="steps" aria-label="Steps"></ol>
           <section id="service-kinds" class="panel"><div class="head"><h2>Where do people have an account?</h2></div><p class="note what">They can then sign in here with that account, and need no new password.</p><fieldset><legend class="unseen">Kind</legend><div id="service-kind" class="kinds"></div></fieldset></section>
@@ -517,7 +517,7 @@
       <main id="access-view" hidden>
         <p class="crumb"><a id="grant-list">Access</a> <span id="grant-crumb" class="note"></span></p>
         <form id="access-form" novalidate>
-          <div class="head"><h1 id="grant-title" tabindex="-1"></h1><p id="grant-about" class="note"></p><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save access</button><a id="grant-cancel" class="button cancel">Cancel</a></div></div>
+          <div class="head"><h1 id="grant-title" tabindex="-1"></h1><p id="grant-about" class="note"></p><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button class="primary">Save access</button><a id="grant-cancel" class="button cancel">Cancel</a></div></div>
           <p id="grant-problem" class="alert bad" role="alert" hidden></p>
           <ol id="grant-steps" class="steps" aria-label="Steps"></ol>
           <section id="grant-who" class="panel"><div class="head"><h2>Who gets access?</h2></div>
@@ -552,7 +552,7 @@
       <main id="token-view" hidden>
         <p class="crumb"><a href="#tokens">API tokens</a> <span class="note">› New</span></p>
         <form id="token-form">
-          <div class="head"><h1 tabindex="-1">New API token</h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Create token</button><a class="button cancel" href="#tokens">Cancel</a></div></div>
+          <div class="head"><h1 tabindex="-1">New API token</h1><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button class="primary">Create token</button><a class="button cancel" href="#tokens">Cancel</a></div></div>
           <p id="token-problem" class="alert bad" role="alert" hidden></p>
           <section class="panel">
             <p class="note what">Give this token to one script or AI tool, so that it can ask monkeys for you. It has the role chosen here and the groups you are in today.</p>
@@ -576,7 +576,7 @@
       <main id="webhook-view" hidden>
         <p class="crumb"><a href="#alerts">Alerts</a> <span id="webhook-crumb" class="note"></span></p>
         <form id="webhook-form">
-          <div class="head"><h1 id="webhook-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" hidden>Not saved yet</span><button class="primary">Save webhook</button><a class="button cancel" href="#alerts">Cancel</a></div></div>
+          <div class="head"><h1 id="webhook-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button class="primary">Save webhook</button><a class="button cancel" href="#alerts">Cancel</a></div></div>
           <p id="webhook-problem" class="alert bad" role="alert" hidden></p>
           <section id="webhook-now" class="panel"><div class="head"><h2>Now</h2><div class="actions"><button id="webhook-test" type="button">Send a test</button></div></div>
             <p class="note what">Where alerts go, and whether anything went wrong with the last one.</p>
