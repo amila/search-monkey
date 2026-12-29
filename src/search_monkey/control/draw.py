@@ -20,6 +20,8 @@ FORM = """You draw flows that collect documents, for people who do not program. 
 Start, exactly one:
 {"id", "kind": "timed", "every": "hour" or "day" or "week" or "month", "at": "03:00", "day"}
   "day" is 0 (Monday) to 6 (Sunday) for week, and 1 to 28 for month. Leave it out for hour and day.
+{"id", "kind": "appears"} runs within minutes after a new file appears. Only if all sources are "sftp" or "bucket", and the description asks for that.
+{"id", "kind": "called"} runs whenever another system or program calls an address. Only if the description asks for that.
 {"id", "kind": "asked"} runs once, and then only when a person asks.
 Source, one or more:
 {"id", "kind": "website", "address", "next"} takes all pages below the address, and the documents they link to.
@@ -47,8 +49,8 @@ Rules:
   {name} {number}, with other words and slashes for folders between them. Only if it says what to do when two files have the same name, the
   step also has "same": "number", "replace" (keep the newer), "skip" (keep the first) or "stop".
 - "cannot" comes first. In it, tell the person in one or two short sentences, in the language of the description, what they asked for that these
-  steps cannot do. Not possible are: sending e-mails or messages, plain FTP, shared folders and cloud drives, websites with a sign-in, starting when
-  a file appears, some weekdays only, and translating or summarising documents. Still draw the rest. If all is possible, it is "".
+  steps cannot do. Not possible are: sending e-mails or messages, plain FTP, shared folders and cloud drives, websites with a sign-in, noticing
+  at once when a website changes, some weekdays only, and translating or summarising documents. Still draw the rest. If all is possible, it is "".
 - "title" is a short name of two to five words.
 
 Example 1. Every night get the PDFs from town.example/plans, and put those about housing in the bucket Homes.
@@ -122,7 +124,12 @@ def read(reply: str, description: str, places: list[str], zone: str) -> dict:
         return to
 
     start = next(one for one in steps if flow.role(one["kind"]) == "start")
-    waiting = [one["id"] for one in steps if flow.role(one["kind"]) == "source"]
+    sources = [one for one in steps if flow.role(one["kind"]) == "source"]
+    cannot = _said(form.get("cannot"), TOLD)
+    if start["kind"] == "appears" and any(one["kind"] not in flow.WATCHED for one in sources):
+        start = by_id[start["id"]] = {"id": start["id"], "kind": "timed", "every": "hour", "zone": zone}  # the most often that a website is asked
+        cannot = cannot or "It cannot notice at once when a website changes, so it looks every hour."
+    waiting = [one["id"] for one in sources]
     lines, used = [{"from": start["id"], "to": one, "way": ""} for one in waiting], [start["id"]]
     while waiting:  # only what documents reach
         if (now := waiting.pop(0)) in used:
@@ -143,7 +150,7 @@ def read(reply: str, description: str, places: list[str], zone: str) -> dict:
     for one in drawn["steps"]:
         for key in (key for step, key in unset if step == one["id"]):
             one[key] = [] if key == "addresses" else ""
-    return {"title": _said(form.get("title"), 100), "flow": drawn, "cannot": _said(form.get("cannot"), TOLD)}
+    return {"title": _said(form.get("title"), 100), "flow": drawn, "cannot": cannot}
 
 
 def _step(given, description: str, places: list[str], zone: str) -> dict:

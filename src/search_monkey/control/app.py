@@ -698,6 +698,28 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         db.log(call.person.name, "collect documents", detail=f"{name}{', removing those that are gone' if trim else ''}")
         return _seen_by(call.person, connectors.get(name))
 
+    def new_address(call: Call) -> dict:
+        found = _connector(call)
+        code = connectors.new_code(found["name"])
+        db.log(call.person.name, "make an address that starts a connector", detail=found["name"])
+        return {"address": f"{settings.public_url}/start/{code}"}
+
+    async def start_by_call(request: Request) -> JSONResponse:
+        """For other systems, which do not sign in: who knows the address may start this one connector, and learns nothing about it."""
+        def start() -> None:
+            if name := connectors.called(request.path_params["code"]):
+                db.log("another system", "start connector by its address", detail=name)
+
+        if request.headers.get("host", "").lower() != host:
+            return JSONResponse({"error": f"The control plane only answers at {settings.public_url}."}, 403, API_HEADERS)
+        try:
+            await run_in_threadpool(start)
+        except KeyError:
+            return JSONResponse({"error": "There is no such address. It may have been replaced by a new one."}, 404, API_HEADERS)
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, 409, API_HEADERS)
+        return JSONResponse({"started": True}, 202, API_HEADERS)
+
     def look(call: Call) -> dict:
         source = call.data.get("source")
         if "flow" not in call.data or set(call.data) - {"flow", "source", "passwords", "connector"} or not isinstance(source, str | None):
@@ -1385,6 +1407,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     return Starlette(routes=[
         *(Route(path, page(file)) for path, file in PAGES.items()),
         Route("/health", health),
+        Route("/start/{code}", start_by_call, methods=["POST"]),
         Route("/auth/sign-in", sign_in),
         Route("/auth/callback", callback),
         Route("/auth/link", link, methods=["GET"]),
@@ -1427,6 +1450,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/near-servers", "PUT", "admin", set_near_servers),
         api("/api/connectors/{name}", "DELETE", "operator", delete_connector),
         api("/api/connectors/{name}/collect", "POST", "operator", collect_now, 202),
+        api("/api/connectors/{name}/address", "POST", "operator", new_address, 201),
         api("/api/connectors/{name}/access", "PUT", "operator", share_connector),
         api("/api/connectors/{name}/open", "POST", "admin", open_connector),
         api("/api/connectors/{name}/stopped", "PUT", "operator", stop_connector),

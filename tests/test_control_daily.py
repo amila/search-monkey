@@ -10,7 +10,7 @@ from control_fakes import Plane
 from starlette.testclient import TestClient
 
 from search_monkey.control import import_agent
-from search_monkey.control.db import SCHEMA, Database
+from search_monkey.control.db import SCHEMA, SCHEMA_VERSION, Database
 from search_monkey.control.gateway import create_gateway, tokens_of
 from search_monkey.control.restored import ready
 from search_monkey.control.supervisor import PROVEN, STARTING, WAITS
@@ -442,7 +442,7 @@ def test_a_database_from_the_first_version(tmp_path):
                 "rerank_provider": "", "rerank_model": ""}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
-    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 17
+    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
     provider = db.row("SELECT * FROM providers")
     assert (provider["embedding_models"], provider["rerank_models"], provider["answer_models"]) == ("", "", "")
     assert [db.definition("b-1", version)["model"] for version in (1, 2)] == ["gemini-3.8-flash", "m"]
@@ -477,7 +477,7 @@ def test_a_database_from_before_learning_was_kept(tmp_path):
         old.execute("PRAGMA user_version = 10")
         old.commit()
     db = Database(path)
-    assert db.agent("a-1")["learning"] == "" and db.row("PRAGMA user_version")["user_version"] == 17
+    assert db.agent("a-1")["learning"] == "" and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
 
 
 def test_a_database_from_before_connectors(tmp_path):
@@ -496,12 +496,12 @@ def test_a_database_from_before_passwords_of_connectors(tmp_path):
     path = tmp_path / "control.db"
     Database(path).close()
     with closing(sqlite3.connect(path)) as old:
-        old.executescript("DROP TABLE sign_ins; DROP TABLE choices;")
+        old.executescript("DROP TABLE sign_ins; DROP TABLE choices; ALTER TABLE connectors DROP COLUMN call_hash;")
         old.execute("INSERT INTO connectors (name, title, created_at, created_by) VALUES ('town', 'Town', 0, 'x')")
         old.execute("PRAGMA user_version = 15")
         old.commit()
     db = Database(path)
-    assert db.row("SELECT title FROM connectors")["title"] == "Town" and db.row("PRAGMA user_version")["user_version"] == 17
+    assert db.row("SELECT title FROM connectors")["title"] == "Town" and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
     assert db.rows("SELECT * FROM sign_ins") == [] and db.rows("SELECT * FROM choices") == []
 
 
@@ -540,13 +540,24 @@ def test_a_connector_from_before_gets_an_owner_and_a_flow(tmp_path):
     assert not {"sources", "every", "store"} & set(found[0])
 
 
+def test_a_database_from_before_addresses_of_connectors(tmp_path):
+    path = tmp_path / "control.db"
+    Database(path).close()
+    with closing(sqlite3.connect(path)) as old:
+        old.executescript("ALTER TABLE connectors DROP COLUMN call_hash; INSERT INTO connectors (name, title, created_at, created_by) "
+                          "VALUES ('town', 'Town', 0, 'x'); PRAGMA user_version = 17;")
+    db = Database(path)
+    assert db.row("SELECT call_hash FROM connectors")["call_hash"] == "" and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
+
+
 def test_a_database_from_before_choices(tmp_path):
     path = tmp_path / "control.db"
     Database(path).close()
     with closing(sqlite3.connect(path)) as old:
-        old.executescript("DROP TABLE choices; INSERT INTO providers (name, kind) VALUES ('gemini', 'gemini'); PRAGMA user_version = 15;")
+        old.executescript("DROP TABLE choices; ALTER TABLE connectors DROP COLUMN call_hash; "
+                          "INSERT INTO providers (name, kind) VALUES ('gemini', 'gemini'); PRAGMA user_version = 15;")
     db = Database(path)
-    assert db.rows("SELECT * FROM choices") == [] and db.row("PRAGMA user_version")["user_version"] == 17
+    assert db.rows("SELECT * FROM choices") == [] and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
     assert db.row("SELECT name FROM providers")["name"] == "gemini"
 
 

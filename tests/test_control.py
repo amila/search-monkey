@@ -97,6 +97,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("GET", "/api/sign-in-services/{name}"): "admin",
     ("PUT", "/api/sign-in-services/{name}"): "admin",
     ("DELETE", "/api/sign-in-services/{name}"): "admin",
+    ("POST", "/api/connectors/{name}/address"): "operator",
     ("GET", "/api/drawings"): "operator",
     ("POST", "/api/drawings"): "operator",
     ("GET", "/api/tokens"): "viewer",
@@ -106,7 +107,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
 }
 OPEN = {"/", "/agents/{id}/", "/static/control.js", "/static/flow.js", "/static/control.css", "/static/app.js",
         "/static/style.css", "/static/monkey.png",
-        "/health", "/keycloak/{path:path}", "/auth/sign-in", "/auth/callback", "/auth/link", "/.well-known/oauth-protected-resource/agents/{id}/mcp"}
+        "/health", "/start/{code}", "/keycloak/{path:path}", "/auth/sign-in", "/auth/callback", "/auth/link", "/.well-known/oauth-protected-resource/agents/{id}/mcp"}
 
 
 def test_every_route_against_every_role(plane):

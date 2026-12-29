@@ -211,3 +211,15 @@ def test_a_step_that_converts():
     drawn = read(small({"kind": "website", "address": ""}) | {"steps": [
         {"id": "a", "kind": "website", "address": "", "next": "b"}, {"id": "b", "kind": "markdown", "next": "c"}, {"id": "c", "kind": "storage"}]})["flow"]
     assert [one["kind"] for one in drawn["steps"]] == ["timed", "website", "markdown", "storage"] and len(drawn["lines"]) == 3
+
+
+def test_a_start_by_an_event():
+    def drawn(start, source):
+        found = draw.read(json.dumps({"steps": [{"id": "s", "kind": start}, source | {"id": "a", "next": "z"}, {"id": "z", "kind": "storage"}]}),
+                          "files.example.com and a.example", [], "UTC")
+        return found["flow"]["steps"][0]["kind"], found["flow"]["steps"][0].get("every"), found["cannot"]
+
+    server, site = {"kind": "sftp", "address": "files.example.com", "user": ""}, {"kind": "website", "address": "a.example"}
+    assert drawn("appears", server) == ("appears", None, "") and drawn("called", site) == ("called", None, "")
+    kind, every, cannot = drawn("appears", site)
+    assert (kind, every) == ("timed", "hour") and "every hour" in cannot

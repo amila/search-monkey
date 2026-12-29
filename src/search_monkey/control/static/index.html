@@ -18,6 +18,8 @@
     <symbol id="i-key" viewBox="0 0 24 24"><path d="M12 15.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM10.7 12.3L20 3M16.5 6.5l3 3"/></symbol>
     <symbol id="i-log" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M12 3v9M8.5 8.5L12 12l3.5-3.5M4 14v6h16v-6h-5a3 3 0 0 1-6 0z"/></symbol>
+    <symbol id="i-call" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7l8-11h-6z"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 4L20 15M20 20v-5h-5"/></symbol>
@@ -357,6 +359,11 @@
           <p id="connector-what" class="note what"></p>
           <p id="connector-problem" class="alert bad" role="alert" hidden></p>
           <section id="connector-now" class="panel" aria-labelledby="connector-now-title"><div class="head"><h2 id="connector-now-title"></h2></div><p class="note what">What it has collected so far, for monkeys to answer from.</p><div id="connector-about"></div></section>
+          <section id="connector-address" class="panel" aria-labelledby="address-title" hidden><div class="head"><h2 id="address-title">Address that starts it</h2><div class="actions"><button id="address-copy" type="button" class="primary" hidden>Copy</button><button id="address-new" type="button"></button></div></div>
+            <p class="note what">For another system, such as a script or an automation tool, to call when there is something new. Whoever knows the address can start this connector, but cannot see or change anything. So give it only to that system.</p>
+            <p id="address-now" role="status"></p>
+            <div id="address-made" hidden><pre id="address-text" class="kept"></pre>
+              <p class="note">The system sends it a POST request, with nothing in it. To try it in a terminal:</p><pre id="address-try" class="kept"></pre></div></section>
           <section id="connector-describe" class="panel form" aria-labelledby="describe-title" hidden><div class="head"><h2 id="describe-title">Describe it</h2></div>
             <p id="describe-what" class="note what"></p>
             <label>What should it do? (optional)<textarea id="describe-text" rows="3" maxlength="4000" placeholder="Every night, get the PDFs from www.example.com/planning. Leave out web pages."></textarea></label>
