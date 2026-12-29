@@ -38,14 +38,16 @@ services:
       OLLAMA_URL:
       MASTER_KEY_FILE: /run/secrets/master_key
       KEYCLOAK_CLIENT_SECRET_FILE: /run/secrets/keycloak_client_secret
-    secrets: [master_key, keycloak_client_secret]
+      VAULT_URL: http://vault:8200
+      VAULT_PASSWORD_FILE: /run/secrets/vault_password
+    secrets: [master_key, keycloak_client_secret, vault_password]
     volumes:
       - data:/data
       - control:/control
       - launcher:/run/launcher
     tmpfs: ["/tmp:mode=1777"]
     extra_hosts: ["host.docker.internal:host-gateway"]
-    networks: [front, accounts]  # and the network of each agent, which the launcher adds
+    networks: [front, accounts, vault]  # and the network of each agent, which the launcher adds
     depends_on: [launcher]
 
   launcher:
@@ -67,6 +69,33 @@ services:
       # Only to check what a folder's path leads to. Without SERVER_FOLDERS it is an empty volume.
       - ${SERVER_FOLDERS:-no-folders}:/folders:ro
     tmpfs: ["/tmp:mode=1777"]
+
+  # OpenBao, which keeps the passwords for model providers, document stores and webhooks. Only the control plane reaches it.
+  # It sets itself up and opens itself, so there is nothing to do for it.
+  vault:
+    <<: *hardened
+    image: openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+    container_name: monkey-vault
+    user: "10001:10001" # as in our own image, so that backups can read its files
+    entrypoint: [/bin/sh, /etc/vault/start.sh]
+    secrets: [vault_key, vault_password]
+    healthcheck: {test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8200/v1/sys/health"], interval: 30s, timeout: 5s, start_period: 60s}
+    mem_limit: 512m
+    volumes:
+      - ./vault:/etc/vault:ro
+      # With the control plane's database, so that a backup always has both.
+      - {type: volume, source: control, target: /vault, volume: {subpath: vault}}
+    tmpfs: ["/tmp:mode=1777"]
+    networks: [vault]
+    depends_on: {vault-folder: {condition: service_completed_successfully}}
+
+  vault-folder: # makes the folder, which has to be there before the vault starts, and ends
+    <<: *hardened
+    image: *image
+    restart: "no"
+    command: [mkdir, -p, /control/vault]
+    network_mode: none
+    volumes: [control:/control]
 
   # Accounts and sign-in. People reach it through the control plane, at /keycloak, and only what they need of it.
   # ./monkey up prepares it. Not with --no-accounts.
@@ -132,6 +161,7 @@ networks:
   front:
   accounts:
   accounts-db: {internal: true}
+  vault: {internal: true}
 
 volumes:
   data: {name: monkey-data}
@@ -144,6 +174,8 @@ volumes:
 
 secrets:
   master_key: {file: ./secrets/master_key}
+  vault_key: {file: ./secrets/vault_key}
+  vault_password: {file: ./secrets/vault_password}
   keycloak_client_secret: {file: ./secrets/keycloak_client_secret}
   keycloak_admin: {file: ./secrets/keycloak_admin}
   keycloak_db: {file: ./secrets/keycloak_db}

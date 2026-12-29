@@ -3040,9 +3040,10 @@ async function refresh() {
   const shown = showView();
   if (!shown) return;
   const [now, arrived, title] = shown;
-  if (found.problem) say($("problem"), `Monkeys cannot be started or stopped at the moment. ${found.problem}`);
+  const trouble = [found.problem && `Monkeys cannot be started or stopped at the moment. ${found.problem}`, me.problem].filter(Boolean).join(" ");
+  if (trouble) say($("problem"), trouble);
   else if (halted) say($("problem"), "");
-  halted = Boolean(found.problem);
+  halted = Boolean(trouble);
   let focus = title;
   if (DRAW[now.name]) await DRAW[now.name](now, arrived);
   else if (arrived) {

@@ -23,8 +23,8 @@ The same commands work for Docker and Kubernetes:
 ./monkey backup /path/to/backups
 ```
 
-It makes a new folder there with the agents, their documents and history, all settings, and the accounts. Everything stops for a moment while it copies
-states, and runs again while it copies the documents. A backup holds documents, answers and hashed passwords, and is not encrypted.
+It makes a new folder there with the agents, their documents and history, all settings, the vault with passwords and keys, and the accounts. Everything stops for a moment while it copies
+states, and runs again while it copies the documents. A backup holds documents, answers and hashed passwords, and is not encrypted. The vault in it is, and opens only with the master key.
 
 **Secrets are not in it. Keep these too, but somewhere else:**
 

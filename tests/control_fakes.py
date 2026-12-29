@@ -13,6 +13,7 @@ from search_monkey.control.auth import Auth, Person
 from search_monkey.control.connectors import Connectors
 from search_monkey.control.db import Database
 from search_monkey.control.launcher import LaunchError, NoAnswer
+from search_monkey.control.passwords import AWAY, Passwords, VaultError
 from search_monkey.control.settings import ControlSettings
 from search_monkey.control.stores import Stores
 from search_monkey.control.supervisor import Supervisor
@@ -26,6 +27,29 @@ class Clock:
 
     def __call__(self):
         return self.now
+
+
+class FakeVault:
+    """Passwords in memory."""
+
+    def __init__(self):
+        self.kept, self.away = {}, False
+
+    def check(self):
+        if self.away:
+            raise VaultError(AWAY)
+
+    def save(self, name, text):
+        self.check()
+        self.kept[name] = text
+
+    def read(self, name):
+        self.check()
+        return self.kept.get(name)
+
+    def delete(self, name):
+        self.check()
+        self.kept.pop(name, None)
 
 
 class FakeDriver:
@@ -121,7 +145,9 @@ class Plane:
     def __init__(self, tmp_path, agent=None, upstream=None, **settings):
         self.clock, self.driver = Clock(), FakeDriver()
         self.settings = ControlSettings(
-            public_url=URL, data_dir=tmp_path, db_path=":memory:", box=Fernet(Fernet.generate_key()), **settings)
+            public_url=URL, data_dir=tmp_path, db_path=":memory:", box=Fernet(Fernet.generate_key()),
+            vault=FakeVault(), **settings)
+        self.vault = self.settings.vault
         self.db = Database(":memory:")
         control.add_ollama(self.settings, self.db)
         self.posted = []  # to webhooks
@@ -133,7 +159,7 @@ class Plane:
         self.http = httpx.AsyncClient(transport=httpx.ASGITransport(agent)) if agent else httpx.AsyncClient(
             transport=httpx.MockTransport(upstream or (lambda request: httpx.Response(200, json={}))))
         self.connectors = Connectors(
-            self.settings, self.db, self.driver, Stores(self.settings.box, self.db, None), self.alerts, self.clock,
+            self.settings, self.db, self.driver, Stores(Passwords(self.vault, self.db, self.settings.box), self.db, None), self.alerts, self.clock,
             lambda: httpx.AsyncClient(transport=httpx.MockTransport(upstream)))
         self.app = control.create_app(self.settings, self.db, self.driver, self.auth, self.supervisor, self.http,
                                       alerts=self.alerts, connectors=self.connectors)

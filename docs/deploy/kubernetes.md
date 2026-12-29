@@ -7,7 +7,7 @@ with Docker, with a pod instead of a container for each agent. Everything is run
 
 | Namespace | What is in it |
 |---|---|
-| `search-monkey` | The control plane, its launcher, a pod for each agent, two volumes, and the network policies that keep agents apart |
+| `search-monkey` | The control plane with its launcher and [vault](../how/security.md#passwords-and-keys), a pod for each agent, two volumes, and the network policies that keep agents apart |
 | `search-monkey-accounts` | Keycloak and its database, for [accounts](sign-in.md). Not with `--no-accounts` |
 | `registry` | A private image registry. Not with `--push` or `--image` |
 | `search-monkey-build` | The builder, which needs special rights. Deleted after each build |
@@ -23,6 +23,8 @@ the cluster, which needs enough memory for them: 1 GB for each agent, unless you
 | Built in the cluster | `./monkey up kubernetes` | K3s and other clusters of your own. The builder is a privileged pod, and the machines fetch the image from their own port 5000 |
 | Built on your computer | `./monkey up kubernetes --push registry.example.com/search-monkey:1` | Managed clusters. You need Docker here, signed in to the registry |
 | Made elsewhere | `./monkey up kubernetes --image registry.example.com/search-monkey:1` | Your own pipeline builds `deploy/Dockerfile` |
+
+The images of the vault, `openbao/openbao`, and of Keycloak come from their own public registries.
 
 Later runs of `up` without these options keep the image that is in use. Keep older versions in your registry for a while: agents go on
 using theirs until you upgrade them.

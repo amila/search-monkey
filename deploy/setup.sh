@@ -24,6 +24,13 @@ fernet_key() { openssl rand -base64 32 | tr '+/' '-_'; } # 32 random bytes, writ
 
 mkdir -p secrets
 secret master_key fernet_key # without it, the stored keys cannot be read
+. ./keys.sh
+for name in vault_key vault_password; do # these follow from the master key, so they change if someone puts back another one
+  vault_secret "$name" < secrets/master_key > "secrets/.$name"
+  chmod 644 "secrets/.$name"
+  if cmp -s "secrets/.$name" "secrets/$name"; then rm "secrets/.$name"; else mv "secrets/.$name" "secrets/$name"; fi
+done
+chmod -R a+rX vault # nothing secret; the vault runs as another user, who may not read what a strict umask made
 # For Keycloak: what the control plane says to it, its own administrator, and its database.
 for each in keycloak_client_secret keycloak_admin keycloak_db; do secret "$each" openssl rand -hex 32; done
 

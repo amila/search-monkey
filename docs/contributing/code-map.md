@@ -67,6 +67,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `connectors.py` | When connectors collect, checks what they left, and puts it on the disk or in a bucket | `test_connectors.py` |
 | `collect.py` | What runs in a connector's container: fetches links and websites | `test_collect.py` |
 | `alerts.py` | Webhooks, also when someone who runs agents gives themselves access | `test_control_daily.py` |
+| `passwords.py` | Keeps passwords and keys in a vault, and the one place that knows which vault it is | `test_passwords.py` |
 | `import_agent.py` | `search-monkey import` | `test_control_daily.py` |
 | `make_token.py`, `sign_in_link.py`, `reachable.py`, `restored.py` | Small commands that scripts run inside the container | `test_control_auth.py`, `test_deploy.py` |
 | `static/` | The control plane's web page | by hand |
@@ -78,6 +79,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `monkey` | Reads options, then runs a command from one of the next two |
 | `deploy/docker.sh`, `deploy/kubernetes/cluster.sh` | Each defines `up`, `sign_in`, `status`, `logs`, `down`, `uninstall`, `backup`, `restore` and `keycloak_console` |
 | `deploy/setup.sh` | Makes `deploy/.env` and the secrets |
+| `deploy/vault/`, `deploy/keys.sh` | How OpenBao starts and sets itself up, and its two secrets, made from the master key |
 | `deploy/compose.yaml`, `deploy/Dockerfile`, `deploy/Caddyfile` | Docker. One image for control plane, launcher and agents |
 | `deploy/kubernetes/*.yaml` | Kubernetes. `cluster.sh` fills in image, storage and address |
 | `deploy/backup.sh`, `deploy/restore.sh` | For Docker. `cluster.sh` has the same for Kubernetes |

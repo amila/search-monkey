@@ -1,5 +1,5 @@
 # The control plane. Agents are not listed here: the launcher makes a pod for each.
-# ./monkey up kubernetes applies it, and makes the secret "control" and the config map "control" that it needs.
+# ./monkey up kubernetes applies it, and makes the secret "control" and the config maps "control" and "vault" that it needs.
 apiVersion: v1
 kind: ServiceAccount
 metadata: {name: launcher, namespace: search-monkey}
@@ -94,7 +94,7 @@ spec:
         - name: folder
           image: localhost:5000/search-monkey:local
           imagePullPolicy: Always
-          command: [mkdir, -p, /control/versions]
+          command: [mkdir, -p, /control/versions, /control/vault]
           resources: {requests: {memory: 16Mi, cpu: 10m}, limits: {memory: 64Mi}}
           securityContext: &locked {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
           volumeMounts: [{name: control, mountPath: /control}]
@@ -107,6 +107,8 @@ spec:
           env:
             - {name: MASTER_KEY_FILE, value: /run/secrets/monkey/master_key}
             - {name: KEYCLOAK_CLIENT_SECRET_FILE, value: /run/secrets/monkey/keycloak_client_secret}
+            - {name: VAULT_URL, value: "http://127.0.0.1:8200"}
+            - {name: VAULT_PASSWORD_FILE, value: /run/secrets/monkey/vault_password}
           ports: [{containerPort: 8000}, {containerPort: 8100}]
           startupProbe: {tcpSocket: {port: 8000}, periodSeconds: 2, failureThreshold: 60}
           livenessProbe: {tcpSocket: {port: 8000}, periodSeconds: 20}
@@ -134,13 +136,30 @@ spec:
             - {name: launcher-tmp, mountPath: /tmp}
             - {name: control, mountPath: /versions, subPath: versions}
             - {name: account, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+        - name: vault # OpenBao, for passwords. Only this pod can reach it
+          image: openbao/openbao:2.7.4@sha256:6e7c059d654591ae0bc342e9d86d7f8e8c63ecc3353d1b7ea9087da302969908
+          command: [/bin/sh, /etc/vault/start.sh]
+          env: [{name: LISTEN_ON, value: 127.0.0.1}]
+          startupProbe: {exec: &answers {command: [wget, -q, -O, /dev/null, "http://127.0.0.1:8200/v1/sys/health"]}, periodSeconds: 5, timeoutSeconds: 5, failureThreshold: 60}
+          livenessProbe: {exec: *answers, periodSeconds: 30, timeoutSeconds: 5, failureThreshold: 4}
+          resources: {requests: {memory: 128Mi, cpu: 20m}, limits: {memory: 512Mi}}
+          securityContext: *locked
+          volumeMounts:
+            # With the control plane's database, so that a backup always has both.
+            - {name: control, mountPath: /vault, subPath: vault}
+            - {name: vault, mountPath: /etc/vault, readOnly: true}
+            - {name: vault-secrets, mountPath: /run/secrets, readOnly: true}
+            - {name: vault-tmp, mountPath: /tmp}
       volumes:
         - {name: data, persistentVolumeClaim: {claimName: data}}
         - {name: control, persistentVolumeClaim: {claimName: control}}
         - {name: launcher, emptyDir: {}}
         - {name: control-tmp, emptyDir: {}}
         - {name: launcher-tmp, emptyDir: {}}
-        - {name: secrets, secret: {secretName: control}}
+        - {name: secrets, secret: {secretName: control, items: [{key: master_key, path: master_key}, {key: keycloak_client_secret, path: keycloak_client_secret}, {key: vault_password, path: vault_password}]}}
+        - {name: vault, configMap: {name: vault}}
+        - {name: vault-secrets, secret: {secretName: control, items: [{key: vault_key, path: vault_key}, {key: vault_password, path: vault_password}]}}
+        - {name: vault-tmp, emptyDir: {}}
         - name: account
           projected:
             sources:
