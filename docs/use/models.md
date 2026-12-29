@@ -16,6 +16,7 @@ another Ollama, or any server that speaks OpenAI's language, each with its addre
 - A new monkey gets the **default**, unless someone picks another. **Make default** changes that for new monkeys only: those that are there keep their model.
 - An Ollama is asked what is installed on it. Click a name to add it to the list. A model in the list that is not installed is marked, with the command that installs it. **List only what is installed** tidies the list, and keeps what monkeys use.
 - **Test** asks one model a short question. **Save and test**, on the page of a provider, saves and asks the first default.
+- Beside that button it says whether your changes are *Not saved yet*, or *Saved* and still being tested. Once they are saved you can leave the page, or go on changing things, without waiting for the answer.
 - A model that a monkey uses cannot be removed. One that a monkey brought along, when it was [moved in](import.md), is in the list by itself.
 - Click a provider to change it. An empty key keeps the present one, but with another address it has to be entered again.
 - Its tab *Monkeys* shows which agents use it, with their models, whether these write answers, read pictures, [search by meaning](search.md) or re-sort results, and the agents' states.
