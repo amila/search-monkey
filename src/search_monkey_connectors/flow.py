@@ -17,7 +17,7 @@ from .convert import CONVERTED
 from .names import KINDS, folder_part, part, plain
 
 MAX_STEPS, MAX_SOURCES, MAX_LINKS = 60, 20, 500
-STARTS, SOURCES, MIDDLES = ("timed", "asked"), ("website", "links", "sftp"), ("keep", "sort", "markdown")
+STARTS, SOURCES, MIDDLES = ("timed", "asked"), ("website", "links", "sftp", "bucket"), ("keep", "sort", "markdown")
 EVERY = ("hour", "day", "week", "month")
 SAME = ("number", "pattern", "replace", "skip", "stop")  # what to do if a name is taken
 USUAL = "{site}/{folder}/{name}"
@@ -25,7 +25,7 @@ PARTS = ("year", "month", "day", "site", "folder", "title", "name", "number")
 CHANGES = {"upper": str.upper, "lower": str.lower, "short": lambda text: text if len(text) <= 40 else text[:41].rpartition(" ")[0] or text[:40]}
 DOCUMENTS = {"pdf": (".pdf",), "word": (".docx",), "slides": (".pptx",), "pages": (".html", ".htm"), "text": (".md", ".markdown", ".txt")}
 ONWARD = {"start": ("source",), "source": ("middle", "storage"), "middle": ("middle", "storage"), "storage": ()}
-CALLED = {"timed": "On a schedule", "asked": "When I ask", "website": "Website", "links": "List of links", "sftp": "SFTP server",
+CALLED = {"timed": "On a schedule", "asked": "When I ask", "website": "Website", "links": "List of links", "sftp": "SFTP server", "bucket": "Cloud bucket",
           "keep": "Keep only some", "sort": "Choose a path", "markdown": "Convert to Markdown", "storage": "Storage"}
 
 
@@ -231,9 +231,72 @@ def _sftp(address, user, folder="/") -> dict:
     return {"address": server(address), "user": user, "folder": folder}
 
 
+SERVICES = {"amazon": "Amazon S3", "azure": "Azure Blob Storage", "google": "Google Cloud Storage", "other": "another storage"}
+
+
+def _bucket(bucket, service="amazon", address="", key_id="", folder="", open=False) -> dict:
+    """address: the storage account at Azure, or where another service answers. open: to everyone, so without a key."""
+    if service not in SERVICES:
+        raise ValueError(f"service must be one of: {', '.join(SERVICES)}")
+    if type(open) is not bool:
+        raise ValueError("open must be true or false")
+    what = "container" if service == "azure" else "bucket"
+    bucket = _text(bucket, f"The name of the {what}", 200)
+    if not re.fullmatch(r"\$?[A-Za-z0-9][A-Za-z0-9._-]{1,221}", bucket) or ".." in bucket:
+        raise ValueError(f"This is not the name of a {what}: {bucket}" if bucket else f"Enter the name of the {what}")
+    address = _text(address, "The address", 500).rstrip("/")
+    if service == "azure" and not re.fullmatch(r"[a-z0-9]{3,24}", address):
+        raise ValueError("Enter the name of the storage account, of 3 to 24 small letters and digits")
+    if service == "other":
+        try:
+            parts = urlsplit(plain(address if "://" in address else f"https://{address}"))
+        except (ValueError, UnicodeError):
+            raise ValueError("Enter the address of the storage, such as https://s3.example.com") from None
+        if parts.path != "/" or parts.query:
+            raise ValueError("The address of the storage must be like https://s3.example.com, with nothing after it")
+        address = f"{parts.scheme}://{parts.netloc}"
+    key_id = "" if open or service in ("azure", "google") else _text(key_id, "The access key ID", 200)
+    if service in ("amazon", "other") and not open and (not key_id or not re.fullmatch(r"[!-~]+", key_id)):
+        raise ValueError("Enter the access key ID")
+    folder = _text(folder, "The folder", 1000).strip("/")
+    if folder and any(one in ("", ".", "..") for one in folder.split("/")):
+        raise ValueError("The folder must be a plain path, such as reports/2026")
+    return {"service": service, "address": address if service in ("azure", "other") else "", "bucket": bucket, "key_id": key_id,
+            "folder": folder, "open": open}
+
+
+def bucket_host(step: dict) -> str:
+    """Where a bucket answers. Amazon has one for each region."""
+    return {"amazon": "s3.amazonaws.com", "azure": f"{step['address']}.blob.core.windows.net", "google": "storage.googleapis.com"}.get(
+        step["service"]) or urlsplit(step["address"]).netloc
+
+
+def signs_in(step: dict) -> str:
+    """Whom the password or key of a step is for; empty if it needs none. A saved one goes nowhere else."""
+    if step["kind"] == "sftp":
+        return f"{step['user']}@{step['address']}"
+    if step["kind"] != "bucket" or step["open"]:
+        return ""
+    return f"{step['key_id']}@{bucket_host(step)}" if step["key_id"] else bucket_host(step)
+
+
+def where(step: dict) -> str:
+    """The address of a server or bucket, with which those of its documents begin."""
+    if step["kind"] == "sftp":
+        return f"sftp://{step['address']}"
+    begins = {"amazon": "s3:/", "google": "gs:/", "other": step["address"]}.get(step["service"]) or f"https://{bucket_host(step)}"
+    return f"{begins}/{step['bucket']}"
+
+
+def host_of(step: dict) -> str:
+    """The server that an administrator has to allow if it is in a private network; empty for all that is always public."""
+    address = step["address"] if step["kind"] == "sftp" else urlsplit(step["address"]).netloc if step["kind"] == "bucket" and step["service"] == "other" else ""
+    return (urlsplit(f"//{address}").hostname or "") if address else ""
+
+
 def server(given) -> str:
     """One way to write the address of an SFTP server: its name, and its port if that is not the usual one."""
-    text = given.strip().lower().removeprefix("sftp://").rstrip("/") if isinstance(given, str) else ""
+    text = re.sub(r"^(sftp|https?)://", "", given.strip().lower()).rstrip("/") if isinstance(given, str) else ""
     try:
         parts = urlsplit(f"//{text}")
         host, port = (parts.hostname or "").rstrip("."), parts.port
@@ -241,8 +304,8 @@ def server(given) -> str:
     except (ValueError, UnicodeError):
         host, port, parts = "", None, None
     if not re.fullmatch(r"[a-z0-9]([a-z0-9._-]{0,250}[a-z0-9])?", host) or parts.path or "@" in parts.netloc or port == 0:
-        raise ValueError(f"This is not the address of an SFTP server: {text[:200]}. It is like sftp.example.com" if text
-                         else "Enter the address of the SFTP server, such as sftp.example.com")
+        raise ValueError(f"This is not the address of a server: {text[:200]}. It is like sftp.example.com" if text
+                         else "Enter the address of the server, such as sftp.example.com")
     return host if port in (None, 22) else f"{host}:{port}"
 
 
@@ -264,7 +327,7 @@ def _storage(store="", pattern=USUAL, same="number", second="") -> dict:
     return {"store": store, "pattern": check_pattern(pattern), "same": same, "second": second}
 
 
-SETTINGS = {"timed": _timed, "asked": lambda: {}, "website": lambda address: {"address": _address(address)}, "links": _links, "sftp": _sftp,
+SETTINGS = {"timed": _timed, "asked": lambda: {}, "website": lambda address: {"address": _address(address)}, "links": _links, "sftp": _sftp, "bucket": _bucket,
             "keep": _some, "sort": _some, "markdown": lambda: {}, "storage": _storage}
 _address = address  # which the setting of a website hides
 

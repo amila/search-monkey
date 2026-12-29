@@ -32,13 +32,13 @@ It cannot protect from whoever controls the machine, who can read the master key
 
 A [connector](../use/connectors.md) reads web pages that anyone may have written, and has the internet, which agents do not. So it runs in a container of its own, as locked down as an agent's,
 and gets a list of addresses and an empty folder. It has no documents but those it fetches, and it cannot reach an agent or the control plane. It has no key and no password, except those of the
-SFTP servers that it collects from.
+SFTP servers and buckets that it collects from.
 
 - **Those passwords** are in the vault, and only the control plane opens them. It hands them over for one run in a file that the connector reads at once, and then deletes it. They are not in the
-  container's settings, a log or a backup. Each is for one user on one server: whoever changes either has to enter it again, so nobody whom a connector is shared with can have it sent elsewhere.
+  container's settings, a log or a backup. Each is for one user on one server, or one key ID at one storage: whoever changes either has to enter it again, so nobody whom a connector is shared with can have it sent elsewhere.
 - It notes an SFTP server's key the first time, and signs in only while the server shows the same one.
-- It asks only public addresses, and SFTP servers in your network that an administrator allowed. It looks up a name itself, refuses it if any answer is private, and connects to the very address it checked. The same goes for each redirect.
-- On Kubernetes a network policy also keeps it from private addresses. The policy `connectors-near` opens port 22 to private networks, all of them, while a connector collects from a server that was allowed. With Docker nothing outside the program does, so someone who took the program over could reach your network from there.
+- It asks only public addresses, and servers in your network that an administrator allowed. It looks up a name itself, refuses it if any answer is private, and connects to the very address it checked. The same goes for each redirect.
+- On Kubernetes a network policy also keeps it from private addresses. The policy `connectors-near` opens the ports 22 and 443 to private networks, all of them, while a connector collects from a server that was allowed. With Docker nothing outside the program does, so someone who took the program over could reach your network from there.
 - The control plane trusts nothing it leaves: it checks names, sizes and contents, follows no links, and only then puts the files in their place. It alone has the key of the bucket.
 
 [Converting to Markdown](../use/connectors.md#convert-to-markdown) opens documents that anyone may have written with a large library. That container has no network at all, may only read what was fetched,
@@ -48,7 +48,7 @@ A model can [draw a connector](../use/connectors.md#describe-it-instead) from a 
 storage that the person may use. Its reply is checked like anything that people send, starts nothing, and cannot bring in an address that the person did not write. The audit log has who asked,
 the model and its tokens, not the description.
 
-Operators can set up a connector for any public site or SFTP server. Who did is in the audit log, without the addresses: those are for the owner and [whom it is shared with](../use/connectors.md#who-can-use-a-connector).
+Operators can set up a connector for any public site, server or bucket. Who did is in the audit log, without the addresses: those are for the owner and [whom it is shared with](../use/connectors.md#who-can-use-a-connector).
 An administrator who opens someone's connector is logged, and the other administrators are told. In a bucket, the folders of connectors are kept from agents that read the bucket itself.
 
 ## Who can get at the documents

@@ -30,7 +30,8 @@
     <symbol id="i-newer" viewBox="0 0 24 24"><path d="M12 20V8M6 13l6-6 6 6M5 4h14"/></symbol>
     <symbol id="i-connector" viewBox="0 0 24 24"><path d="M12 3v10M8 9l4 4 4-4M4 14v6h16v-6"/></symbol>
     <symbol id="i-web" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
-    <symbol id="i-server" viewBox="0 0 24 24"><path d="M4 4h16v7H4zM4 13h16v7H4zM7 7.5h1M7 16.5h1M12 7.5h5M12 16.5h5"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 19a4.5 4.5 0 0 1-.5-8.97a6 6 0 0 1 11.5 1.47a3.8 3.8 0 0 1-.5 7.5z"/></symbol>
+<symbol id="i-server" viewBox="0 0 24 24"><path d="M4 4h16v7H4zM4 13h16v7H4zM7 7.5h1M7 16.5h1M12 7.5h5M12 16.5h5"/></symbol>
 <symbol id="i-links" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4 7h1M4 12h1M4 17h1"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3 2"/></symbol>
     <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0"/></symbol>
@@ -338,12 +339,12 @@
         <div class="head"><h1 tabindex="-1">Connectors</h1><div class="actions"><a class="button primary" href="#add-connector"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New connector</span></a></div></div>
         <p class="note what">A connector brings documents in from somewhere else, such as a website, and keeps them up to date. Monkeys can then answer from them.</p>
         <section class="panel" aria-label="All connectors"><table id="connector-list" class="list"></table>
-          <p id="no-connectors" class="empty" hidden>None yet. Set one up to collect documents from a website, a list of links or a server for files.</p></section>
+          <p id="no-connectors" class="empty" hidden>None yet. Set one up to collect documents from a website, a server for files or a bucket in the cloud.</p></section>
         <section id="others-connectors" class="panel" aria-labelledby="others-title" hidden><div class="head"><h2 id="others-title">Connectors of others</h2></div>
           <p class="note what">These belong to other people and are not shared with you. As an administrator you can stop one. Give yourself access to see what it collects: this is logged, and the other administrators are told.</p>
           <p id="others-problem" class="alert bad" role="alert" hidden></p><table id="others-list" class="list"></table></section>
         <section class="panel form" aria-labelledby="near-title" data-role="admin"><div class="head"><h2 id="near-title">Servers in your own network</h2></div>
-          <p class="note what">Connectors reach only servers on the internet, so that nobody can use them to look around in your network. Name the SFTP servers of your own that they may collect from as well. Whoever has a user name and password there can then set up a connector for it.</p>
+          <p class="note what">Connectors reach only servers on the internet, so that nobody can use them to look around in your network. Name the SFTP servers and S3 storage of your own that they may collect from as well. Whoever has a password or key there can then set up a connector for it.</p>
           <form id="near-form"><p id="near-problem" class="alert bad" role="alert" hidden></p>
             <label>Servers, one on each line (optional)<textarea id="near-list" rows="3" spellcheck="false" autocomplete="off" placeholder="files.office.example"></textarea></label>
             <div class="actions"><button>Save</button><span id="near-said" class="note" role="status"></span></div></form></section>

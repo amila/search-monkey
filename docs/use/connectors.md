@@ -4,7 +4,7 @@ A connector brings documents in from somewhere else and keeps them up to date, s
 administrators set them up under **Connectors**, without writing code.
 
 1. Choose **New connector**. The canvas has a start, *every Monday at 03:00*, and a storage, *Search Monkey*, already.
-2. Click **Website**, **List of links** or **SFTP server**, or drag it onto the canvas, and enter the address. The lines to and from it draw themselves.
+2. Click **Website**, **List of links**, **SFTP server** or **Cloud bucket**, or drag it onto the canvas, and say where it is. The lines to and from it draw themselves.
 3. **See what is there** shows what it would collect and how it would name it, and collects nothing yet.
 4. Tick that you may use the documents, and choose **Start collecting**. You can leave the page.
 5. **Create a monkey from these** opens the form for a new monkey with the connector chosen.
@@ -22,6 +22,7 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 | **Website** | Starts at the address and follows links. It collects the pages below that address, and the documents that they lead to on the same site |
 | **List of links** | Collects exactly these pages and files, up to 500 |
 | **SFTP server** | [Signs in to a server for files](#sftp-servers), and collects the documents in a folder and in the folders below it |
+| **Cloud bucket** | Collects the documents in [a bucket or container](#cloud-buckets) at Amazon, Azure, Google or another storage |
 | **Keep only some** | Lets only documents of some kinds through, or with some words in their name, title or folder |
 | **Choose a path** | Sends the documents that fit one way, and all others another way, such as each to its own bucket |
 | **Convert to Markdown** | [Turns documents into Markdown](#convert-to-markdown), a simple kind of text, also scanned ones |
@@ -51,7 +52,24 @@ a password, choose **Use a key file instead**. A key with a passphrase cannot be
 - A document that has gone from the server goes here too.
 
 **A server in your own network** needs an administrator's permission, since connectors otherwise reach only the internet. Administrators name it under
-**Connectors → Servers in your own network**, just as it is written in the step. On Kubernetes this opens port 22; [for another port](../deploy/kubernetes.md#the-test-of-the-network), change the policy.
+**Connectors → Servers in your own network**, just as it is written in the step. On Kubernetes this opens the ports 22 and 443; [for another port](../deploy/kubernetes.md#the-test-of-the-network), change the policy.
+
+## Cloud buckets
+
+This collects from a bucket that someone else fills. Ask whoever runs it for a key that may only list and read.
+
+| Where it is | What you enter |
+|---|---|
+| **Amazon S3** | The bucket, an access key ID and its secret. The region is found by itself |
+| **Azure Blob Storage** | The storage account, the container, and an access key or a SAS token. If you got one long address, paste it as the storage account, and the rest is filled in |
+| **Google Cloud Storage** | The bucket, and the key file of a service account, whose name ends in `.json` |
+| **Another storage that speaks S3** | Its address, such as `https://s3.example.com`, the bucket, an access key ID and its secret. MinIO, Garage, Cloudflare R2 and others do |
+
+If the bucket is open to everyone, tick that, and no key is needed. The key is kept as safely as [a password](#sftp-servers), and only for this storage. Only new and changed files
+are fetched. Storage in your own network needs an administrator's permission, like a server there.
+
+You do not need this for a bucket that is a [document store](documents.md) already: agents read that directly. It is of use if the documents are to be sorted, named anew or
+converted first.
 
 ## Convert to Markdown
 
@@ -145,7 +163,7 @@ A connector that **Needs a look** says why on its page, and [alerts](limits.md) 
 
 - **Pages that show their text only in a browser**, because a script makes it, are left out, and the page says how many.
 - **Websites with a sign-in**, plain FTP and cloud drives cannot be used yet.
-- **Websites in your own network** are refused, and so are [SFTP servers there](#sftp-servers) that no administrator allowed.
+- **Websites in your own network** are refused, and so are [servers and storage there](#sftp-servers) that no administrator allowed.
 - It follows a site's `robots.txt`, and waits at least half a second between two requests.
 - A file can have up to 200 MB, a connector up to 50,000 documents, and a run up to six hours, before converting.
 

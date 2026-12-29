@@ -13,7 +13,7 @@ from search_monkey_connectors import flow
 MAX_DESCRIPTION = 4000
 TOLD = 500  # of what the model says that it left out
 UNSET = "https://not-set.example.com/"  # stands in for an address that people still have to enter
-UNSET_ON = {"address": "not-set.example.com", "user": "not-set"}  # the same for a server
+UNSET_ON = {"address": "not-set.example.com", "user": "not-set", "bucket": "not-set", "key_id": "not-set"}  # the same for a server or a bucket
 
 FORM = """You draw flows that collect documents, for people who do not program. Fill in the form from their description, with these steps.
 
@@ -26,6 +26,9 @@ Source, one or more:
 {"id", "kind": "links", "addresses": [], "next"} takes exactly these files and pages.
 {"id", "kind": "sftp", "address", "user", "folder", "next"} takes the documents in a folder of an SFTP server, and in the folders below it.
   "address" is the name of the server, "user" the user name to sign in with, and "folder" such as "/reports". The person enters the password later.
+{"id", "kind": "bucket", "service", "bucket", "folder", "next"} takes the documents out of a bucket or container in the cloud, but only if the
+  description says that they come from there. "service" is "amazon" (S3), "azure" (Blob Storage), "google" (Cloud Storage) or "other". "folder" may be "".
+  The person enters the key later. A bucket where the documents are to be kept is a storage step and not this.
 On the way, only if the description asks for it:
 {"id", "kind": "keep", "kinds": [], "words": "", "next"} lets only the documents through that fit, and drops all others.
 {"id", "kind": "sort", "kinds": [], "words": "", "fits", "others"} drops nothing: those that fit go to the step "fits", the rest to the step "others".
@@ -131,11 +134,11 @@ def read(reply: str, description: str, places: list[str], zone: str) -> dict:
             waiting.append(to)
     # What the steps are called does not matter to people, and models use all sorts of letters.
     ids = {name: f"step-{i}" for i, name in enumerate(used, 1)}
-    unset = [(ids[name], key) for name in used for key in ("address", "addresses", "user") if by_id[name].get(key) in ("", [])]
+    unset = [(ids[name], key) for name in used for key in ("address", "addresses", "user", "bucket", "key_id") if by_id[name].get(key) in ("", [])]
     given = [{key: value for key, value in by_id[name].items() if key not in ("next", "fits", "others")} | {"id": ids[name]} for name in used]
     for one in given:
         for key in (key for step, key in unset if step == one["id"]):
-            one[key] = UNSET_ON[key] if one["kind"] == "sftp" else UNSET if key == "address" else [UNSET]
+            one[key] = "notset" if one.get("service") == "azure" else UNSET_ON[key] if one["kind"] in ("sftp", "bucket") else UNSET if key == "address" else [UNSET]
     drawn = flow.check({"steps": given, "lines": [line | {"from": ids[line["from"]], "to": ids[line["to"]]} for line in lines]})
     for one in drawn["steps"]:
         for key in (key for step, key in unset if step == one["id"]):
@@ -157,8 +160,12 @@ def _step(given, description: str, places: list[str], zone: str) -> dict:
     elif step["kind"] == "sftp":
         server = re.sub(r"^sftp://([^/@]*@)?", "", step["address"].strip()).split("/")[0] if isinstance(step.get("address"), str) else ""
         said = {"address": server, "user": step.get("user"), "folder": step.get("folder")}
-        step |= {key: one if isinstance(one, str) and _says(description, one) else "" for key, one in said.items()}
+        step |= {key: _said_by(description, one) for key, one in said.items()}
         step["folder"] = "/" + step["folder"].strip("/ ")
+    elif step["kind"] == "bucket":
+        service = step["service"] if step.get("service") in flow.SERVICES else "amazon"
+        step = {"id": step["id"], "kind": "bucket", "next": step.get("next"), "service": service, "address": "", "key_id": "", "open": False,
+                "bucket": _said_by(description, step.get("bucket")), "folder": _said_by(description, str(step.get("folder") or "").strip("/ "))}
     elif step["kind"] == "storage":
         step["store"] = _store(step.get("store", SERVER), places)
     return step
@@ -196,6 +203,11 @@ def _says(description: str, address: str) -> bool:
     """Whether someone wrote this address, with or without https:// and www. in front."""
     short = _short(address)
     return bool(short) and re.search(rf"(?<![\w.-])(www\.)?{re.escape(short)}(?![\w-])", description.lower()) is not None
+
+
+def _said_by(description: str, given) -> str:
+    """What the model says, if the person wrote it."""
+    return given.strip() if isinstance(given, str) and _says(description, given) else ""
 
 
 def _address(given, description: str) -> str:

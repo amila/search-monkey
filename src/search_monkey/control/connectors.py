@@ -26,7 +26,7 @@ import httpx
 from cryptography.hazmat.primitives.serialization import load_pem_private_key, load_ssh_private_key
 
 from search_monkey_connectors import collect, convert, flow
-from search_monkey_connectors.sftp import address_of
+from search_monkey_connectors.bucket import check_key
 
 from .alerts import Alerts
 from .db import Database
@@ -56,13 +56,10 @@ def check(given: dict) -> dict:
     return {"title": title.strip() or usual_title(found), "flow": found}
 
 
-def server_of(step: dict) -> str:
-    """Whom its password is for."""
-    return f"{step['user']}@{step['address']}"
-
-
-def check_secret(given) -> str:
-    """A password or a private key. Raises ValueError, without any of it."""
+def check_secret(step: dict, given) -> str:
+    """A password or a key. Raises ValueError, without any of it."""
+    if step["kind"] == "bucket":
+        return check_key(step["service"], given)
     if not isinstance(given, str) or not 0 < len(given) <= 20_000:
         raise ValueError("Enter a password, or a private key")
     if not given.strip().startswith("-----BEGIN"):
@@ -83,9 +80,9 @@ def check_secret(given) -> str:
 
 def usual_title(found: dict) -> str:
     source = next(one for one in found["steps"] if one["kind"] in flow.SOURCES)
+    if source["kind"] in ("sftp", "bucket"):
+        return f"{source.get('bucket') or source['address']}/{source['folder'].strip('/')}".rstrip("/")[:100]
     parts = urlsplit(source.get("address") or source["addresses"][0])
-    if source["kind"] == "sftp":
-        return (source["address"] + source["folder"].rstrip("/"))[:100]
     return (parts.netloc.removeprefix("www.") + (parts.path.rstrip("/") if "address" in source else ""))[:100]
 
 
@@ -343,17 +340,17 @@ class Connectors:
     def _check_secrets(self, drawn: dict, given, name: str = "", only: str | None = None) -> dict[str, str]:
         """Those that are new. One that is saved stays with its server and user: whoever may change the connector must not be
         able to have it sent elsewhere. only: this step alone."""
-        servers = {one["id"]: one for one in drawn["steps"] if one["kind"] == "sftp" and only in (None, one["id"])}
-        if not isinstance(given, dict) or set(given) - {one["id"] for one in drawn["steps"] if one["kind"] == "sftp"}:
+        servers = {one["id"]: one for one in drawn["steps"] if flow.signs_in(one) and only in (None, one["id"])}
+        if not isinstance(given, dict) or set(given) - {one["id"] for one in drawn["steps"] if flow.signs_in(one)}:
             raise ValueError("passwords must have the ids of steps that need one")
-        new, saved = {step: check_secret(text) for step, text in given.items()}, self._sign_ins(name)
+        new, saved = {one["id"]: check_secret(one, given[one["id"]]) for one in drawn["steps"] if one["id"] in given}, self._sign_ins(name)
         for step, one in servers.items():
-            if step not in new and (step not in saved or saved[step]["server"] != server_of(one)):
-                raise ValueError(f"Enter the password or key for {server_of(one)}")
+            if step not in new and (step not in saved or saved[step]["server"] != flow.signs_in(one)):
+                raise ValueError(f"Enter the password or key for {flow.signs_in(one)}")
         return new
 
     def _keep_secrets(self, name: str, drawn: dict, new: dict[str, str]) -> None:
-        servers = {one["id"]: server_of(one) for one in drawn["steps"] if one["kind"] == "sftp"}
+        servers = {one["id"]: flow.signs_in(one) for one in drawn["steps"] if flow.signs_in(one)}
         before, held = self._sign_ins(name), {step: self._passwords.keep(text) for step, text in new.items()}
         for step, secret in held.items():
             self._db.write("INSERT INTO sign_ins (connector, step, server, secret) VALUES (?, ?, ?, ?) ON CONFLICT (connector, step) DO UPDATE "
@@ -367,40 +364,40 @@ class Connectors:
     def _secrets_for(self, drawn: dict, name: str, new: dict[str, str] | None = None) -> dict[str, dict]:
         """What the container gets. Raises VaultError and ValueError."""
         found, saved = {}, self._sign_ins(name)
-        for one in (one for one in drawn["steps"] if one["kind"] == "sftp"):
+        for one in (one for one in drawn["steps"] if flow.signs_in(one)):
             step = one["id"]
             if step in (new or {}):
                 found[step] = {"secret": new[step], "host_key": ""}
-            elif step in saved and saved[step]["server"] == server_of(one):
+            elif step in saved and saved[step]["server"] == flow.signs_in(one):
                 found[step] = {"secret": self._passwords.open(saved[step]["secret"]), "host_key": saved[step]["host_key"]}
             else:
-                raise ValueError(f"Enter the password or key for {server_of(one)}")
+                raise ValueError(f"Enter the password or key for {flow.signs_in(one)}")
         return found
 
     def _note_host_keys(self, name: str, found) -> None:
         """The first time decides; collect.py refuses another one after that."""
         job = _json(self._folder(name) / "job" / "job.json") or {}  # what this run went by; the connector can be another by now
-        servers = {one["id"]: server_of(one) for one in job.get("flow", {}).get("steps", ()) if one["kind"] == "sftp"}
+        servers = {one["id"]: flow.signs_in(one) for one in job.get("flow", {}).get("steps", ()) if flow.signs_in(one)}
         for step, key in found.items() if isinstance(found, dict) else ():
             if isinstance(step, str) and isinstance(key, str) and re.fullmatch(r"[a-z0-9@.-]{3,60} SHA256:[A-Za-z0-9+/]{43}", key):
                 self._db.write("UPDATE sign_ins SET host_key = ? WHERE connector = ? AND step = ? AND server = ? AND host_key = ''",
                                key, name, step, servers.get(step, ""))
 
     def near(self) -> list[str]:
-        """Servers in a private network that an administrator allowed."""
+        """Servers in private networks that an administrator allowed."""
         row = self._db.row("SELECT value FROM choices WHERE name = 'near_servers'")
         return json.loads(row["value"]) if row else []
 
     def set_near(self, given) -> list[str]:
         if not isinstance(given, list) or len(given) > 200:
             raise ValueError("Send servers, a list of up to 200 names")
-        found = sorted({address_of(flow.server(one))[0] for one in given})
+        found = sorted({flow.host_of({"kind": "sftp", "address": flow.server(one)}) for one in given})
         self._db.write("INSERT INTO choices VALUES ('near_servers', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", json.dumps(found))
         return found
 
     def _collect(self, name: str, run: str, drawn: dict) -> None:
         near = self.near()
-        self._driver.collect(name, run, any(one["kind"] == "sftp" and address_of(one["address"])[0] in near for one in drawn["steps"]))
+        self._driver.collect(name, run, any(flow.host_of(one) in near for one in drawn["steps"] if one["kind"] in flow.SOURCES))
 
     def can_convert(self) -> bool:
         try:
