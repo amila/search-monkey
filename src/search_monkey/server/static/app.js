@@ -307,7 +307,7 @@ function view() {
   const [name, query] = location.hash.slice(1).split("?");
   const given = new URLSearchParams(query);
   const none = name === "learned" && about?.search === "words";
-  const known = !none && (VIEWS.includes(name) || name in WITHIN) ? name : "overview";
+  const known = !none && (VIEWS.includes(name) || Object.hasOwn(WITHIN, name)) ? name : "overview";
   return {
     name: about && !about.manage && !FOR_ALL.includes(known) ? "test" : known,
     before: given.get("before") || "",
@@ -574,10 +574,16 @@ async function refresh() {
   $("agent").hidden = false; // shown before drawing, so that charts know their width
   const now = view();
   if (opened && BASE && now.name === "test") $("prompt").focus(); // from the control plane's Ask button
-  await {
+  const refreshByView = {
     overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
     questions: refreshQuestions, files: refreshFiles, learned: refreshLearned, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, tune: refreshTune,
-  }[now.name](now);
+  };
+  const refreshHandler = refreshByView[now.name];
+  if (typeof refreshHandler === "function") {
+    await refreshHandler(now);
+  } else {
+    await refreshOverview(now);
+  }
 }
 
 async function refreshTests() {
