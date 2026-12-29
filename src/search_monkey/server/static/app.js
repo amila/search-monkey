@@ -578,7 +578,7 @@ async function refresh() {
     overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
     questions: refreshQuestions, files: refreshFiles, learned: refreshLearned, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, tune: refreshTune,
   };
-  const refreshHandler = refreshByView[now.name];
+  const refreshHandler = Object.hasOwn(refreshByView, now.name) ? refreshByView[now.name] : null;
   if (typeof refreshHandler === "function") {
     await refreshHandler(now);
   } else {
