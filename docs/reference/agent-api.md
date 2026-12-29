@@ -55,6 +55,7 @@ in the `agent_workspace`.
 | `GET /api/checks/compare`, `/api/checks/questions/{id}` | Two checks, `before` and `after`, on the questions they share, and one question in every check. |
 | `POST /api/checks/try` | `{"model": "...", "meta_prompt": "..."}` starts a trial, `POST /api/checks/try/stop` ends it. `GET /api/checks/runs` takes `trials=only` or `trials=none`. |
 | `GET /api/tuner` | How the last [tuning](../agents/checks.md#tuning) went, whether one is running, and how the agent searches now. |
+| `GET /api/tuner/log` | What the last tuning did, step by step. `after=20` leaves out the first 20 entries. |
 | `POST /api/tuner` | Starts a tuning, `/api/tuner/stop` ends it. `/api/tuner/apply` uses what it found, and `/api/tuner/undo` goes back. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
 | `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |

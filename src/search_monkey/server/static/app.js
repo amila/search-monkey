@@ -1676,7 +1676,48 @@ async function refreshTune() {
     $("tune-start").hidden = true;
     return setText("tune-problem", "This monkey runs an earlier version, which cannot tune. Upgrade it first.");
   }
+  await readTuneLog();
   if (location.hash === shownAs) drawTune(state);
+}
+
+// Only what is new is fetched, since a tuning can have many hundred lines.
+let tuneLog = { started: null, count: 0 };
+
+async function readTuneLog() {
+  let found;
+  try {
+    found = await api(`/api/tuner/log?after=${tuneLog.count}`);
+  } catch (error) {
+    if (error.message.endsWith(": 404")) return; // a monkey of the version before, which kept no log
+    throw error;
+  }
+  const again = found.started_at !== tuneLog.started;
+  if (again && tuneLog.count) found = await api("/api/tuner/log"); // another tuning has begun
+  const list = $("tune-log");
+  const atEnd = again || list.scrollHeight - list.scrollTop - list.clientHeight < 40; // else someone reads further up
+  if (again) list.replaceChildren();
+  // Another call may have added some of these meanwhile.
+  const added = found.entries.slice(Math.max(0, list.children.length - (found.total - found.entries.length)));
+  list.append(...added.map(drawLogged));
+  tuneLog = { started: found.started_at, count: list.children.length };
+  $("tune-logged").hidden = !tuneLog.count;
+  if (atEnd && (added.length || again)) list.scrollTop = list.scrollHeight;
+}
+
+function drawLogged({ at, text, tone, question, id, run }) {
+  const item = element("li", tone === "step" ? "step" : "");
+  const words = element("div");
+  words.append(element("p", tone === "step" ? "" : tone, text));
+  if (question) {
+    const link = linkTo(runLink(run, id), question);
+    const line = element("p", "named");
+    line.append(link);
+    words.append(line);
+  }
+  const when = element("time", "", new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+  when.dateTime = at;
+  item.append(when, words);
+  return item;
 }
 
 function drawTune(state) {

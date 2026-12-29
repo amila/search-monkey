@@ -713,11 +713,11 @@ class Checks:
         return last if last and not self._changed() else None
 
     def perform(self, questions: list[dict], halt: Callable[[int], bool], trial: Settings | None = None,
-                name: str = "") -> dict | None:
+                name: str = "", tell: Callable[[str, dict], None] | None = None) -> dict | None:
         """Ask these in the caller's own thread, for the tuner, and return the run, finished or not.
 
         Another check goes first. halt is asked before each question, with the tokens spent so far, whether to end.
-        None if it said so before the run began.
+        None if it said so before the run began. tell is given the run's id and each result.
         """
         while True:
             with self._lock:
@@ -731,7 +731,7 @@ class Checks:
                 return None
         if name:
             self.describe(run_id, name, "")
-        self._carry_out(run_id, questions, settings)
+        self._carry_out(run_id, questions, settings, tell)
         self._wake.set()  # a check may have become due meanwhile
         with self._lock:
             return self._runs[run_id]
@@ -907,12 +907,13 @@ class Checks:
             run_id = self._begin(questions, settings, self._trial is not None)
         self._carry_out(run_id, questions, settings)
 
-    def _carry_out(self, run_id: str, questions: list[dict], settings: Settings) -> None:
+    def _carry_out(self, run_id: str, questions: list[dict], settings: Settings,
+                   tell: Callable[[str, dict], None] | None = None) -> None:
         try:
             self._give_way()  # the first files may still be being read
             conn = store.snapshot(self._settings.index_path)
             try:
-                correct = self._ask(conn, questions, run_id, settings)
+                correct = self._ask(conn, questions, run_id, settings, tell)
             finally:
                 conn.close()
         except _Interrupted:
@@ -923,7 +924,8 @@ class Checks:
             return self._finish("stopped", error=f"{type(exc).__name__}: {exc}")
         self._finish("finished", correct=correct)
 
-    def _ask(self, conn: store.Store, questions: list[dict], run_id: str, settings: Settings) -> int:
+    def _ask(self, conn: store.Store, questions: list[dict], run_id: str, settings: Settings,
+             tell: Callable[[str, dict], None] | None = None) -> int:
         """How many were answered correctly. Raises LLMError if the model could not be used."""
         documents = store.list_documents(conn)
         if not documents:
@@ -947,6 +949,8 @@ class Checks:
                 more["sources"] = sources[result["id"]]
             self._history.save_result(run_id, result["id"], result, more)
             self._spent += result.get("tokens") or 0
+            if tell:
+                tell(run_id, result)
 
         with tempfile.TemporaryDirectory() as folder:
             asked = _written(questions, Path(folder))

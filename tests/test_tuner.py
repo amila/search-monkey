@@ -206,6 +206,44 @@ def test_finds_what_helps_and_proves_it(make):
     assert asked == [{True}, {False}, {False}, {True, False}]
 
 
+def test_the_log_says_what_happened(make):
+    model = Model()
+    tuner = make(model)
+    tuner.start()
+    wait_for(tuner)
+    log = tuner.log()
+    said = [entry["text"] for entry in log["entries"]]
+    assert [entry["text"] for entry in log["entries"] if entry["tone"] == "step"] == [
+        "Seeing how the monkey does now", "Trying other ways of searching", "Answering with the best ways, 1 of 2",
+        "Answering with the best ways, 2 of 2", "Proving it on the questions held back"]
+    asked = [entry for entry in log["entries"] if "question" in entry]
+    assert len(asked) == 60 and asked[0]["text"] == "Question 1 of 24: wrong" and asked[0]["tone"] == "bad"
+    assert asked[-1]["text"] == "Question 12 of 12: right, was wrong" and asked[-1]["question"].startswith("How many days")
+    assert tuner._checks.run_details(asked[-1]["run"])["name"] == "Tuning, questions held back"
+    assert "12 of these: searching never found the page with the answer" in said
+    assert "Search as a new monkey does (as now): finds the page with the answer for 0 of 12" in said
+    assert "0 → 12 of 12 right: 12 got better, none got worse" in said and said[-1].startswith("Done. The new way is better")
+    assert log["total"] == len(said) and tuner.log(log["total"] - 1)["entries"] == log["entries"][-1:]
+
+    tuner.apply()
+    later = make(model)  # it is still there after a restart, and goes with the next tuning
+    assert later.log()["entries"][:-1] == log["entries"] and later.log()["entries"][-1]["text"].startswith("Applied.")
+    later.start()
+    wait_for(later)
+    assert later.log()["started_at"] != log["started_at"] and "Applied" not in str(later.log())
+
+
+def test_the_log_says_why_it_ended(make):
+    model = Model()
+    model.down = True
+    tuner = make(model)
+    tuner.start()
+    wait_for(tuner)
+    entries = tuner.log()["entries"]
+    assert "no answer: the model is down" in str(entries) and "Nothing was changed." in entries[-1]["text"]
+    assert entries[-1]["tone"] == "bad"
+
+
 def test_apply_and_go_back(make):
     tuner = make(Model())
     tuner.start()
@@ -259,11 +297,11 @@ def test_a_gain_that_does_not_hold_is_not_offered(make, monkeypatch):
     sides = {}
     real = checks_module.Checks.perform
 
-    def perform(self, questions, halt, trial=None, name=""):
+    def perform(self, questions, halt, trial=None, name="", tell=None):
         if name.endswith("held back"):
             sides["held"] = len(questions)
             trial = tuner._settings  # as if it did not help there
-        return real(self, questions, halt, trial, name)
+        return real(self, questions, halt, trial, name, tell)
 
     monkeypatch.setattr(checks_module.Checks, "perform", perform)
     tuner.start()
