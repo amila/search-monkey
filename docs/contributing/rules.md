@@ -19,15 +19,16 @@ What must stay true. If a change seems to need an exception, ask first.
 - **What an agent sends is data.** The control plane checks each field, and passes on only JSON and event streams.
 - **A role does not open documents.** Operators and administrators need access like anyone else. A new route or path that shows text from documents, or questions about them, must not be in `UPKEEP` in `control/proxy.py`.
 - **Access is decided before the model runs.** Never ask the model to keep something back.
-- **Secrets are encrypted** with the master key, or hashed if they only have to be recognised. They are not in logs, errors, the audit log, process
+- **Passwords and keys for other services go through `control/passwords.py`** into the vault, and the database has only their name. Its own secrets are encrypted with the master key,
+  or hashed if they only have to be recognised. None of them are not in logs, errors, the audit log, process
   lists or Git.
 - **Model output is not trusted.** Tools return an error text for bad arguments, and the page never shows text as markup.
 
 ## People's data
 
-- The index can be deleted and made again. `control.db`, `history.db`, documents and the master key cannot.
+- The index can be deleted and made again. `control.db`, `history.db`, the vault, documents and the master key cannot.
 - A change to either database needs a new schema version and a step from the one before, with a test.
-- Scripts never replace `deploy/.env`, a master key, or a secret in a cluster. They delete data only after someone types that they want it.
+- Scripts never replace `deploy/.env`, a master key, or a secret in a cluster. Only the vault's two follow from the master key. They delete data only after someone types that they want it.
 - PDFs, extracted text, indexes, databases and keys are never committed.
 
 ## Evaluation

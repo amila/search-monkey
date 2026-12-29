@@ -9,6 +9,7 @@
 | `search-monkey-caddy-1` | Takes requests, and gets the certificate for a public address |
 | `monkey-control` | The control plane: web page, API, and the only way to agents and models |
 | `monkey-launcher` | Starts and stops agents. It alone can use Docker, and cannot be reached over the network |
+| `monkey-vault` | Keeps [passwords and keys](../how/security.md#passwords-and-keys), with OpenBao. It runs by itself, and only the control plane can reach it |
 | `monkey-keycloak`, `monkey-keycloak-db` | [Accounts and sign-in](sign-in.md), and their database. Not with `--no-accounts` |
 | `monkey-agent-...` | One for each agent |
 | `monkey-connector-...` | One for each [connector](../use/connectors.md) that is collecting right now. It is in the network `monkey-connectors`, away from agents |

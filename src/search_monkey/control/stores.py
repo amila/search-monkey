@@ -22,13 +22,14 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from .launcher import check_share
+from .passwords import Passwords
 
 MAX_FILES = 50_000
 MAX_LISTING = 20 * 1024 * 1024  # one page of it
 MAX_FILE = 200 * 1024 * 1024
 NOTHING = hashlib.sha256(b"").hexdigest()
 
-# What each kind needs, and what it may have. Secrets are encrypted and never shown.
+# What each kind needs, and what it may have. Secrets are in the vault and never shown.
 FIELDS = {
     "s3": (("endpoint", "bucket"), ("region", "prefix", "key_id", "write_key_id")),
     "smb": (("host", "path"), ("user", "domain")),
@@ -255,8 +256,8 @@ async def _read(response: httpx.Response, most: int) -> bytes:
 
 
 class Stores:
-    def __init__(self, box, db, http: httpx.AsyncClient):
-        self._box, self._db, self._http = box, db, http
+    def __init__(self, passwords: Passwords, db, http: httpx.AsyncClient):
+        self._passwords, self._db, self._http = passwords, db, http
 
     def names(self) -> list[str]:
         return [row["name"] for row in self._db.rows("SELECT name FROM stores ORDER BY name")]
@@ -272,14 +273,19 @@ class Stores:
                 "for_connectors": bool(settings.get("write_key_id"))}
 
     def get(self, name: str) -> dict | None:
-        """With its secret, so not for showing."""
-        row = self._db.row("SELECT * FROM stores WHERE name = ?", name)
-        key = self._db.row("SELECT secret FROM write_keys WHERE store = ?", name)
+        """With its secret, so not for showing. Raises VaultError."""
+        row, held, write_held = self._row(name)
         return row and {
             "name": name, "kind": row["kind"], "settings": json.loads(row["settings"]),
-            "secret": self._box.decrypt(row["secret"]).decode() if row["secret"] else "",
-            "write_secret": self._box.decrypt(key["secret"]).decode() if key else "",
+            "secret": self._passwords.open(held),
+            "write_secret": self._passwords.open(write_held),
         }
+
+    def _row(self, name: str) -> tuple[dict | None, bytes | None, bytes | None]:
+        """And what is held of its secret, and of the one for connectors."""
+        row = self._db.row("SELECT * FROM stores WHERE name = ?", name)
+        key = self._db.row("SELECT secret FROM write_keys WHERE store = ?", name)
+        return row, row and row["secret"], key and key["secret"]
 
     def set(self, name: str, given: dict) -> dict:
         """Raises ValueError. Without a secret in it, the present one stays, unless it would go elsewhere."""
@@ -292,33 +298,46 @@ class Stores:
         for what, value in ((field, secret), (WRITE_SECRET, write_secret)):
             if value is not None and (not isinstance(value, str) or not 0 < len(value) <= 1000 or not value.isprintable()):
                 raise ValueError(f"{what} must be text")
-        before = self.get(name)
+        before, held, write_held = self._row(name)
+        old, old_write = held, write_held
+        was = json.loads(before["settings"]) if before else {}
         if before and before["kind"] != kind:
             raise ValueError("Its kind cannot be changed. Delete it, or choose another name.")
         if kind == "smb":
             check_share({"kind": kind, **settings, "password": secret or ""})
-        if secret is None and before and before["secret"]:
+        if secret is None and held:
             place = "endpoint" if kind == "s3" else "host"
-            if before["settings"][place] != settings[place]:
+            if was[place] != settings[place]:
                 raise ValueError(f"The {place} is another one, so enter the {field.replace('_', ' ')} again.")
-            secret = before["secret"]
         writes = settings.get("write_key_id")
         if not writes:
             if write_secret:
                 raise ValueError("write_key_id is missing")
-        elif write_secret is None:
-            same = before and all(before["settings"].get(one) == settings[one] for one in ("endpoint", "write_key_id"))
-            write_secret = before["write_secret"] if same else ""
-            if not write_secret:
-                raise ValueError("Enter the secret of the key for connectors too.")
+            write_held = None
+        elif write_secret is None and not (
+                write_held and all(was.get(one) == settings[one] for one in ("endpoint", "write_key_id"))):
+            raise ValueError("Enter the secret of the key for connectors too.")
+        if secret is not None:
+            held = self._passwords.keep(secret)
+        if write_secret is not None:
+            write_held = self._passwords.keep(write_secret)
         self._db.write(
             "INSERT INTO stores (name, kind, settings, secret) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
             "settings = excluded.settings, secret = excluded.secret",
-            name, kind, json.dumps(settings), self._box.encrypt(secret.encode()) if secret else None)
+            name, kind, json.dumps(settings), held)
         self._db.write("DELETE FROM write_keys WHERE store = ?", name)
-        if write_secret:
-            self._db.write("INSERT INTO write_keys VALUES (?, ?)", name, self._box.encrypt(write_secret.encode()))
+        if write_held:
+            self._db.write("INSERT INTO write_keys VALUES (?, ?)", name, write_held)
+        for before_it, now in ((old, held), (old_write, write_held)):
+            if before_it != now:
+                self._passwords.forget(before_it)
         return self._shown(self._db.row("SELECT * FROM stores WHERE name = ?", name))
+
+    def delete(self, name: str) -> None:
+        _, *held = self._row(name)
+        self._db.write("DELETE FROM stores WHERE name = ?", name)
+        for one in held:
+            self._passwords.forget(one)
 
     def bucket(self, name: str, folder: str = "") -> Bucket | None:
         """folder: only this one in it, such as a connector's."""

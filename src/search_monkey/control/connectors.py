@@ -28,6 +28,7 @@ from . import collect
 from .alerts import Alerts
 from .db import Database
 from .launcher import Driver, LaunchError
+from .passwords import VaultError
 from .settings import ControlSettings, is_agent_id
 from .stores import MAX_FILE, MAX_FILES, StoreError, Stores
 
@@ -426,7 +427,7 @@ class Connectors:
             self._db.write("UPDATE connectors SET run = ?, run_at = ?, trim = 0, next_at = NULL WHERE name = ?",
                            run, self._clock(), name)
             self._driver.collect(name, run)
-        except (LaunchError, StoreError, OSError) as exc:
+        except (LaunchError, StoreError, VaultError, OSError) as exc:
             self._ended(row, f"It could not begin: {exc}", failed=True)
             return False
         self._progress[name] = {"done": 0, "total": None}
@@ -472,7 +473,7 @@ class Connectors:
             held, gone = len(gone), []
         try:
             counts = asyncio.run(self._put(row, folder, known, files, gone))
-        except (StoreError, OSError) as exc:
+        except (StoreError, VaultError, OSError) as exc:
             return self._ended(row, f"The documents could not be put in their place. {exc}", failed=True)
         self._ended(row, note, failed=not files and not job.get("trim"), last=counts | {
             "held": held, "failed": failed, "failures": _count(result.get("failures")),

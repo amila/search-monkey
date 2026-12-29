@@ -25,7 +25,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET`, `POST /api/connectors`, `PUT` and `DELETE /api/connectors/{name}` | [Connectors](../use/connectors.md) and how they are doing. `sources` is a list of `{"kind": "website", "address": "..."}` and `{"kind": "links", "addresses": [...]}`; `every` is `day`, `week` or `asked`; `store` is a bucket from `places`, or empty for the server; `title` is optional. Use its `name` in an agent's `folders` |
 | `POST /api/connectors/{name}/collect` | Collect now. With `"remove": true`, also remove documents if most of them are gone from the site |
 | `POST /api/looks`, `GET /api/looks/{id}` | What is there, without collecting it: send `sources`, then ask until `found` is not `null` |
-| `PUT /api/notices` | `upto`: this administrator has seen the notices up to that id. They are in `GET /api/me`: who gave themselves access, or reset someone's password |
+| `PUT /api/notices` | `upto`: this administrator has seen the notices up to that id. They are in `GET /api/me`: who gave themselves access, or reset someone's password. For administrators it also has `problem`, if saved passwords cannot be reached |
 | `GET /api/webhooks`, `PUT` and `DELETE /api/webhooks/{name}`, `POST .../test` | Where alerts go; `PUT` needs a `url` |
 | `GET`, `POST /api/people`, `PUT` and `DELETE /api/people/{id}` | Accounts: `user`, `name`, `role` and `groups`. `POST` gives a temporary password |
 | `POST /api/people/{id}/new-password`, `forget-two-step`, `block`, `unblock` | As on the page **People** |
@@ -47,7 +47,7 @@ curl -s http://localhost:8400/api/agents -H "Authorization: Bearer $TOKEN" -d '{
   "people": {"ana": ["handbook"]}}'
 ```
 
-A hosted model needs its provider first. The key is stored encrypted, and agents never get it:
+A hosted model needs its provider first. The key goes to [the vault](../how/security.md#passwords-and-keys), and agents never get it:
 `PUT /api/providers/gemini` with `{"kind": "gemini", "key": "..."}`, then `"provider": "gemini"` in the agent. Without a `model`, it gets the first in the provider's `answer_models`. A name that is not in that list works too, and is then shown in it. For [search by meaning](../use/search.md), an agent has `"search": "meaning"`, with
 `embedding_provider` and, unless it is the usual one, `embedding_model`, which must be in the list of that provider. `chunks` is `passages`, `sentences`, `pages` or `custom`. For `custom`, `GET /agents/ID/api/chunking` says what was worked out, and `POST` has it done again.
 `rerank_provider`, and unless it is the usual one `rerank_model`, name a model that [re-sorts the results](../use/search.md#re-sorting-the-results); empty means none.

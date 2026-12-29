@@ -13,6 +13,7 @@
 | "has used its ... tokens for today" | Raise *Tokens in a day* in its settings; it applies at once |
 | "The new version of search-monkey did not work here" | The reason follows it. The agent runs its earlier version |
 | "The launcher does not answer" | `./monkey logs launcher` |
+| "Saved passwords can't be reached" | The vault does not answer. It usually comes back by itself, and what the control plane read before goes on working. If not: `./monkey logs vault` says why, and `./monkey up` starts it again. If the master key is not the one from before, put that one back |
 | An agent is "crashed" | Its `error` says why. It was tried again five times; `start` tries anew |
 | "not responding" | It runs but has not reported for 35 seconds. Read its logs, then restart it |
 | "No place for attached folders is set" | Set `SERVER_FOLDERS` in `deploy/.env`, and run `./monkey up` |

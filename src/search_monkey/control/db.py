@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS providers (
     name TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
     base_url TEXT NOT NULL DEFAULT '',
-    key BLOB,                            -- encrypted
+    key BLOB,                            -- its name in the vault; see passwords.py
     embedding_models TEXT NOT NULL DEFAULT '', -- JSON, a list of names; empty: those known for its kind
     rerank_models TEXT NOT NULL DEFAULT '',     -- the same, for re-sorting what was found
     answer_models TEXT NOT NULL DEFAULT ''      -- the same, for writing answers
@@ -55,11 +55,11 @@ CREATE TABLE IF NOT EXISTS stores (      -- buckets and shares elsewhere; no nam
     name TEXT PRIMARY KEY,
     kind TEXT NOT NULL,
     settings TEXT NOT NULL,              -- JSON
-    secret BLOB                          -- encrypted
+    secret BLOB                          -- its name in the vault
 );
 CREATE TABLE IF NOT EXISTS write_keys (  -- of the buckets that connectors may put documents in
     store TEXT PRIMARY KEY REFERENCES stores(name) ON DELETE CASCADE,
-    secret BLOB NOT NULL                 -- encrypted; the key's id is among the store's settings
+    secret BLOB NOT NULL                 -- its name in the vault; the key's id is among the store's settings
 );
 CREATE TABLE IF NOT EXISTS connectors (  -- no name is also one of folders or stores; see connectors.py
     name TEXT PRIMARY KEY,
@@ -120,7 +120,7 @@ CREATE TABLE IF NOT EXISTS usage (       -- tokens, as the model providers count
 );
 CREATE TABLE IF NOT EXISTS webhooks (
     name TEXT PRIMARY KEY,
-    url BLOB NOT NULL,                   -- encrypted, since it often holds a secret
+    url BLOB NOT NULL,                   -- its name in the vault, since it often holds a secret
     host TEXT NOT NULL,
     sent_at REAL,
     problem TEXT NOT NULL DEFAULT ''
@@ -137,9 +137,13 @@ CREATE TABLE IF NOT EXISTS seen (        -- up to where each administrator has s
     user TEXT PRIMARY KEY,
     audit INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS loose (       -- names in the vault that may be unused, to delete there; see passwords.py
+    name TEXT PRIMARY KEY,
+    since REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -169,6 +173,7 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
     ),
     11: ("ALTER TABLE agents ADD COLUMN learning TEXT NOT NULL DEFAULT ''",),
     12: (),
+    13: (),  # and passwords.py moves passwords into the vault, which earlier versions do not know
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},

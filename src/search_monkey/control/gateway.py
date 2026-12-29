@@ -17,6 +17,7 @@ from starlette.routing import Route
 
 from .connectors import reader
 from .db import Database
+from .passwords import Passwords, VaultError
 from .settings import ControlSettings
 from .stores import MAX_FILE, StoreError, Stores
 from .supervisor import Supervisor, hash_of
@@ -237,7 +238,8 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
                    http: httpx.AsyncClient) -> Starlette:
     calls: Counter[str] = Counter()  # under way, by agent
     fetching: Counter[str] = Counter()
-    stores = Stores(settings.box, db, http)
+    passwords = Passwords(settings.vault, db, settings.box)
+    stores = Stores(passwords, db, http)
 
     def caller(request: Request) -> dict | None:
         given = (
@@ -279,7 +281,7 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             found = db.row("SELECT * FROM providers WHERE name = ?", name)
         if found is None:
             return None
-        return found | {"key": settings.box.decrypt(found["key"]).decode() if found["key"] else ""}
+        return found | {"key": passwords.open(found["key"])}
 
     async def model(request: Request) -> Response:
         agent = await run_in_threadpool(caller, request)
@@ -287,7 +289,10 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             return _error(401, "Not known.")
         which = request.path_params["which"]
         known = which in ("main", "vision", "embedding", "rerank")
-        provider = await run_in_threadpool(target, agent, which) if known else None
+        try:
+            provider = await run_in_threadpool(target, agent, which) if known else None
+        except VaultError as exc:
+            return _error(503, str(exc))
         if provider is None:
             return _error(403, "This monkey has no such model.")
         usual, allowed, _ = KINDS[provider["kind"]]
@@ -343,7 +348,10 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
         agent = await run_in_threadpool(caller, request)
         if agent is None:
             return _error(401, "Not known.")
-        found = await run_in_threadpool(bucket, agent, request.path_params["source"])
+        try:
+            found = await run_in_threadpool(bucket, agent, request.path_params["source"])
+        except VaultError as exc:
+            return _error(503, str(exc))
         if found is None:
             return _error(404, "This monkey has no such bucket.")
         if fetching[agent["id"]] >= MAX_FETCHES:

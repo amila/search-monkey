@@ -1,6 +1,9 @@
 """The install scripts, with a docker and a kubectl that only write down what they are asked."""
 
+import base64
+import hashlib
 import io
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -42,6 +45,9 @@ case "$*" in
   "-n search-monkey get configmap control"*KEYCLOAK_URL*) echo "${KEYCLOAK_URL:-}" ;;
   "-n search-monkey get configmap control"*OIDC_ISSUER*) echo "${OIDC_ISSUER:-}" ;;
   "-n search-monkey get configmap control"*"{.data}"*) echo "${CONFIG:-}" ;;
+  "-n search-monkey get secret control"*master_key*) echo "${MASTER_KEY-b25lIGtleQ==}" ;;
+  "-n search-monkey get secret control"*vault_key*) echo "${VAULT_KEY:-}" ;;
+  "-n search-monkey get secret control"*vault_password*) echo "${VAULT_PASSWORD:-}" ;;
   "-n search-monkey get secret control"*keycloak_client_secret*) echo "${CLIENT_SECRET:-}" ;;
 esac
 """
@@ -130,6 +136,27 @@ def test_up_again_keeps_the_key_and_other_settings(place):
     assert place.setting("LISTEN_ON") == ["0.0.0.0"]
     assert place.setting("SERVER_FOLDERS")[-1] == "/srv/papers"
     assert (place.deploy / "secrets/master_key").read_text() == key
+
+
+def test_the_vault_can_read_its_settings_whatever_the_umask(place):
+    for file in (place.deploy / "vault").iterdir():
+        file.chmod(0o600)
+    place.monkey("up")
+    assert all(file.stat().st_mode & 0o044 == 0o044 for file in (place.deploy / "vault").iterdir())
+
+
+def test_the_vault_needs_no_key_that_people_have_to_keep(place):
+    place.monkey("up")
+    folder = place.deploy / "secrets"
+    names = ("vault_key", "vault_password")
+    made = {name: (folder / name).read_text() for name in names}
+    assert len(set(made.values())) == 2 and all(re.fullmatch("[0-9a-f]{64}", value) for value in made.values())
+    master = (folder / "master_key").read_text()
+    for name in names:
+        assert made[name] == hashlib.sha256(f"search-monkey {name} {master.strip()}".encode()).hexdigest()
+        (folder / name).unlink()
+    place.monkey("up", INSTALLED="1")
+    assert made == {name: (folder / name).read_text() for name in names}
 
 
 def test_up_refuses_when_the_key_is_somewhere_else(place):
@@ -231,10 +258,27 @@ WITH_ACCOUNTS = {
 
 
 def test_kubernetes_keeps_the_secrets_that_are_there(place):
-    done = kubernetes(place, **WITH_ACCOUNTS)
+    done = kubernetes(place, **WITH_ACCOUNTS, **vault_secrets("one key"))
     assert done.returncode == 0, done.stderr
     assert "create secret" not in place.calls and "patch secret" not in place.calls
     assert "rollout restart deployment/control" in place.calls and "set_up_accounts" in place.calls
+
+
+def vault_secrets(master):
+    made = {name: hashlib.sha256(f"search-monkey {name} {master}".encode()).hexdigest() for name in ("vault_key", "vault_password")}
+    return {name.upper(): base64.b64encode(value.encode()).decode() for name, value in made.items()}
+
+
+def test_kubernetes_makes_what_the_vault_needs_from_the_master_key(place):
+    there = WITH_ACCOUNTS | {"MASTER_KEY": base64.b64encode(b"a key\n").decode()}
+    assert kubernetes(place, **there).returncode == 0
+    patched = [line for line in place.calls.splitlines() if "create secret" in line]
+    assert len(patched) == 2 and "vault_key" in patched[0] and "vault_password" in patched[1]
+    assert "create configmap vault" in place.calls
+    assert kubernetes(place, **there, **vault_secrets("a key")).returncode == 0
+    assert "create secret" not in place.calls  # they are right already
+    done = kubernetes(place, **there | {"MASTER_KEY": ""})
+    assert done.returncode == 1 and "could not be read" in done.stderr and "patch secret" not in place.calls
 
 
 def test_kubernetes_adds_accounts_to_an_older_install(place):

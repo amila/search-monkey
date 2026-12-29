@@ -120,6 +120,7 @@ fill_namespace() {
     monkey create secret generic control --from-file=keycloak_client_secret="$work/client" --dry-run=client -o json > "$work/patch"
     monkey patch secret control --type merge --patch-file "$work/patch" > /dev/null
   fi
+  fill_vault
 
   exists configmap control -n search-monkey ||
     monkey create configmap control --from-literal=PUBLIC_URL=http://localhost:8400 > /dev/null
@@ -138,6 +139,21 @@ fill_namespace() {
   if monkey get configmap control -o 'jsonpath={.data}' 2> /dev/null | grep -q '"OIDC_'; then # from before accounts were built in
     monkey patch configmap control --type merge -p '{"data":{"OIDC_ISSUER":null,"OIDC_CLIENT_ID":null,"OIDC_TOOLS_CLIENT_ID":null,"OIDC_USER_CLAIM":null,"OIDC_ROLES_CLAIM":null,"OIDC_GROUPS_CLAIM":null,"OIDC_TOKEN_AUDIENCE":null}}' > /dev/null
   fi
+}
+
+fill_vault() { # its two secrets, which follow from the master key, and its settings
+  . "$deploy/keys.sh"
+  need openssl "openssl is needed to make passwords."
+  monkey get secret control -o 'jsonpath={.data.master_key}' | openssl base64 -d -A > "$work/master"
+  [ -s "$work/master" ] || fail "The master key could not be read from the secret \"control\" in search-monkey. You need the right to read it."
+  for name in vault_key vault_password; do
+    vault_secret "$name" < "$work/master" > "$work/$name"
+    [ "$(monkey get secret control -o "jsonpath={.data.$name}" 2> /dev/null || :)" != "$(openssl base64 -A < "$work/$name")" ] || continue
+    monkey create secret generic control --from-file="$name=$work/$name" --dry-run=client -o json > "$work/patch"
+    monkey patch secret control --type merge --patch-file "$work/patch" > /dev/null
+  done
+  monkey create configmap vault --from-file="$deploy/vault/openbao.hcl" --from-file="$deploy/vault/start.sh" --dry-run=client -o yaml |
+    kubectl apply -f - > /dev/null
 }
 
 new_password() { # into a file, so that it is in no list of processes
@@ -244,6 +260,7 @@ start_control() {
     monkey get pods -l app=control >&2 || :
     monkey get events --field-selector type=Warning -o 'custom-columns=WHY:.message' --sort-by=.lastTimestamp 2> /dev/null | tail -n 5 >&2 || :
     monkey logs deployment/control -c control --tail=15 >&2 || :
+    monkey logs deployment/control -c vault --tail=5 >&2 || :
     fail "The control plane does not start. The reason should be above."
   }
 }
@@ -489,6 +506,8 @@ spec:
       env:
         - {name: MASTER_KEY_FILE, value: /run/secrets/monkey/master_key}
         - {name: KEYCLOAK_CLIENT_SECRET_FILE, value: /run/secrets/monkey/keycloak_client_secret}
+        - {name: VAULT_URL, value: "http://127.0.0.1:8200"} # not there, and not asked: its files are copied as they are
+        - {name: VAULT_PASSWORD_FILE, value: /run/secrets/monkey/vault_password}
       securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
       volumeMounts:
         - {name: data, mountPath: /data, readOnly: $1}

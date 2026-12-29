@@ -186,7 +186,7 @@ status() {
   find_docker
   say "On this machine, with Docker"
   { docker ps -a --format '{{.Names}}\t{{.Status}}' --filter label=com.docker.compose.project=search-monkey
-    docker ps -a --format '{{.Names}}\t{{.Status}}' --filter label=search-monkey.agent; } | sort -u
+    docker ps -a --format '{{.Names}}\t{{.Status}}' --filter label=search-monkey.agent; } | grep -v vault-folder | sort -u
   must_run
   say ""
   say "Address: $(docker exec monkey-control printenv PUBLIC_URL)"

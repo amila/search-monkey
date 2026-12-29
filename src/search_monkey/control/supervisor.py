@@ -13,6 +13,7 @@ from .agents import Folders, providers_of
 from .alerts import Alerts
 from .db import Database
 from .launcher import Driver, LaunchError, NoAnswer
+from .passwords import Passwords, VaultError
 from .settings import ControlSettings
 from .stores import Stores, share_of
 
@@ -70,7 +71,7 @@ class Supervisor:
         self._images, self._images_at = {"current": "", "built": {}}, 0.0
         self._settings, self._db, self._driver, self._clock = settings, db, driver, clock
         self._folders = Folders(settings.data_dir)
-        self._stores = Stores(settings.box, db, None)
+        self._stores = Stores(Passwords(settings.vault, db, settings.box), db, None)
         self._lock = threading.Lock()
         self._busy: set[str] = set()
         self._containers: dict[str, dict] = {}
@@ -375,8 +376,8 @@ class Supervisor:
             self._folders.prepare(agent_id, definition, providers, secret, fetched)
             self._driver.start(agent_id, launch, definition["memory_mb"], definition["cpus"], attached, image,
                                shares)
-        except (LaunchError, OSError) as exc:
-            self._failed(agent | {"launch": launch}, f"It could not be started: {exc}", isinstance(exc, NoAnswer))
+        except (LaunchError, VaultError, OSError) as exc:
+            self._failed(agent | {"launch": launch}, f"It could not be started: {exc}", isinstance(exc, (NoAnswer, VaultError)))
         else:
             now = self._clock()
             with self._lock:

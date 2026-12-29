@@ -18,11 +18,15 @@ With Docker only:
 | `AGENT_SUBNETS` | `10.222.0.0/16` | Where the agents' private networks are. Change it if you use these addresses yourself |
 | `COMPOSE_PROFILES` | `accounts` | Also `ollama`, with `--with-ollama` |
 
+`compose.yaml` and `control.yaml` set `VAULT_URL`, where [the vault](../how/security.md#passwords-and-keys) is, and `VAULT_PASSWORD_FILE`, the file with its password. There is
+nothing to change in them.
+
 ## Secrets
 
 | With Docker | On Kubernetes, in the secret `control` | What it is |
 |---|---|---|
-| `deploy/secrets/master_key` | `master_key` | Encrypts stored passwords and keys. **Never replace it, and keep a copy** |
+| `deploy/secrets/master_key` | `master_key` | Opens the vault with stored passwords and keys, and encrypts sessions. **Never replace it, and keep a copy** |
+| `deploy/secrets/vault_key`, `vault_password` | `vault_key`, `vault_password` | What the vault is encrypted with, and the control plane's password for it. `up` makes both from the master key, so there is no need to keep them |
 | `deploy/secrets/keycloak_client_secret` | `keycloak_client_secret` | With this the control plane proves to Keycloak who it is |
 | `deploy/secrets/keycloak_admin`, `keycloak_db` | In the namespace `search-monkey-accounts`, secret `keycloak` | The passwords of Keycloak's administrator and of its database. They count from the first start on, so do not replace them |
 

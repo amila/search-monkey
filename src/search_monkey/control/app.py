@@ -37,6 +37,7 @@ from .connectors import Connectors
 from .db import Database
 from .gateway import KINDS, NoReply, TooLarge, ask_once, create_gateway, installed_models, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
+from .passwords import Caretaker, Passwords, VaultError
 from .people import AccountsError, People
 from .settings import KEYCLOAK_PATH, ROLES, TOOLS_CLIENT, ControlSettings, SetupError, is_agent_id, load_settings
 from .stores import StoreError, Stores, share_of
@@ -86,11 +87,12 @@ class Call:
 def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Auth,
                supervisor: Supervisor, http: httpx.AsyncClient, agent_address=proxy.agent_address,
                alerts: Alerts | None = None, people: People | None = None,
-               connectors: Connectors | None = None) -> Starlette:
+               connectors: Connectors | None = None, caretaker: Caretaker | None = None) -> Starlette:
     host = urlsplit(settings.public_url).netloc
     files = agents.Folders(settings.data_dir)
     alerts = alerts or Alerts(settings, db)
-    stores = Stores(settings.box, db, http)
+    passwords = Passwords(settings.vault, db, settings.box)
+    stores = Stores(passwords, db, http)
     connectors = connectors or Connectors(settings, db, driver, stores, alerts)
     if settings.issuer and people is None:
         people = People(settings)
@@ -148,7 +150,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                 return JSONResponse({"error": "Send a JSON object."}, 400, API_HEADERS)
             except ValueError as exc:
                 return JSONResponse({"error": str(exc)}, 400, API_HEADERS)
-            except LaunchError as exc:
+            except (LaunchError, VaultError) as exc:
                 return JSONResponse({"error": str(exc)}, 503, API_HEADERS)
             except AccountsError as exc:
                 return JSONResponse({"error": str(exc)}, exc.status, API_HEADERS)
@@ -543,12 +545,13 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def delete_store(call: Call) -> dict:
         name = call.params["name"]
-        _store(name)
+        if name not in stores.names():
+            raise Problem(404, "There is no such bucket or share.")
         if users := _using(lambda definition: name in definition["folders"].values()):
             raise Problem(409, f"These monkeys use it: {', '.join(users)}")
         if filled := [one["title"] for one in connectors.all() if one["store"] == name]:
             raise Problem(409, f"These connectors put documents in it: {', '.join(filled)}")
-        db.write("DELETE FROM stores WHERE name = ?", name)
+        stores.delete(name)
         db.log(call.person.name, "delete document store", detail=name)
         return {"deleted": name}
 
@@ -709,10 +712,6 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         key = data.get("key", "").strip()
         if not key.isascii() or not key.isprintable():
             raise ValueError("The key has characters that a key cannot have")
-        if "key" in data:
-            sealed = settings.box.encrypt(key.encode()) if key else None
-        else:
-            sealed = before["key"] if before else None
         if before and before["key"] and "key" not in data and base_url != before["base_url"]:
             raise ValueError("Send the key again with a new base_url, so that it only goes where you mean it to.")
         kept = [before[setting] if before else "" for setting in lists]
@@ -721,13 +720,17 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                 kept[at] = _offered_models(name, kind, setting.removesuffix("_models"), data[setting])
         if kind == "openai" and not base_url and kept[2]:
             raise ValueError("OpenAI itself has no reranking models. Give the address of a server that has them.")
+        old = before["key"] if before else None
+        held = (passwords.keep(key) if key else None) if "key" in data else old
         db.write(
             "INSERT INTO providers (name, kind, base_url, key, answer_models, embedding_models, rerank_models) "
             "VALUES (?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT (name) DO UPDATE SET kind = excluded.kind, base_url = excluded.base_url, key = excluded.key, "
             "answer_models = excluded.answer_models, embedding_models = excluded.embedding_models, rerank_models = excluded.rerank_models",
-            name, kind, base_url, sealed, *kept,
+            name, kind, base_url, held, *kept,
         )
+        if held != old:
+            passwords.forget(old)
         db.log(call.person.name, "set provider", detail=f"{name}{', with a key' if key else ''}")
         return next(p for p in list_providers(call)["providers"] if p["name"] == name)
 
@@ -735,8 +738,10 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         name = call.params["name"]
         if users := _using(lambda definition: name in agents.providers_of(definition)):
             raise Problem(409, f"These monkeys use it: {', '.join(users)}")
-        if not db.write("DELETE FROM providers WHERE name = ?", name):
+        found = _providers().get(name)
+        if not found or not db.write("DELETE FROM providers WHERE name = ?", name):
             raise Problem(404, "There is no such provider.")
+        passwords.forget(found["key"])
         db.log(call.person.name, "delete provider", detail=name)
         return {"deleted": name}
 
@@ -760,7 +765,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         model = data.get("model", "").strip() or usual
         if not model:
             raise ValueError("Name a model to ask. This kind of provider has no usual one.")
-        key = settings.box.decrypt(found["key"]).decode() if found["key"] else ""
+        key = await run_in_threadpool(passwords.open, found["key"])
         try:
             await ask_once(http, found, key, model, what)
         except NoReply as exc:
@@ -795,11 +800,13 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         plain = url.isascii() and url.isprintable() and " " not in url
         if parts.scheme not in ("http", "https") or not parts.hostname or not plain:
             raise ValueError("url must be an http or https address")
+        before = db.row("SELECT url FROM webhooks WHERE name = ?", name)
         db.write(
             "INSERT INTO webhooks (name, url, host) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
             "url = excluded.url, host = excluded.host, problem = '', sent_at = NULL",
-            name, settings.box.encrypt(url.encode()), parts.hostname,
+            name, passwords.keep(url), parts.hostname,
         )
+        passwords.forget(before and before["url"])
         db.log(call.person.name, "set webhook", detail=f"{name}, at {parts.hostname}")
         return next(hook for hook in alerts.webhooks() if hook["name"] == name)
 
@@ -810,7 +817,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def delete_webhook(call: Call) -> dict:
         name = _webhook(call)
+        held = db.row("SELECT url FROM webhooks WHERE name = ?", name)["url"]
         db.write("DELETE FROM webhooks WHERE name = ?", name)
+        passwords.forget(held)
         db.log(call.person.name, "delete webhook", detail=name)
         return {"deleted": name}
 
@@ -848,7 +857,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def me(call: Call) -> dict:
         p = call.person
         notices = {"notices": _notices(p)} if p.at_least("admin") and settings.issuer else {}
-        return notices | {
+        problem = {"problem": caretaker.problem} if p.at_least("admin") and caretaker and caretaker.problem else {}
+        return notices | problem | {
                 "user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
                 "tools_client_id": TOOLS_CLIENT if settings.issuer else "", "accounts": bool(settings.issuer)}
 
@@ -1273,13 +1283,15 @@ async def serve(settings: ControlSettings) -> None:
     alerts = Alerts(settings, db)
     supervisor = Supervisor(settings, db, driver, alerts=alerts)
     auth = Auth(settings, db)
-    collecting = Connectors(settings, db, driver, Stores(settings.box, db, None), alerts)
+    passwords = Passwords(settings.vault, db, settings.box)
+    caretaker = Caretaker(settings.vault, passwords)
+    collecting = Connectors(settings, db, driver, Stores(passwords, db, None), alerts)
     limits = httpx.Limits(max_connections=500, max_keepalive_connections=50)
     async with httpx.AsyncClient(limits=limits, trust_env=False) as http:
         options = {"log_level": "warning", "access_log": False, "server_header": False, "proxy_headers": False,
                    "host": "0.0.0.0", "timeout_graceful_shutdown": 5}
         public = uvicorn.Server(uvicorn.Config(
-            create_app(settings, db, driver, auth, supervisor, http, alerts=alerts, connectors=collecting), port=PORT, **options))
+            create_app(settings, db, driver, auth, supervisor, http, alerts=alerts, connectors=collecting, caretaker=caretaker), port=PORT, **options))
         internal = uvicorn.Server(uvicorn.Config(
             create_gateway(settings, db, supervisor, http), port=INTERNAL_PORT, **options))
         for server in (public, internal):  # one handler for the two of them, instead of each its own
@@ -1290,6 +1302,7 @@ async def serve(settings: ControlSettings) -> None:
 
         for name in (signal.SIGTERM, signal.SIGINT):
             asyncio.get_running_loop().add_signal_handler(name, leave)
+        caretaker.begin()
         alerts.begin()
         supervisor.begin()
         collecting.begin()
@@ -1299,6 +1312,7 @@ async def serve(settings: ControlSettings) -> None:
         finally:
             collecting.end()
             supervisor.end()
+            caretaker.end()
             db.close()
 
 

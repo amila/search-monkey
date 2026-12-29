@@ -29,7 +29,7 @@ unfinished() {
 trap unfinished EXIT
 trap 'exit 1' INT TERM HUP
 
-for name in monkey-control $(docker ps --filter label=search-monkey.agent --format '{{.Names}}'); do
+for name in monkey-control monkey-vault $(docker ps --filter label=search-monkey.agent --format '{{.Names}}'); do
   if docker pause "$name" > /dev/null 2>&1; then
     paused="$paused $name"
   elif [ "$(docker inspect -f '{{.State.Running}}' "$name" 2> /dev/null)" = true ]; then
