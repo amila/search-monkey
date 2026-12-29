@@ -49,6 +49,10 @@ CREATE TABLE IF NOT EXISTS providers (
     rerank_models TEXT NOT NULL DEFAULT '',     -- the same, for re-sorting what was found
     answer_models TEXT NOT NULL DEFAULT ''      -- the same, for writing answers
 );
+CREATE TABLE IF NOT EXISTS choices (     -- of the administrators, for Search Monkey itself
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL                  -- JSON
+);
 CREATE TABLE IF NOT EXISTS folders (     -- of the server, that agents may be given
     name TEXT PRIMARY KEY,
     path TEXT NOT NULL                   -- inside SERVER_FOLDERS
@@ -150,7 +154,7 @@ CREATE TABLE IF NOT EXISTS loose (       -- names in the vault that may be unuse
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -199,6 +203,7 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
         "UPDATE connectors SET drawn = drawn_by(flow)",  # so that nothing is fetched again
         *(f"ALTER TABLE connectors DROP COLUMN {name}" for name in ("sources", "every", "store")),
     ),
+    16: (),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},

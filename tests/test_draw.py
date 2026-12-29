@@ -149,9 +149,41 @@ def test_when_it_does_not_work(tmp_path):
     assert plane.client("viewer").post("/api/drawings", json={"description": TOWN}).status_code == 403
 
 
-def test_it_uses_what_most_agents_use(tmp_path):
-    plane, _ = drawn_by(tmp_path, "openai")
-    plane.client("admin").put("/api/providers/anthropic", json={"kind": "anthropic", "key": "k"})
+def test_it_uses_search_monkeys_own_model(tmp_path):
+    plane, asked = drawn_by(tmp_path, "openai", json.dumps(small({"kind": "website", "address": ""})))
+    admin, operator = plane.client("admin"), plane.client("operator")
+    admin.put("/api/providers/anthropic", json={"kind": "anthropic", "key": "k"})
     for name in ("One", "Two"):
-        plane.create(name=name, provider="openai", model="gpt-x")
-    assert plane.client("operator").get("/api/drawings").json() == {"provider": "openai", "model": "gpt-x"}
+        plane.create(name=name, provider="anthropic", model="claude-opus-5-6")
+    own = lambda: operator.get("/api/providers").json()["own_model"]  # noqa: E731
+    first = {"provider": "openai", "model": "gpt-x"}
+    # The first that was added, whatever agents use or is added later.
+    assert own() == {"chosen": None, "usual": first} and operator.get("/api/drawings").json() == first
+
+    chosen = {"provider": "ollama", "model": "qwen3.5:9b"}
+    assert admin.put("/api/own-model", json=chosen).json() == {"chosen": chosen, "usual": first}
+    assert own()["chosen"] == chosen and operator.get("/api/drawings").json() == chosen
+    assert plane.db.rows("SELECT detail FROM audit WHERE action = 'set own model'") == [{"detail": "qwen3.5:9b of ollama"}]
+    # It cannot be taken away unnoticed.
+    kept = admin.put("/api/providers/ollama", json={"answer_models": ["other"]})
+    assert kept.status_code == 409 and "own work" in kept.json()["error"]
+    assert admin.delete("/api/providers/ollama").status_code == 409
+
+    for wrong in ({}, {"provider": "ollama"}, {"provider": "ollama", "model": None}, {"provider": "nobody", "model": "m"},
+                  {"provider": "ollama", "model": "gpt-x"}, chosen | {"key": "k"}):
+        assert admin.put("/api/own-model", json=wrong).status_code == 400, wrong
+    assert own()["chosen"] == chosen
+    assert operator.put("/api/own-model", json=chosen).status_code == 403
+
+    admin.put("/api/own-model", json=first)
+    assert operator.post("/api/drawings", json={"description": TOWN}).status_code == 200 and json.loads(asked[0].content)["model"] == "gpt-x"
+    assert admin.put("/api/own-model", json={"provider": None, "model": None}).json() == {"chosen": None, "usual": first}
+    assert admin.delete("/api/providers/openai").status_code == 200
+    assert operator.get("/api/drawings").json()["provider"] == "anthropic"
+
+
+def test_a_choice_stays_when_a_later_version_no_longer_lists_it(tmp_path):
+    plane, _ = drawn_by(tmp_path, "ollama")
+    plane.db.write("INSERT INTO choices VALUES ('own_model', ?)", json.dumps({"provider": "ollama", "model": "old"}))
+    assert "old" in plane.client("operator").get("/api/providers").json()["providers"][0]["answer_models"]
+    assert plane.client("operator").get("/api/drawings").json() == {"provider": "ollama", "model": "old"}

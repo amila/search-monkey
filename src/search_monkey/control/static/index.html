@@ -257,6 +257,14 @@
         <div class="head"><h1 tabindex="-1">Model providers</h1><div class="actions"><a class="button primary" href="#add-provider" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a provider</span></a></div></div>
         <p class="note what">The companies or programs that run the AI models of your monkeys. You need at least one. Open one to choose which of its models people can use.</p>
         <section class="panel" aria-label="All providers"><table id="providers" class="list"></table></section>
+        <form id="own-form">
+          <section class="panel" aria-labelledby="own-title"><div class="head"><h2 id="own-title">Model for Search Monkey's own work</h2><div class="actions save" data-role="admin"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="own-save" class="primary">Save and test</button></div></div>
+            <p class="note what">Search Monkey uses a model itself when it builds something for you, such as a connector from your description. That happens rarely, so a stronger model is worth it. If you are not sure, keep the usual one.</p>
+            <p id="own-problem" class="alert bad" role="alert" hidden></p>
+            <label>Model<select id="own-model"></select></label>
+            <p class="note">Your monkeys are not affected. Each keeps its own model for its answers, its check questions and its tuning. The model you choose here never reads their documents.</p>
+            <p id="own-said" role="status"></p></section>
+        </form>
       </main>
 
       <main id="provider-view" hidden>
