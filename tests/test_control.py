@@ -100,7 +100,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("DELETE", "/api/tokens/{token}"): "viewer",
     ("GET", "/api/audit"): "admin",
 }
-OPEN = {"/", "/agents/{id}/", "/static/control.js", "/static/control.css", "/static/app.js",
+OPEN = {"/", "/agents/{id}/", "/static/control.js", "/static/flow.js", "/static/control.css", "/static/app.js",
         "/static/style.css", "/static/monkey.png",
         "/health", "/keycloak/{path:path}", "/auth/sign-in", "/auth/callback", "/auth/link", "/.well-known/oauth-protected-resource/agents/{id}/mcp"}
 

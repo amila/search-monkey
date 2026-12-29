@@ -22,12 +22,12 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/providers/{name}/installed` | The models that an Ollama has, each with what it is `for`: `answers` or `search` |
 | `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
 | `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown. A bucket with `write_key_id` and `write_secret_key` is open for connectors, of all operators or of the groups in `connector_groups` (`null`: all; left out: as before) |
-| `GET`, `POST /api/connectors`, `PUT` and `DELETE /api/connectors/{name}` | [Connectors](../use/connectors.md) and how they are doing. `sources` is a list of `{"kind": "website", "address": "..."}` and `{"kind": "links", "addresses": [...]}`; `every` is `day`, `week` or `asked`; `store` is a bucket from `places`, or empty for the server; `title` is optional. Use its `name` in an agent's `folders`. With accounts you get those that are [yours or shared with you](../use/connectors.md#who-can-use-a-connector). Administrators also get the others, with `"open": false` and only their name, title, owner and state |
+| `GET`, `POST /api/connectors`, `PUT` and `DELETE /api/connectors/{name}` | [Connectors](../use/connectors.md) and how they are doing. Send `flow`, [as below](#a-flow), and `title` if you like. Use its `name` in an agent's `folders`. With accounts you get those that are [yours or shared with you](../use/connectors.md#who-can-use-a-connector). Administrators also get the others, with `"open": false` and only their name, title, owner and state |
 | `PUT /api/connectors/{name}/access` | `groups` and `people` that it is shared with. For its owner, and administrators who can open it |
 | `POST /api/connectors/{name}/open` | An administrator gives themselves access. The other administrators are told |
 | `PUT /api/connectors/{name}/stopped` | `"stopped": true` or `false`. If an administrator stopped it, only an administrator can start it again |
 | `POST /api/connectors/{name}/collect` | Collect now. With `"remove": true`, also remove documents if most of them are gone from the site |
-| `POST /api/looks`, `GET /api/looks/{id}` | What is there, without collecting it: send `sources`, then ask until `found` is not `null` |
+| `POST /api/looks`, `GET /api/looks/{id}` | What is there, without collecting it: send `flow`, and `source` for only that step of it, then ask until `found` is not `null` |
 | `PUT /api/notices` | `upto`: this administrator has seen the notices up to that id. They are in `GET /api/me`: who gave themselves access to a monkey or a connector, or reset someone's password. For administrators it also has `problem`, if saved passwords cannot be reached |
 | `GET /api/webhooks`, `PUT` and `DELETE /api/webhooks/{name}`, `POST .../test` | Where alerts go; `PUT` needs a `url` |
 | `GET`, `POST /api/people`, `PUT` and `DELETE /api/people/{id}` | Accounts: `user`, `name`, `role` and `groups`. `POST` gives a temporary password |
@@ -63,3 +63,25 @@ curl -T leave.pdf http://localhost:8400/api/agents/$AGENT/documents/handbook/ -H
 ```
 
 To use a document store for a datasource, name it in `folders`: `"folders": {"contracts": "legal"}`.
+
+## A flow
+
+What a [connector](../use/connectors.md) does is a list of steps and the lines between them. One start, sources, any steps on the way, and storage:
+
+```json
+{"steps": [
+   {"id": "start", "kind": "timed", "every": "week", "at": "03:00", "day": 0, "zone": "America/Toronto"},
+   {"id": "town", "kind": "website", "address": "https://www.example.com/planning"},
+   {"id": "store", "kind": "storage", "store": "", "pattern": "{site}/{folder}/{name}", "same": "number"}],
+ "lines": [{"from": "start", "to": "town"}, {"from": "town", "to": "store"}]}
+```
+
+| `kind` | What else it has |
+|---|---|
+| `timed` | `every`: `hour`, `day`, `week` or `month`. `at`: a time, or empty for so long after the last run. `day`: 0 (Monday) to 6 for a week, 1 to 28 for a month. `zone`: a time zone |
+| `asked` | Nothing |
+| `website`, `links` | `address`, or a list `addresses` |
+| `keep`, `sort` | `kinds`, of `pdf`, `word`, `slides`, `pages` and `text`, and `words`, with commas between them. The two lines from a `sort` have `"way": "fits"` and `"way": "others"` |
+| `storage` | `store`: a bucket from `places`, or empty for the server. `pattern`: [how files are named](../use/connectors.md#how-files-are-named). `same`: `number`, `pattern` (with `second`), `replace`, `skip` or `stop` |
+
+`x` and `y` say where a step stands on the canvas.

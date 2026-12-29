@@ -10,6 +10,7 @@ import pytest
 
 from search_monkey_connectors import collect
 from search_monkey_connectors.collect import Collector, Fetcher, Refused, file_name, look, plain, public
+from search_monkey_connectors.flow import simple
 
 WORDS = "<p>" + "Houses may be two storeys high in this part of the town. " * 3 + "</p>"
 
@@ -47,7 +48,7 @@ class Sites:
 
 
 def run(sites, out, *sources, known=None):
-    return Collector({"sources": list(sources), "known": known or {}}, out, sites.fetcher()).run()
+    return Collector({"flow": simple(list(sources)), "known": known or {}}, out, sites.fetcher()).run()
 
 
 def links(*addresses):
@@ -183,9 +184,11 @@ def test_an_empty_page_is_left_out(tmp_path):
 
 
 def test_a_look_keeps_nothing(town, tmp_path):
-    found = look({"sources": [website(f"{TOWN}/planning/"), links("https://a.example/none.pdf")], "look": True}, tmp_path, town.fetcher())
+    found = look({"flow": simple([website(f"{TOWN}/planning/"), links("https://a.example/none.pdf")]), "look": True}, tmp_path, town.fetcher())
     assert found["count"] >= 3 and found["kinds"][".html"] == 2 and found["kinds"][".pdf"] == 1
-    assert {"name": "Houses", "kind": ".html"} in found["first"] and {"name": "plan.pdf", "kind": ".pdf"} in found["first"]
+    first = {one["name"]: (one["kind"], one["saved"]) for one in found["first"]}
+    assert first["Houses"] == (".html", "town.example/planning/houses.html") and first["plan.pdf"] == (".pdf", "town.example/files/plan.pdf")
+    assert found["stores"] == {"": found["count"]} and found["filtered"] == found["clashes"] == 0
     assert f"{TOWN}/files/plan.pdf" not in town.addresses()
     assert "https://a.example/none.pdf" in found["failed"]
 
@@ -206,7 +209,7 @@ def test_names_and_addresses():
 def test_main(town, tmp_path, monkeypatch):
     for part in ("job", "out"):
         (tmp_path / part).mkdir()
-    (tmp_path / "job" / "job.json").write_text(json.dumps({"sources": [links(f"{TOWN}/files/plan.pdf")]}))
+    (tmp_path / "job" / "job.json").write_text(json.dumps({"flow": simple([links(f"{TOWN}/files/plan.pdf")])}))
     monkeypatch.setattr(collect, "Fetcher", town.fetcher)
     monkeypatch.setattr("sys.argv", ["collect", str(tmp_path)])
     collect.main()
@@ -221,7 +224,7 @@ def test_a_site_that_is_not_there_is_asked_once(tmp_path):
         raise Refused(f"There is no site called {host}")
 
     fetcher = Fetcher(httpx.MockTransport(lambda request: None), nobody, lambda seconds: None)
-    found = Collector({"sources": [links("https://a.example/1.pdf", "https://a.example/2.pdf")]}, tmp_path, fetcher).run()
+    found = Collector({"flow": simple([links("https://a.example/1.pdf", "https://a.example/2.pdf")])}, tmp_path, fetcher).run()
     assert len(found["failed"]) == 2 and len(asked) == 1 and not found["whole"]
 
 

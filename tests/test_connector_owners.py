@@ -5,7 +5,7 @@ import json
 import pytest
 from control_fakes import Plane
 from starlette.testclient import TestClient
-from test_connectors import NEW, WRITES, Storage, finish
+from test_connectors import NEW, WRITES, Storage, finish, into
 from test_people import KEYCLOAK
 from test_stores import S3
 
@@ -99,7 +99,7 @@ def test_an_administrator_who_opens_it_is_seen(plane, ana, root):
     assert plane.told() == ["access_taken"] and "the connector Planning" in plane.posted[0][1]["text"]
     [notice] = client(plane, "other", "admin").get("/api/me").json()["notices"]
     assert (notice["action"], notice["detail"]) == ("give themselves a connector", path.rpartition("/")[2])
-    assert seen(root)[0]["sources"] and root.delete(path).status_code == 200
+    assert seen(root)[0]["flow"] and root.delete(path).status_code == 200
 
 
 def test_stopping(plane, ana, ben, root):
@@ -146,7 +146,7 @@ def test_monkeys_are_built_on_ones_own(plane, ana, ben):
 
 
 def test_a_look_is_for_who_asked(plane, ana, ben):
-    look = ana.post("/api/looks", json={"sources": NEW["sources"]}).json()["id"]
+    look = ana.post("/api/looks", json=NEW).json()["id"]
     assert ben.get(f"/api/looks/{look}").status_code == 404 and ana.get(f"/api/looks/{look}").status_code == 200
 
 
@@ -156,8 +156,8 @@ def test_groups_that_may_fill_a_bucket(plane, ana, ben, root):
     assert root.put("/api/stores/docs", json=WRITES | {"connector_groups": ["staff"]}).json()["connector_groups"] == ["staff"]
     places = [who.get("/api/connectors").json()["places"] for who in (ana, ben, root)]
     assert places == [[], ["docs"], ["docs"]]
-    assert ana.post("/api/connectors", json=NEW | {"store": "docs"}).status_code == 400
-    make(ben, store="docs")
+    assert ana.post("/api/connectors", json=into("docs")).status_code == 400
+    make(ben, **into("docs"))
     kept = {key: value for key, value in WRITES.items() if "secret" not in key}
     assert root.put("/api/stores/docs", json=kept).json()["connector_groups"] == ["staff"]  # it stays unless it is sent
     assert root.put("/api/stores/docs", json=kept | {"connector_groups": None}).json()["connector_groups"] is None
@@ -168,7 +168,7 @@ def test_groups_that_may_fill_a_bucket(plane, ana, ben, root):
 def test_a_bucket_does_not_show_what_connectors_put_in_it(plane, s3, ana, ben, root):
     root.put("/api/stores/docs", json=WRITES)
     root.put("/api/stores/same", json=S3 | {"prefix": ""})  # the same bucket, by another name
-    name = make(ana, store="docs").rpartition("/")[2]
+    name = make(ana, **into("docs")).rpartition("/")[2]
     plane.connectors.tick()
     finish(plane, name, {"a.pdf": b"%PDF a"})
     root.put("/api/stores/inside", json=S3 | {"prefix": f"hr/{name}/town.example"})

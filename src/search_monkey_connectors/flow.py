@@ -1,0 +1,322 @@
+"""Flows: how one starts, where its documents come from, what happens to them on the way, and where they are kept.
+
+A flow is {"steps": [...], "lines": [...]}. A step has an id, a kind, its place on the canvas (x, y) and what KINDS_OF_STEP
+says. A line goes from one step to another, and says which way out it takes, if the step has two. The control plane checks
+a flow with check() before it is saved, and the container follows it. Both use this file, so that they agree on names.
+"""
+
+import hashlib
+import json
+import re
+from datetime import datetime, timedelta
+from pathlib import PurePosixPath
+from zoneinfo import ZoneInfo
+
+from .names import KINDS, folder_part, part, plain
+
+MAX_STEPS, MAX_SOURCES, MAX_LINKS = 60, 20, 500
+STARTS, SOURCES, MIDDLES = ("timed", "asked"), ("website", "links"), ("keep", "sort")
+EVERY = ("hour", "day", "week", "month")
+SAME = ("number", "pattern", "replace", "skip", "stop")  # what to do if a name is taken
+USUAL = "{site}/{folder}/{name}"
+PARTS = ("year", "month", "day", "site", "folder", "title", "name", "number")
+CHANGES = {"upper": str.upper, "lower": str.lower, "short": lambda text: text if len(text) <= 40 else text[:41].rpartition(" ")[0] or text[:40]}
+DOCUMENTS = {"pdf": (".pdf",), "word": (".docx",), "slides": (".pptx",), "pages": (".html", ".htm"), "text": (".md", ".markdown", ".txt")}
+ONWARD = {"start": ("source",), "source": ("middle", "storage"), "middle": ("middle", "storage"), "storage": ()}
+CALLED = {"timed": "On a schedule", "asked": "When I ask", "website": "Website", "links": "List of links",
+          "keep": "Keep only some", "sort": "Choose a path", "storage": "Storage"}
+
+
+def role(kind: str) -> str:
+    return "start" if kind in STARTS else "source" if kind in SOURCES else "middle" if kind in MIDDLES else "storage"
+
+
+def ways_out(kind: str) -> tuple[str, ...]:
+    return ("fits", "others") if kind == "sort" else () if kind == "storage" else ("",)
+
+
+def simple(sources: list[dict], start: dict | None = None, store: str = "", **storage) -> dict:
+    """The smallest flow for these sources: a start, and one place to keep the documents."""
+    steps = [{"id": "start", **({"kind": "timed", **_timed()} if start is None else start), "x": 24, "y": 120}]
+    steps += [one | {"id": f"source-{i}", "x": 264, "y": 24 + 124 * i} for i, one in enumerate(sources)]
+    steps += [{"id": "storage", "kind": "storage", **_storage(store, **storage), "x": 504, "y": 120}]
+    names = [one["id"] for one in steps[1:-1]]
+    return {"steps": steps, "lines": [{"from": one, "to": other, "way": ""} for name in names for one, other in (("start", name), (name, "storage"))]}
+
+
+def stores_of(flow: dict) -> list[str]:
+    return sorted({one["store"] for one in flow["steps"] if one["kind"] == "storage"})
+
+
+def start_of(flow: dict) -> dict:
+    return next(one for one in flow["steps"] if role(one["kind"]) == "start")
+
+
+def drawn_by(flow: dict) -> str:
+    """A short text for all that decides where documents go and what they are called. If it is another one, they are
+    collected anew."""
+    apart = ("x", "y", "same", "second")
+    steps = [{key: value for key, value in one.items() if key not in apart} for one in flow["steps"] if role(one["kind"]) in ("middle", "storage")]
+    lines = [one for one in flow["lines"] if one["from"] != start_of(flow)["id"]]
+    text = json.dumps([sorted(some, key=lambda one: json.dumps(one, sort_keys=True)) for some in (steps, lines)], sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def content_of(flow: dict) -> list:
+    """What it collects and does with it: all but how it starts, and how it is drawn."""
+    return [[{key: value for key, value in one.items() if key not in ("x", "y")} for one in flow["steps"] if one != start_of(flow)],
+            sorted(json.dumps(one, sort_keys=True) for one in flow["lines"])]
+
+
+def due(start: dict, after: float) -> float | None:
+    """When it starts next; None: only when someone asks."""
+    if start["kind"] == "asked":
+        return None
+    every = start["every"]
+    if every == "hour" or not start["at"]:
+        return after + {"hour": 3600, "day": 86400, "week": 7 * 86400, "month": 30 * 86400}[every]
+    now = datetime.fromtimestamp(after, ZoneInfo(start["zone"]))
+    hour, minute = map(int, start["at"].split(":"))
+    then = now.replace(hour=hour, minute=minute, second=0, microsecond=0, fold=0)
+    for _ in range(63):
+        right = every == "day" or start["day"] == (then.weekday() if every == "week" else then.day)
+        if right and then.timestamp() > after:
+            break
+        then += timedelta(days=1)  # by the clock on the wall, so that it stays at the same time in summer
+    return then.timestamp()
+
+
+# --- checking
+
+
+def check(given) -> dict:
+    """The whole flow, as it is kept. Raises ValueError, in words for people."""
+    if not isinstance(given, dict) or set(given) != {"steps", "lines"} or not all(isinstance(one, list) for one in given.values()):
+        raise ValueError("A flow has steps and lines")
+    if len(given["steps"]) > MAX_STEPS or len(given["lines"]) > 4 * MAX_STEPS:
+        raise ValueError(f"A flow can have up to {MAX_STEPS} steps")
+    steps = [check_step(one) for one in given["steps"]]
+    by_id = {one["id"]: one for one in steps}
+    if len(by_id) != len(steps):
+        raise ValueError("Two steps have the same id")
+    roles = [role(one["kind"]) for one in steps]
+    if roles.count("start") != 1:
+        raise ValueError("A flow needs one step that says how it starts")
+    if not 0 < roles.count("source") <= MAX_SOURCES:
+        raise ValueError(f"A flow needs one to {MAX_SOURCES} places to get documents from")
+    if "storage" not in roles:
+        raise ValueError("A flow needs a place to keep the documents")
+    lines, taken = [], set()
+    for one in given["lines"]:
+        line = _line(one, by_id)
+        kind, way = by_id[line["from"]]["kind"], (line["from"], line["way"], line["to"] if role(by_id[line["from"]]["kind"]) == "start" else "")
+        if way in taken:
+            raise ValueError(f"“{CALLED[kind]}” has more than one line for the same documents")
+        taken.add(way)
+        lines.append(line)
+    _connected(steps, lines)
+    return {"steps": steps, "lines": lines}
+
+
+def check_step(given) -> dict:
+    if not isinstance(given, dict) or not isinstance(given.get("kind"), str) or given["kind"] not in CALLED:
+        raise ValueError(f"The kind of a step must be one of: {', '.join(CALLED)}")
+    kind, name = given["kind"], given.get("id")
+    if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9-]{1,40}", name):
+        raise ValueError("Each step needs an id of small letters, digits and dashes")
+    at = {}
+    for side in ("x", "y"):
+        at[side] = given.get(side, 0)
+        if type(at[side]) not in (int, float) or not 0 <= at[side] <= 20_000:
+            raise ValueError("x and y say where a step is on the canvas")
+    own = {key: value for key, value in given.items() if key not in ("id", "kind", "x", "y")}
+    try:
+        return {"id": name, "kind": kind, **SETTINGS[kind](**own), "x": round(at["x"]), "y": round(at["y"])}
+    except TypeError:
+        raise ValueError(f"“{CALLED[kind]}” is not set up, or has a setting that it does not know") from None
+
+
+def _line(given, by_id: dict) -> dict:
+    if not isinstance(given, dict) or set(given) - {"from", "to", "way"} or not all(isinstance(one, str) for one in given.values()):
+        raise ValueError("A line has from, to and, if there are two ways out, way")
+    line = {"from": given.get("from", ""), "to": given.get("to", ""), "way": given.get("way", "")}
+    if line["from"] not in by_id or line["to"] not in by_id:
+        raise ValueError("A line leads to a step that is not there")
+    one, other = by_id[line["from"]]["kind"], by_id[line["to"]]["kind"]
+    if role(other) not in ONWARD[role(one)]:
+        raise ValueError(f"“{CALLED[one]}” cannot lead to “{CALLED[other]}”")
+    if line["way"] not in ways_out(one):
+        raise ValueError(f"“{CALLED[one]}” has no such way out")
+    return line
+
+
+def _connected(steps: list[dict], lines: list[dict]) -> None:
+    into, out = {line["to"] for line in lines}, {(line["from"], line["way"]) for line in lines}
+    for one in steps:
+        if (role(one["kind"]) != "start" and one["id"] not in into) or any((one["id"], way) not in out for way in ways_out(one["kind"])):
+            raise ValueError(f"“{CALLED[one['kind']]}” is not connected yet")
+    # Without the start, each way out has one line. So a circle is a walk that is longer than there are steps.
+    onward = {(line["from"], line["way"]): line["to"] for line in lines}
+    for one in steps:
+        reached, seen = {one["id"]}, set()
+        while reached:
+            now = reached.pop()
+            for (name, _), to in onward.items():
+                if name == now and to not in seen:
+                    seen.add(to)
+                    reached.add(to)
+        if one["id"] in seen:
+            raise ValueError("A flow cannot go in a circle")
+
+
+def _text(value, what: str, most: int) -> str:
+    if not isinstance(value, str) or len(value.strip()) > most or not value.isprintable():
+        raise ValueError(f"{what} can have up to {most} characters")
+    return value.strip()
+
+
+def _timed(every="week", at="", day=None, zone="UTC") -> dict:
+    if every not in EVERY:
+        raise ValueError(f"every must be one of: {', '.join(EVERY)}")
+    if not isinstance(at, str) or not re.fullmatch(r"(([01]\d|2[0-3]):[0-5]\d)?", at):
+        raise ValueError("The time must be like 03:00")
+    first, last = (0, 6) if every == "week" else (1, 28)  # from Monday; and a day that each month has
+    if every in ("day", "hour"):
+        day = None
+    elif day is None:
+        day = first
+    elif type(day) is not int or not first <= day <= last:
+        raise ValueError(f"The day must be a number from {first} to {last}")
+    try:
+        ZoneInfo(zone)
+    except (KeyError, ValueError, TypeError, OSError):
+        raise ValueError("That time zone is not known") from None
+    return {"every": every, "at": at, "day": day, "zone": zone}
+
+
+def address(given) -> str:
+    if not isinstance(given, str) or not 0 < len(given.strip()) <= 2000:
+        raise ValueError("Enter an address, such as https://www.example.com/reports")
+    given = given.strip()
+    try:
+        return plain(given if "://" in given else f"https://{given}")
+    except (ValueError, UnicodeError):
+        raise ValueError(f"This is not the address of a web page or file: {given[:200]}") from None
+
+
+def _links(addresses) -> dict:
+    found = list(dict.fromkeys(address(one) for one in addresses)) if isinstance(addresses, list) else []
+    if not 0 < len(found) <= MAX_LINKS:
+        raise ValueError(f"A list of links needs one to {MAX_LINKS} links")
+    return {"addresses": found}
+
+
+def _some(kinds=(), words="") -> dict:
+    if not isinstance(kinds, (list, tuple)) or not all(isinstance(one, str) and one in DOCUMENTS for one in kinds):
+        raise ValueError(f"The kinds of document are: {', '.join(DOCUMENTS)}")
+    words = _text(words, "The words", 500)
+    if not kinds and not _words(words):
+        raise ValueError("Say which documents fit: choose kinds, or enter words")
+    return {"kinds": [one for one in DOCUMENTS if one in kinds], "words": words}
+
+
+def _storage(store="", pattern=USUAL, same="number", second="") -> dict:
+    if not isinstance(store, str) or len(store) > 100:
+        raise ValueError("store must be the name of a document store, or empty for this server")
+    if same not in SAME:
+        raise ValueError(f"same must be one of: {', '.join(SAME)}")
+    second = check_pattern(second) if same == "pattern" else ""
+    return {"store": store, "pattern": check_pattern(pattern), "same": same, "second": second}
+
+
+SETTINGS = {"timed": _timed, "asked": lambda: {}, "website": lambda address: {"address": _address(address)}, "links": _links,
+            "keep": _some, "sort": _some, "storage": _storage}
+_address = address  # which the setting of a website hides
+
+
+# --- names
+
+
+def check_pattern(given) -> str:
+    pattern = _text(given, "The pattern of the names", 200).strip("/")
+    if not pattern:
+        raise ValueError("Say how files are named, such as {year}/{title}")
+    rest = re.sub(r"\{([^{}]*)\}", lambda found: "" if _known(found[1]) else found[0], pattern)
+    if wrong := re.search(r"\{[^{}]*\}|[{}]", rest):
+        raise ValueError(f"{wrong[0]} is not a part of a name. There are: {', '.join(f'{{{one}}}' for one in PARTS)}")
+    if "{" not in pattern:
+        raise ValueError("The pattern needs at least one part, such as {title}, or all files would have one name")
+    return pattern
+
+
+def _known(inside: str) -> bool:
+    name, *changes = [one.strip() for one in inside.split("|")]
+    return name in PARTS and all(one in CHANGES for one in changes)
+
+
+def named(pattern: str, facts: dict, suffix: str) -> str:
+    """What a document is called. A part that is not known goes, with the dash that joined it to the others."""
+    def fill(found) -> str:
+        name, *changes = [one.strip() for one in found[1].split("|")]
+        text = str(facts.get(name, ""))
+        for one in changes:
+            text = CHANGES[one](text)
+        return (text if name == "folder" else text.replace("/", "-")).strip() or "\0"
+
+    text = re.sub(r"\{([^{}]*)\}", fill, pattern)
+    text = re.sub(r"[ _-]+\0|\0[ _-]*", "", text)
+    *folders, last = text.split("/")
+    folders = [folder_part(one) for one in folders if one.strip()]
+    if len(folders) > 8:
+        folders = [*folders[:7], part("-".join(folders[7:]))]
+    return "/".join([*folders, (part(last) or "index") + suffix])
+
+
+def numbered(name: str, number: int) -> str:
+    path = PurePosixPath(name)
+    return str(path.with_name(f"{path.stem}-{number}{path.suffix}"))
+
+
+# --- the way of a document
+
+
+def _words(text: str) -> list[str]:
+    return [found for one in re.split(r"[,;\n]", text) if (found := _plain(one).strip())]
+
+
+def _plain(text: str) -> str:
+    """Words with one space between them. Names of files join them in other ways."""
+    return " ".join(re.sub(r"[\W_]+", " ", text.casefold()).split())
+
+
+def fits(step: dict, facts: dict, suffix: str) -> bool:
+    """Its kind is one of those, and its name, title or folder has one of the words, or one that begins with it."""
+    if step["kinds"] and not any(suffix in DOCUMENTS[one] for one in step["kinds"]):
+        return False
+    text = f" {_plain(' '.join(str(facts.get(one, '')) for one in ('folder', 'name', 'title')))}"
+    words = _words(step["words"])
+    return not words or any(f" {one}" in text for one in words)
+
+
+class Way:
+    """Follows the lines of a flow that was checked."""
+
+    def __init__(self, flow: dict):
+        self._steps = {one["id"]: one for one in flow["steps"]}
+        self._onward = {(line["from"], line.get("way", "")): line["to"] for line in flow["lines"]
+                        if role(self._steps[line["from"]]["kind"]) != "start"}
+        self.sources = [one for one in flow["steps"] if role(one["kind"]) == "source"]
+        self.storages = [one for one in flow["steps"] if one["kind"] == "storage"]
+
+    def end(self, source: str, facts: dict, suffix: str) -> dict | None:
+        """Where a document of this source is kept; None: a step on the way leaves it out."""
+        step = self._steps[self._onward[source, ""]]
+        while step["kind"] != "storage":
+            fit = fits(step, facts, suffix)
+            if step["kind"] == "keep" and not fit:
+                return None
+            step = self._steps[self._onward[step["id"], "" if step["kind"] == "keep" else "fits" if fit else "others"]]
+        return step
+
+
+assert set(KINDS) == {suffix for some in DOCUMENTS.values() for suffix in some}
