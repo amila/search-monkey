@@ -781,7 +781,18 @@ async function refreshUsage(agent, arrived) {
 const inPath = (name) => name.split("/").map(encodeURIComponent).join("/");
 const uploads = {}; // by agent and datasource: what is being uploaded, and what went wrong
 
+/** Leads to the pieces, on the monkey's own page. They are document text, so they need access. */
+function drawLearnedPanel(agent) {
+  $("learned-panel").hidden = agent.definition.search !== "meaning";
+  const off = agent.state !== "running" ? "You can look at them while the monkey is running." : agent.may_ask.length ? ""
+    : "They show what is in the documents, so you need access to those first. See the tab Access.";
+  $("learned-off").textContent = off;
+  $("learned-off").hidden = !off;
+  paint($("learned-actions"), [agent.id, off], () => (off ? [] : [link("See what it learned", `/agents/${agent.id}/#learned`)]));
+}
+
 async function refreshDocuments(agent) {
+  drawLearnedPanel(agent);
   const here = location.hash;
   const [{ datasources }, read] = await Promise.all([
     api(`/api/agents/${agent.id}/documents`),

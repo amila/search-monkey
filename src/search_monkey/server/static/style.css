@@ -240,6 +240,15 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 1
 #activity li { padding: 9px 0; border-bottom: 1px solid var(--line); }
 .why { overflow-wrap: anywhere; }
 
+/* What it learned */
+#learned-parts:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 12px; }
+.pieces { margin-top: 10px; }
+.pieces li { padding: 10px 0; border-top: 1px solid var(--line); }
+.pieces li:first-child { border: 0; }
+#closest-shown { margin-top: 10px; }
+#closest .piece { max-height: 110px; } /* so that the documents below stay near */
+.piece { max-height: 320px; margin-top: 4px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+
 .sign-in { display: grid; gap: 10px; width: min(340px, 90vw); margin: 18vh auto 0; }
 .sign-in button { justify-content: center; }
 .sign-in .mark { width: 96px; height: 96px; margin: 0 auto 6px; }

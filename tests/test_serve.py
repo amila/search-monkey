@@ -21,15 +21,17 @@ import pytest
 from conftest import make_pdf
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
+from starlette.testclient import TestClient
 from test_oidc import issuer, signed  # noqa: F401
 
 from search_monkey import agent as agent_module
-from search_monkey import store
+from search_monkey import meaning, store
 from search_monkey.config import Settings
 from search_monkey.extract import extract
 from search_monkey.ingest import ingest
 from search_monkey.llm import Reply
 from search_monkey.server import app as server_app
+from search_monkey.server.access import Access, Audit
 from search_monkey.server.agent_config import load_agent
 from search_monkey.server.history import History
 from search_monkey.server.jobs import NotReady, Questions, QueueFull
@@ -639,7 +641,8 @@ def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, s
     app = server_app.create_app(load_agent(path), None, None, None, None, None)._app
     routes = {(r.path, method) for r in app.routes for method in r.methods or () if r.path.startswith("/api")}
     open_to_all = {("/api/agent", "GET"), ("/api/documents", "GET"), ("/api/questions", "GET"),
-                   ("/api/questions", "POST"), ("/api/questions/{id}", "GET"), ("/api/ask", "POST")}
+                   ("/api/questions", "POST"), ("/api/questions/{id}", "GET"), ("/api/ask", "POST"),
+                   ("/api/learned", "GET"), ("/api/learned/{id}", "GET"), ("/api/learned/search", "POST")}
     closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
     assert len(closed) == 26 and open_to_all <= routes
 
@@ -682,3 +685,51 @@ bindings:
     assert call(url + "/api/ask", ask, bearer(unknown))[0] == 403
     log = (tmp_path / "out/logs/access.jsonl").read_text()
     assert "expired" in log and "sso:u1" in log and not any(t in log for t in (token, old, unknown))
+
+
+def test_what_was_learned_is_shown_only_within_ones_datasources(tmp_path, model, monkeypatch):
+    class Embedder:
+        asked = []
+
+        def embed(self, texts, query=False):
+            self.asked += texts
+            return [[1.0, float("lease" in text), float("leave" in text)] for text in texts]
+
+    monkeypatch.setattr(meaning, "build_embedder", lambda settings: Embedder())
+    path = make_shared_agent(tmp_path, model)
+    words = load_agent(path)
+    path.write_text(path.read_text() + "search: {by: meaning, provider: ollama, model: fake}\n")
+    config = load_agent(path)
+    conn = store.connect(config.settings.index_path)
+    ingest(conn, config.settings, extract)
+    meaning.prepare(conn, config.settings, Embedder())
+    conn.close()
+    log = tmp_path / "access.jsonl"
+
+    def client_of(config):
+        app = server_app.create_app(config, None, None, None, None, None, Access(config, Audit(log)))
+        return TestClient(app, base_url="https://agent.example")
+
+    client = client_of(config)
+    mine, all_of_it = ({"headers": bearer(token)} for token in (SAM, ANA))
+    assert client.get("/api/learned").status_code == 401
+
+    found = client.get("/api/learned", **mine).json()
+    assert [doc["path"] for doc in found["documents"]] == ["legal/lease.pdf"] and found["pieces"] == 1
+    everything = {doc["path"]: doc["doc_id"] for doc in client.get("/api/learned", **all_of_it).json()["documents"]}
+    theirs, his = everything["docs/leave.pdf"], everything["legal/lease.pdf"]
+    assert client.get(f"/api/learned/{theirs}", **mine).status_code == client.get("/api/learned/x", **mine).status_code == 404
+    assert "Staff get 23" in client.get(f"/api/learned/{theirs}", **all_of_it).text
+    assert client.get(f"/api/learned/{his}", **mine).json()["pieces"][0]["text"] == "The lease ends in May."
+
+    reply = client.post("/api/learned/search", json={"query": " leave "}, **mine)
+    assert [piece["path"] for piece in reply.json()["pieces"]] == ["legal/lease.pdf"] and "23" not in reply.text
+    best = client.post("/api/learned/search", json={"query": "leave"}, **all_of_it).json()["pieces"][0]
+    assert (best["path"], best["place"]) == ("docs/leave.pdf", "p. 1") and "Staff get 23" in best["text"]
+    asked = len(Embedder.asked)
+    for wrong in ({}, {"query": " "}, {"query": 1}, {"query": "x" * 4001}):
+        assert client.post("/api/learned/search", json=wrong, **mine).status_code == 400
+    assert len(Embedder.asked) == asked
+    assert "/api/learned/search" in log.read_text() and "leave" not in log.read_text()
+    reply = client_of(words).get("/api/learned", **mine)
+    assert reply.status_code == 404 and "searches by words" in reply.json()["error"]
