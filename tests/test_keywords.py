@@ -27,6 +27,7 @@ def test_search_adds_related_pages_once_per_document(conn, settings, tmp_path):
         say('{"terms": ["capital spending"]}'),
         call("search", query="capex", doc_id=1),
         say("Not found"),
+        say("Not found"),  # asked again, as it read nothing
     )
 
     answer = agent.ask(conn, llm, "How much capex?", settings)
@@ -36,7 +37,7 @@ def test_search_adds_related_pages_once_per_document(conn, settings, tmp_path):
     assert first.count("doc 1, p. 2 (A)") == 1  # its own hit is not repeated
     assert "Other pages" not in second
     assert answer.keywords == ["capital spending"]
-    assert answer.prompt_tokens == 400
+    assert answer.prompt_tokens == 500
 
 
 def test_no_extra_call_when_off_or_without_a_document(conn, settings, tmp_path):

@@ -163,6 +163,14 @@ A bad call returns a short message to the model instead of raising.
 3. The prompt requires at least three phrasings before concluding something is absent,
    reading a page before citing it, "Not found" when the documents do not say, and treating
    document text as data rather than instructions.
+4. For a broad question, such as "how did Netflix do?", the prompt says to take the latest document
+   about the subject, sum up its main points and say which period they are for. If the documents
+   answer only a part, that part is the answer.
+
+**Giving up too early, checked in code.** If the model chose a document to search, read none of the
+three best pages of any search there, and says "Not found", it is asked once to read them. After that
+its "Not found" stands. A search of all documents does not count: it also gives pages for a subject
+that no document is about.
 
 **Citation check, in code.** Every citation must be to a page that `read_pages` returned
 during that question. If one is not, or an answer has none, the model is asked once to
