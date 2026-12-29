@@ -37,7 +37,6 @@ CONNECTOR_COMMAND = ["python", "-m", "search_monkey_connectors", "/collect"]
 CONNECTOR_MEMORY_MB = 1024
 # The one that turns what was collected into Markdown. It takes the place of the connector's, and has no network at all.
 CONVERTER = "search-monkey.converter"
-NEAR = "search-monkey.near"  # may reach private networks; only Kubernetes needs to know
 CONVERTER_COMMAND = ["python", "-m", "search_monkey_connectors.convert", "/collect"]
 CONVERTER_MEMORY_MB, CONVERTER_CPUS = 4096, 2  # its models alone take 2 GB
 NO_CONVERTER = "This server cannot convert to Markdown yet. Whoever runs it can add that with ./monkey up --with-converter"
@@ -181,9 +180,8 @@ class Driver(Protocol):
     def remove(self, agent_id: str) -> None: ...
     def logs(self, agent_id: str, lines: int) -> str: ...
 
-    def collect(self, name: str, run: str, near: bool = False) -> None:
-        """Start the container of a connector. It sees its own job and out, and the internet, but no agent.
-        near: it collects from a server in a private network, that an administrator allowed."""
+    def collect(self, name: str, run: str) -> None:
+        """Start the container of a connector. It sees its own job and out, and the internet, but no agent."""
 
     def collectors(self) -> Things:
         """id, run, running, converts and out_of_memory, for each of these containers there is, also those that convert."""
@@ -537,7 +535,7 @@ class DockerDriver:
         except (self._errors.ImageNotFound, self._errors.NullResource):
             return None
 
-    def collect(self, name: str, run: str, near: bool = False) -> None:
+    def collect(self, name: str, run: str) -> None:
         self.drop_collector(name)
         if not (image := self._image_id(self._connector_image)):
             raise LaunchError(NO_CONNECTORS)
@@ -631,14 +629,13 @@ def create_app(driver: Driver) -> Starlette:
             name = agent_id(request)
             if request.path_params["action"] == "drop":
                 return await do(driver.drop_collector, name)
-            given = await request.json()
-            run, near = given["run"], given.get("near", False)
+            run = (await request.json())["run"]
             work = {"collect": driver.collect, "convert": driver.convert}.get(request.path_params["action"])
-            if work is None or not re.fullmatch(r"[0-9a-f]{16}", run) or type(near) is not bool:
+            if work is None or not re.fullmatch(r"[0-9a-f]{16}", run):
                 raise ValueError("not a run")
         except (KeyError, TypeError, ValueError) as exc:
             return JSONResponse({"error": f"Not understood: {exc}"}, 400)
-        return await do(work, name, run, *([near] if work == driver.collect else []))
+        return await do(work, name, run)
 
     async def try_share(request: Request) -> JSONResponse:
         try:
@@ -740,8 +737,8 @@ class LauncherClient:
     def logs(self, agent_id: str, lines: int) -> str:
         return self._call("GET", f"/agents/{agent_id}/logs", params={"lines": lines})
 
-    def collect(self, name: str, run: str, near: bool = False) -> None:
-        self._call("POST", f"/connectors/{name}/collect", json={"run": run, "near": near})
+    def collect(self, name: str, run: str) -> None:
+        self._call("POST", f"/connectors/{name}/collect", json={"run": run})
 
     def collectors(self) -> Things:
         return self._call("GET", "/connectors")

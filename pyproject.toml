@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "paramiko>=5.1,<6"]  # paramiko is for the image of connectors, and here for their tests
+dev = ["pytest>=8"]
 track = ["mlflow>=3"]
 # For search by meaning. LanceDB is not made for Macs with an Intel processor; the rest works there without it.
 meaning = ["lancedb>=0.42,<0.43; sys_platform != 'darwin' or platform_machine == 'arm64'"]

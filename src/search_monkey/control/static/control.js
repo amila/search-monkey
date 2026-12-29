@@ -373,7 +373,6 @@ function numberPlace() {
 }
 
 const held = (form) => JSON.stringify([...form.querySelectorAll("input:not([type=search]), select, textarea")]
-  .filter((field) => !$("part-fields").contains(field)) // "connector-held" has what these say, whichever step is open
   .map((field) => (["checkbox", "radio"].includes(field.type) ? field.checked : field.value)));
 const unsaved = () => Boolean(watched) && held(watched.form) !== watched.was;
 const leaving = () => unsaved() && placeOf(view()) !== shownPlace;
@@ -1784,7 +1783,7 @@ const CHUNKS = {
 };
 const WHERE = {
   upload: ["I will upload them", "You add them right after these steps: PDF, Word, PowerPoint, web pages, Markdown or text."],
-  connector: ["From a connector", "Collected from a website, a server or a bucket, and kept up to date."],
+  connector: ["From a connector", "Collected from a website or a list of links, and kept up to date."],
   store: ["They are in a shared place", "The monkey reads a folder, bucket or share that an administrator set up."],
 };
 const agentFlow = guided($("agent-form"), "form", {
@@ -2315,8 +2314,7 @@ $("provider-delete").onclick = async () => {
   });
 };
 
-// For each kind: [setting, label, example, whether it is needed, type, or what to choose from].
-const YES_NO = [["no", "No"], ["yes", "Yes"]];
+// For each kind: [setting, label, example, whether it is needed, type].
 const STORE_FIELDS = {
   folder: [["path", "Folder on the server", "contracts/2026", true, "text"]],
   s3: [["endpoint", "Address of the storage", "https://s3.example.com", true, "url"], ["bucket", "Bucket", "documents", true, "text"],
@@ -2324,29 +2322,21 @@ const STORE_FIELDS = {
     ["key_id", "Access key ID", "None, for a public bucket", false, "text"], ["secret_key", "Secret key", "", false, "password"],
     ["write_key_id", "For connectors: ID of a key that may write", "None: connectors cannot put documents here", false, "text"],
     ["write_secret_key", "For connectors: its secret key", "", false, "password"]],
-  azure: [["account", "Storage account", "contosodocuments", true, "text"], ["bucket", "Container", "documents", true, "text"],
-    ["prefix", "Folder in the container", "All of it", false, "text"], ["secret_key", "Access key or SAS token", "", false, "password"],
-    ["connectors", "May connectors put documents here?", "", true, YES_NO], ["write_secret_key", "For connectors: a key or SAS token that may write", "", false, "password"]],
-  google: [["bucket", "Bucket", "documents", true, "text"], ["prefix", "Folder in the bucket", "All of it", false, "text"], ["secret_key", "Key file of a service account", "", false, "file"],
-    ["connectors", "May connectors put documents here?", "", true, YES_NO], ["write_secret_key", "For connectors: key file of one that may write", "", false, "file"]],
   smb: [["host", "Server", "nas.example.com", true, "text"], ["path", "Share and folder", "documents/contracts", true, "text"],
     ["user", "User", "None, for a share open to guests", false, "text"], ["password", "Password", "", false, "password"],
     ["domain", "Windows domain", "None", false, "text"]],
   nfs: [["host", "Server", "nas.example.com", true, "text"], ["path", "Exported folder", "/export/documents", true, "text"],
-    ["version", "NFS version", "", true, [["4", "4"], ["3", "3"]]]],
+    ["version", "NFS version", "", true, ["4", "3"]]],
 };
 const STORE_NOTES = {
   folder: "",
   s3: "Works with Garage, Cloudflare R2, Backblaze B2, AWS and others. Give it a key that may only read. For Garage the region is usually garage, and for R2 it is auto. Monkeys fetch each document once, index it and keep only its text. They never get the key. To let connectors put documents here, add a second key that may also write. Leave it out otherwise.",
-  azure: "Best is a SAS token that may only read and list, but an access key works too. Watch when a token expires. Monkeys fetch each document once, index it and keep only its text. They never get the key. Connectors need a token that may also create, write and delete.",
-  google: "Google Cloud gives you the key file of a service account, whose name ends in .json. The account needs the role Storage Object Viewer on this bucket, and the one for connectors Storage Object User. Monkeys fetch each document once, index it and keep only its text. They never get the key.",
   smb: "Give it a user that may only read. A change here reaches a monkey when it is restarted.",
   nfs: "The share must be exported to the machine that runs the monkeys, and its files readable for everyone or for user 10001. A change here reaches a monkey when it is restarted.",
 };
-const KINDS = { folder: "Folder on this server", s3: "S3 bucket", azure: "Azure Blob container", google: "Google Cloud bucket", smb: "SMB share", nfs: "NFS share", connector: "Connector" };
+const KINDS = { folder: "Folder on this server", s3: "S3 bucket", smb: "SMB share", nfs: "NFS share", connector: "Connector" };
 const STORE_KINDS = {
   folder: [KINDS.folder, "In the folder set as SERVER_FOLDERS."], s3: [KINDS.s3, "AWS, Garage, R2, B2 and others."],
-  azure: [KINDS.azure, "In a storage account at Microsoft."], google: [KINDS.google, "Google Cloud Storage."],
   smb: [KINDS.smb, "Samba or Windows."], nfs: [KINDS.nfs, "From a Linux server or a NAS."],
 };
 let place = ""; // what to say of folders on this server
@@ -2363,21 +2353,17 @@ const storeFlow = guided($("store-form"), "store", {
   lines() {
     const kind = chosenKind("store-kind");
     return [["Place", KINDS[kind], "kind"], ["Name here", $("store-name").value.trim(), "where"],
-      ...STORE_FIELDS[kind].map(([name, label, , , type]) => [label, isSecret(type) ? $(`store-${name}`).value && "Entered" : (Array.isArray(type) && $(`store-${name}`).selectedOptions[0].text) || $(`store-${name}`).value.trim(), "where"])
+      ...STORE_FIELDS[kind].map(([name, label, , , type]) => [label, type === "password" ? $(`store-${name}`).value && "Entered" : $(`store-${name}`).value.trim(), "where"])
         .filter(([, value]) => value)];
   },
   yes: () => (chosenKind("store-kind") === "folder" ? "Add store" : "Add and test"),
 });
 
 const FILLERS = { all: ["Everyone who sets up connectors", "Operators and administrators."], some: ["Only some groups", "And administrators."] };
-const storeField = (name) => $("store-fields").querySelector(`#store-${name}`); // those that this kind of place has
-const isSecret = (type) => type === "password" || type === "file";
-/** Where an administrator says that connectors may put documents here; null for places where they cannot. */
-const writeKey = () => $("store-fields").querySelector("#store-write_key_id, #store-connectors");
-const mayFill = () => ![undefined, "", "no"].includes(writeKey()?.value.trim());
+const writeKey = () => $("store-fields").querySelector("#store-write_key_id");
 /** Which groups may put documents in a bucket. A new one is open to all who set up connectors, until someone chooses here. */
 function drawFillers() {
-  const shown = me.accounts && atLeast("admin") && store && mayFill();
+  const shown = store?.kind === "s3" && me.accounts && atLeast("admin") && writeKey().value.trim();
   $("store-fillers").hidden = !shown;
   $("store-groups").hidden = $("store-no-groups").hidden = true;
   if (!shown || chosenKind("store-filled-by") !== "some") return;
@@ -2393,68 +2379,21 @@ function drawStoreFields() {
   $("store-test").hidden = !store || kind === "folder";
   $("store-fields").replaceChildren(...STORE_FIELDS[kind].map(([name, label, example, needed, type]) => {
     const choices = Array.isArray(type);
-    const kept = isSecret(type) && (name === "write_secret_key" ? store?.for_connectors : store?.has_secret);
-    if (type === "file") return keyFile(name, label, kept);
-    const field = element(choices ? "select" : "input", "", ...(choices ? type.map(([value, text]) => new Option(text, value)) : []));
+    const field = element(choices ? "select" : "input", "", ...(choices ? type.map((one) => new Option(one)) : []));
     field.id = `store-${name}`;
     field.required = needed;
-    field.value = settings[name] ?? (choices ? field.options[0].value : "");
+    field.value = settings[name] ?? (choices ? type[0] : "");
     if (!choices) {
       field.type = type;
       field.maxLength = 1000;
       field.autocomplete = type === "password" ? "new-password" : "off";
       field.spellcheck = false;
-      field.placeholder = kept ? "Empty: it stays" : example;
+      field.placeholder = type === "password" && (name === "write_secret_key" ? store?.for_connectors : store?.has_secret) ? "Empty: it stays" : example;
       if (kind === "folder") field.setAttribute("list", "folder-choices");
     }
     return element("label", "", label, field);
   }));
-  if (kind === "azure") storeField("account").onchange = pastedAccount;
-  if (storeField("connectors")) storeField("connectors").onchange = () => { drawWriteKey(); drawFillers(); };
-  drawWriteKey();
   $("store-note").textContent = kind === "folder" ? place : STORE_NOTES[kind];
-}
-
-/** The second key only matters if connectors may put documents here. */
-function drawWriteKey() {
-  const chooser = storeField("connectors");
-  const key = storeField("write_secret_key");
-  if (!chooser) return;
-  key.closest("label, div").hidden = chooser.value === "no";
-  if (chooser.value === "no") key.value = "";
-}
-
-/** Azure shows account, container and token as one address, so people paste that. */
-const AZURE_ADDRESS = /^(?:https:\/\/)?([a-z0-9]+)\.blob\.core\.windows\.net\/?([^/?]*)[^?]*(\?.*sig=.*)?$/i;
-function pastedAccount() {
-  const [, account, container, token] = storeField("account").value.trim().match(AZURE_ADDRESS) ?? [];
-  if (!account) return;
-  storeField("account").value = account.toLowerCase();
-  if (container) storeField("bucket").value = container;
-  if (token) storeField("secret_key").value = token.slice(1);
-  tellUnsaved();
-}
-
-const isKeyFile = (text) => { try { return JSON.parse(text).type === "service_account"; } catch { return false; } };
-const NO_KEY_FILE = "This is not the key file of a service account. Google Cloud gives it when the key is made, and its name ends in .json.";
-/** Reads the file here, and keeps its text in a field that nobody sees. */
-function keyFile(name, label, kept) {
-  const text = element("input");
-  Object.assign(text, { type: "hidden", id: `store-${name}`, value: "" });
-  const file = element("input", "unseen");
-  Object.assign(file, { type: "file", accept: ".json", tabIndex: -1 });
-  file.setAttribute("aria-label", label);
-  const note = element("p", "note", kept ? "Saved. Choose a file only to replace it." : "None chosen yet.");
-  note.setAttribute("role", "status");
-  file.onchange = async () => {
-    const found = file.files[0] && file.files[0].size <= 20000 ? (await file.files[0].text()).trim() : "";
-    file.value = "";
-    if (!isKeyFile(found)) return say(note, NO_KEY_FILE);
-    text.value = found;
-    say(note, "The key file is chosen.");
-    tellUnsaved();
-  };
-  return element("div", "key-file", element("p", "named", label), element("div", "actions", button("Choose the file", "", () => file.click()), file), note, text);
 }
 
 // --- connectors: the board on which people put together where documents come from, how often, and where they go
@@ -2465,20 +2404,15 @@ const zoneHere = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 // For each kind of step: its group, name and picture, what it is for, and what a new one begins with.
 const STEPS = {
   timed: ["start", "On a schedule", "clock", "Starts by itself, and looks for new, changed and deleted documents.", () => ({ every: "week", at: "03:00", day: 0, zone: zoneHere })],
-  appears: ["start", "When a file appears", "inbox", "Looks every five minutes whether a server, bucket or drive has new or changed files, and collects them. It is not for websites and links.", () => ({})],
   called: ["start", "When another system calls", "call", "Gives you a private address. Another system, such as a script or an automation tool, calls it when there is something new.", () => ({})],
   asked: ["start", "When I ask", "play", "Collects once, and again whenever you press Collect now.", () => ({})],
   website: ["source", "Website", "web", "Follows the links of a website, and collects its pages and the documents they lead to.", () => ({ address: "" })],
   links: ["source", "List of links", "links", "Collects exactly the pages and files you name, and nothing else.", () => ({ addresses: [] })],
-  sftp: ["source", "SFTP server", "server", "Signs in to a server for files, and collects the documents in a folder and in the folders below it.", () => ({ address: "", user: "", folder: "/" })],
-  bucket: ["source", "Cloud bucket", "cloud", "Collects the documents in a bucket or container at Amazon, Azure, Google or another storage, with a key that may only read.", () => ({ service: "amazon", address: "", bucket: "", key_id: "", folder: "", open: false })],
-  drive: ["source", "Cloud drive", "drive", "Collects the documents in a folder of Google Drive, OneDrive or SharePoint, and in the folders below it. It can only read them.", () => ({ service: "google", address: "", user: "", tenant: "" })],
   keep: ["middle", "Keep only some", "keep", "Lets the documents through that fit, and leaves out all others.", () => ({ kinds: [], words: "" })],
   sort: ["middle", "Choose a path", "sort", "Sends the documents that fit one way, and all others the other way.", () => ({ kinds: [], words: "" })],
   markdown: ["middle", "Convert to Markdown", "markdown", "Turns PDFs, Word, PowerPoint and web pages into Markdown, a simple kind of text. It also reads scanned documents, and keeps complicated tables in order.", () => ({})],
   storage: ["storage", "", "store", "", () => ({ store: "", pattern: USUAL_NAME, same: "number", second: "" })],
 };
-const LISTED = ["sftp", "bucket", "drive"]; // sources that sign in, and say themselves what they have
 const GROUPS = { start: ["Start", "Start"], source: ["Source", "Source"], middle: ["In between", "In between"], storage: ["Your storage", "Storage"] };
 const ONWARD = { start: ["source"], source: ["middle", "storage"], middle: ["middle", "storage"], storage: [] };
 const WAYS = { sort: [["fits", "fit"], ["others", "others"]], storage: [] };
@@ -2492,7 +2426,6 @@ const FILE_KINDS = { ".html": "web page", ".pdf": "PDF", ".docx": "Word document
 let connectors = []; // those that this person can open
 let othersConnectors = []; // of which an administrator only knows that they are there
 let canConvert = false; // whether this server has what turns documents into Markdown
-let secrets = {}; // passwords and keys that were typed and are not saved yet, by step. They are never part of the flow
 let connectorPlaces = []; // buckets that connectors may put documents in
 let connector = null; // whose page is open; null for a new one
 let dragged = null;
@@ -2505,9 +2438,9 @@ const fileKind = (kind, count = 1) => `${FILE_KINDS[kind] ?? `${kind.slice(1).to
 const sourcesOf = ({ flow }) => flow.steps.filter((one) => STEPS[one.kind][0] === "source");
 const startOf = ({ flow }) => flow.steps.find((one) => STEPS[one.kind][0] === "start");
 /** When it starts, in short. */
-const startText = ({ kind, every, at, day }) => ({ asked: "Only when asked", appears: "Every five minutes", called: "When its address is called" }[kind]
+const startText = ({ kind, every, at, day }) => ({ asked: "Only when asked", called: "When its address is called" }[kind]
   ?? `${every === "week" && at ? `Every ${DAYS[day]}` : EVERY[every]}${every === "month" && at ? ` on day ${day}` : ""}${at && every !== "hour" ? ` at ${at}` : ""}`);
-const cameFrom = (one) => sourcesOf(one).map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : source.kind === "sftp" ? source.address : source.kind === "bucket" ? source.bucket : source.kind === "drive" ? driveName(source) : plural(source.addresses.length, "link"))).join(", ");
+const cameFrom = (one) => sourcesOf(one).map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : plural(source.addresses.length, "link"))).join(", ");
 
 function keepConnectors(found) {
   connectors = found.connectors.filter((one) => one.open);
@@ -2553,12 +2486,8 @@ function drawConnectors() {
 
 async function openConnectors() {
   say($("others-problem"), "");
-  const found = await api("/api/connectors");
-  keepConnectors(found);
+  keepConnectors(await api("/api/connectors"));
   drawConnectors();
-  $("near-list").value = (found.near_servers ?? []).join("\n");
-  say($("near-problem"), "");
-  say($("near-said"), "");
 }
 
 /** They change by themselves, so the list and the page of one are asked for again. */
@@ -2590,7 +2519,6 @@ async function openConnector({ id }) {
   if (one === undefined) return say($("problem"), othersConnectors.some((some) => some.name === id) ? "This connector is not shared with you. You can give yourself access under Connectors."
     : `There is no connector called ${id}, or it is not shared with you.`), false;
   connector = one;
-  secrets = {};
   lookingAt += 1;
   $("connector-title").textContent = one ? one.title : "New connector";
   $("connector-crumb").textContent = `› ${one ? one.title : "New"}`;
@@ -2695,7 +2623,7 @@ function drawConnectorNow() {
   paint($("connector-about"), [one.state, one.stopped, one.note, one.last, one.last_at, one.next_at, one.documents, done, total, one.progress?.converts], () => {
     const { last } = one;
     const shown = [];
-    if (busy) shown.push(element("p", "note", `You can leave this page. ${{ asked: "It collects once.", called: "It collects again whenever its address is called.", appears: "New and changed files arrive by themselves, within a few minutes." }[startOf(one).kind] ?? `New and changed documents arrive by themselves, ${EVERY[startOf(one).every].toLowerCase()}.`}`));
+    if (busy) shown.push(element("p", "note", `You can leave this page. ${{ asked: "It collects once.", called: "It collects again whenever its address is called." }[startOf(one).kind] ?? `New and changed documents arrive by themselves, ${EVERY[startOf(one).every].toLowerCase()}.`}`));
     if (one.state === "collecting" && total) {
       const bar = element("progress", "far");
       [bar.max, bar.value] = [total, done];
@@ -2771,8 +2699,7 @@ $("describe-draw").onclick = async () => {
   try {
     const { title, flow, cannot } = await api("/api/drawings", "POST", { description, zone: zoneHere });
     if (mine !== drawingNow) return;
-    beforeDrawing ??= { flow: structuredClone(canvas.flow), title: $("connector-name").value, secrets };
-    secrets = {};
+    beforeDrawing ??= { flow: structuredClone(canvas.flow), title: $("connector-name").value };
     putOnCanvas(flow);
     if (title) $("connector-name").value = title;
     $("describe-back").hidden = false;
@@ -2787,7 +2714,6 @@ $("describe-draw").onclick = async () => {
   $("describe-draw").textContent = "Draw it again";
 };
 $("describe-back").onclick = () => {
-  secrets = beforeDrawing.secrets;
   putOnCanvas(beforeDrawing.flow, false);
   $("connector-name").value = beforeDrawing.title;
   beforeDrawing = null;
@@ -2808,29 +2734,10 @@ function putOnCanvas(flow, tidy = true) {
 const groupOf = (step) => STEPS[step.kind][0];
 const waysOf = (step) => WAYS[step.kind] ?? [["", ""]];
 const isReady = (step) => !troubleOf(step);
-/** Whether its password is kept already. It is for this server and user alone. */
-const isSaved = (step) => connector?.sign_ins[step.id] === signsIn(step);
-/** Whom it is for, as signs_in() in flow.py of the connectors says it. */
-const signsIn = (step) => (step.kind === "drive" ? `${step.user.trim().toLowerCase()}@${step.address.trim().replace(/^https:\/\//, "").replace(DRIVE_SITE, "$1")}`
-  : step.kind === "sftp" ? `${step.user.trim()}@${step.address.trim()}`
-  : { amazon: `${step.key_id.trim()}@s3.amazonaws.com`, azure: `${step.address.trim()}.blob.core.windows.net`, google: "storage.googleapis.com" }[step.service]
-    ?? `${step.key_id.trim()}@${step.address.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "")}`);
 /** What a step still needs, or "". */
 function troubleOf({ kind, ...step }) {
   if (kind === "website") return step.address.trim() ? "" : "Enter the address of the website.";
   if (kind === "links") return step.addresses.length ? "" : "Enter the links.";
-  if (kind === "sftp") return !step.address.trim() ? "Enter the address of the server." : !step.user.trim() ? "Enter the user name."
-    : secrets[step.id] || isSaved({ kind, ...step }) ? "" : "Enter the password.";
-  if (kind === "drive") {
-    const google = step.service === "google";
-    return !step.address.trim() ? "Paste the link to the folder." : google && !step.user ? "Choose the key file." : !google && !step.tenant.trim() ? "Enter the tenant ID."
-      : !google && !step.user.trim() ? "Enter the application ID." : secrets[step.id] || isSaved({ kind, ...step }) ? "" : google ? "Choose the key file." : "Enter the client secret.";
-  }
-  if (kind === "bucket") {
-    const { address, needs } = CLOUDS[step.service];
-    return address && !step.address.trim() ? `Enter the ${address.toLowerCase()}.` : !step.bucket.trim() ? `Enter the name of the ${step.service === "azure" ? "container" : "bucket"}.`
-      : step.open ? "" : needs && !step.key_id.trim() ? "Enter the access key ID." : secrets[step.id] || isSaved({ kind, ...step }) ? "" : step.service === "google" ? "Choose the key file." : "Enter the key.";
-  }
   if (kind === "markdown") return canConvert ? "" : "This server cannot convert yet. Whoever runs it can add that with ./monkey up --with-converter.";
   if (kind === "keep" || kind === "sort") return step.kinds.length || step.words.replace(/[\s,;]/g, "") ? "" : "Say which documents fit.";
   return kind === "storage" ? wrongName(step.pattern) || (step.same === "pattern" ? wrongName(step.second) : "") : "";
@@ -2841,9 +2748,6 @@ function stepNote(step) {
   if (groupOf(step) === "start") return startText(step);
   if (groupOf(step) === "storage") return step.pattern;
   if (step.kind === "website") return step.address.trim().replace(/^https?:\/\//, "");
-  if (step.kind === "bucket") return [step.bucket.trim(), step.folder.trim().replace(/^\/+|\/+$/g, "")].filter(Boolean).join("/");
-  if (step.kind === "drive") return driveName(step);
-  if (step.kind === "sftp") return step.address.trim() + (step.folder.trim().replace(/^\/*/, "/").replace(/\/+$/, ""));
   if (step.kind === "markdown") return "Also scanned documents";
   if (step.kind === "links") return plural(step.addresses.length, "link");
   return [step.kinds.map((kind) => DOCUMENTS[kind]).join(", "), step.words.trim()].filter(Boolean).join(": ");
@@ -2962,7 +2866,7 @@ function drawStep(step) {
     drawHint();
     if (again) drawStep(step);
   };
-  const fields = { timed: timedFields, called: calledFields, website: sourceFields, links: sourceFields, sftp: serverFields, bucket: bucketFields, drive: driveFields, keep: fitFields, sort: fitFields, markdown: convertFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
+  const fields = { timed: timedFields, called: calledFields, website: sourceFields, links: sourceFields, keep: fitFields, sort: fitFields, markdown: convertFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
   $("part-fields").replaceChildren(...fields, ...onwardFields(step));
 }
 $("part-remove").onclick = () => { canvas.remove(canvas.chosen); drawHint(); };
@@ -2991,166 +2895,6 @@ function sourceFields(step, set) {
   return [labelled(website ? "Address" : "Links, one on each line", field),
     element("p", "note", website ? "Only pages below this address are collected, and the documents they lead to on the same site."
       : "Links to pages work too. Only that page is then collected, and not what it leads to.")];
-}
-
-/** Takes what someone changes in a source, whose look is old then. */
-const changing = (set) => (more) => { set(more); lookingAt += 1; forgetLook(); };
-
-/** Where a password or key is entered or its file chosen. It stays out of the flow. label: of the field; null: there is only a file.
-    file: what the button says. isKey: whether the text of a file is one. not: what to say if it is not. */
-function secretField(step, changed, { label, file: choose, isKey, not }) {
-  const box = element("div");
-  const keep = (text) => {
-    if (text) secrets[step.id] = text;
-    else delete secrets[step.id];
-    changed({});
-    tellUnsaved();
-  };
-  const fromFile = () => Boolean(isKey && secrets[step.id] && isKey(secrets[step.id]));
-  const said = () => (fromFile() ? "The key file is chosen." : isSaved(step) ? (label ? "Saved. Leave this empty to keep it." : "Saved. Choose a file only to replace it.") : "It is kept safely, and never shown again.");
-  const note = element("p", "note");
-  note.setAttribute("role", "status");
-  const field = label && typed("input", "", "", (text) => { keep(text); say(note, said()); });
-  if (field) Object.assign(field, { type: "password", autocomplete: "new-password", maxLength: 2000 });
-  // Changed in place, as someone may be on their way into the field.
-  const draw = () => {
-    if (field) field.value = fromFile() ? "" : secrets[step.id] ?? "";
-    say(note, said());
-  };
-  const shown = field ? [labelled(label, field), note] : [];
-  if (choose) {
-    const file = element("input", "unseen");
-    Object.assign(file, { type: "file", tabIndex: -1 });
-    file.setAttribute("aria-label", "Key file");
-    file.onchange = async () => {
-      const text = file.files[0] && file.files[0].size <= 20000 ? (await file.files[0].text()).trim() : "";
-      if (!isKey(text)) return say(note, not);
-      keep(text);
-      draw();
-    };
-    shown.push(element("div", "actions", button(choose, "", () => file.click()), file));
-  }
-  if (!field) shown.push(note);
-  box.append(...shown);
-  draw();
-  return [box, draw];
-}
-
-function serverFields(step, set) {
-  const changed = changing(set);
-  const [word, drawWord] = secretField(step, changed, { label: "Password", file: "Use a key file instead",
-    isKey: (text) => text.startsWith("-----BEGIN") && text.includes("PRIVATE KEY"), not: "This is not a private key. Its first line has the words BEGIN and PRIVATE KEY." });
-  const user = typed("input", step.user, "", (text) => changed({ user: text }));
-  const folder = typed("input", step.folder, "/reports", (text) => changed({ folder: text }));
-  const address = typed("input", step.address, "sftp.example.com", (text) => changed({ address: text }));
-  address.onchange = () => { // people paste all of it at once
-    const [, who, server, path] = address.value.trim().match(/^(?:sftp:\/\/)?(?:([^@/\s]+)@)?([^@/\s]+)(\/.*)?$/i) ?? [];
-    if (server && (who || path || server !== address.value)) changed({ address: server, ...(who ? { user: who } : {}), ...(path?.length > 1 ? { folder: path } : {}) });
-    [address.value, user.value, folder.value] = [step.address, step.user, step.folder];
-    drawWord();
-  };
-  user.onchange = drawWord;
-  return [element("div", "pairs", labelled("Address of the server", address), labelled("User name", user)), word, labelled("Folder", folder),
-    element("p", "note", "Whoever gave you access knows all of this. The folder is optional: / is all that this user can see. Only changed documents are collected again.")];
-}
-
-// Of each service: what its address is called, if it needs one, whether a key has an ID, and what the key is called there.
-const CLOUDS = {
-  amazon: { title: "Amazon S3", needs: true, key: "Secret access key" },
-  azure: { title: "Azure Blob Storage", address: "Storage account", example: "contosodocuments", key: "Access key or SAS token" },
-  google: { title: "Google Cloud Storage" },
-  other: { title: "Another storage that speaks S3", address: "Address of the storage", example: "https://s3.example.com", needs: true, key: "Secret access key" },
-};
-
-function bucketFields(step, set) {
-  const changed = changing(set);
-  const { address: where, example, needs, key } = CLOUDS[step.service];
-  const container = step.service === "azure" ? "Container" : "Bucket";
-  const field = (name, placeholder = "") => typed("input", step[name], placeholder, (text) => changed({ [name]: text }));
-  const [word, drawWord] = secretField(step, changed, key ? { label: key } : { label: null, file: "Choose the key file",
-    isKey: isKeyFile, not: NO_KEY_FILE });
-  const address = where && field("address", example);
-  const id = needs && field("key_id");
-  const bucket = field("bucket");
-  if (address) address.onchange = drawWord;
-  if (step.service === "azure") address.onchange = () => { // Azure shows all of it as one address
-    const [, account, name, token] = address.value.trim().match(AZURE_ADDRESS) ?? [];
-    if (!account) return drawWord();
-    if (token) secrets[step.id] = token.slice(1);
-    changed({ address: account.toLowerCase(), ...(name ? { bucket: name } : {}) });
-    [address.value, bucket.value] = [step.address, step.bucket];
-    drawWord();
-  };
-  if (id) id.onchange = drawWord;
-  const open = element("input");
-  Object.assign(open, { type: "checkbox", checked: step.open });
-  open.onchange = () => { delete secrets[step.id]; changed({ open: open.checked, key_id: "" }); drawStep(step); };
-  const service = chooser(Object.fromEntries(Object.entries(CLOUDS).map(([one, { title }]) => [one, title])), step.service, (one) => {
-    delete secrets[step.id];
-    changed({ service: one, address: "", key_id: "" });
-    drawStep(step);
-  });
-  return [element("div", "pairs", labelled("Where it is", service), ...(address ? [labelled(where, address)] : []), labelled(container, bucket)),
-    ...(step.open ? [] : [...(id ? [element("div", "pairs", labelled("Access key ID", id))] : []), word]),
-    element("label", "tick", open, " It is open to everyone, so it needs no key"),
-    labelled("Folder (optional)", field("folder", "reports/2026")),
-    element("p", "note", "Whoever runs the storage can give you all of this. Ask for a key that may only list and read. Only changed documents are collected again.")];
-}
-
-// What signs_in() takes of a link to Microsoft: the site, or all of a link that was made for sharing.
-const DRIVE_SITE = /^([^/]+\.sharepoint\.com(?:\/(?:sites|teams|personal)\/[^/]+|(?=\/:)[^]*|))[^]*$/i;
-const DRIVES = {
-  google: { title: "Google Drive", example: "https://drive.google.com/drive/folders/…", how: "How to get a key file, once",
-    steps: ["Sign in to console.cloud.google.com, make a project, and switch on the Google Drive API in it.",
-      "Under IAM & Admin, Service Accounts, create a service account. It needs no role.",
-      "Open it, and choose Keys, Add key, Create new key, JSON. Your browser saves the file.",
-      "Choose that file here. Then share the folder in Google Drive with the address that is shown below the button."] },
-  microsoft: { title: "OneDrive or SharePoint", example: "https://contoso.sharepoint.com/sites/Planning/…", how: "How an administrator gets these, once",
-    steps: ["Sign in to entra.microsoft.com, and choose App registrations, New registration. Any name will do.",
-      "Its overview shows the Application (client) ID and the Directory (tenant) ID.",
-      "Under Certificates & secrets, make a client secret, and copy its value at once. It is not shown again.",
-      "Under API permissions, add Microsoft Graph, Application permissions, Sites.Read.All, and choose Grant admin consent. That lets it read every site and OneDrive. Sites.Selected is for single sites only."] },
-};
-
-/** In short, which drive it is and, if the link says so, which folder. */
-function driveName({ service, address }) {
-  if (service === "google") return DRIVES.google.title;
-  const inside = address.match(/[?&](?:id|RootFolder)=([^&]+)/)?.[1].replace(/%2F/gi, "/"); // the browser shows the folder like this
-  const [host, ...path] = address.trim().replace(/^https:\/\//, "").replace(/\?.*$/, "").replace(/\/(Forms\/[^/]*\.aspx|_layouts\/.*|SitePages.*|[^/]*\.aspx)$/i, "").replace(/(?<=^[^/]+)\/.*$/, (all) => inside ?? all).split("/");
-  try { return (address.includes("/:") ? "" : decodeURIComponent(path.filter(Boolean).at(-1) ?? "")) || host; } catch { return host; }
-}
-
-function driveFields(step, set) {
-  const changed = changing(set);
-  const google = step.service === "google";
-  const field = (name, placeholder = "") => typed("input", step[name], placeholder, (text) => changed({ [name]: text }));
-  const share = element("p", "note");
-  const tell = () => { share.textContent = step.user ? `In Google Drive, share the folder with ${step.user}, as a viewer.` : "The key file says whom to share the folder with. You see it here then."; };
-  // The account is in the file, so nobody has to type it.
-  const chosen = (more) => {
-    const email = google && secrets[step.id] ? String(JSON.parse(secrets[step.id]).client_email ?? "").toLowerCase() : "";
-    changed({ ...more, ...(email ? { user: email } : {}) });
-    tell();
-  };
-  const [word, drawWord] = secretField(step, chosen, google ? { label: null, file: "Choose the key file", isKey: isKeyFile, not: NO_KEY_FILE } : { label: "Client secret" });
-  const service = chooser(Object.fromEntries(Object.entries(DRIVES).map(([one, { title }]) => [one, title])), step.service, (one) => {
-    delete secrets[step.id];
-    changed({ service: one, address: "", user: "", tenant: "" });
-    drawStep(step);
-  });
-  const link = field("address", DRIVES[step.service].example);
-  link.onchange = drawWord;
-  const start = [element("div", "pairs", labelled("Where it is", service), labelled("Link to the folder", link))];
-  const guide = element("details", "", element("summary", "", DRIVES[step.service].how), element("ol", "note howto", ...DRIVES[step.service].steps.map((text) => element("li", "", text))));
-  if (google) {
-    tell();
-    return [...start, element("p", "note", "Open the folder in Google Drive, and copy the address from the browser."), word, share, guide];
-  }
-  const [tenant, app] = [field("tenant"), field("user")];
-  tenant.onchange = app.onchange = drawWord;
-  return [...start, element("p", "note", "Open the folder in the browser, and copy its address. A folder of Teams has “Open in SharePoint”. A private OneDrive cannot be used, only that of an organisation."),
-    element("div", "pairs", labelled("Tenant ID", tenant), labelled("Application ID", app)), word,
-    element("p", "note", "An administrator of your Microsoft 365 can give you these three."), guide];
 }
 
 function fitFields(step, set) {
@@ -3218,7 +2962,7 @@ function wrongName(pattern) {
 
 function exampleName(pattern) {
   const now = new Date();
-  const [address] = canvas.steps.flatMap((one) => (one.addresses ? one.addresses[0] : one.bucket || one.address) || []);
+  const [address] = canvas.steps.flatMap((one) => (one.kind === "website" ? one.address : one.addresses?.[0]) || []);
   const site = (address ?? "").trim().replace(/^https?:\/\//, "").split("/")[0].replace(/^www\./, "") || "example.com";
   const two = (value) => String(value).padStart(2, "0");
   const sample = { year: now.getFullYear(), month: two(now.getMonth() + 1), day: two(now.getDate()), site, folder: "planning/2026", title: "Rules for new houses", name: "houses", number: "001" };
@@ -3237,8 +2981,6 @@ function missingPart() {
   const of = (group) => steps.filter((one) => groupOf(one) === group);
   if (!of("start").length) return "Next: choose how it should start.";
   if (!of("source").length) return "Next: choose where to get documents from. Click Website, or drag it onto the canvas.";
-  const slow = of("source").find((one) => !LISTED.includes(one.kind));
-  if (slow && of("start")[0].kind === "appears") return `Next: choose another start, such as “On a schedule”. “When a file appears” cannot watch “${stepTitle(slow)}”.`;
   if (!of("storage").length) return "Next: choose where to keep the documents.";
   const unready = steps.find((one) => !isReady(one));
   if (unready) return `Next: click “${stepTitle(unready)}”. ${troubleOf(unready)}`;
@@ -3251,11 +2993,11 @@ function missingPart() {
 
 function drawHint() {
   const missing = missingPart();
-  $("connector-held").value = JSON.stringify([canvas.flow, Object.keys(secrets)]);
+  $("connector-held").value = JSON.stringify(canvas.flow);
   $("connector-hint").textContent = missing || (connector ? "" : "Ready.");
   $("connector-start").disabled = Boolean(missing);
   const [source] = canvas.steps.filter((one) => groupOf(one) === "source");
-  $("connector-name").placeholder = source && isReady(source) ? (LISTED.includes(source.kind) ? stepNote(source) : source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Town planning";
+  $("connector-name").placeholder = source && isReady(source) ? (source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Town planning";
 }
 $("connector-may").onchange = drawHint;
 
@@ -3267,13 +3009,13 @@ function forgetLook() {
 
 $("look").onclick = async () => {
   const source = canvas.step(canvas.chosen);
-  if (!source || !isReady(source)) return say($("look-found"), source ? troubleOf(source) : "");
+  if (!source || !isReady(source)) return say($("look-found"), source?.kind === "website" ? "Enter the address first." : "Enter a link first.");
   const mine = lookingAt += 1;
   $("look").disabled = true;
   $("look").textContent = "Looking…";
   say($("look-found"), "This takes up to a minute.");
   try {
-    const { id } = await api("/api/looks", "POST", { flow: canvas.flow, source: source.id, ...typedSecrets(), ...(connector ? { connector: connector.name } : {}) });
+    const { id } = await api("/api/looks", "POST", { flow: canvas.flow, source: source.id });
     let found = null;
     while (!found && mine === lookingAt && me) {
       await new Promise((done) => { setTimeout(done, 1500); });
@@ -3304,27 +3046,11 @@ function drawFound(found) {
     element("p", "note", "Nothing is collected yet. If this is not what you expected, change the address.")];
 }
 
-/** The new passwords, for the steps that are still there. */
-function typedSecrets() {
-  const some = Object.entries(secrets).filter(([id]) => LISTED.includes(canvas.step(id)?.kind));
-  return some.length ? { passwords: Object.fromEntries(some) } : {};
-}
-
-$("near-form").onsubmit = async (event) => {
-  event.preventDefault();
-  say($("near-said"), "");
-  await attempt($("near-problem"), async () => {
-    const { near_servers: now } = await api("/api/near-servers", "PUT", { servers: addresses($("near-list").value) });
-    $("near-list").value = now.join("\n");
-    say($("near-said"), "Saved.");
-  });
-};
-
 $("connector-form").onsubmit = async (event) => {
   event.preventDefault();
   const missing = missingPart();
   if (missing) return say($("connector-problem"), connector ? missing.replace("Next: ", "Not saved yet: ") : "");
-  const data = { title: $("connector-name").value.trim(), flow: canvas.flow, ...typedSecrets() };
+  const data = { title: $("connector-name").value.trim(), flow: canvas.flow };
   const go_ = $(connector ? "connector-save" : "connector-start");
   if (go_.disabled) return;
   go_.disabled = true;
@@ -3400,12 +3126,12 @@ async function openStore({ id }) {
   drawStoreUsers();
   drawKinds("store-filled-by", FILLERS, one?.connector_groups ? "some" : "all", drawFillers);
   $("store-groups").replaceChildren();
-  if (one && writeKey() && me.accounts && atLeast("admin")) {
+  if (one?.kind === "s3" && me.accounts && atLeast("admin")) {
     const { groups } = await api("/api/known-names");
     if (here !== shownPlace) return false;
     const chosen = one.connector_groups ?? [];
     $("store-groups").replaceChildren(...sourceTicks([...new Set([...groups, ...chosen])], chosen).children);
-    writeKey().addEventListener("input", drawFillers);
+    writeKey().oninput = drawFillers;
   }
   drawFillers();
   storeFlow.start(!one);
@@ -3446,8 +3172,8 @@ $("store-form").onsubmit = async (event) => {
     const one = { kind, name: store ? store.name : $("store-name").value.trim() };
     const data = kind === "folder" ? {} : { kind };
     for (const [name, , , , type] of STORE_FIELDS[kind]) {
-      const value = isSecret(type) ? $(`store-${name}`).value : $(`store-${name}`).value.trim();
-      if (value || !isSecret(type)) data[name] = value;
+      const value = type === "password" ? $(`store-${name}`).value : $(`store-${name}`).value.trim();
+      if (value || type !== "password") data[name] = value;
     }
     if (!$("store-fillers").hidden) {
       data.connector_groups = chosenKind("store-filled-by") === "all" ? null : ticked($("store-groups"));

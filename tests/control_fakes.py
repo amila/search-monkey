@@ -127,9 +127,8 @@ class FakeDriver:
     def logs(self, agent_id, lines):
         return "2026-01-01T00:00:00Z the last words"
 
-    def collect(self, name, run, near=False):
+    def collect(self, name, run):
         self._do("collect", name)
-        self.near = near
         self.at_work[name] = {"id": name, "run": run, "running": True, "converts": False, "out_of_memory": False}
 
     def can_convert(self):
@@ -168,8 +167,7 @@ class Plane:
         self.http = httpx.AsyncClient(transport=httpx.ASGITransport(agent)) if agent else httpx.AsyncClient(
             transport=httpx.MockTransport(upstream or (lambda request: httpx.Response(200, json={}))))
         self.connectors = Connectors(
-            self.settings, self.db, self.driver, Stores(Passwords(self.vault, self.db, self.settings.box), self.db, None), self.alerts,
-            Passwords(self.vault, self.db, self.settings.box), self.clock,
+            self.settings, self.db, self.driver, Stores(Passwords(self.vault, self.db, self.settings.box), self.db, None), self.alerts, self.clock,
             lambda: httpx.AsyncClient(transport=httpx.MockTransport(upstream)))
         self.app = control.create_app(self.settings, self.db, self.driver, self.auth, self.supervisor, self.http,
                                       alerts=self.alerts, connectors=self.connectors)

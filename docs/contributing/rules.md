@@ -12,7 +12,7 @@ What must stay true. If a change seems to need an exception, ask first.
 ## Security
 
 - **Agents reach only port 8100 of the control plane.** No new way out: no DNS, no internet, no other agent.
-- **Connectors reach public sites, and in private networks only the servers that an administrator allowed.** They never get a document that they did not fetch, nor a key or password but those of their own sources, which are for one user on one server or storage and are gone once read. The control plane checks what they leave. What converts documents reaches nothing at all.
+- **Connectors reach public sites and nothing else.** They never get a key, a password or a document that they did not fetch, and the control plane checks what they leave. What converts documents reaches nothing at all.
 - **Agents never get a provider's key**, a store's password or anyone's session. The gateway adds keys, and removes them from replies.
 - **Only the launcher starts containers.** Whoever asks it can choose memory and CPU within bounds. Image, mounts, user and rights are its own.
 - **Every API route names the role it needs.** A route without one must be in `OPEN` in `tests/test_control.py`, with a good reason.

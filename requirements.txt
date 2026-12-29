@@ -7,7 +7,6 @@ pillow==13.0.0
 tantivy==0.27.0
 lancedb==0.42.1; sys_platform != 'darwin' or platform_machine == 'arm64'
 pytest==9.2.0
-paramiko==5.1.0  # SFTP
 mlflow==3.19.0
 mcp==2.4.0
 pyjwt[crypto]==2.15.0

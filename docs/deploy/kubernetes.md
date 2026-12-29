@@ -148,12 +148,11 @@ So `up` starts a pod like an agent's and checks that it cannot get out. If it ca
 enforces policies, or accept the risk with `--skip-isolation-check`.
 
 A [connector](../use/connectors.md) gets a pod while it collects, `monkey-connector-...`. Its policy, `connectors`, lets it reach the internet and the cluster's DNS in `kube-system`, and no
-private address. While it collects from a [server in your own network](../use/connectors.md#sftp-servers) that an administrator allowed, the policy `connectors-near` also lets it reach the ports 22 and 443 of
-private addresses; for another port, add it there. If your DNS is in another namespace, allow that there. The pod that [converts to Markdown](../use/connectors.md#convert-to-markdown) has the same name, and the policy `converters`, which allows
+private address. If your DNS is in another namespace, allow that there. The pod that [converts to Markdown](../use/connectors.md#convert-to-markdown) has the same name, and the policy `converters`, which allows
 nothing.
 
 ## What is different from Docker
 
-- SMB and NFS shares, and folders of the server, cannot be attached yet. Uploads work, and so do buckets at S3, Azure and Google.
+- SMB and NFS shares, and folders of the server, cannot be attached yet. Uploads and S3 buckets work.
 - A stopped agent's logs are kept until the launcher restarts, and may lack its very last lines.
 - There is no limit on processes for each agent, unless k3s is given `--kubelet-arg=pod-max-pids=256`.

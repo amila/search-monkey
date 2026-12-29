@@ -4,7 +4,7 @@ A connector brings documents in from somewhere else and keeps them up to date, s
 administrators set them up under **Connectors**, without writing code.
 
 1. Choose **New connector**. The canvas has a start, *every Monday at 03:00*, and a storage, *Search Monkey*, already.
-2. Click **Website**, **List of links**, **SFTP server**, **Cloud bucket** or **Cloud drive**, or drag it onto the canvas, and say where it is. The lines to and from it draw themselves.
+2. Click **Website** or **List of links**, or drag it onto the canvas, and enter the address. The lines to and from it draw themselves.
 3. **See what is there** shows what it would collect and how it would name it, and collects nothing yet.
 4. Tick that you may use the documents, and choose **Start collecting**. You can leave the page.
 5. **Create a monkey from these** opens the form for a new monkey with the connector chosen.
@@ -18,26 +18,22 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 | Step | What it does |
 |---|---|
 | **On a schedule** | Looks for new, changed and deleted documents every hour, day, week or month, at the time you choose |
-| **When a file appears** | Looks every five minutes for new, changed and deleted files. For SFTP servers, cloud buckets and cloud drives, not for websites |
 | **When another system calls** | [Gives you a private address](#let-another-system-start-it) that a script or an automation tool calls when there is something new |
 | **When I ask** | Collects once, and again when you choose **Collect now** |
 | **Website** | Starts at the address and follows links. It collects the pages below that address, and the documents that they lead to on the same site |
 | **List of links** | Collects exactly these pages and files, up to 500 |
-| **SFTP server** | [Signs in to a server for files](#sftp-servers), and collects the documents in a folder and in the folders below it |
-| **Cloud bucket** | Collects the documents in [a bucket or container](#cloud-buckets) at Amazon, Azure, Google or another storage |
-| **Cloud drive** | Collects the documents in [a folder of Google Drive, OneDrive or SharePoint](#cloud-drives), and in the folders below it |
 | **Keep only some** | Lets only documents of some kinds through, or with some words in their name, title or folder |
 | **Choose a path** | Sends the documents that fit one way, and all others another way, such as each to its own bucket |
 | **Convert to Markdown** | [Turns documents into Markdown](#convert-to-markdown), a simple kind of text, also scanned ones |
 | **Search Monkey** | Keeps the documents on the server |
-| **Bucket** | Puts them in a bucket at S3, Azure or Google, in a folder of their own. An administrator [opens a bucket for this](documents.md#let-connectors-put-documents-in-a-bucket) first, and chooses who may use it |
+| **Bucket** | Puts them in an S3 bucket, in a folder of their own. An administrator [opens a bucket for this](documents.md#let-connectors-put-documents-in-a-bucket) first, and chooses who may use it |
 
 - **Set up a step**: click it. Its settings open below the canvas.
 - **Put a step between two others**: drag it onto their line.
 - **Draw a line**: pull it from the dot of a step to the next one. **Goes on to** in a step's settings does the same without a mouse.
 - **Remove a line**: click it, then the **×** on it.
 
-A flow has one start, and up to 20 sources. The line below the canvas says what is still missing.
+A flow has one start, and up to 20 websites and lists. The line below the canvas says what is still missing.
 
 Web pages are saved as they are, with their address and the time they were fetched in front. A page counts as changed only if its text has.
 Which kinds of file it collects is the same as [what agents can read](../agents/formats.md); the page says how many others it left out.
@@ -59,74 +55,6 @@ curl -X POST https://monkeys.example.com/start/THE-SECRET-PART
 - **Whoever knows the address can start the connector**, and nothing else: not see it, change it or read a document. If it got into the wrong hands, **Make a new address** ends the old one at once.
 - The other system must be able to reach Search Monkey, at the address that you open it with.
 - A stopped connector does not start, and the call is answered with an error.
-
-## SFTP servers
-
-SFTP is how many organisations exchange files. Whoever gave you access can tell you the address, the user name and the password. If you got a key file in place of
-a password, choose **Use a key file instead**. A key with a passphrase cannot be used.
-
-- **The password is kept safely.** It goes into the [vault](../how/security.md#passwords-and-keys), and nobody sees it again, neither you nor those you share the connector with. They can
-  collect other folders with it, but not use it for another server or user. It is deleted with the step or the connector.
-- **It always is the same server.** The first time, Search Monkey notes the server's fingerprint. If another one shows later, it stops before it signs in, and says so on the
-  connector's page. If the server was really replaced, enter the password again.
-- Only new and changed files are fetched. Hidden files, and links to other folders, are left out.
-- A document that has gone from the server goes here too.
-
-**A server in your own network** needs an administrator's permission, since connectors otherwise reach only the internet. Administrators name it under
-**Connectors → Servers in your own network**, just as it is written in the step. On Kubernetes this opens the ports 22 and 443; [for another port](../deploy/kubernetes.md#the-test-of-the-network), change the policy.
-
-## Cloud buckets
-
-This collects from a bucket that someone else fills. Ask whoever runs it for a key that may only list and read.
-
-| Where it is | What you enter |
-|---|---|
-| **Amazon S3** | The bucket, an access key ID and its secret. The region is found by itself |
-| **Azure Blob Storage** | The storage account, the container, and an access key or a SAS token. If you got one long address, paste it as the storage account, and the rest is filled in |
-| **Google Cloud Storage** | The bucket, and the key file of a service account, whose name ends in `.json` |
-| **Another storage that speaks S3** | Its address, such as `https://s3.example.com`, the bucket, an access key ID and its secret. MinIO, Garage, Cloudflare R2 and others do |
-
-If the bucket is open to everyone, tick that, and no key is needed. The key is kept as safely as [a password](#sftp-servers), and only for this storage. Only new and changed files
-are fetched. Storage in your own network needs an administrator's permission, like a server there.
-
-You do not need this for a bucket that is a [document store](documents.md) already: agents read that directly. It is of use if the documents are to be sorted, named anew or
-converted first.
-
-## Cloud drives
-
-This collects from a folder in Google Drive, OneDrive or SharePoint, also one that belongs to a team in Microsoft Teams. Open the folder in your browser, copy its
-address, and paste it as **Link to the folder**. Search Monkey can only read there.
-
-It signs in with an account of its own and not as a person, so nobody's password is needed, and it goes on when someone leaves. Setting up that account takes a few minutes, once.
-
-- Only new and changed files are fetched. Hidden files are left out, and in Google Drive also shortcuts.
-- A document that has gone from the folder goes here too.
-- The key is kept as safely as [a password](#sftp-servers). It works for this folder in Google Drive, or this site at Microsoft. To collect from another one, enter it again:
-  the account may see folders of other people, which those you share the connector with should not get at.
-
-### Google Drive
-
-1. Sign in to [Google Cloud](https://console.cloud.google.com), make a project, and switch on the **Google Drive API** in it.
-2. Under **IAM & Admin → Service Accounts**, create a service account. It needs no role.
-3. Open it, and choose **Keys → Add key → Create new key → JSON**. Your browser saves the key file. Some organisations have switched this off, and an administrator has to allow it.
-4. In the step, choose this file. It shows the e-mail address of the account.
-5. In Google Drive, share the folder with that address, as a viewer.
-
-What is written in Google Docs and Slides comes as a PDF, so that answers can name the page. Google does this for up to 10 MB. Sheets are left out.
-
-### OneDrive and SharePoint
-
-An administrator of your Microsoft 365 registers Search Monkey once:
-
-1. Sign in to [Microsoft Entra](https://entra.microsoft.com), and choose **App registrations → New registration**. Any name will do.
-2. Its overview shows the **Application (client) ID** and the **Directory (tenant) ID**.
-3. Under **Certificates & secrets**, make a client secret, and copy its **value**, not its ID. It ends after some time, two years at most, and then the connector says that it needs a new one.
-4. Under **API permissions**, add **Microsoft Graph → Application permissions → Sites.Read.All**, and choose **Grant admin consent**.
-
-`Sites.Read.All` lets the app read every site and every OneDrive of the organisation. Give its secret only to people who may do that. `Sites.Selected` is the narrower choice: the app then
-reads only the sites that an administrator [names to Microsoft](https://learn.microsoft.com/en-us/graph/permissions-selected-overview), and no link that was made with **Share**.
-
-A private OneDrive, whose links begin with `onedrive.live.com` or `1drv.ms`, cannot be used.
 
 ## Convert to Markdown
 
@@ -158,7 +86,6 @@ On the page of a new connector, **Describe it** draws the flow for you. Say what
 - It is a draft. Check each step, since models make mistakes, small ones more often. Nothing is saved or collected until you start it.
 - An address that you did not write is left empty for you to enter, and never guessed.
 - If you ask for something that connectors cannot do yet, it usually says so and draws the rest.
-- Do not write passwords into it. You enter them in the step itself.
 - **Put back what was there** undoes it.
 
 The model is the one for [Search Monkey's own work](models.md#the-model-for-search-monkeys-own-work), which an administrator can change. It gets your description and the names of the storage you may use, and nothing else. With a hosted
@@ -213,15 +140,14 @@ under **Who else can use it** on its page.
 A connector that **Needs a look** says why on its page, and [alerts](limits.md) tell it to a webhook. The last good copy stays:
 
 - If a site does not answer, nothing is removed, and it tries again after an hour.
-- One that starts **when a file appears** tries again after five minutes, then after an hour, and then every six hours, so that no server locks it out for a wrong password.
 - If more than half of the documents are gone from the site, or all of them, they are kept until you choose **Remove the … that are gone** on the connector's page.
 - If only some of a site could be read, what is new is added and nothing is removed.
 
 ## What it does not do
 
 - **Pages that show their text only in a browser**, because a script makes it, are left out, and the page says how many.
-- **Websites with a sign-in**, plain FTP, Dropbox and Box cannot be used yet.
-- **Websites in your own network** are refused, and so are [servers and storage there](#sftp-servers) that no administrator allowed.
+- **Sites with a sign-in**, FTP and cloud drives cannot be used yet.
+- **Sites in your own network** are refused. A connector reaches only public addresses.
 - It follows a site's `robots.txt`, and waits at least half a second between two requests.
 - A file can have up to 200 MB, a connector up to 50,000 documents, and a run up to six hours, before converting.
 

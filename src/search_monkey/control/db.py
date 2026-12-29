@@ -149,21 +149,13 @@ CREATE TABLE IF NOT EXISTS seen (        -- up to where each administrator has s
     user TEXT PRIMARY KEY,
     audit INTEGER NOT NULL
 );
-CREATE TABLE IF NOT EXISTS sign_ins (    -- with which connectors get into servers
-    connector TEXT NOT NULL REFERENCES connectors(name) ON DELETE CASCADE,
-    step TEXT NOT NULL,                  -- of its flow
-    server TEXT NOT NULL,                -- user@address. The password is for this one alone
-    secret BLOB NOT NULL,                -- its name in the vault
-    host_key TEXT NOT NULL DEFAULT '',   -- what the server showed the first time
-    PRIMARY KEY (connector, step)
-);
 CREATE TABLE IF NOT EXISTS loose (       -- names in the vault that may be unused, to delete there; see passwords.py
     name TEXT PRIMARY KEY,
     since REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 19
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -215,6 +207,17 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
     16: (),
     17: (),
     18: ("ALTER TABLE connectors ADD COLUMN call_hash TEXT NOT NULL DEFAULT ''",),
+    # Versions 17 and 18 had sources with a password, and stores at Azure and Google. The passwords are noted as unused, so that
+    # passwords.py deletes them from the vault.
+    19: (
+        "INSERT OR IGNORE INTO loose SELECT substr(CAST(secret AS TEXT), 6), 0 FROM sign_ins",
+        "INSERT OR IGNORE INTO loose SELECT substr(CAST(secret AS TEXT), 6), 0 FROM write_keys WHERE store IN (SELECT name FROM stores WHERE kind IN ('azure', 'google'))",
+        "INSERT OR IGNORE INTO loose SELECT substr(CAST(secret AS TEXT), 6), 0 FROM stores WHERE kind IN ('azure', 'google')",
+        "DELETE FROM stores WHERE kind IN ('azure', 'google')",
+        "DELETE FROM choices WHERE name = 'near_servers'",
+        "DROP TABLE sign_ins",
+        "UPDATE connectors SET flow = without_gone(flow), stopped = CASE stopped WHEN '' THEN 'user' ELSE stopped END, next_at = NULL WHERE flow != without_gone(flow)",
+    ),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},
@@ -249,6 +252,19 @@ def _flow_of(sources: str, every: str, store: str) -> str:
     return json.dumps(flow.check(flow.simple(json.loads(sources), start, store)), ensure_ascii=False)
 
 
+GONE = ("sftp", "bucket", "drive")  # sources that there were in versions 17 and 18
+
+
+def _without_gone(text: str) -> str:
+    """A source of these becomes a website without an address, which people see and can change or remove. What it collected stays."""
+    found = json.loads(text)
+    if not any(one["kind"] in (*GONE, "appears") for one in found.get("steps", ())):
+        return text
+    found["steps"] = [{"id": one["id"], "kind": "website", "address": "", "x": one["x"], "y": one["y"]} if one["kind"] in GONE else
+                      {"id": one["id"], "kind": "asked", "x": one["x"], "y": one["y"]} if one["kind"] == "appears" else one for one in found["steps"]]
+    return json.dumps(found, ensure_ascii=False)
+
+
 class Database:
     """Any thread may use it. One connection, one statement or transaction at a time."""
 
@@ -264,6 +280,7 @@ class Database:
         self._conn.create_function("plain_groups", 1, _plain_groups)
         self._conn.create_function("flow_of", 3, _flow_of)
         self._conn.create_function("drawn_by", 1, lambda text: flow.drawn_by(json.loads(text)))
+        self._conn.create_function("without_gone", 1, _without_gone)
         found = self._conn.execute("PRAGMA user_version").fetchone()[0]
         if found > SCHEMA_VERSION:
             raise RuntimeError(f"{path} was made by a newer version of the control plane")
@@ -273,7 +290,8 @@ class Database:
             for number in range(found + 1, SCHEMA_VERSION + 1) if found else ():
                 for change in UPDATES[number]:
                     # A table that is not there yet is made below, as it is now.
-                    if change.split()[2 if change.startswith("ALTER") else 1] in there:
+                    words = change.split()
+                    if words[words.index("FROM") + 1 if words[0] in ("INSERT", "DELETE") else 2 if words[0] in ("ALTER", "DROP") else 1] in there:
                         self._conn.execute(change)
             if found:
                 self._conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")

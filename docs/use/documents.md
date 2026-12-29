@@ -7,8 +7,6 @@ so read it. Agents cannot change what is there.
 | Kind | How agents read it | What you need |
 |---|---|---|
 | S3 bucket | Each document is fetched, indexed and deleted again. Only its text stays | Address, bucket, and a key that may only read |
-| Azure Blob container | The same | Storage account, container, and a SAS token or access key |
-| Google Cloud bucket | The same | Bucket, and the key file of a service account |
 | SMB share (Samba, Windows) | Where it is; nothing is copied | Server, share, and a user that may only read |
 | NFS share | Where it is; nothing is copied | Server and exported folder. The files must be readable for everyone, or for user 10001 |
 | Folder on this server | Where it is; nothing is copied | `SERVER_FOLDERS`, see below |
@@ -37,23 +35,9 @@ Use `https` unless the storage is in your own network, since documents would cro
 - Files up to 200 MB, and up to 50,000 files. Choose a folder in the bucket if there are more.
 - A change to the store applies at once.
 
-## Azure and Google
+### Let connectors put documents in a bucket
 
-What is said of S3 buckets holds here too: agents never get the key, each document is fetched once, and a change applies at once.
-
-| | For reading | [For connectors](#let-connectors-put-documents-in-a-bucket) |
-|---|---|---|
-| **Azure Blob Storage** | A SAS token of the container with the permissions *Read* and *List* | Another one, with *Read*, *Add*, *Create*, *Write*, *Delete* and *List* |
-| **Google Cloud Storage** | The key file of a service account with the role *Storage Object Viewer* on the bucket | That of another one, with *Storage Object User* |
-
-- If Azure gives you one long address, paste it as the storage account, and the rest is filled in.
-- **A SAS token expires.** From that day the store cannot be read, and agents say so on their page; what they have indexed stays. An access key does not expire, but opens the whole storage account.
-- Google shows a key file only once, when the key is made. Its name ends in `.json`.
-- Without a key, only what is open to everyone can be read.
-
-## Let connectors put documents in a bucket
-
-[Connectors](connectors.md) can keep what they collect in a bucket at any of these services, for which they need a second key that may also write. For Garage:
+[Connectors](connectors.md) can keep what they collect in a bucket, for which they need a second key that may also write. For Garage:
 
 ```bash
 garage key create search-monkey-connectors
@@ -62,7 +46,7 @@ garage key create search-monkey-connectors
 garage bucket allow --read --write documents --key search-monkey-connectors
 ```
 
-Enter it in the store's settings, under **For connectors**. For Azure and Google, choose **Yes** there first, under **May connectors put documents here?** The bucket is then among the steps of every connector. Each one gets a folder of its own there, named after the
+Enter it in the store's settings, under **For connectors**. The bucket is then among the steps of every connector. Each one gets a folder of its own there, named after the
 connector, and changes nothing else. Agents still read with the first key.
 
 - With accounts, **Who may put documents here** in the store's settings limits this to some groups. Administrators can always choose the bucket. Connectors that use it already go on.

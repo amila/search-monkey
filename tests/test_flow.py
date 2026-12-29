@@ -199,11 +199,4 @@ def test_when_it_starts(start, after, then):
         return datetime.fromisoformat(f"{text}+00:00").timestamp()
 
     assert due(UTC | {"day": None} | start, seconds(after)) == seconds(then)
-    assert due({"kind": "asked"}, 0) is None and due({"kind": "called"}, 0) is None and due({"kind": "appears"}, 60) == 360
-
-
-def test_only_servers_and_buckets_are_watched_for_files():
-    server = {"kind": "sftp", "address": "files.example.com", "user": "ana"}
-    assert check(simple([server], {"kind": "appears"}))["steps"][0] == {"id": "start", "kind": "appears", "x": 24, "y": 120}
-    with pytest.raises(ValueError, match="choose “On a schedule”"):
-        check(simple([server, {"kind": "website", "address": "a.example"}], {"kind": "appears"}))
+    assert due({"kind": "asked"}, 0) is None and due({"kind": "called"}, 0) is None

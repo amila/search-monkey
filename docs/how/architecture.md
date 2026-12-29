@@ -12,7 +12,7 @@ flowchart LR
   A -->|heartbeat, model calls, files| C
   C -->|adds the key| M[model provider]
   C -->|keeps passwords and keys| V[(vault)]
-  C --> S[(Buckets)]
+  C --> S[(S3 buckets)]
   C -->|start, stop| L[launcher]
   L -->|containers or pods| A
   L -->|containers or pods| N[connector]
@@ -28,7 +28,7 @@ flowchart LR
 | **Vault** | [OpenBao](security.md#passwords-and-keys). Keeps the keys of model providers, passwords of document stores and webhooks | Nothing |
 | **Keycloak** | Accounts, passwords, two-step verification, and sign-in with other services | Its database, and those services |
 | **Agent** | Reads documents, keeps their index, answers questions | Port 8100 of the control plane, and nothing else |
-| **Connector** | Fetches documents from links, websites, SFTP servers, buckets and cloud drives, then ends. Runs only while it works, from a small image of its own | Public sites, and private servers that an administrator allowed |
+| **Connector** | Fetches documents from links and websites, then ends. Runs only while it works, from a small image of its own | Public sites, and nothing else |
 | **Converter** | Turns what a connector fetched into Markdown, then ends. A large image, which is there only if whoever runs the server asked for it | Nothing |
 
 The launcher is separate because the right to start containers is worth the most.
@@ -56,8 +56,7 @@ agent gets its earlier version and state back.
 ## How connectors work
 
 What fetches documents is a package of its own, `src/search_monkey_connectors`, with its own image. Agents never contain it, and it contains nothing of theirs. The two
-sides share only `job.json`, which says what to fetch, and `result.json`, which says what came. If a source needs a password, a third file has it, `passwords.json`, which is
-deleted as soon as it was read.
+sides share only `job.json`, which says what to fetch, and `result.json`, which says what came.
 
 When a [connector](../use/connectors.md) is due, the control plane writes down its flow and what it has already, and the launcher starts a container that fetches what is new
 into an empty folder, with the name and place that the flow gives each document. When that has ended, the control plane checks each file and puts it there: in a folder
