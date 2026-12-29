@@ -13,6 +13,7 @@ from search_monkey_connectors import flow
 MAX_DESCRIPTION = 4000
 TOLD = 500  # of what the model says that it left out
 UNSET = "https://not-set.example.com/"  # stands in for an address that people still have to enter
+UNSET_ON = {"address": "not-set.example.com", "user": "not-set"}  # the same for a server
 
 FORM = """You draw flows that collect documents, for people who do not program. Fill in the form from their description, with these steps.
 
@@ -23,6 +24,8 @@ Start, exactly one:
 Source, one or more:
 {"id", "kind": "website", "address", "next"} takes all pages below the address, and the documents they link to.
 {"id", "kind": "links", "addresses": [], "next"} takes exactly these files and pages.
+{"id", "kind": "sftp", "address", "user", "folder", "next"} takes the documents in a folder of an SFTP server, and in the folders below it.
+  "address" is the name of the server, "user" the user name to sign in with, and "folder" such as "/reports". The person enters the password later.
 On the way, only if the description asks for it:
 {"id", "kind": "keep", "kinds": [], "words": "", "next"} lets only the documents through that fit, and drops all others.
 {"id", "kind": "sort", "kinds": [], "words": "", "fits", "others"} drops nothing: those that fit go to the step "fits", the rest to the step "others".
@@ -34,14 +37,14 @@ Storage, one or more:
 "next", "fits" and "others" are ids of steps in the form. A start and a storage have none.
 
 Rules:
-- Never invent an address. If the description gives none for a source, use "" or [].
+- Never invent an address, a server or a user name. If the description gives none for a source, use "" or [].
 - If the description gives no time, use every week, day 0, at 03:00.
 - If some documents go to one place and the rest to another, use one sort and two storage steps. Do not use keep for that.
 - Only if the description says how files are to be named, a storage step also has "pattern", made of {year} {month} {day} {site} {folder} {title}
   {name} {number}, with other words and slashes for folders between them. Only if it says what to do when two files have the same name, the
   step also has "same": "number", "replace" (keep the newer), "skip" (keep the first) or "stop".
 - "cannot" comes first. In it, tell the person in one or two short sentences, in the language of the description, what they asked for that these
-  steps cannot do. Not possible are: sending e-mails or messages, SFTP, FTP, shared folders and cloud drives, sites with a sign-in, starting when
+  steps cannot do. Not possible are: sending e-mails or messages, plain FTP, shared folders and cloud drives, websites with a sign-in, starting when
   a file appears, some weekdays only, and translating or summarising documents. Still draw the rest. If all is possible, it is "".
 - "title" is a short name of two to five words.
 
@@ -128,15 +131,15 @@ def read(reply: str, description: str, places: list[str], zone: str) -> dict:
             waiting.append(to)
     # What the steps are called does not matter to people, and models use all sorts of letters.
     ids = {name: f"step-{i}" for i, name in enumerate(used, 1)}
-    unset = {ids[name]: key for name in used for key in ("address", "addresses") if by_id[name].get(key) in ("", [])}
+    unset = [(ids[name], key) for name in used for key in ("address", "addresses", "user") if by_id[name].get(key) in ("", [])]
     given = [{key: value for key, value in by_id[name].items() if key not in ("next", "fits", "others")} | {"id": ids[name]} for name in used]
     for one in given:
-        if key := unset.get(one["id"]):
-            one[key] = UNSET if key == "address" else [UNSET]
+        for key in (key for step, key in unset if step == one["id"]):
+            one[key] = UNSET_ON[key] if one["kind"] == "sftp" else UNSET if key == "address" else [UNSET]
     drawn = flow.check({"steps": given, "lines": [line | {"from": ids[line["from"]], "to": ids[line["to"]]} for line in lines]})
     for one in drawn["steps"]:
-        if key := unset.get(one["id"]):
-            one[key] = "" if key == "address" else []
+        for key in (key for step, key in unset if step == one["id"]):
+            one[key] = [] if key == "addresses" else ""
     return {"title": _said(form.get("title"), 100), "flow": drawn, "cannot": _said(form.get("cannot"), TOLD)}
 
 
@@ -151,6 +154,11 @@ def _step(given, description: str, places: list[str], zone: str) -> dict:
     elif step["kind"] == "links":
         links = step.get("addresses")
         step["addresses"] = [one for one in links if isinstance(one, str) and _says(description, one)] if isinstance(links, list) else []
+    elif step["kind"] == "sftp":
+        server = re.sub(r"^sftp://([^/@]*@)?", "", step["address"].strip()).split("/")[0] if isinstance(step.get("address"), str) else ""
+        said = {"address": server, "user": step.get("user"), "folder": step.get("folder")}
+        step |= {key: one if isinstance(one, str) and _says(description, one) else "" for key, one in said.items()}
+        step["folder"] = "/" + step["folder"].strip("/ ")
     elif step["kind"] == "storage":
         step["store"] = _store(step.get("store", SERVER), places)
     return step

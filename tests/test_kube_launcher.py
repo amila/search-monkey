@@ -238,6 +238,12 @@ def test_a_connector_runs_apart_from_agents(driver, cluster):
         driver.drop_collector("x")
 
 
+def test_only_a_connector_of_an_allowed_server_reaches_private_networks(driver, cluster):
+    driver.collect("town", LAUNCH, True)
+    labels = cluster.pods["monkey-connector-town"]["metadata"]["labels"]  # the policy "connectors-near" goes by it
+    assert labels == {"search-monkey.connector": "town", "search-monkey.near": "", "search-monkey.run": LAUNCH}
+
+
 def test_what_converts_reaches_nothing_but_the_documents(driver, cluster):
     assert driver.can_convert() is False
     with pytest.raises(LaunchError, match="--with-converter"):

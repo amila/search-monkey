@@ -97,7 +97,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     alerts = alerts or Alerts(settings, db)
     passwords = Passwords(settings.vault, db, settings.box)
     stores = Stores(passwords, db, http)
-    connectors = connectors or Connectors(settings, db, driver, stores, alerts)
+    connectors = connectors or Connectors(settings, db, driver, stores, alerts, passwords)
     if settings.issuer and people is None:
         people = People(settings)
 
@@ -624,7 +624,15 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def list_connectors(call: Call) -> dict:
         return {"connectors": [_seen_by(call.person, one) for one in connectors.all()
                                if _opens(call.person, one) or call.person.at_least("admin")],
-                "places": connectors.places(_groups_that_count(call.person)), "converts": connectors.can_convert()}
+                "places": connectors.places(_groups_that_count(call.person)), "converts": connectors.can_convert(),
+                **({"near_servers": connectors.near()} if call.person.at_least("admin") else {})}
+
+    def set_near_servers(call: Call) -> dict:
+        if set(call.data) != {"servers"}:
+            raise ValueError("Send servers, a list of names.")
+        found = connectors.set_near(call.data["servers"])
+        db.log(call.person.name, "allow servers in the own network", detail=", ".join(found)[:500] or "none")
+        return {"near_servers": found}
 
     def add_connector(call: Call) -> dict:
         try:
@@ -692,9 +700,13 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def look(call: Call) -> dict:
         source = call.data.get("source")
-        if "flow" not in call.data or set(call.data) - {"flow", "source"} or not isinstance(source, str | None):
+        if "flow" not in call.data or set(call.data) - {"flow", "source", "passwords", "connector"} or not isinstance(source, str | None):
             raise ValueError("Send flow and, to look at only one of its sources, the id of that step as source.")
-        return {"id": connectors.look(call.data["flow"], source, call.person.user)}
+        saved = call.data.get("connector", "")  # whose passwords may be used for it
+        if saved != "":
+            call.params["name"] = saved if isinstance(saved, str) else ""
+            _connector(call)
+        return {"id": connectors.look(call.data["flow"], source, call.person.user, call.data.get("passwords"), saved)}
 
     def looked(call: Call) -> dict:
         try:
@@ -1412,6 +1424,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/connectors", "GET", "operator", list_connectors),
         api("/api/connectors", "POST", "operator", add_connector, 201),
         api("/api/connectors/{name}", "PUT", "operator", change_connector),
+        api("/api/near-servers", "PUT", "admin", set_near_servers),
         api("/api/connectors/{name}", "DELETE", "operator", delete_connector),
         api("/api/connectors/{name}/collect", "POST", "operator", collect_now, 202),
         api("/api/connectors/{name}/access", "PUT", "operator", share_connector),
@@ -1467,7 +1480,7 @@ async def serve(settings: ControlSettings) -> None:
     auth = Auth(settings, db)
     passwords = Passwords(settings.vault, db, settings.box)
     caretaker = Caretaker(settings.vault, passwords)
-    collecting = Connectors(settings, db, driver, Stores(passwords, db, None), alerts)
+    collecting = Connectors(settings, db, driver, Stores(passwords, db, None), alerts, passwords)
     limits = httpx.Limits(max_connections=500, max_keepalive_connections=50)
     async with httpx.AsyncClient(limits=limits, trust_env=False) as http:
         options = {"log_level": "warning", "access_log": False, "server_header": False, "proxy_headers": False,

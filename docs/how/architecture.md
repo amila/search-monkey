@@ -28,7 +28,7 @@ flowchart LR
 | **Vault** | [OpenBao](security.md#passwords-and-keys). Keeps the keys of model providers, passwords of document stores and webhooks | Nothing |
 | **Keycloak** | Accounts, passwords, two-step verification, and sign-in with other services | Its database, and those services |
 | **Agent** | Reads documents, keeps their index, answers questions | Port 8100 of the control plane, and nothing else |
-| **Connector** | Fetches documents from links and websites, then ends. Runs only while it works, from a small image of its own | Public sites, and nothing else |
+| **Connector** | Fetches documents from links, websites and SFTP servers, then ends. Runs only while it works, from a small image of its own | Public sites, and SFTP servers that an administrator allowed |
 | **Converter** | Turns what a connector fetched into Markdown, then ends. A large image, which is there only if whoever runs the server asked for it | Nothing |
 
 The launcher is separate because the right to start containers is worth the most.
@@ -56,7 +56,8 @@ agent gets its earlier version and state back.
 ## How connectors work
 
 What fetches documents is a package of its own, `src/search_monkey_connectors`, with its own image. Agents never contain it, and it contains nothing of theirs. The two
-sides share only `job.json`, which says what to fetch, and `result.json`, which says what came.
+sides share only `job.json`, which says what to fetch, and `result.json`, which says what came. If a source needs a password, a third file has it, `passwords.json`, which is
+deleted as soon as it was read.
 
 When a [connector](../use/connectors.md) is due, the control plane writes down its flow and what it has already, and the launcher starts a container that fetches what is new
 into an empty folder, with the name and place that the flow gives each document. When that has ended, the control plane checks each file and puts it there: in a folder

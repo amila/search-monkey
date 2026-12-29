@@ -64,7 +64,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `gateway.py` | What agents reach: heartbeat, model, files | `test_control.py`, `test_stores.py` |
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |
 | `stores.py` | S3 buckets, SMB and NFS shares | `test_stores.py` |
-| `connectors.py` | When connectors collect, checks what they left, and puts it on the disk or in a bucket. Also whose they are | `test_connectors.py`, `test_connector_owners.py` |
+| `connectors.py` | When connectors collect, checks what they left, and puts it on the disk or in a bucket. Also whose they are | `test_connectors.py`, `test_connector_owners.py`, `test_connector_passwords.py` |
 | `draw.py` | What a model is told so that it draws a flow, and what is made of its reply | `test_draw.py` |
 | `alerts.py` | Webhooks, also when someone who runs agents gives themselves access | `test_control_daily.py` |
 | `passwords.py` | Keeps passwords and keys in a vault, and the one place that knows which vault it is | `test_passwords.py` |
@@ -79,6 +79,8 @@ A package of its own with its own image. It must not import `search_monkey`, whi
 | File | What it does | Tests |
 |---|---|---|
 | `collect.py` | Fetches links and websites. Reads `job.json`, and writes files and `result.json` | `test_collect.py` |
+| `sftp.py` | Folders of an SFTP server | `test_sftp.py` |
+| `reach.py` | Which addresses it may connect to | `test_collect.py`, `test_sftp.py` |
 | `convert.py` | Turns what was fetched into Markdown, in an image of its own. Alone it needs Docling, and the tests do without | `test_convert.py` |
 | `flow.py` | What a flow may look like, when it is due, which way a document goes, and its name | `test_flow.py` |
 | `names.py` | Names that every file system takes | `test_collect.py` |

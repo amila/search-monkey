@@ -373,6 +373,7 @@ function numberPlace() {
 }
 
 const held = (form) => JSON.stringify([...form.querySelectorAll("input:not([type=search]), select, textarea")]
+  .filter((field) => !$("part-fields").contains(field)) // "connector-held" has what these say, whichever step is open
   .map((field) => (["checkbox", "radio"].includes(field.type) ? field.checked : field.value)));
 const unsaved = () => Boolean(watched) && held(watched.form) !== watched.was;
 const leaving = () => unsaved() && placeOf(view()) !== shownPlace;
@@ -1783,7 +1784,7 @@ const CHUNKS = {
 };
 const WHERE = {
   upload: ["I will upload them", "You add them right after these steps: PDF, Word, PowerPoint, web pages, Markdown or text."],
-  connector: ["From a connector", "Collected from a website or a list of links, and kept up to date."],
+  connector: ["From a connector", "Collected from a website, a list of links or a server, and kept up to date."],
   store: ["They are in a shared place", "The monkey reads a folder, bucket or share that an administrator set up."],
 };
 const agentFlow = guided($("agent-form"), "form", {
@@ -2407,6 +2408,7 @@ const STEPS = {
   asked: ["start", "When I ask", "play", "Collects once, and again whenever you press Collect now.", () => ({})],
   website: ["source", "Website", "web", "Follows the links of a website, and collects its pages and the documents they lead to.", () => ({ address: "" })],
   links: ["source", "List of links", "links", "Collects exactly the pages and files you name, and nothing else.", () => ({ addresses: [] })],
+  sftp: ["source", "SFTP server", "server", "Signs in to a server for files, and collects the documents in a folder and in the folders below it.", () => ({ address: "", user: "", folder: "/" })],
   keep: ["middle", "Keep only some", "keep", "Lets the documents through that fit, and leaves out all others.", () => ({ kinds: [], words: "" })],
   sort: ["middle", "Choose a path", "sort", "Sends the documents that fit one way, and all others the other way.", () => ({ kinds: [], words: "" })],
   markdown: ["middle", "Convert to Markdown", "markdown", "Turns PDFs, Word, PowerPoint and web pages into Markdown, a simple kind of text. It also reads scanned documents, and keeps complicated tables in order.", () => ({})],
@@ -2425,6 +2427,7 @@ const FILE_KINDS = { ".html": "web page", ".pdf": "PDF", ".docx": "Word document
 let connectors = []; // those that this person can open
 let othersConnectors = []; // of which an administrator only knows that they are there
 let canConvert = false; // whether this server has what turns documents into Markdown
+let secrets = {}; // passwords and keys that were typed and are not saved yet, by step. They are never part of the flow
 let connectorPlaces = []; // buckets that connectors may put documents in
 let connector = null; // whose page is open; null for a new one
 let dragged = null;
@@ -2439,7 +2442,7 @@ const startOf = ({ flow }) => flow.steps.find((one) => STEPS[one.kind][0] === "s
 /** When it starts, in short. */
 const startText = ({ kind, every, at, day }) => (kind === "asked" ? "Only when asked"
   : `${every === "week" && at ? `Every ${DAYS[day]}` : EVERY[every]}${every === "month" && at ? ` on day ${day}` : ""}${at && every !== "hour" ? ` at ${at}` : ""}`);
-const cameFrom = (one) => sourcesOf(one).map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : plural(source.addresses.length, "link"))).join(", ");
+const cameFrom = (one) => sourcesOf(one).map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : source.kind === "sftp" ? source.address : plural(source.addresses.length, "link"))).join(", ");
 
 function keepConnectors(found) {
   connectors = found.connectors.filter((one) => one.open);
@@ -2485,8 +2488,12 @@ function drawConnectors() {
 
 async function openConnectors() {
   say($("others-problem"), "");
-  keepConnectors(await api("/api/connectors"));
+  const found = await api("/api/connectors");
+  keepConnectors(found);
   drawConnectors();
+  $("near-list").value = (found.near_servers ?? []).join("\n");
+  say($("near-problem"), "");
+  say($("near-said"), "");
 }
 
 /** They change by themselves, so the list and the page of one are asked for again. */
@@ -2518,6 +2525,7 @@ async function openConnector({ id }) {
   if (one === undefined) return say($("problem"), othersConnectors.some((some) => some.name === id) ? "This connector is not shared with you. You can give yourself access under Connectors."
     : `There is no connector called ${id}, or it is not shared with you.`), false;
   connector = one;
+  secrets = {};
   lookingAt += 1;
   $("connector-title").textContent = one ? one.title : "New connector";
   $("connector-crumb").textContent = `› ${one ? one.title : "New"}`;
@@ -2675,7 +2683,8 @@ $("describe-draw").onclick = async () => {
   try {
     const { title, flow, cannot } = await api("/api/drawings", "POST", { description, zone: zoneHere });
     if (mine !== drawingNow) return;
-    beforeDrawing ??= { flow: structuredClone(canvas.flow), title: $("connector-name").value };
+    beforeDrawing ??= { flow: structuredClone(canvas.flow), title: $("connector-name").value, secrets };
+    secrets = {};
     putOnCanvas(flow);
     if (title) $("connector-name").value = title;
     $("describe-back").hidden = false;
@@ -2690,6 +2699,7 @@ $("describe-draw").onclick = async () => {
   $("describe-draw").textContent = "Draw it again";
 };
 $("describe-back").onclick = () => {
+  secrets = beforeDrawing.secrets;
   putOnCanvas(beforeDrawing.flow, false);
   $("connector-name").value = beforeDrawing.title;
   beforeDrawing = null;
@@ -2710,10 +2720,14 @@ function putOnCanvas(flow, tidy = true) {
 const groupOf = (step) => STEPS[step.kind][0];
 const waysOf = (step) => WAYS[step.kind] ?? [["", ""]];
 const isReady = (step) => !troubleOf(step);
+/** Whether its password is kept already. It is for this server and user alone. */
+const isSaved = (step) => connector?.sign_ins[step.id] === `${step.user.trim()}@${step.address.trim()}`;
 /** What a step still needs, or "". */
 function troubleOf({ kind, ...step }) {
   if (kind === "website") return step.address.trim() ? "" : "Enter the address of the website.";
   if (kind === "links") return step.addresses.length ? "" : "Enter the links.";
+  if (kind === "sftp") return !step.address.trim() ? "Enter the address of the server." : !step.user.trim() ? "Enter the user name."
+    : secrets[step.id] || isSaved(step) ? "" : "Enter the password.";
   if (kind === "markdown") return canConvert ? "" : "This server cannot convert yet. Whoever runs it can add that with ./monkey up --with-converter.";
   if (kind === "keep" || kind === "sort") return step.kinds.length || step.words.replace(/[\s,;]/g, "") ? "" : "Say which documents fit.";
   return kind === "storage" ? wrongName(step.pattern) || (step.same === "pattern" ? wrongName(step.second) : "") : "";
@@ -2724,6 +2738,7 @@ function stepNote(step) {
   if (groupOf(step) === "start") return startText(step);
   if (groupOf(step) === "storage") return step.pattern;
   if (step.kind === "website") return step.address.trim().replace(/^https?:\/\//, "");
+  if (step.kind === "sftp") return step.address.trim() + (step.folder.trim().replace(/^\/*/, "/").replace(/\/+$/, ""));
   if (step.kind === "markdown") return "Also scanned documents";
   if (step.kind === "links") return plural(step.addresses.length, "link");
   return [step.kinds.map((kind) => DOCUMENTS[kind]).join(", "), step.words.trim()].filter(Boolean).join(": ");
@@ -2842,7 +2857,7 @@ function drawStep(step) {
     drawHint();
     if (again) drawStep(step);
   };
-  const fields = { timed: timedFields, website: sourceFields, links: sourceFields, keep: fitFields, sort: fitFields, markdown: convertFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
+  const fields = { timed: timedFields, website: sourceFields, links: sourceFields, sftp: serverFields, keep: fitFields, sort: fitFields, markdown: convertFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
   $("part-fields").replaceChildren(...fields, ...onwardFields(step));
 }
 $("part-remove").onclick = () => { canvas.remove(canvas.chosen); drawHint(); };
@@ -2866,6 +2881,47 @@ function sourceFields(step, set) {
   return [labelled(website ? "Address" : "Links, one on each line", field),
     element("p", "note", website ? "Only pages below this address are collected, and the documents they lead to on the same site."
       : "Links to pages work too. Only that page is then collected, and not what it leads to.")];
+}
+
+function serverFields(step, set) {
+  const word = element("div");
+  const changed = (more) => { set(more); lookingAt += 1; forgetLook(); };
+  const secret = (text) => {
+    if (text) secrets[step.id] = text;
+    else delete secrets[step.id];
+    changed({});
+    tellUnsaved();
+  };
+  const said = () => (secrets[step.id]?.startsWith("-----BEGIN") ? "The key file is chosen." : isSaved(step) ? "Saved. Leave this empty to keep it." : "");
+  const drawWord = () => {
+    const file = element("input", "unseen");
+    Object.assign(file, { type: "file", tabIndex: -1 });
+    file.setAttribute("aria-label", "Key file");
+    const note = element("p", "note", said() || "It is kept safely, and never shown again.");
+    note.setAttribute("role", "status");
+    file.onchange = async () => {
+      const text = file.files[0] && file.files[0].size <= 20000 ? await file.files[0].text() : "";
+      if (text.trim().startsWith("-----BEGIN") && text.includes("PRIVATE KEY")) secret(text.trim());
+      else return say(note, "This is not a private key. Its first line has the words BEGIN and PRIVATE KEY.");
+      drawWord();
+    };
+    const field = typed("input", secrets[step.id]?.startsWith("-----BEGIN") ? "" : secrets[step.id] ?? "", "", (text) => { secret(text); say(note, said() || "It is kept safely, and never shown again."); });
+    Object.assign(field, { type: "password", autocomplete: "new-password", maxLength: 2000 });
+    word.replaceChildren(labelled("Password", field), note, element("div", "actions", button("Use a key file instead", "", () => file.click()), file));
+  };
+  const user = typed("input", step.user, "", (text) => changed({ user: text }));
+  const folder = typed("input", step.folder, "/reports", (text) => changed({ folder: text }));
+  const address = typed("input", step.address, "sftp.example.com", (text) => changed({ address: text }));
+  address.onchange = () => { // people paste all of it at once
+    const [, who, server, path] = address.value.trim().match(/^(?:sftp:\/\/)?(?:([^@/\s]+)@)?([^@/\s]+)(\/.*)?$/i) ?? [];
+    if (server && (who || path || server !== address.value)) changed({ address: server, ...(who ? { user: who } : {}), ...(path?.length > 1 ? { folder: path } : {}) });
+    [address.value, user.value, folder.value] = [step.address, step.user, step.folder];
+    drawWord();
+  };
+  user.onchange = drawWord;
+  drawWord();
+  return [element("div", "pairs", labelled("Address of the server", address), labelled("User name", user)), word, labelled("Folder", folder),
+    element("p", "note", "Whoever gave you access knows all of this. The folder is optional: / is all that this user can see. Only changed documents are collected again.")];
 }
 
 function fitFields(step, set) {
@@ -2933,7 +2989,7 @@ function wrongName(pattern) {
 
 function exampleName(pattern) {
   const now = new Date();
-  const [address] = canvas.steps.flatMap((one) => (one.kind === "website" ? one.address : one.addresses?.[0]) || []);
+  const [address] = canvas.steps.flatMap((one) => (one.addresses ? one.addresses[0] : one.address) || []);
   const site = (address ?? "").trim().replace(/^https?:\/\//, "").split("/")[0].replace(/^www\./, "") || "example.com";
   const two = (value) => String(value).padStart(2, "0");
   const sample = { year: now.getFullYear(), month: two(now.getMonth() + 1), day: two(now.getDate()), site, folder: "planning/2026", title: "Rules for new houses", name: "houses", number: "001" };
@@ -2964,11 +3020,11 @@ function missingPart() {
 
 function drawHint() {
   const missing = missingPart();
-  $("connector-held").value = JSON.stringify(canvas.flow);
+  $("connector-held").value = JSON.stringify([canvas.flow, Object.keys(secrets)]);
   $("connector-hint").textContent = missing || (connector ? "" : "Ready.");
   $("connector-start").disabled = Boolean(missing);
   const [source] = canvas.steps.filter((one) => groupOf(one) === "source");
-  $("connector-name").placeholder = source && isReady(source) ? (source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Town planning";
+  $("connector-name").placeholder = source && isReady(source) ? (source.kind === "sftp" ? stepNote(source) : source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Town planning";
 }
 $("connector-may").onchange = drawHint;
 
@@ -2980,13 +3036,13 @@ function forgetLook() {
 
 $("look").onclick = async () => {
   const source = canvas.step(canvas.chosen);
-  if (!source || !isReady(source)) return say($("look-found"), source?.kind === "website" ? "Enter the address first." : "Enter a link first.");
+  if (!source || !isReady(source)) return say($("look-found"), source ? troubleOf(source) : "");
   const mine = lookingAt += 1;
   $("look").disabled = true;
   $("look").textContent = "Looking…";
   say($("look-found"), "This takes up to a minute.");
   try {
-    const { id } = await api("/api/looks", "POST", { flow: canvas.flow, source: source.id });
+    const { id } = await api("/api/looks", "POST", { flow: canvas.flow, source: source.id, ...typedSecrets(), ...(connector ? { connector: connector.name } : {}) });
     let found = null;
     while (!found && mine === lookingAt && me) {
       await new Promise((done) => { setTimeout(done, 1500); });
@@ -3017,11 +3073,27 @@ function drawFound(found) {
     element("p", "note", "Nothing is collected yet. If this is not what you expected, change the address.")];
 }
 
+/** The new passwords, for the steps that are still there. */
+function typedSecrets() {
+  const some = Object.entries(secrets).filter(([id]) => canvas.step(id)?.kind === "sftp");
+  return some.length ? { passwords: Object.fromEntries(some) } : {};
+}
+
+$("near-form").onsubmit = async (event) => {
+  event.preventDefault();
+  say($("near-said"), "");
+  await attempt($("near-problem"), async () => {
+    const { near_servers: now } = await api("/api/near-servers", "PUT", { servers: addresses($("near-list").value) });
+    $("near-list").value = now.join("\n");
+    say($("near-said"), "Saved.");
+  });
+};
+
 $("connector-form").onsubmit = async (event) => {
   event.preventDefault();
   const missing = missingPart();
   if (missing) return say($("connector-problem"), connector ? missing.replace("Next: ", "Not saved yet: ") : "");
-  const data = { title: $("connector-name").value.trim(), flow: canvas.flow };
+  const data = { title: $("connector-name").value.trim(), flow: canvas.flow, ...typedSecrets() };
   const go_ = $(connector ? "connector-save" : "connector-start");
   if (go_.disabled) return;
   go_.disabled = true;

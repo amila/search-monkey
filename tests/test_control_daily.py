@@ -442,7 +442,7 @@ def test_a_database_from_the_first_version(tmp_path):
                 "rerank_provider": "", "rerank_model": ""}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
-    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 16
+    assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == 17
     provider = db.row("SELECT * FROM providers")
     assert (provider["embedding_models"], provider["rerank_models"], provider["answer_models"]) == ("", "", "")
     assert [db.definition("b-1", version)["model"] for version in (1, 2)] == ["gemini-3.8-flash", "m"]
@@ -477,7 +477,7 @@ def test_a_database_from_before_learning_was_kept(tmp_path):
         old.execute("PRAGMA user_version = 10")
         old.commit()
     db = Database(path)
-    assert db.agent("a-1")["learning"] == "" and db.row("PRAGMA user_version")["user_version"] == 16
+    assert db.agent("a-1")["learning"] == "" and db.row("PRAGMA user_version")["user_version"] == 17
 
 
 def test_a_database_from_before_connectors(tmp_path):
@@ -490,6 +490,19 @@ def test_a_database_from_before_connectors(tmp_path):
         old.commit()
     db = Database(path)
     assert db.rows("SELECT * FROM connectors") == [] and db.row("SELECT name FROM stores")["name"] == "docs"
+
+
+def test_a_database_from_before_passwords_of_connectors(tmp_path):
+    path = tmp_path / "control.db"
+    Database(path).close()
+    with closing(sqlite3.connect(path)) as old:
+        old.executescript("DROP TABLE sign_ins; DROP TABLE choices;")
+        old.execute("INSERT INTO connectors (name, title, created_at, created_by) VALUES ('town', 'Town', 0, 'x')")
+        old.execute("PRAGMA user_version = 15")
+        old.commit()
+    db = Database(path)
+    assert db.row("SELECT title FROM connectors")["title"] == "Town" and db.row("PRAGMA user_version")["user_version"] == 17
+    assert db.rows("SELECT * FROM sign_ins") == [] and db.rows("SELECT * FROM choices") == []
 
 
 BEFORE_FLOWS = """DROP TABLE connectors; DROP TABLE write_keys;
@@ -533,7 +546,7 @@ def test_a_database_from_before_choices(tmp_path):
     with closing(sqlite3.connect(path)) as old:
         old.executescript("DROP TABLE choices; INSERT INTO providers (name, kind) VALUES ('gemini', 'gemini'); PRAGMA user_version = 15;")
     db = Database(path)
-    assert db.rows("SELECT * FROM choices") == [] and db.row("PRAGMA user_version")["user_version"] == 16
+    assert db.rows("SELECT * FROM choices") == [] and db.row("PRAGMA user_version")["user_version"] == 17
     assert db.row("SELECT name FROM providers")["name"] == "gemini"
 
 
