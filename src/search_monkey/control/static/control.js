@@ -2465,18 +2465,20 @@ const zoneHere = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 // For each kind of step: its group, name and picture, what it is for, and what a new one begins with.
 const STEPS = {
   timed: ["start", "On a schedule", "clock", "Starts by itself, and looks for new, changed and deleted documents.", () => ({ every: "week", at: "03:00", day: 0, zone: zoneHere })],
-  appears: ["start", "When a file appears", "inbox", "Looks every five minutes whether a server or bucket has new or changed files, and collects them. It is for SFTP servers and cloud buckets.", () => ({})],
+  appears: ["start", "When a file appears", "inbox", "Looks every five minutes whether a server, bucket or drive has new or changed files, and collects them. It is not for websites and links.", () => ({})],
   called: ["start", "When another system calls", "call", "Gives you a private address. Another system, such as a script or an automation tool, calls it when there is something new.", () => ({})],
   asked: ["start", "When I ask", "play", "Collects once, and again whenever you press Collect now.", () => ({})],
   website: ["source", "Website", "web", "Follows the links of a website, and collects its pages and the documents they lead to.", () => ({ address: "" })],
   links: ["source", "List of links", "links", "Collects exactly the pages and files you name, and nothing else.", () => ({ addresses: [] })],
   sftp: ["source", "SFTP server", "server", "Signs in to a server for files, and collects the documents in a folder and in the folders below it.", () => ({ address: "", user: "", folder: "/" })],
   bucket: ["source", "Cloud bucket", "cloud", "Collects the documents in a bucket or container at Amazon, Azure, Google or another storage, with a key that may only read.", () => ({ service: "amazon", address: "", bucket: "", key_id: "", folder: "", open: false })],
+  drive: ["source", "Cloud drive", "drive", "Collects the documents in a folder of Google Drive, OneDrive or SharePoint, and in the folders below it. It can only read them.", () => ({ service: "google", address: "", user: "", tenant: "" })],
   keep: ["middle", "Keep only some", "keep", "Lets the documents through that fit, and leaves out all others.", () => ({ kinds: [], words: "" })],
   sort: ["middle", "Choose a path", "sort", "Sends the documents that fit one way, and all others the other way.", () => ({ kinds: [], words: "" })],
   markdown: ["middle", "Convert to Markdown", "markdown", "Turns PDFs, Word, PowerPoint and web pages into Markdown, a simple kind of text. It also reads scanned documents, and keeps complicated tables in order.", () => ({})],
   storage: ["storage", "", "store", "", () => ({ store: "", pattern: USUAL_NAME, same: "number", second: "" })],
 };
+const LISTED = ["sftp", "bucket", "drive"]; // sources that sign in, and say themselves what they have
 const GROUPS = { start: ["Start", "Start"], source: ["Source", "Source"], middle: ["In between", "In between"], storage: ["Your storage", "Storage"] };
 const ONWARD = { start: ["source"], source: ["middle", "storage"], middle: ["middle", "storage"], storage: [] };
 const WAYS = { sort: [["fits", "fit"], ["others", "others"]], storage: [] };
@@ -2505,7 +2507,7 @@ const startOf = ({ flow }) => flow.steps.find((one) => STEPS[one.kind][0] === "s
 /** When it starts, in short. */
 const startText = ({ kind, every, at, day }) => ({ asked: "Only when asked", appears: "Every five minutes", called: "When its address is called" }[kind]
   ?? `${every === "week" && at ? `Every ${DAYS[day]}` : EVERY[every]}${every === "month" && at ? ` on day ${day}` : ""}${at && every !== "hour" ? ` at ${at}` : ""}`);
-const cameFrom = (one) => sourcesOf(one).map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : source.kind === "sftp" ? source.address : source.kind === "bucket" ? source.bucket : plural(source.addresses.length, "link"))).join(", ");
+const cameFrom = (one) => sourcesOf(one).map((source) => (source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : source.kind === "sftp" ? source.address : source.kind === "bucket" ? source.bucket : source.kind === "drive" ? driveName(source) : plural(source.addresses.length, "link"))).join(", ");
 
 function keepConnectors(found) {
   connectors = found.connectors.filter((one) => one.open);
@@ -2809,7 +2811,8 @@ const isReady = (step) => !troubleOf(step);
 /** Whether its password is kept already. It is for this server and user alone. */
 const isSaved = (step) => connector?.sign_ins[step.id] === signsIn(step);
 /** Whom it is for, as signs_in() in flow.py of the connectors says it. */
-const signsIn = (step) => (step.kind === "sftp" ? `${step.user.trim()}@${step.address.trim()}`
+const signsIn = (step) => (step.kind === "drive" ? `${step.user.trim().toLowerCase()}@${step.address.trim().replace(/^https:\/\//, "").replace(DRIVE_SITE, "$1")}`
+  : step.kind === "sftp" ? `${step.user.trim()}@${step.address.trim()}`
   : { amazon: `${step.key_id.trim()}@s3.amazonaws.com`, azure: `${step.address.trim()}.blob.core.windows.net`, google: "storage.googleapis.com" }[step.service]
     ?? `${step.key_id.trim()}@${step.address.trim().replace(/^https?:\/\//, "").replace(/\/+$/, "")}`);
 /** What a step still needs, or "". */
@@ -2818,6 +2821,11 @@ function troubleOf({ kind, ...step }) {
   if (kind === "links") return step.addresses.length ? "" : "Enter the links.";
   if (kind === "sftp") return !step.address.trim() ? "Enter the address of the server." : !step.user.trim() ? "Enter the user name."
     : secrets[step.id] || isSaved({ kind, ...step }) ? "" : "Enter the password.";
+  if (kind === "drive") {
+    const google = step.service === "google";
+    return !step.address.trim() ? "Paste the link to the folder." : google && !step.user ? "Choose the key file." : !google && !step.tenant.trim() ? "Enter the tenant ID."
+      : !google && !step.user.trim() ? "Enter the application ID." : secrets[step.id] || isSaved({ kind, ...step }) ? "" : google ? "Choose the key file." : "Enter the client secret.";
+  }
   if (kind === "bucket") {
     const { address, needs } = CLOUDS[step.service];
     return address && !step.address.trim() ? `Enter the ${address.toLowerCase()}.` : !step.bucket.trim() ? `Enter the name of the ${step.service === "azure" ? "container" : "bucket"}.`
@@ -2834,6 +2842,7 @@ function stepNote(step) {
   if (groupOf(step) === "storage") return step.pattern;
   if (step.kind === "website") return step.address.trim().replace(/^https?:\/\//, "");
   if (step.kind === "bucket") return [step.bucket.trim(), step.folder.trim().replace(/^\/+|\/+$/g, "")].filter(Boolean).join("/");
+  if (step.kind === "drive") return driveName(step);
   if (step.kind === "sftp") return step.address.trim() + (step.folder.trim().replace(/^\/*/, "/").replace(/\/+$/, ""));
   if (step.kind === "markdown") return "Also scanned documents";
   if (step.kind === "links") return plural(step.addresses.length, "link");
@@ -2953,7 +2962,7 @@ function drawStep(step) {
     drawHint();
     if (again) drawStep(step);
   };
-  const fields = { timed: timedFields, called: calledFields, website: sourceFields, links: sourceFields, sftp: serverFields, bucket: bucketFields, keep: fitFields, sort: fitFields, markdown: convertFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
+  const fields = { timed: timedFields, called: calledFields, website: sourceFields, links: sourceFields, sftp: serverFields, bucket: bucketFields, drive: driveFields, keep: fitFields, sort: fitFields, markdown: convertFields, storage: storageFields }[step.kind]?.(step, set) ?? [];
   $("part-fields").replaceChildren(...fields, ...onwardFields(step));
 }
 $("part-remove").onclick = () => { canvas.remove(canvas.chosen); drawHint(); };
@@ -3088,6 +3097,62 @@ function bucketFields(step, set) {
     element("p", "note", "Whoever runs the storage can give you all of this. Ask for a key that may only list and read. Only changed documents are collected again.")];
 }
 
+// What signs_in() takes of a link to Microsoft: the site, or all of a link that was made for sharing.
+const DRIVE_SITE = /^([^/]+\.sharepoint\.com(?:\/(?:sites|teams|personal)\/[^/]+|(?=\/:)[^]*|))[^]*$/i;
+const DRIVES = {
+  google: { title: "Google Drive", example: "https://drive.google.com/drive/folders/…", how: "How to get a key file, once",
+    steps: ["Sign in to console.cloud.google.com, make a project, and switch on the Google Drive API in it.",
+      "Under IAM & Admin, Service Accounts, create a service account. It needs no role.",
+      "Open it, and choose Keys, Add key, Create new key, JSON. Your browser saves the file.",
+      "Choose that file here. Then share the folder in Google Drive with the address that is shown below the button."] },
+  microsoft: { title: "OneDrive or SharePoint", example: "https://contoso.sharepoint.com/sites/Planning/…", how: "How an administrator gets these, once",
+    steps: ["Sign in to entra.microsoft.com, and choose App registrations, New registration. Any name will do.",
+      "Its overview shows the Application (client) ID and the Directory (tenant) ID.",
+      "Under Certificates & secrets, make a client secret, and copy its value at once. It is not shown again.",
+      "Under API permissions, add Microsoft Graph, Application permissions, Sites.Read.All, and choose Grant admin consent. That lets it read every site and OneDrive. Sites.Selected is for single sites only."] },
+};
+
+/** In short, which drive it is and, if the link says so, which folder. */
+function driveName({ service, address }) {
+  if (service === "google") return DRIVES.google.title;
+  const inside = address.match(/[?&](?:id|RootFolder)=([^&]+)/)?.[1].replace(/%2F/gi, "/"); // the browser shows the folder like this
+  const [host, ...path] = address.trim().replace(/^https:\/\//, "").replace(/\?.*$/, "").replace(/\/(Forms\/[^/]*\.aspx|_layouts\/.*|SitePages.*|[^/]*\.aspx)$/i, "").replace(/(?<=^[^/]+)\/.*$/, (all) => inside ?? all).split("/");
+  try { return (address.includes("/:") ? "" : decodeURIComponent(path.filter(Boolean).at(-1) ?? "")) || host; } catch { return host; }
+}
+
+function driveFields(step, set) {
+  const changed = changing(set);
+  const google = step.service === "google";
+  const field = (name, placeholder = "") => typed("input", step[name], placeholder, (text) => changed({ [name]: text }));
+  const share = element("p", "note");
+  const tell = () => { share.textContent = step.user ? `In Google Drive, share the folder with ${step.user}, as a viewer.` : "The key file says whom to share the folder with. You see it here then."; };
+  // The account is in the file, so nobody has to type it.
+  const chosen = (more) => {
+    const email = google && secrets[step.id] ? String(JSON.parse(secrets[step.id]).client_email ?? "").toLowerCase() : "";
+    changed({ ...more, ...(email ? { user: email } : {}) });
+    tell();
+  };
+  const [word, drawWord] = secretField(step, chosen, google ? { label: null, file: "Choose the key file", isKey: isKeyFile, not: NO_KEY_FILE } : { label: "Client secret" });
+  const service = chooser(Object.fromEntries(Object.entries(DRIVES).map(([one, { title }]) => [one, title])), step.service, (one) => {
+    delete secrets[step.id];
+    changed({ service: one, address: "", user: "", tenant: "" });
+    drawStep(step);
+  });
+  const link = field("address", DRIVES[step.service].example);
+  link.onchange = drawWord;
+  const start = [element("div", "pairs", labelled("Where it is", service), labelled("Link to the folder", link))];
+  const guide = element("details", "", element("summary", "", DRIVES[step.service].how), element("ol", "note howto", ...DRIVES[step.service].steps.map((text) => element("li", "", text))));
+  if (google) {
+    tell();
+    return [...start, element("p", "note", "Open the folder in Google Drive, and copy the address from the browser."), word, share, guide];
+  }
+  const [tenant, app] = [field("tenant"), field("user")];
+  tenant.onchange = app.onchange = drawWord;
+  return [...start, element("p", "note", "Open the folder in the browser, and copy its address. A folder of Teams has “Open in SharePoint”. A private OneDrive cannot be used, only that of an organisation."),
+    element("div", "pairs", labelled("Tenant ID", tenant), labelled("Application ID", app)), word,
+    element("p", "note", "An administrator of your Microsoft 365 can give you these three."), guide];
+}
+
 function fitFields(step, set) {
   const ticks = element("div", "ticks", ...Object.entries(DOCUMENTS).map(([kind, text]) => {
     const box = element("input");
@@ -3172,7 +3237,7 @@ function missingPart() {
   const of = (group) => steps.filter((one) => groupOf(one) === group);
   if (!of("start").length) return "Next: choose how it should start.";
   if (!of("source").length) return "Next: choose where to get documents from. Click Website, or drag it onto the canvas.";
-  const slow = of("source").find((one) => !["sftp", "bucket"].includes(one.kind));
+  const slow = of("source").find((one) => !LISTED.includes(one.kind));
   if (slow && of("start")[0].kind === "appears") return `Next: choose another start, such as “On a schedule”. “When a file appears” cannot watch “${stepTitle(slow)}”.`;
   if (!of("storage").length) return "Next: choose where to keep the documents.";
   const unready = steps.find((one) => !isReady(one));
@@ -3190,7 +3255,7 @@ function drawHint() {
   $("connector-hint").textContent = missing || (connector ? "" : "Ready.");
   $("connector-start").disabled = Boolean(missing);
   const [source] = canvas.steps.filter((one) => groupOf(one) === "source");
-  $("connector-name").placeholder = source && isReady(source) ? (["sftp", "bucket"].includes(source.kind) ? stepNote(source) : source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Town planning";
+  $("connector-name").placeholder = source && isReady(source) ? (LISTED.includes(source.kind) ? stepNote(source) : source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Town planning";
 }
 $("connector-may").onchange = drawHint;
 
@@ -3241,7 +3306,7 @@ function drawFound(found) {
 
 /** The new passwords, for the steps that are still there. */
 function typedSecrets() {
-  const some = Object.entries(secrets).filter(([id]) => ["sftp", "bucket"].includes(canvas.step(id)?.kind));
+  const some = Object.entries(secrets).filter(([id]) => LISTED.includes(canvas.step(id)?.kind));
   return some.length ? { passwords: Object.fromEntries(some) } : {};
 }
 

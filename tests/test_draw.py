@@ -223,3 +223,14 @@ def test_a_start_by_an_event():
     assert drawn("appears", server) == ("appears", None, "") and drawn("called", site) == ("called", None, "")
     kind, every, cannot = drawn("appears", site)
     assert (kind, every) == ("timed", "hour") and "every hour" in cannot
+
+
+@pytest.mark.parametrize("said, given, kept", [
+    ("Get the files in https://drive.google.com/drive/folders/1AbC_d-EfGh", {"address": "https://drive.google.com/drive/folders/1AbC_d-EfGh"},
+     ["google", "https://drive.google.com/drive/folders/1AbC_d-EfGh", "", ""]),
+    ("Get our files from Google Drive", {"address": "https://drive.google.com/drive/folders/made-up-one"}, ["google", "", "", ""]),
+    ("Get our files from SharePoint", {"service": "microsoft", "address": ""}, ["microsoft", "", "", ""]),
+])
+def test_a_drive_comes_from_the_person_too(said, given, kept):
+    source = read(small({"kind": "drive", **given}), said)["flow"]["steps"][1]
+    assert [source[key] for key in ("service", "address", "user", "tenant")] == kept

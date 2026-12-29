@@ -4,7 +4,7 @@ A connector brings documents in from somewhere else and keeps them up to date, s
 administrators set them up under **Connectors**, without writing code.
 
 1. Choose **New connector**. The canvas has a start, *every Monday at 03:00*, and a storage, *Search Monkey*, already.
-2. Click **Website**, **List of links**, **SFTP server** or **Cloud bucket**, or drag it onto the canvas, and say where it is. The lines to and from it draw themselves.
+2. Click **Website**, **List of links**, **SFTP server**, **Cloud bucket** or **Cloud drive**, or drag it onto the canvas, and say where it is. The lines to and from it draw themselves.
 3. **See what is there** shows what it would collect and how it would name it, and collects nothing yet.
 4. Tick that you may use the documents, and choose **Start collecting**. You can leave the page.
 5. **Create a monkey from these** opens the form for a new monkey with the connector chosen.
@@ -18,13 +18,14 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 | Step | What it does |
 |---|---|
 | **On a schedule** | Looks for new, changed and deleted documents every hour, day, week or month, at the time you choose |
-| **When a file appears** | Looks every five minutes for new, changed and deleted files. For SFTP servers and cloud buckets, not for websites |
+| **When a file appears** | Looks every five minutes for new, changed and deleted files. For SFTP servers, cloud buckets and cloud drives, not for websites |
 | **When another system calls** | [Gives you a private address](#let-another-system-start-it) that a script or an automation tool calls when there is something new |
 | **When I ask** | Collects once, and again when you choose **Collect now** |
 | **Website** | Starts at the address and follows links. It collects the pages below that address, and the documents that they lead to on the same site |
 | **List of links** | Collects exactly these pages and files, up to 500 |
 | **SFTP server** | [Signs in to a server for files](#sftp-servers), and collects the documents in a folder and in the folders below it |
 | **Cloud bucket** | Collects the documents in [a bucket or container](#cloud-buckets) at Amazon, Azure, Google or another storage |
+| **Cloud drive** | Collects the documents in [a folder of Google Drive, OneDrive or SharePoint](#cloud-drives), and in the folders below it |
 | **Keep only some** | Lets only documents of some kinds through, or with some words in their name, title or folder |
 | **Choose a path** | Sends the documents that fit one way, and all others another way, such as each to its own bucket |
 | **Convert to Markdown** | [Turns documents into Markdown](#convert-to-markdown), a simple kind of text, also scanned ones |
@@ -90,6 +91,42 @@ are fetched. Storage in your own network needs an administrator's permission, li
 
 You do not need this for a bucket that is a [document store](documents.md) already: agents read that directly. It is of use if the documents are to be sorted, named anew or
 converted first.
+
+## Cloud drives
+
+This collects from a folder in Google Drive, OneDrive or SharePoint, also one that belongs to a team in Microsoft Teams. Open the folder in your browser, copy its
+address, and paste it as **Link to the folder**. Search Monkey can only read there.
+
+It signs in with an account of its own and not as a person, so nobody's password is needed, and it goes on when someone leaves. Setting up that account takes a few minutes, once.
+
+- Only new and changed files are fetched. Hidden files are left out, and in Google Drive also shortcuts.
+- A document that has gone from the folder goes here too.
+- The key is kept as safely as [a password](#sftp-servers). It works for this folder in Google Drive, or this site at Microsoft. To collect from another one, enter it again:
+  the account may see folders of other people, which those you share the connector with should not get at.
+
+### Google Drive
+
+1. Sign in to [Google Cloud](https://console.cloud.google.com), make a project, and switch on the **Google Drive API** in it.
+2. Under **IAM & Admin → Service Accounts**, create a service account. It needs no role.
+3. Open it, and choose **Keys → Add key → Create new key → JSON**. Your browser saves the key file. Some organisations have switched this off, and an administrator has to allow it.
+4. In the step, choose this file. It shows the e-mail address of the account.
+5. In Google Drive, share the folder with that address, as a viewer.
+
+What is written in Google Docs and Slides comes as a PDF, so that answers can name the page. Google does this for up to 10 MB. Sheets are left out.
+
+### OneDrive and SharePoint
+
+An administrator of your Microsoft 365 registers Search Monkey once:
+
+1. Sign in to [Microsoft Entra](https://entra.microsoft.com), and choose **App registrations → New registration**. Any name will do.
+2. Its overview shows the **Application (client) ID** and the **Directory (tenant) ID**.
+3. Under **Certificates & secrets**, make a client secret, and copy its **value**, not its ID. It ends after some time, two years at most, and then the connector says that it needs a new one.
+4. Under **API permissions**, add **Microsoft Graph → Application permissions → Sites.Read.All**, and choose **Grant admin consent**.
+
+`Sites.Read.All` lets the app read every site and every OneDrive of the organisation. Give its secret only to people who may do that. `Sites.Selected` is the narrower choice: the app then
+reads only the sites that an administrator [names to Microsoft](https://learn.microsoft.com/en-us/graph/permissions-selected-overview), and no link that was made with **Share**.
+
+A private OneDrive, whose links begin with `onedrive.live.com` or `1drv.ms`, cannot be used.
 
 ## Convert to Markdown
 
@@ -183,7 +220,7 @@ A connector that **Needs a look** says why on its page, and [alerts](limits.md) 
 ## What it does not do
 
 - **Pages that show their text only in a browser**, because a script makes it, are left out, and the page says how many.
-- **Websites with a sign-in**, plain FTP and cloud drives cannot be used yet.
+- **Websites with a sign-in**, plain FTP, Dropbox and Box cannot be used yet.
 - **Websites in your own network** are refused, and so are [servers and storage there](#sftp-servers) that no administrator allowed.
 - It follows a site's `robots.txt`, and waits at least half a second between two requests.
 - A file can have up to 200 MB, a connector up to 50,000 documents, and a run up to six hours, before converting.

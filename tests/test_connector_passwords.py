@@ -7,6 +7,7 @@ import pytest
 from control_fakes import Plane
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
+from test_bucket import GOOGLE
 from test_connector_owners import client, plane as with_accounts, s3  # noqa: F401
 from test_connectors import finish, folder
 
@@ -217,3 +218,14 @@ def test_storage_in_the_own_network(plane, operator):
     operator.post("/api/connectors", json={"flow": simple([step]), "passwords": {"source-0": WORD}})
     plane.connectors.tick()
     assert plane.driver.near is True
+
+
+def test_the_key_of_a_drive_goes_to_no_other_folder(plane, operator):
+    step = {"kind": "drive", "address": "https://drive.google.com/drive/folders/first-folder", "user": GOOGLE["client_email"]}
+    reply = operator.post("/api/connectors", json={"flow": simple([step]), "passwords": {"source-0": json.dumps(GOOGLE)}})
+    assert reply.status_code == 201, reply.text
+    name = reply.json()["name"]
+    assert name == "google-drive" and "PRIVATE KEY" not in operator.get("/api/connectors").text
+    other = simple([step | {"address": "https://drive.google.com/drive/folders/other-folder"}])
+    reply = operator.put(f"/api/connectors/{name}", json={"flow": other})
+    assert reply.status_code == 400 and "Enter the password or key" in reply.json()["error"]

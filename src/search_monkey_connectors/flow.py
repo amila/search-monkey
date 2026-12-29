@@ -10,15 +10,15 @@ import json
 import re
 from datetime import datetime, timedelta
 from pathlib import PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 from zoneinfo import ZoneInfo
 
 from .convert import CONVERTED
 from .names import KINDS, folder_part, part, plain
 
 MAX_STEPS, MAX_SOURCES, MAX_LINKS = 60, 20, 500
-STARTS, SOURCES, MIDDLES = ("timed", "appears", "called", "asked"), ("website", "links", "sftp", "bucket"), ("keep", "sort", "markdown")
-WATCHED, LOOK_AGAIN = ("sftp", "bucket"), 300  # what can be looked at every few minutes, and after how many seconds
+STARTS, SOURCES, MIDDLES = ("timed", "appears", "called", "asked"), ("website", "links", "sftp", "bucket", "drive"), ("keep", "sort", "markdown")
+WATCHED, LOOK_AGAIN = ("sftp", "bucket", "drive"), 300  # what can be looked at every few minutes, and after how many seconds
 EVERY = ("hour", "day", "week", "month")
 SAME = ("number", "pattern", "replace", "skip", "stop")  # what to do if a name is taken
 USUAL = "{site}/{folder}/{name}"
@@ -26,7 +26,7 @@ PARTS = ("year", "month", "day", "site", "folder", "title", "name", "number")
 CHANGES = {"upper": str.upper, "lower": str.lower, "short": lambda text: text if len(text) <= 40 else text[:41].rpartition(" ")[0] or text[:40]}
 DOCUMENTS = {"pdf": (".pdf",), "word": (".docx",), "slides": (".pptx",), "pages": (".html", ".htm"), "text": (".md", ".markdown", ".txt")}
 ONWARD = {"start": ("source",), "source": ("middle", "storage"), "middle": ("middle", "storage"), "storage": ()}
-CALLED = {"timed": "On a schedule", "appears": "When a file appears", "called": "When another system calls", "asked": "When I ask", "website": "Website", "links": "List of links", "sftp": "SFTP server", "bucket": "Cloud bucket",
+CALLED = {"timed": "On a schedule", "appears": "When a file appears", "called": "When another system calls", "asked": "When I ask", "website": "Website", "links": "List of links", "sftp": "SFTP server", "bucket": "Cloud bucket", "drive": "Cloud drive",
           "keep": "Keep only some", "sort": "Choose a path", "markdown": "Convert to Markdown", "storage": "Storage"}
 
 
@@ -114,7 +114,7 @@ def check(given) -> dict:
     if not 0 < roles.count("source") <= MAX_SOURCES:
         raise ValueError(f"A flow needs one to {MAX_SOURCES} places to get documents from")
     if any(one["kind"] == "appears" for one in steps) and any(one["kind"] in SOURCES and one["kind"] not in WATCHED for one in steps):
-        raise ValueError(f"“{CALLED['appears']}” is for SFTP servers and buckets. For websites and links, choose “{CALLED['timed']}”")
+        raise ValueError(f"“{CALLED['appears']}” is for SFTP servers, cloud buckets and cloud drives. For websites and links, choose “{CALLED['timed']}”")
     if "storage" not in roles:
         raise ValueError("A flow needs a place to keep the documents")
     lines, taken = [], set()
@@ -276,17 +276,82 @@ def bucket_host(step: dict) -> str:
         step["service"]) or urlsplit(step["address"]).netloc
 
 
+DRIVES = {"google": "Google Drive", "microsoft": "OneDrive or SharePoint"}
+GUID = r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+
+
+def _drive(address, service="google", user="", tenant="") -> dict:
+    """address: the link to a folder. user: the e-mail address of Google's service account, or the ID of the app at Microsoft. tenant: the
+    organisation at Microsoft."""
+    if service not in DRIVES:
+        raise ValueError(f"service must be one of: {', '.join(DRIVES)}")
+    address, user = drive_folder(service, _text(address, "The link", 4000)), _text(user, "The account", 200).lower()
+    tenant = _text(tenant, "The tenant ID", 200).lower() if service == "microsoft" else ""
+    if service == "google" and not re.fullmatch(r"[^@\s]+@[a-z0-9.-]+", user):
+        raise ValueError("Choose the key file of the service account")
+    if service == "microsoft" and not (re.fullmatch(GUID, tenant) or re.fullmatch(r"([a-z0-9-]+\.)+[a-z]{2,}", tenant)):
+        raise ValueError("Enter the tenant ID. Microsoft Entra shows it as Directory (tenant) ID")
+    if service == "microsoft" and not re.fullmatch(GUID, user):
+        raise ValueError("Enter the application ID. Microsoft Entra shows it as Application (client) ID")
+    return {"service": service, "address": address, "user": user, "tenant": tenant}
+
+
+def drive_folder(service: str, link: str) -> str:
+    """One way to write the link to a folder, whichever of them the browser or the button Share gave."""
+    try:
+        parts = urlsplit(link if "://" in link else f"https://{link}")
+        host, query = (parts.hostname or "").lower(), parse_qs(parts.query)
+    except ValueError:
+        raise ValueError("This is not a link to a folder") from None
+    if service == "google":
+        found = re.search(r"/folders/([\w-]{10,200})(?=$|/)", parts.path) if host == "drive.google.com" else None
+        if not found:
+            raise ValueError("This is not the link of a folder in Google Drive. Open the folder there, and copy the address, which has /folders/ in it")
+        return f"https://drive.google.com/drive/folders/{found[1]}"
+    if host == "onedrive.live.com" or host.endswith("1drv.ms"):
+        raise ValueError("This is a private OneDrive. Only those of an organisation can be used, whose links have sharepoint.com in them")
+    if not re.fullmatch(r"[a-z0-9-]+\.sharepoint\.com", host):
+        raise ValueError("This is not a link to OneDrive or SharePoint. Open the folder there, and copy the address, which has sharepoint.com in it")
+    path = unquote(parts.path)
+    if inside := query.get("id") or query.get("RootFolder"):
+        path = inside[0]
+    elif found := re.fullmatch(r"/:[a-z]:/r(/.*)", path):  # the button Share gives this one if it is only for those who may see the folder anyway
+        path = found[1]
+    elif re.match(r"/:[a-z]:/", path):
+        return f"https://{host}{quote(path.rstrip('/'), safe='/:-_.~')}"
+    elif path.rstrip("/") == "/my":
+        raise ValueError("This link does not say whose OneDrive it is. Open a folder in it, and copy the address again")
+    path = re.sub(r"/(Forms/[^/]*\.aspx|_layouts/.*|SitePages(/.*)?|[^/]*\.aspx)$", "", path, flags=re.IGNORECASE).rstrip("/")
+    if not path.isprintable() or (path and any(one in ("", ".", "..") for one in path.removeprefix("/").split("/"))) or (path and path[0] != "/"):
+        raise ValueError("This is not a link to a folder")
+    return f"https://{host}{quote(path, safe='/-_.~')}"
+
+
+def drive_site(address: str) -> tuple[str, str]:
+    """Of a folder at Microsoft: the path of its site, empty for the first one of the organisation, and what comes after it."""
+    path = urlsplit(address).path
+    if path.startswith("/:"):
+        return path, ""
+    found = re.match(r"/(sites|teams|personal)/[^/]+", path, re.IGNORECASE)
+    return (found[0], path[found.end():]) if found else ("", path)
+
+
 def signs_in(step: dict) -> str:
     """Whom the password or key of a step is for; empty if it needs none. A saved one goes nowhere else."""
     if step["kind"] == "sftp":
         return f"{step['user']}@{step['address']}"
+    if step["kind"] == "drive":  # an account may see the folders of many people, so whoever changes the folder needs its key again
+        parts = urlsplit(step["address"])
+        return f"{step['user']}@{parts.netloc}{parts.path if step['service'] == 'google' else drive_site(step['address'])[0]}"
     if step["kind"] != "bucket" or step["open"]:
         return ""
     return f"{step['key_id']}@{bucket_host(step)}" if step["key_id"] else bucket_host(step)
 
 
 def where(step: dict) -> str:
-    """The address of a server or bucket, with which those of its documents begin."""
+    """The address of a server, bucket or drive, with which those of its documents begin."""
+    if step["kind"] == "drive":
+        return step["address"]
     if step["kind"] == "sftp":
         return f"sftp://{step['address']}"
     begins = {"amazon": "s3:/", "google": "gs:/", "other": step["address"]}.get(step["service"]) or f"https://{bucket_host(step)}"
@@ -332,7 +397,7 @@ def _storage(store="", pattern=USUAL, same="number", second="") -> dict:
     return {"store": store, "pattern": check_pattern(pattern), "same": same, "second": second}
 
 
-SETTINGS = {"timed": _timed, "appears": lambda: {}, "called": lambda: {}, "asked": lambda: {}, "website": lambda address: {"address": _address(address)}, "links": _links, "sftp": _sftp, "bucket": _bucket,
+SETTINGS = {"timed": _timed, "appears": lambda: {}, "called": lambda: {}, "asked": lambda: {}, "website": lambda address: {"address": _address(address)}, "links": _links, "sftp": _sftp, "bucket": _bucket, "drive": _drive,
             "keep": _some, "sort": _some, "markdown": lambda: {}, "storage": _storage}
 _address = address  # which the setting of a website hides
 

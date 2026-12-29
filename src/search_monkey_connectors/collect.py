@@ -1,10 +1,10 @@
-"""Fetches documents from lists of links, websites, SFTP servers and buckets. Runs once, in a container of its own.
+"""Fetches documents from lists of links, websites, SFTP servers, buckets and cloud drives. Runs once, in a container of its own.
 
     python -m search_monkey_connectors /collect
 
 It reads job/job.json, and writes what it fetched to out/: a numbered file for each document that is new or has
 changed, and result.json, which says what each is. The control plane checks that and puts the documents where they
-belong; see control/connectors.py of search_monkey. Nothing here knows a monkey or a store. For servers and buckets there is also
+belong; see control/connectors.py of search_monkey. Nothing here knows a monkey or a store. For servers, buckets and drives there is also
 job/passwords.json, with the passwords and keys of those alone, which is deleted as soon as it was read.
 
 What comes from a site is never trusted. Only public addresses are asked, also after a redirect: the name is looked
@@ -31,8 +31,10 @@ from urllib.robotparser import RobotFileParser
 
 import httpx
 
+from .asker import Asker
 from .bucket import Bucket
 from .convert import write_json
+from .drive import Drive
 from .flow import Way, host_of, named, numbered, simple, where
 from .names import KINDS, folder_part, part, plain
 from .reach import Refused, look_up, public
@@ -495,14 +497,14 @@ class Collector:
                 return
 
     def folder(self, step: dict) -> None:
-        """All documents of a folder on a server or in a bucket. One that has the mark of before is not fetched again."""
+        """All documents of a folder on a server, in a bucket or in a drive. One that has the mark of before is not fetched again."""
         start = start_of(step)
         self._tell(start)
         try:
             with self._server(step) as server:
                 if server.host_key:
                     self.host_keys[step["id"]] = server.host_key
-                for file in server.files(step["folder"]):
+                for file in server.files(step.get("folder", "")):
                     if self._full():
                         break
                     self._from_server(step, server, file)
@@ -513,7 +515,7 @@ class Collector:
             self.failed[start] = str(exc)
             self.whole = False
 
-    def _from_server(self, step: dict, server: Server | Bucket, file) -> None:
+    def _from_server(self, step: dict, server: Server | Asker, file) -> None:
         address, suffix, facts = on_server(step, file)
         self._tell(address)
         if suffix not in KINDS:
@@ -601,21 +603,21 @@ class Collector:
             "left_out": dict(self.left_out.most_common(20)), "whole": self.whole, "stopped": self.stopped, "host_keys": self.host_keys}
 
 
-FOLDERS = ("sftp", "bucket")  # sources that have a list of their files
+FOLDERS = ("sftp", "bucket", "drive")  # sources that have a list of their files
 
 
 def start_of(step: dict) -> str:
-    return f"{where(step)}/{step['folder'].lstrip('/')}".rstrip("/")
+    return f"{where(step)}/{step.get('folder', '').lstrip('/')}".rstrip("/")
 
 
 def on_server(step: dict, file) -> tuple[str, str, dict]:
     """The address of a file, its suffix, and what its name can be made of. Its folder is the one below the folder of the step."""
     suffix = PurePosixPath(file.path).suffix.lower()
     suffix = ".html" if suffix == ".htm" else suffix
-    below = file.path.removeprefix(step["folder"].rstrip("/")).lstrip("/")
-    site = step["bucket"] if step["kind"] == "bucket" else host_of(step)
+    below = file.path.removeprefix(step.get("folder", "").rstrip("/")).lstrip("/")
+    site = step["bucket"] if step["kind"] == "bucket" else host_of(step) or urlsplit(step["address"]).netloc
     facts = facts_of(f"sftp://{site}/{quote(below)}", suffix, modified=formatdate(file.modified, usegmt=True))
-    return f"{where(step)}/{quote(file.path.lstrip('/'))}", suffix, facts
+    return getattr(file, "address", "") or f"{where(step)}/{quote(file.path.lstrip('/'))}", suffix, facts
 
 
 OFFICE = {".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".odt", ".rtf", ".zip", ".epub"} - KINDS
@@ -685,7 +687,7 @@ def look(job: dict, out: Path, fetcher: Fetcher, server=None) -> dict:
         if source["kind"] in FOLDERS:  # its lists say all that is needed, so nothing is fetched
             try:
                 with server(source) as there:
-                    for file in there.files(source["folder"]):
+                    for file in there.files(source.get("folder", "")):
                         address, suffix, facts = on_server(source, file)
                         if suffix not in KINDS:
                             collector.left_out[suffix or "files without an ending"] += 1
@@ -747,10 +749,12 @@ def main() -> None:
         passwords = {}
     write_json(out / "progress.json", {"done": 0, "total": None, "now": ""})  # which says that they were read
 
-    def server(step: dict) -> Server | Bucket:
+    def server(step: dict) -> Server | Asker:
         known, allowed = passwords.get(step["id"], {"secret": "", "host_key": ""}), host_of(step) in job.get("near", ())
         if step["kind"] == "bucket":
             return Bucket(step, known["secret"], allowed)
+        if step["kind"] == "drive":
+            return Drive(step, known["secret"])
         return Server(step["address"], step["user"], known["secret"], known["host_key"], allowed)
 
     result = look(job, out, Fetcher(), server) if job.get("look") else Collector(job, out, Fetcher(), server).run()

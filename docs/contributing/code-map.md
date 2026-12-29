@@ -81,7 +81,9 @@ A package of its own with its own image. It must not import `search_monkey`, whi
 | `collect.py` | Fetches links and websites. Reads `job.json`, and writes files and `result.json` | `test_collect.py` |
 | `sftp.py` | Folders of an SFTP server | `test_sftp.py` |
 | `bucket.py` | Buckets at Amazon, Azure, Google and others | `test_bucket.py` |
-| `clouds.py` | How requests to Azure and Google are signed, also for the control plane | `test_bucket.py`, `test_cloud_stores.py` |
+| `drive.py` | Folders of Google Drive, OneDrive and SharePoint | `test_drive.py` |
+| `asker.py` | What buckets and drives share: connecting to a checked address, tokens, saving a file | `test_bucket.py`, `test_drive.py` |
+| `clouds.py` | How requests to Azure and Google are signed, also for the control plane | `test_bucket.py`, `test_drive.py`, `test_cloud_stores.py` |
 | `s3.py` | The signature of S3, also for the control plane | `test_stores.py`, `test_bucket.py` |
 | `reach.py` | Which addresses it may connect to | `test_collect.py`, `test_sftp.py`, `test_bucket.py` |
 | `convert.py` | Turns what was fetched into Markdown, in an image of its own. Alone it needs Docling, and the tests do without | `test_convert.py` |

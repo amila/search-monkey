@@ -1,4 +1,4 @@
-"""How to sign requests to Azure Blob Storage and Google Cloud Storage. The control plane uses it too."""
+"""How to sign requests to Azure Blob Storage and Google. The control plane uses it too."""
 
 import base64
 import hashlib
@@ -11,7 +11,7 @@ AZURE_VERSION = "2023-11-03"
 GOOGLE = "https://storage.googleapis.com"
 TOKENS = "https://oauth2.googleapis.com/token"
 TOKEN_SECONDS = 3000  # they last an hour
-READ, WRITE = "read_only", "read_write"  # what a token of Google is for
+READ, WRITE, READ_DRIVE = "devstorage.read_only", "devstorage.read_write", "drive.readonly"  # what a token of Google is for
 
 
 def azure_host(account: str) -> str:
@@ -41,7 +41,7 @@ def google_claim(secret: str, scope: str, now: float) -> bytes:
     from cryptography.hazmat.primitives.asymmetric import padding
 
     known = json.loads(secret)
-    claim = {"iss": known["client_email"], "scope": f"https://www.googleapis.com/auth/devstorage.{scope}", "aud": TOKENS,
+    claim = {"iss": known["client_email"], "scope": f"https://www.googleapis.com/auth/{scope}", "aud": TOKENS,
              "iat": int(now), "exp": int(now) + 3600}
     text = b".".join(_url64(json.dumps(one).encode()) for one in ({"alg": "RS256", "typ": "JWT"}, claim))
     key = serialization.load_pem_private_key(known["private_key"].encode(), None)
