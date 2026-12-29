@@ -482,7 +482,10 @@ def test_tuning_over_http(tmp_path, model, serve):
     status, refused = call(url + "/api/tuner", {})
     assert status == 409 and "at least 20 check questions" in refused["error"]
     assert call(url + "/api/tuner/apply", {})[0] == 409
+    assert call(url + "/api/tuner/log")[1] == {"started_at": None, "entries": [], "total": 0}
     status, state = call(url + "/api/tuner/undo", {})
+    assert "Went back" in call(url + "/api/tuner/log")[1]["entries"][0]["text"]
+    assert call(url + "/api/tuner/log?after=1")[1]["entries"] == []
     assert status == 202 and not state["tuned"] and call(url + "/api/tuner/undo", {})[0] == 409
 
 
@@ -644,7 +647,7 @@ def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, s
                    ("/api/questions", "POST"), ("/api/questions/{id}", "GET"), ("/api/ask", "POST"),
                    ("/api/learned", "GET"), ("/api/learned/{id}", "GET"), ("/api/learned/search", "POST")}
     closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
-    assert len(closed) == 26 and open_to_all <= routes
+    assert len(closed) == 27 and open_to_all <= routes
 
     _, url = serve(path)
     for place, method in closed:

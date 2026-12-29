@@ -145,6 +145,8 @@ It needs at least 20 check questions, of which 10 say which pages hold the answe
 | More results for each search | 20, instead of 10 | 20 or 30 |
 | Pages with only some of the words | When no page has them all, or always, below those that do | – |
 
+- **The log shows what is happening**, while it runs and afterwards: each step, each way of searching with how often it finds the page, each question with
+  whether the answer was right and was right before, and why something was chosen or left. It stays until the next tuning.
 - **"No improvement found" is a normal result.** The page then says what most of the wrong answers have in common, and what may help with that.
 - **"May be better" means that it could be chance**, by the same test as for two runs. With 10 questions held back, at least 6 must go
   from wrong to right, and none the other way, to rule that out. So 40 check questions or more make the result surer.

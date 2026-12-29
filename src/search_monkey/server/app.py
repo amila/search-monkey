@@ -408,6 +408,9 @@ def create_app(
     def tuning(request: Request) -> JSONResponse:
         return JSONResponse(tuner.state())
 
+    def tuning_log(request: Request) -> JSONResponse:
+        return JSONResponse(tuner.log(number(request, "after", 0, 10**9)))
+
     def tuning_action(name: str):
         """Each takes nothing but the request."""
         def change(request: Request) -> JSONResponse:
@@ -477,6 +480,7 @@ def create_app(
         route("/api/checks/drafts/{id}", decide_draft, methods=["POST"]),
         route("/api/tuner", tuning, methods=["GET"]),
         route("/api/tuner", tuning_action("start"), methods=["POST"]),
+        route("/api/tuner/log", tuning_log),
         route("/api/tuner/stop", tuning_action("stop"), methods=["POST"]),
         route("/api/tuner/apply", tuning_action("apply"), methods=["POST"]),
         route("/api/tuner/undo", tuning_action("undo"), methods=["POST"]),
