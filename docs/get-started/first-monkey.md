@@ -4,7 +4,7 @@ A monkey is a knowledge agent: it knows one set of documents and answers questio
 
 You have [installed Search Monkey](install.md), opened the link from `./monkey sign-in`, and it can reach a model.
 
-1. **New monkey** asks one thing at a time: its name, where its documents are, and whether it searches [by words or by meaning](../use/search.md).
+1. **New monkey** asks one thing at a time: its name and what it should know about, where its documents are, and whether it searches [by words or by meaning](../use/search.md).
    The last step shows what you chose. Check the **Model that answers** there. For Ollama, it must be named exactly as `./monkey status` shows it.
    Leave *Start it right away* ticked, and choose **Create monkey**.
 
@@ -19,6 +19,9 @@ You have [installed Search Monkey](install.md), opened the link from `./monkey s
 
     ![An answer with the page cited and each search the monkey made](../media/answer.png)
 
+4. **Ask more** in the same box. The monkey remembers the conversation, so "And the year before?" is enough. For something else, choose **New conversation**.
+   Earlier ones stay on the page, for you alone, and you can go on with them.
+
 A hosted model answers in seconds. A model on your own machine can take minutes.
 
 ## Let others ask
@@ -32,5 +35,7 @@ For Claude Code, run the command that is on the monkey's *Overview*. Other tools
 enough for asking. If you [set that up](../deploy/sign-in.md#sign-in-from-tools-and-scripts), it signs in through the browser instead.
 
 ## Change it later
+
+While it learns, the monkey writes [notes on its subject](../agents/notes.md). Read them under **Subject notes** on its own page, fix what is wrong and add what only people know.
 
 Choose **Edit** beside the monkey, on the list or on its own page. Operators and administrators see it. Settings that you change apply when the monkey is restarted; the page says so. Access applies at once.

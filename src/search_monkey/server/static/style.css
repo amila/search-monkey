@@ -180,6 +180,11 @@ summary { cursor: pointer; }
 .body ul { padding-left: 20px; }
 .body li { overflow-wrap: anywhere; }
 .body > .actions { margin-top: 6px; }
+.did { margin-top: 12px; }
+.entries .did { margin-bottom: 0; border: 0; }
+.entries .did > summary { padding: 2px 0; color: var(--accent); }
+#talks li { padding: 8px 0; border-top: 1px solid var(--line); }
+#talks li:first-child { border: 0; }
 .answer { font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 75ch; }
 
 
@@ -239,6 +244,15 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 1
 .number, .when-seen { color: var(--soft); text-align: right; }
 #activity li { padding: 9px 0; border-bottom: 1px solid var(--line); }
 .why { overflow-wrap: anywhere; }
+
+/* Subject notes */
+#notes-parts:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 12px; }
+#note-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+#note-list li:first-child { border: 0; }
+#note-list form { grid-column: 1 / -1; }
+#notes-parts .tick { display: block; margin-top: 10px; }
+#note-form { margin: 10px 0; }
+@media (max-width: 600px) { #note-list li { grid-template-columns: minmax(0, 1fr); } }
 
 /* What it learned */
 #learned-parts:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 12px; }

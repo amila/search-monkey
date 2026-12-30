@@ -394,6 +394,7 @@ def load_agent(path: Path | str) -> AgentConfig:
         max_read_chars=max_read_chars,
         think=_flag(llm, "think", False),
         instructions=_text(data, "meta_prompt"),
+        about=_text(data, "description"),
         vision_model=_text(ingest, "vision_model"),
         gateway=f"{control_url}/llm" if control_url else "",
         gateway_secret=control_secret if control_url else "",

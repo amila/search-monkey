@@ -93,7 +93,9 @@ class Folder:
     def table(self, name: str):
         """As it is now. None if there is none."""
         with self.using():
-            return self.db.open_table(name) if (self.path / f"{name}.lance").exists() else None
+            # Its folder is there a moment before the table is, while another process makes it.
+            made = any((self.path / f"{name}.lance" / "_versions").glob("*.manifest"))
+            return self.db.open_table(name) if made else None
 
 
 class Library(Store):

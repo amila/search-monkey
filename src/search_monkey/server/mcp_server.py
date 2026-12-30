@@ -37,6 +37,8 @@ def _result(job: Job, health: dict | None) -> CallToolResult:
     if sources:
         lines += ["", "Sources:", *sources]
     lines += [f"\nWARNING: {warning}" for warning in data["warnings"]]
+    # Here too, as many clients show their model only the text.
+    lines.append(f'\nTo ask a follow-up question about this answer, call ask with follows "{job.id}".')
     if health:
         data["health"] = health
         lines.append(f"\nNOTE: {health['message']}")
@@ -64,12 +66,13 @@ def build_mcp(
         name="ask",
         description=f"Ask {config.name} a question in plain language. {about} "
         "The answer comes only from its documents and cites pages. Each question stands "
-        "alone, so include all the context it needs. It can take a minute or more.",
+        "alone, so include all the context it needs. Or, to go on from an earlier answer, give the id "
+        "that came with it as follows. It can take a minute or more.",
         annotations=read_only,
     )
-    async def ask(question: str, ctx: Context) -> CallToolResult:
+    async def ask(question: str, ctx: Context, follows: str | None = None) -> CallToolResult:
         try:
-            job = await asyncio.to_thread(questions.submit, question, "mcp", _principal(ctx))
+            job = await asyncio.to_thread(questions.submit, question, "mcp", _principal(ctx), follows)
         except (ValueError, NotReady, QueueFull) as exc:
             raise ToolError(str(exc)) from None
         said, silent, step = None, 0.0, 0

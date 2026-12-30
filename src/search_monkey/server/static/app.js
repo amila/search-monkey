@@ -153,7 +153,8 @@ function outcome(question) {
   return question.not_found ? ["", "Not in the documents"] : ["good", "Answered"];
 }
 
-function drawQuestion(question, old, open = false) {
+// talk: it is shown among the others of its conversation, so what the monkey did is folded away.
+function drawQuestion(question, old, { open = false, talk = false } = {}) {
   const item = element("li", question.status);
   const details = element("details");
   details.open = old ? old.querySelector("details").open : open;
@@ -172,6 +173,7 @@ function drawQuestion(question, old, open = false) {
   }
 
   const body = element("div", "body");
+  if (question.follows && !talk) body.append(element("p", "note", `A follow-up question, asked after “${question.follows.question}”`));
   if (question.answer) {
     const answer = element("p", "answer");
     answer.append(...rich(question.answer));
@@ -196,7 +198,12 @@ function drawQuestion(question, old, open = false) {
     return line;
   }));
   if (question.tool_calls.length) {
-    body.append(element("h3", "", "What the monkey did"), drawTrace(question.tool_calls, question.finished_at && question.seconds));
+    const trace = drawTrace(question.tool_calls, question.finished_at && question.seconds);
+    if (talk && question.finished_at) {
+      const did = element("details", "did");
+      did.append(element("summary", "", "What the monkey did"), trace);
+      body.append(did);
+    } else body.append(element("h3", "", "What the monkey did"), trace);
   }
   if (!body.children.length) body.append(element("p", "", "No steps yet."));
   details.append(summary, body);
@@ -204,18 +211,32 @@ function drawQuestion(question, old, open = false) {
   return item;
 }
 
-function drawTest(question, old) {
-  const item = drawQuestion(question, old, true);
-  if (question.finished_at) {
+function drawTurn({ first, ...question }, old) {
+  const item = drawQuestion(question, old, { open: true, talk: true });
+  // Later ones mean something only here, and here they would follow their own answer. One that failed left none.
+  if (question.finished_at && (first || question.status === "failed")) {
     const again = element("button", "again", "Edit and ask again");
     again.type = "button";
     again.addEventListener("click", () => {
       $("prompt").value = question.question;
+      if (first) location.hash = address("test"); // as a new conversation
       $("prompt").focus();
       $("prompt").scrollIntoView({ block: "center" });
     });
     item.querySelector(".body").prepend(bar(again));
   }
+  return item;
+}
+
+// An earlier conversation, by its first question.
+function drawTalk({ id, question, count, at }) {
+  const item = element("li");
+  const link = element("a", "asked", question);
+  link.href = talkLink(id);
+  const meta = element("p", "meta");
+  if (count > 1) meta.append(element("span", "", plural(count, "question")));
+  meta.append(element("span", "", time(at)));
+  item.append(link, meta);
   return item;
 }
 
@@ -299,7 +320,7 @@ function drawFile(file, old) {
 
 // Each view has an address, such as #files?q=...&status=..., so links and Back work.
 const PAGE = 50;
-const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "learned", "test"];
+const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "learned", "notes", "test"];
 const FOR_ALL = ["test", "questions", "learned"]; // the rest is for those who manage the agent
 const WITHIN = { compare: "runs", question: "checks", pair: "checks", drafts: "checks", tune: "checks" }; // views without a link of their own in the header
 
@@ -316,6 +337,7 @@ function view() {
     question: given.get("question") || "",
     of: given.get("of") || "",
     doc: given.get("doc") || "",
+    talk: given.get("talk") || "",
     start: given.get("start") || "",
     tab: given.get("tab") || "",
     q: given.get("q") || "",
@@ -337,6 +359,7 @@ const filesLink = ({ q, status, sort, page }) => address("files", { q, status, s
 const questionLink = (question, page) => address("question", { question, page });
 const pairLink = (question) => address("pair", { of: question });
 const compareLink = (before, after) => address("compare", { before, after });
+const talkLink = (talk) => address("test", { talk }); // by the id of its first question
 const learnedLink = ({ q, doc, page }) => address("learned", { q, doc, page });
 const runLink = (run, question) => address("runs", { run, question });
 
@@ -368,6 +391,7 @@ function showView() {
   if (now.name === "questions" && $("question-search").value.trim() !== now.q) $("question-search").value = now.q;
   if (now.name === "learned" && !now.doc && $("learned-search").value.trim() !== now.q) $("learned-search").value = now.q;
   if (!arrived) return;
+  lastTurn = null; // until that of this conversation is known
   scrollTo(0, 0);
   setText("saved", now.name === "checks" ? news.text : "");
   $("saved").hidden = !$("saved").textContent;
@@ -576,7 +600,7 @@ async function refresh() {
   if (opened && BASE && now.name === "test") $("prompt").focus(); // from the control plane's Ask button
   const refreshByView = {
     overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
-    questions: refreshQuestions, files: refreshFiles, learned: refreshLearned, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, tune: refreshTune,
+    questions: refreshQuestions, files: refreshFiles, learned: refreshLearned, notes: refreshNotes, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, tune: refreshTune,
   };
   const refreshHandler = Object.hasOwn(refreshByView, now.name) ? refreshByView[now.name] : null;
   if (typeof refreshHandler === "function") {
@@ -586,11 +610,154 @@ async function refresh() {
   }
 }
 
-async function refreshTests() {
-  const { questions } = await api("/api/questions?limit=200");
-  const tests = questions.filter((q) => q.source === "web").slice(0, PAGE);
-  drawList($("tests"), tests, (q) => q.id, drawTest);
-  $("no-tests").hidden = tests.length > 0;
+// --- what it knows about its subject
+
+let fixing = null; // the id of the note that is being changed
+
+async function changeNotes(path, method, data) {
+  setText("notes-problem");
+  try {
+    drawNotes(await api(`/api/notes${path}`, { method, ...(data && { body: JSON.stringify(data) }) }));
+    return true;
+  } catch (error) {
+    if (error instanceof NeedsToken) poll();
+    else setText("notes-problem", error.message);
+    return false;
+  }
+}
+
+function button(text, work, className = "") {
+  const node = element("button", className, text);
+  node.type = "button";
+  node.addEventListener("click", work);
+  return node;
+}
+
+function drawNote({ note, editable, many, open }) {
+  const item = element("li");
+  const words = element("div");
+  const meta = element("p", "meta");
+  meta.append(element("span", "", note.by === "monkey" ? "Written by the monkey" : note.who ? `Written by ${note.who}` : "Written by a person"));
+  if (note.path) meta.append(element("span", "", `From ${note.path}, ${note.place.replace(/^p\. /, "page ")}`));
+  else if (many) meta.append(element("span", "", `About ${note.source}`));
+  if (open) {
+    const form = element("form", "form");
+    const text = element("textarea");
+    Object.assign(text, { value: note.text, rows: 3, maxLength: 300, required: true });
+    const label = element("label", "", "Change this note");
+    label.append(text);
+    form.append(label, bar(element("button", "primary", "Save note"), button("Cancel", () => { fixing = null; poll(); })));
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const before = fixing;
+      fixing = null;
+      if (!await changeNotes(`/${note.id}`, "PUT", { text: text.value })) fixing = before; // what was typed stays
+    });
+    item.append(form);
+    return item;
+  }
+  words.append(element("p", "asked", note.text), meta);
+  item.append(words);
+  if (editable) item.append(bar(
+    button("Edit", async () => { fixing = note.id; await poll(); $("note-list").querySelector("textarea")?.focus(); }),
+    button("Delete", () => {
+      if (confirm(`Delete this note? The monkey does not write it again.\n\n${note.text}`)) changeNotes(`/${note.id}`, "DELETE");
+    }, "danger")));
+  return item;
+}
+
+function drawNotes(state) {
+  const { notes, sources, editable, test, testing, written } = state;
+  setText("notes-about", state.about ? `What it is for: ${state.about}` : "Nobody has said yet what this monkey is for. Say it in its settings, and it can write better notes.");
+  setText("notes-count", notes.length ? plural(notes.length, "note") : "");
+  $("note-new").hidden = !editable;
+  $("note-source-line").hidden = sources.length < 2;
+  if ($("note-source").children.length !== sources.length) $("note-source").replaceChildren(...sources.map((name) => element("option", "", name)));
+  const failed = Object.entries(written).filter(([, one]) => one.error).map(([name, one]) => `${name}: ${one.error}`);
+  const last = Object.values(written).map((one) => one.at).sort().at(-1);
+  setText("notes-written", failed.join(" ") || (last && notes.length ? `Last written ${time(last)}.` : ""));
+  drawList($("note-list"), notes.map((note) => ({ note, editable, many: sources.length > 1, open: fixing === note.id })), ({ note }) => note.id, drawNote);
+  $("no-notes").hidden = notes.length > 0;
+  setText("no-notes", !state.automatic ? "This monkey is set not to describe its documents, so it writes no notes either. You can add your own."
+    : last ? "It found nothing worth noting in its documents. You can add your own." : "None yet. The monkey writes them once it has learned its documents.");
+
+  $("notes-on").checked = state.on;
+  $("notes-on").disabled = !editable || Boolean(testing);
+  $("notes-test").hidden = !editable || Boolean(testing);
+  $("notes-test").disabled = Boolean(state.missing) || !notes.length;
+  $("notes-stop").hidden = !testing;
+  $("notes-stop").disabled = Boolean(testing?.stopping);
+  setText("notes-missing", notes.length && !testing ? state.missing : "");
+  const done = !testing && test?.status === "done";
+  $("notes-compare").hidden = !done;
+  if (done) $("notes-compare").href = compareLink(test.before, test.after);
+  setText("notes-verdict", testing ? `Asking the check questions ${testing.step} the notes. This can take a while, and you can close this page.`
+    : done ? `${test.with > test.without ? "They help" : test.with < test.without ? "They got in the way" : "They made no difference"}: ${test.without} of ${test.questions} right without them, ${test.with} with them.`
+      + (test.better + test.worse && test.could_be_chance ? " This could be chance." : "")
+      : test?.error ? `No result. ${test.error}` : "Not tested yet.");
+}
+
+async function refreshNotes() {
+  let state;
+  try {
+    state = await api("/api/notes");
+  } catch (error) {
+    if (!error.message.endsWith(": 404")) throw error;
+    $("notes-parts").hidden = true;
+    return setText("notes-problem", "This monkey runs an earlier version, which keeps no notes. Upgrade it first.");
+  }
+  if (location.hash === shownAs) drawNotes(state);
+}
+
+$("note-new").addEventListener("click", () => { $("note-form").hidden = false; $("note-text").focus(); });
+$("note-cancel").addEventListener("click", () => { $("note-form").hidden = true; $("note-text").value = ""; });
+$("note-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!await changeNotes("", "POST", { source: $("note-source").value, text: $("note-text").value })) return;
+  $("note-text").value = "";
+  $("note-form").hidden = true;
+});
+$("notes-on").addEventListener("change", () => changeNotes("", "PUT", { on: $("notes-on").checked }));
+$("notes-test").addEventListener("click", () => changeNotes("/test", "POST"));
+$("notes-stop").addEventListener("click", () => changeNotes("/test/stop", "POST"));
+
+let sending = false;
+let lastTurn = null; // of the conversation on the page, which the next question follows
+
+/** Conversations by the id of their first question, with the one of the latest question first. */
+function conversations(questions) {
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  const talks = new Map();
+  for (const question of questions) {
+    let first = question;
+    while (byId.has(first.follows?.id)) first = byId.get(first.follows.id);
+    talks.set(first.id, [question, ...(talks.get(first.id) || [])]);
+  }
+  return talks;
+}
+
+async function refreshTests(now) {
+  const { questions } = await api("/api/questions?limit=200&mine=true");
+  if (location.hash !== shownAs) return;
+  const talks = conversations(questions.filter((q) => q.source === "web"));
+  const turns = talks.get(now.talk) || [];
+  talks.delete(now.talk);
+  drawList($("tests"), turns.map((q, i) => ({ ...q, first: i === 0 })), (q) => q.id, drawTurn);
+  drawList($("talks"), [...talks].slice(0, PAGE).map(([id, asked]) =>
+    ({ id, question: asked[0].question, count: asked.length, at: asked.at(-1).asked_at })), (talk) => talk.id, drawTalk);
+  $("past").hidden = !talks.size;
+  $("no-tests").hidden = turns.length + talks.size > 0;
+  problem("talk-gone", now.talk && !turns.length && "This conversation is not here any more. A question that you ask now starts a new one.");
+
+  lastTurn = about.follow_ups && turns.at(-1) || null;
+  const waiting = Boolean(lastTurn && !lastTurn.finished_at);
+  $("send").disabled = sending || waiting;
+  $("new-talk").hidden = !lastTurn;
+  setText("prompt-label", lastTurn ? "Follow-up question" : "Question");
+  setText("prompt-help", !about.follow_ups ? "Enter sends it, Shift+Enter starts a new line. This monkey runs an earlier version of Search Monkey, so it answers each question on its own, without the ones before it."
+    : waiting ? "The monkey is answering. You can ask a follow-up question after that."
+      : lastTurn ? "The monkey remembers this conversation, so “And the year before?” is enough. To ask about something else, start a new conversation."
+        : "Enter sends it, Shift+Enter starts a new line. After the answer, you can ask follow-up questions.");
 }
 
 async function refreshQuestions(now) {
@@ -687,7 +854,7 @@ function drawLearnedFrom({ title, path, total, empty, waiting, pieces }, now) {
 
 function drawKept(question, old) {
   const item = drawQuestion(question, old);
-  if (question.editable && question.finished_at) {
+  if (question.editable && question.finished_at && !question.follows) { // check questions are asked alone
     const button = element("button", "", "Add to check questions");
     button.type = "button";
     button.addEventListener("click", () => {
@@ -2038,16 +2205,23 @@ $("prompt-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const question = $("prompt").value.trim();
   if (!question || $("send").disabled) return;
-  $("send").disabled = true;
+  $("send").disabled = sending = true;
   $("prompt-problem").textContent = "";
+  const at = location.hash;
   try {
-    await api("/api/questions", { method: "POST", body: JSON.stringify({ question }) });
+    const follows = lastTurn?.id;
+    const { id } = await api("/api/questions", { method: "POST", body: JSON.stringify({ question, follows }) });
+    if (!follows && location.hash === at) {
+      history.replaceState(history.state, "", talkLink(id));
+      shownAs = location.hash; // still in the same place: the focus stays in the field
+    }
     if ($("prompt").value.trim() === question) $("prompt").value = "";
   } catch (error) {
     if (!(error instanceof NeedsToken)) $("prompt-problem").textContent = `Not sent. ${error.message}`;
   }
-  $("send").disabled = false;
-  poll();
+  $("send").disabled = sending = false;
+  await poll();
+  if (location.hash === shownAs && view().name === "test") $("prompt-form").scrollIntoView({ block: "nearest" });
 });
 $("closest-form").addEventListener("submit", async (event) => {
   event.preventDefault();

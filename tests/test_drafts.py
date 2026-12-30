@@ -202,6 +202,7 @@ def test_what_users_asked_comes_first(make):
     history.add_questions([
         asked(1, "how much leave do i get"), asked(2, "How much leave do I get?"), asked(3, "And the dentist on rail trips?", not_found=True, tool_calls=[{"name": "search", "path": "travel.pdf"}]),
         asked(4, "Broken", status="failed"), asked(5, "Uncited?", citations=[]),
+        asked(6, "And how much on Fridays?", follows={"id": "1", "question": "how much leave do i get"}),
     ])
     drafts.start(4)
     state = finish(drafts)

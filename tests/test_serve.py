@@ -176,7 +176,16 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
         time.sleep(0.05)
     assert later["answer"] == answer["answer"]
 
+    follow = {"question": "And for managers?", "follows": later["id"]}
+    model.seen.clear()
+    assert call(url + "/api/ask", follow)[1]["follows"] == {"id": later["id"], "question": "Again?"}
+    assert [m["content"] for m in model.seen[0]["messages"][1:]] == ["Again?", later["answer"], "And for managers?"]
+    for wrong in ("none", 3):
+        assert call(url + "/api/ask", follow | {"follows": wrong})[0] == 400
+
     listed, reply, failed, documents, progress = asyncio.run(use_mcp(url + "/mcp"))
+    assert f'follows "{reply.structured_content["id"]}"' in reply.content[0].text
+    assert "follows" in listed[0].input_schema["properties"] and listed[0].input_schema["required"] == ["question"]
     assert [t.name for t in listed] == ["ask", "list_documents"]
     assert "Knows the leave policy." in listed[0].description
     assert "23 days" in reply.content[0].text and "docs/leave.pdf, p. 1" in reply.content[0].text
@@ -187,7 +196,7 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
 
     questions = call(url + "/api/questions")[1]["questions"]
     assert [(q["source"], q["status"]) for q in questions] == [
-        ("mcp", "failed"), ("mcp", "done"), ("rest", "done"), ("rest", "done")
+        ("mcp", "failed"), ("mcp", "done"), ("rest", "done"), ("rest", "done"), ("rest", "done")
     ]
     found = call(url + "/api/questions?q=LEAVE&limit=1&offset=1")[1]
     assert found["total"] == 2 and [q["source"] for q in found["questions"]] == ["rest"]
@@ -643,13 +652,13 @@ def test_each_person_gets_only_their_datasources(tmp_path, model, serve):
 
 def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, serve):
     path = make_shared_agent(tmp_path, model)
-    app = server_app.create_app(load_agent(path), None, None, None, None, None)._app
+    app = server_app.create_app(load_agent(path), None, None, None, None, None, None)._app
     routes = {(r.path, method) for r in app.routes for method in r.methods or () if r.path.startswith("/api")}
     open_to_all = {("/api/agent", "GET"), ("/api/documents", "GET"), ("/api/questions", "GET"),
                    ("/api/questions", "POST"), ("/api/questions/{id}", "GET"), ("/api/ask", "POST"),
                    ("/api/learned", "GET"), ("/api/learned/{id}", "GET"), ("/api/learned/search", "POST")}
     closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
-    assert len(closed) == 27 and open_to_all <= routes
+    assert len(closed) == 34 and open_to_all <= routes
 
     _, url = serve(path)
     for place, method in closed:
@@ -712,7 +721,7 @@ def test_what_was_learned_is_shown_only_within_ones_datasources(tmp_path, model,
     log = tmp_path / "access.jsonl"
 
     def client_of(config):
-        app = server_app.create_app(config, None, None, None, None, None, Access(config, Audit(log)))
+        app = server_app.create_app(config, None, None, None, None, None, None, Access(config, Audit(log)))
         return TestClient(app, base_url="https://agent.example")
 
     client = client_of(config)

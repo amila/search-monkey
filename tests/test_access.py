@@ -382,3 +382,40 @@ def test_nothing_to_use_needs_no_model(asking, folder, tmp_path):
     job = questions.submit("Salary?", "rest", who(access, PROXY, x_user="zoe"))
     assert job.finished.wait(20)
     assert job.as_dict()["answer"] == NOTHING_TO_USE and job.answer.not_found and not model.seen
+
+
+def test_a_follow_up_goes_on_only_from_ones_own_question(asking, folder):
+    access, model, questions = asking
+    sam, ana = who(access, SAM), who(access, ANA)
+    kim = who(access, PROXY, x_user="kim", x_groups="HR")
+    first = questions.submit("Salary?", "rest", sam)
+    assert first.finished.wait(20)
+    for other in (kim, ana):  # ana manages the agent, and can read it
+        with pytest.raises(ValueError, match="not yours"):
+            questions.submit("And before?", "rest", other, first.id)
+    with pytest.raises(ValueError, match="not there"):
+        questions.submit("And before?", "rest", sam, "none")
+    model.seen.clear()
+    second = questions.submit("And before?", "rest", sam, first.id)
+    assert second.finished.wait(20) and "Salary?" in model.seen[0]
+    third = questions.submit("And after?", "rest", sam, second.id)
+    model.seen.clear()
+    assert third.finished.wait(20)
+    assert questions.get(third.id, sam)["follows"] == {"id": second.id, "question": "And before?"}
+    assert [text for text, _ in questions._earlier(third)] == ["Salary?", "And before?"]
+
+    # Theirs alone, also for those who manage the agent.
+    assert questions.find(principal=ana)[1] == 3 and questions.find(principal=ana, mine=True) == ([], 0)
+    assert questions.find(principal=sam, mine=True)[1] == 3
+
+
+def test_a_conversation_is_not_told_again_once_access_to_it_is_lost(asking, folder):
+    access, model, questions = asking
+    sam = who(access, SAM)
+    first = questions.submit("Salary?", "rest", sam)
+    assert first.finished.wait(20)
+    (folder / "agent.yaml").write_text(AGENT.replace("[hr, handbook]", "[handbook]"))
+    questions._access = open_access(folder)  # as if it changed while the next question waited
+    model.seen.clear()
+    job = questions.submit("And before?", "rest", sam, first.id)
+    assert job.finished.wait(20) and job.status == "failed" and "not there" in job.error and not model.seen

@@ -65,6 +65,7 @@ nav:
       - Settings: agents/settings.md
       - Who may use what: agents/access.md
       - Checks and health: agents/checks.md
+      - Notes on its subject: agents/notes.md
       - File formats: agents/formats.md
       - Tasks and problems: agents/tasks.md
   - Reference:

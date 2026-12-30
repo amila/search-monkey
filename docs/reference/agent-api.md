@@ -23,8 +23,9 @@ set, pictures are read last, when the text can already be searched.
 - **Users' questions** keeps every question asked, with its answer, and can turn one into a check question.
 - **Files** lists every file, including duplicates and failures, with its summary, and has the
   ingestion log.
+- **Subject notes** has what the agent [knows about its subject](../agents/notes.md), to read, change and test.
 - **What it learned**, for an agent that searches by meaning, shows the [pieces of text](../use/search.md#see-what-it-learned) in its vector database, and which come closest to a question.
-- **Ask a question**, at the top of every view, puts a question to the agent and shows each search and page read.
+- **Ask a question**, at the top of every view, holds a conversation with the agent and shows each search and page read. Earlier conversations are below it, and can go on.
 
 With roles, people who do not `manage` the agent get only Ask a question, their own questions,
 the names of their datasources, and what the agent learned from those.
@@ -41,8 +42,8 @@ in the `agent_workspace`.
 
 | Address | What it does |
 |---|---|
-| `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. A citation has the `path` and `page`, `place`, which says it in words, such as `p. 3`, `slide 3` or `part 3: Leave > Holidays`, and the `address` of a [saved web page](../agents/formats.md#web-pages). With `?wait=false` it returns an id at once. |
-| `GET /api/questions`, `/api/questions/{id}` | Users' questions, newest first, with their status and tool calls. Takes `q`, `limit` and `offset`. `POST /api/questions` is how the web page asks. |
+| `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. A citation has the `path` and `page`, `place`, which says it in words, such as `p. 3`, `slide 3` or `part 3: Leave > Holidays`, and the `address` of a [saved web page](../agents/formats.md#web-pages). With `?wait=false` it returns an id at once. `"follows": "<id>"` asks a [follow-up question](#follow-up-questions). |
+| `GET /api/questions`, `/api/questions/{id}` | Users' questions, newest first, with their status and tool calls. Takes `q`, `limit` and `offset`, and `mine=true` leaves out those of others. `POST /api/questions` is how the web page asks. |
 | `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
 | `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |
 | `GET /api/learned`, `/api/learned/{id}` | For search by meaning: how many pieces each document has in the vector database, and the pieces of one, by its `doc_id`, with `limit` and `offset`. An agent that searches by words answers with status 404. |
@@ -57,6 +58,9 @@ in the `agent_workspace`.
 | `GET /api/tuner` | How the last [tuning](../agents/checks.md#tuning) went, whether one is running, and how the agent searches now. |
 | `GET /api/tuner/log` | What the last tuning did, step by step. `after=20` leaves out the first 20 entries. |
 | `POST /api/tuner` | Starts a tuning, `/api/tuner/stop` ends it. `/api/tuner/apply` uses what it found, and `/api/tuner/undo` goes back. |
+| `GET /api/notes` | The [notes on its subject](../agents/notes.md), and how their last test went. `PUT /api/notes` takes `{"on": false}` to stop using them. |
+| `POST /api/notes`, `PUT /api/notes/{id}` | `{"source": "...", "text": "..."}` adds a note on a datasource, and `{"text": "..."}` changes one. `DELETE /api/notes/{id}` deletes it. |
+| `POST /api/notes/test` | Asks the check questions with and without the notes. `POST /api/notes/test/stop` ends it. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
 | `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |
 
@@ -68,6 +72,20 @@ datasources and questions. The rest needs `manage`.
 ```bash
 curl -s http://127.0.0.1:8420/api/ask -H 'Content-Type: application/json' -d '{"question": "What was the FY2018 capital expenditure?"}'
 ```
+
+### Follow-up questions
+
+A question stands alone, unless it says which one it follows. Every answer has an `id`. Send it as `follows`, and the agent knows what was said
+before:
+
+```bash
+curl -s http://127.0.0.1:8420/api/ask -H 'Content-Type: application/json' -d '{"question": "And the year before?", "follows": "3f9c2a17b0de"}'
+```
+
+The tool `ask` of MCP takes `follows` too, and gives the id with each answer. Only whoever asked a question can go on from it, and only once it is finished and while
+they may still see it. Otherwise the reply has status 400. [What the agent is told](../how/methodology.md#follow-up-questions).
+
+### Load and access
 
 Two settings under `questions` control load. `concurrent` is how many questions are answered
 at the same time: 4 by default, or 1 when the model runs on this machine. `queue_size` is how
