@@ -22,6 +22,9 @@ track = ["mlflow>=3"]
 meaning = ["lancedb>=0.42,<0.43; sys_platform != 'darwin' or platform_machine == 'arm64'"]
 serve = ["mcp>=2.4,<3", "pyjwt[crypto]>=2.15,<3", "pyyaml>=6", "starlette>=0.48", "uvicorn>=0.31"]
 control = ["search-monkey[serve,meaning]", "docker>=7.2,<8", "httpx>=0.28,<1"]
+# For the app on one's own computer: what connectors need for services, which on a server is in their own image.
+# Keep in step with deploy/connectors/requirements.txt.
+app = ["search-monkey[control]", "unstructured-ingest[airtable,azure,box,confluence,databricks-volumes,discord,dropbox,gcs,github,gitlab,google-drive,jira,notion,onedrive,outlook,s3,salesforce,sftp,sharepoint,slack,zendesk]==1.12.11; python_version < '3.14'", "s3fs>=2026; python_version < '3.14'"]
 
 [project.scripts]
 search-monkey = "search_monkey.cli:main"

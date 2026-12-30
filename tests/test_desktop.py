@@ -7,7 +7,9 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -20,6 +22,7 @@ from search_monkey.control.launcher import LaunchError
 from search_monkey.control.passwords import SealedFile, VaultError
 from search_monkey.control.processes import ProcessDriver
 from search_monkey.control.settings import SetupError
+from search_monkey_connectors.flow import simple
 
 APP = """
 import sys
@@ -195,7 +198,7 @@ def test_agents_get_none_of_our_settings(tmp_path, monkeypatch):
 def test_what_needs_a_server_says_so(tmp_path):
     driver = ProcessDriver(tmp_path, 1)
     for ask in (lambda: driver.start("hr", "", 1, 1, {}, "", {"documents": {}}),
-                lambda: driver.collect("news", "1"), lambda: driver.convert("news", "1"), lambda: driver.try_share({})):
+                lambda: driver.convert("news", "1"), lambda: driver.try_share({})):
         with pytest.raises(LaunchError, match="on a server"):
             ask()
     driver.close()
@@ -272,3 +275,29 @@ def test_a_folder_of_this_computer_can_be_read_but_not_our_own(tmp_path):
     for refused in (tmp_path, tmp_path / "app", tmp_path / "nothing", "papers"):
         with pytest.raises(LaunchError):
             driver.folders(str(refused))
+
+
+def test_a_connector_is_collected_by_a_program_of_this_computer(tmp_path):
+    driver = ProcessDriver(tmp_path / "data", 1)
+    job = tmp_path / "data" / "connectors" / "news"
+    (job / "job").mkdir(parents=True)
+    (job / "out").mkdir()
+    # An address of this computer, which a connector does not connect to, so that nothing is asked of anyone.
+    flow = simple([{"kind": "links", "addresses": ["http://127.0.0.1:1/a.pdf"]}])
+    (job / "job" / "job.json").write_text(json.dumps({"flow": flow, "known": {}, "trim": False, "services": {}}))
+    driver.collect("news", "1")
+    assert driver.collectors()[0] | {"running": True} == {"id": "news", "run": "1", "converts": False, "running": True, "out_of_memory": False}
+    for _ in range(300):
+        if not driver.collectors()[0]["running"]:
+            break
+        time.sleep(0.1)
+    assert (job / "out" / "result.json").exists()
+    driver.drop_collector("news")
+    assert driver.collectors() == []
+
+
+def test_the_app_installs_what_the_connectors_image_has():
+    root = Path(__file__).parent.parent
+    wanted = tomllib.loads((root / "pyproject.toml").read_text())["project"]["optional-dependencies"]["app"][1:]
+    image = (root / "deploy" / "connectors" / "requirements.txt").read_text().splitlines()
+    assert [line.split(";")[0] for line in wanted] == [line.split("  #")[0].strip() for line in image if line.startswith(("unstructured", "s3fs"))]

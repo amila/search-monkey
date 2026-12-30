@@ -59,8 +59,8 @@
           <a href="#tokens" data-view="tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>Connect AI tools</span></a>
         </div>
         <div role="group" aria-labelledby="menu-documents"><p id="menu-documents">Documents</p>
-          <a class="on-server" href="#connectors" data-view="connectors" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-connector"/></svg><span>Connectors</span></a>
-          <a class="on-server" href="#folders" data-view="folders" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Document stores</span></a>
+          <a href="#connectors" data-view="connectors" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-connector"/></svg><span>Connectors</span></a>
+          <a href="#folders" data-view="folders" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Document stores</span></a>
         </div>
         <div role="group" aria-labelledby="menu-people"><p id="menu-people">People</p>
           <a id="people-link" href="#people" data-view="people" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span>People</span></a>
@@ -254,6 +254,9 @@
             <section id="part-sources" class="panel"><div class="head"><h2>Datasources</h2><div class="actions"><button id="add-source" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add</span></button></div></div>
               <p class="note what">The sets of documents that the monkey answers from. One is enough for most. Access is given for each datasource. To keep some documents to some people, put them in one of their own.</p>
               <ol id="f-sources"></ol>
+              <div id="f-source-folder" hidden><p class="note">To read another folder on this computer, choose it here, then pick it for a datasource above.</p>
+                <div class="adding"><input id="f-source-folder-path" aria-label="Full path of the folder" placeholder="Full path of the folder" autocomplete="off" spellcheck="false"><button id="f-source-folder-choose" type="button">Choose a folder</button></div>
+                <p id="f-source-folder-chosen" class="note" role="status"></p></div>
               <p class="note">Removing a datasource leaves its uploaded files on the server. Delete them first if they should go.</p>
             </section>
             <section id="part-search" class="panel form" aria-labelledby="f-search-title"><div class="head"><h2 id="f-search-title">What will people ask it?</h2></div>

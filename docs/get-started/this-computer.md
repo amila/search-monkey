@@ -20,7 +20,7 @@ To share monkeys with other people, [install it on a server](install.md) instead
 git clone https://github.com/amila/search-monkey.git && cd search-monkey
 ```
 ```bash
-python3 -m venv .venv && .venv/bin/python -m pip install '.[control]'
+python3 -m venv .venv && .venv/bin/python -m pip install '.[app]'
 ```
 
 ## Open it
@@ -48,7 +48,8 @@ If you closed only the page, run the same command again to get it back.
 - **You are the only one.** There are no people, groups or access to set up, and nobody else on your network can reach it.
 - **Monkeys read what you upload, or a folder on your computer.** Choose **A folder on this computer** when you make a monkey. It reads the files where they are,
   copies and changes nothing, and picks up new and changed ones every few minutes. On a Mac, allow it if macOS asks whether it may open the folder.
-  Connectors need a server.
+- **[Connectors](../use/connectors.md) and [services](../use/documents.md#services) work as on a server**, to collect from websites, links, SharePoint, Google Drive and the
+  like. They collect only while Search Monkey is open. There is no network share, and no Convert to Markdown.
 - **Monkeys are ordinary programs**, and not shut in. [What that means](../how/security.md#on-your-own-computer).
 - **AI tools on this computer can ask your monkeys** while it is open, such as [Claude Code](first-monkey.md#ask-from-claude-code-and-other-ai-tools).
 
