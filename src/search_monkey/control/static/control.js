@@ -9,7 +9,7 @@ const LATER = VIEWS.filter((name) => name.includes("-")); // shown once what the
 // The view of one thing: the list it is in, which is marked in the menu.
 const WITHIN = { welcome: "", "agent-view": "agents", "form-view": "", "person-view": "people", "group-view": "people", "service-view": "company", "access-view": "access",
   "provider-view": "models", "store-view": "folders", "connector-view": "connectors", "token-view": "tokens", "webhook-view": "alerts" };
-const NEEDS = { people: "admin", "person-view": "admin", "group-view": "admin", company: "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "operator", "provider-view": "operator",
+const NEEDS = { people: "admin", "person-view": "admin", "group-view": "admin", company: "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "admin", "provider-view": "admin",
   connectors: "operator", "connector-view": "operator", folders: "operator", "store-view": "operator", alerts: "admin", "webhook-view": "admin", audit: "admin" };
 // Addresses: #people/ana is one of a list, #add-person a new one. The tabs of a list have addresses of their own.
 const ONE_OF = { people: "person-view", groups: "group-view", "company-sign-in": "service-view", models: "provider-view", connectors: "connector-view", folders: "store-view", alerts: "webhook-view" };
@@ -1594,7 +1594,7 @@ function drawService(one) {
       button(one.is_on ? "Turn off" : "Turn on", "", () => turnService(one), one.is_on ? "danger" : "primary")));
   if (!directory) return about;
   return element("div", "", about, element("section", "panel", element("div", "head", element("h2", "", "Groups from there")),
-    element("p", "note what", "Only these can be chosen when you give access. Open one to see who is in it."), groups,
+    element("p", "note what", "Of the groups of your company, only these can be chosen when you give access. Open one to see who is in it."), groups,
     ...(directory.groups.length ? [] : [element("p", "empty", "None yet. Choose Change to pick some.")]),
     actions(link("Give access", "#add-access"))));
 }
@@ -3848,7 +3848,7 @@ function view() {
     }
     return { name: VIEWS.includes(name) && !name.includes("-") ? name : "agents" };
   })();
-  const needs = found.name in PARTS && found.id === undefined ? "admin" : NEEDS[found.name]; // operators only look at a provider
+  const needs = found.name in PARTS && found.id === undefined ? "admin" : NEEDS[found.name]; // operators only look at a store
   const hasPeople = me.accounts || !["people", "company"].includes(WITHIN[found.name] ?? found.name);
   const onServer = me.desktop && (["access", "connectors", "folders"].includes(WITHIN[found.name] ?? found.name) || found.tab === "access");
   return hasPeople && !onServer && (!needs || atLeast(needs)) ? found : { name: "agents" };
@@ -3930,6 +3930,7 @@ async function refresh() {
   for (const node of document.querySelectorAll(".with-accounts")) node.hidden = !me.accounts;
   // What only makes sense with a server and other people.
   if (me.desktop) for (const node of document.querySelectorAll(".on-server")) node.hidden = true;
+  for (const group of $("nav").children) group.hidden = !group.querySelector("a:not([hidden])"); // no heading without anything below it
   drawNotices(me.notices);
   drawModel();
   $("signed-out").hidden = true;

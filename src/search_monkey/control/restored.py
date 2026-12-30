@@ -31,7 +31,7 @@ def main() -> int:
         return 1
     print(f"{found['agents']} agents and {found['tokens']} API tokens are back.")
     if found["tokens"]:
-        print("Tokens that were revoked after this backup work again. Look through them under API tokens.")
+        print("Tokens that were revoked after this backup work again. Look through them under Connect AI tools.")
     return 0
 
 

@@ -54,16 +54,24 @@
       <a class="brand" href="#"><img class="mark" src="/static/monkey.png" alt=""><span>Search Monkey</span></a>
       <a id="new-link" class="button primary" href="#new" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New monkey</span></a>
       <nav id="nav" aria-label="Views">
-        <a href="#" data-view="agents"><svg class="icon" aria-hidden="true"><use href="#i-agents"/></svg><span>Monkeys</span></a>
-        <a id="people-link" href="#people" data-view="people" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span>People</span></a>
-        <a class="on-server" href="#access" data-view="access" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-access"/></svg><span>Access</span></a>
-        <a id="company-link" href="#company-sign-in" data-view="company" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-company"/></svg><span>Company sign-in</span></a>
-        <a href="#models" data-view="models" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span>Model providers</span></a>
-        <a class="on-server" href="#connectors" data-view="connectors" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-connector"/></svg><span>Connectors</span></a>
-        <a class="on-server" href="#folders" data-view="folders" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Document stores</span></a>
-        <a href="#tokens" data-view="tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>API tokens</span></a>
-        <a href="#alerts" data-view="alerts" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>Alerts</span></a>
-        <a href="#audit" data-view="audit" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg><span>Audit log</span></a>
+        <div role="group" aria-labelledby="menu-use"><p id="menu-use">Use</p>
+          <a href="#" data-view="agents"><svg class="icon" aria-hidden="true"><use href="#i-agents"/></svg><span>Monkeys</span></a>
+          <a href="#tokens" data-view="tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>Connect AI tools</span></a>
+        </div>
+        <div role="group" aria-labelledby="menu-documents"><p id="menu-documents">Documents</p>
+          <a class="on-server" href="#connectors" data-view="connectors" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-connector"/></svg><span>Connectors</span></a>
+          <a class="on-server" href="#folders" data-view="folders" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Document stores</span></a>
+        </div>
+        <div role="group" aria-labelledby="menu-people"><p id="menu-people">People</p>
+          <a id="people-link" href="#people" data-view="people" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span>People</span></a>
+          <a class="on-server" href="#access" data-view="access" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-access"/></svg><span>Access</span></a>
+        </div>
+        <div role="group" aria-labelledby="menu-administration"><p id="menu-administration">Administration</p>
+          <a id="company-link" class="on-server" href="#company-sign-in" data-view="company" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-company"/></svg><span>Company sign-in</span></a>
+          <a href="#models" data-view="models" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span>Model providers</span></a>
+          <a href="#alerts" data-view="alerts" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>Alerts</span></a>
+          <a href="#audit" data-view="audit" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg><span>Audit log</span></a>
+        </div>
       </nav>
       <div id="who" class="on-server"><p id="user"></p><p id="role" class="note"></p>
         <button id="sign-out" type="button"><svg class="icon" aria-hidden="true"><use href="#i-out"/></svg><span>Sign out</span></button></div>
@@ -621,7 +629,7 @@
             <p id="service-doing" class="note" role="status"></p>
           </section>
           <section id="service-company" class="panel"><div class="head"><h2>Which groups do you want to use here?</h2></div>
-            <p class="note what">Tick those that you will give monkeys to. Only these can be chosen under Access, and only the people in them are known here. You can change this at any time.</p>
+            <p class="note what">Tick those that you will give monkeys to. The other groups of your company do not show up under Access. You can change this at any time.</p>
             <input id="service-find" type="search" class="find" maxlength="100" placeholder="Find a group" aria-label="Find a group">
             <input id="service-ticked" type="hidden">
             <div id="service-found"></div>
@@ -686,14 +694,14 @@
       </main>
 
       <main id="tokens" hidden>
-        <div class="head"><h1 tabindex="-1">API tokens</h1><div class="actions"><a class="button primary" href="#add-token"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New token</span></a></div></div>
-        <p class="note what">A token is a password for a program. It lets a script or an AI tool ask monkeys in your name, until it expires or you revoke it. You do not need one to use this page.</p>
+        <div class="head"><h1 tabindex="-1">Connect AI tools</h1><div class="actions"><a class="button primary" href="#add-token"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New token</span></a></div></div>
+        <p class="note what">Let Claude Code, another AI tool or a script ask your monkeys. Each gets a token, which is a password for a program, and asks in your name until the token expires or you revoke it. The address to connect to is on the Overview of each monkey.</p>
         <p id="token-list-problem" class="alert bad" role="alert" hidden></p>
         <section class="panel" aria-label="Tokens"><table id="token-list" class="list"></table><p id="no-tokens" class="empty" hidden>No tokens yet.</p></section>
       </main>
 
       <main id="token-view" hidden>
-        <p class="crumb"><a href="#tokens">API tokens</a> <span class="note">› New</span></p>
+        <p class="crumb"><a href="#tokens">Connect AI tools</a> <span class="note">› New</span></p>
         <form id="token-form">
           <div class="head"><h1 tabindex="-1">New API token</h1><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button class="primary">Create token</button><a class="button cancel" href="#tokens">Cancel</a></div></div>
           <p id="token-problem" class="alert bad" role="alert" hidden></p>

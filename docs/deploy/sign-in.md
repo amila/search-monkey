@@ -121,7 +121,7 @@ SAML, LDAP and more than this form offers can be set up in [Keycloak itself](#ke
 
 ## Sign-in from tools and scripts
 
-API tokens, from the page **API tokens**, work for both. These ways have the advantage that nobody copies a token.
+API tokens, from the page **Connect AI tools**, work for both. These ways have the advantage that nobody copies a token.
 
 **Claude Code and other AI tools** open a browser, where each person signs in as themselves. Run the command *Claude Code, signing in* from an
 agent's *Overview*, and then `claude mcp login` with the agent's name. If your address has a certificate that you made yourself, start Claude Code

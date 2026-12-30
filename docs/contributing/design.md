@@ -65,6 +65,14 @@ draw flows of many steps and see how documents travel. Do not take it as a patte
 `flow.js` draws and moves steps and knows nothing of what they do. `STEPS` in `control.js` says that. It is our own, since a library (JointJS was looked at) would add
 half a megabyte, draw steps that are not real buttons, and still leave the arranging to us.
 
+## The menu
+
+One list under headings: **Use**, **Documents**, **People** and **Administration**. Amila chose it in December 2026 over a short menu with a settings page, so that every page stays in sight.
+
+- A new page goes under the heading that says what people come to do. What only administrators set up goes under **Administration**, with `data-role="admin"`.
+- An item is named for what people do or have, in their words: **Connect AI tools**, not *API tokens*.
+- A heading is hidden by itself for people who see nothing below it.
+
 ## On every page
 
 - Each page, section and form [says what it is for](rules.md#words).
