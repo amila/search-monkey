@@ -73,7 +73,7 @@ def test_every_setting_of_the_control_plane_is_explained():
 def test_every_route_of_the_control_plane_is_explained(tmp_path):
     page = text("reference/control-api.md")
     # Used by our own page and by search-monkey import.
-    left_out = {"/api/me", "/api/first-run", "/api/folders/browse", "/api/agents/{id}/state/{name}"}
+    left_out = {"/api/me", "/api/first-run", "/api/this-folder", "/api/folders/browse", "/api/agents/{id}/state/{name}"}
     for route in Plane(tmp_path).app.routes:
         if route.path.startswith("/api/") and route.path not in left_out:
             last = route.path.replace(":path", "")

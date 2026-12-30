@@ -127,6 +127,9 @@
             <button id="welcome-choose" type="button">Choose files</button>
             <input id="welcome-files" type="file" multiple hidden accept=".pdf,.docx,.pptx,.html,.htm,.md,.markdown,.txt" aria-labelledby="welcome-files-title"></div>
           <ul id="welcome-chosen"></ul>
+          <p>Or point it at a folder. It reads the files where they are, and picks up new and changed ones by itself.</p>
+          <div class="adding"><input id="welcome-folder-path" aria-label="Full path of the folder" placeholder="Full path of the folder" autocomplete="off" spellcheck="false"><button id="welcome-folder-choose" type="button">Use a folder</button></div>
+          <p id="welcome-folder-chosen" class="note" role="status"></p>
           <div class="moves actions"><button id="welcome-make" class="primary">Make this monkey</button></div>
         </form>
 
@@ -242,6 +245,8 @@
               <div id="f-where" class="kinds" role="radiogroup" aria-labelledby="f-where-title"></div>
               <label id="f-store-label">Document store<select id="f-store"></select></label>
               <p id="f-store-note" class="note" hidden></p>
+              <div id="f-folder" hidden><div class="adding"><input id="f-folder-path" aria-label="Full path of the folder" placeholder="Full path of the folder" autocomplete="off" spellcheck="false"><button id="f-folder-choose" type="button">Choose a folder</button></div>
+                <p id="f-folder-chosen" class="note" role="status"></p></div>
               <p id="f-no-stores" class="note" hidden></p>
               <label id="f-connector-label">Connector<select id="f-connector"></select></label>
               <p id="f-connector-note" class="note"><a href="#add-connector">Set up a new connector</a></p>
