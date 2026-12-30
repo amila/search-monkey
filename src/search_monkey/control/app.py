@@ -40,6 +40,7 @@ from .auth import LOCAL, Auth, Person, SignInError
 from .connectors import Connectors, left_out, may_open
 from .db import Database
 from .feeds import Feeds
+from .first_run import FirstRun
 from .gateway import KINDS, NoReply, TooLarge, ask_once, ask_text, create_gateway, installed_models, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
 from .passwords import Caretaker, Passwords, VaultError
@@ -97,7 +98,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                supervisor: Supervisor, http: httpx.AsyncClient, agent_address=proxy.agent_address,
                alerts: Alerts | None = None, people: People | None = None,
                connectors: Connectors | None = None, caretaker: Caretaker | None = None,
-               feeds: Feeds | None = None) -> Starlette:
+               feeds: Feeds | None = None, first_run: FirstRun | None = None) -> Starlette:
     host = urlsplit(settings.public_url).netloc
     files = agents.Folders(settings.data_dir)
     alerts = alerts or Alerts(settings, db)
@@ -1119,11 +1120,28 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                  call.person.user, min(upto, newest))
         return {"notices": _notices(call.person)}
 
+    def set_first_run(call: Call) -> dict:
+        if first_run is None:
+            raise Problem(404, "This is only for Search Monkey on one's own computer.")
+        data = call.data
+        if data == {"where": "here"}:
+            first_run.here()
+        elif set(data) == {"where", "provider"} and data["where"] == "online" and isinstance(data["provider"], str):
+            first_run.online(data["provider"])
+        elif data == {"pause": True}:
+            first_run.pause()
+        elif data == {"done": True}:
+            first_run.done()
+        else:
+            raise ValueError("Send where, as here or online with its provider, or pause or done.")
+        return first_run.state()
+
     def me(call: Call) -> dict:
         p = call.person
         notices = {"notices": _notices(p)} if p.at_least("admin") and settings.issuer else {}
         problem = {"problem": caretaker.problem} if p.at_least("admin") and caretaker and caretaker.problem else {}
-        return notices | problem | {
+        first = {"first_run": first_run.state()} if first_run else {}
+        return notices | problem | first | {
                 "user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
                 "tools_client_id": TOOLS_CLIENT if settings.issuer else "", "accounts": bool(settings.issuer),
                 "desktop": settings.desktop}
@@ -1478,6 +1496,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         Route("/auth/link", link, methods=["GET"]),
         Route("/auth/sign-out", sign_out, methods=["POST"]),
         api("/api/me", "GET", "viewer", me),
+        api("/api/first-run", "POST", "admin", set_first_run),
         api("/api/notices", "PUT", "admin", see_notices),
         api("/api/agents", "GET", "viewer", list_agents),
         api("/api/agents", "POST", "operator", create, 201),
@@ -1572,6 +1591,7 @@ async def serve(settings: ControlSettings, driver: Driver | None = None, agent_a
     alerts = Alerts(settings, db)
     supervisor = Supervisor(settings, db, driver, alerts=alerts)
     auth = Auth(settings, db)
+    first_run = FirstRun(settings, db) if settings.desktop else None
     passwords = Passwords(settings.vault, db, settings.box)
     caretaker = Caretaker(settings.vault, passwords)
     services = Services(passwords, db)
@@ -1581,7 +1601,7 @@ async def serve(settings: ControlSettings, driver: Driver | None = None, agent_a
         options = {"log_level": "warning", "access_log": False, "server_header": False, "proxy_headers": False,
                    "host": "0.0.0.0", "timeout_graceful_shutdown": 5}
         public = uvicorn.Server(uvicorn.Config(
-            create_app(settings, db, driver, auth, supervisor, http, agent_address, alerts=alerts, connectors=collecting, caretaker=caretaker, feeds=feeds), port=PORT, **options))
+            create_app(settings, db, driver, auth, supervisor, http, agent_address, alerts=alerts, connectors=collecting, caretaker=caretaker, feeds=feeds, first_run=first_run), port=PORT, **options))
         internal = uvicorn.Server(uvicorn.Config(
             create_gateway(settings, db, supervisor, http, feeds), port=INTERNAL_PORT, **options))
         for server in (public, internal):  # one handler for the two of them, instead of each its own
@@ -1602,10 +1622,14 @@ async def serve(settings: ControlSettings, driver: Driver | None = None, agent_a
         alerts.begin()
         supervisor.begin()
         collecting.begin()
+        if first_run:
+            first_run.begin()
         print(f"The control plane is running at {settings.public_url}", file=sys.stderr, flush=True)
         try:
             await asyncio.gather(*(server.serve([sockets[i]] if sockets else None) for i, server in enumerate((public, internal))), tell())
         finally:
+            if first_run:
+                first_run.end()
             collecting.end()
             supervisor.end()
             caretaker.end()

@@ -30,6 +30,7 @@ def plane(tmp_path):
 
 NEEDS = {  # every route of the API; a new one has to be added here
     ("GET", "/api/me"): "viewer",
+    ("POST", "/api/first-run"): "admin",
     ("GET", "/api/agents"): "viewer",
     ("POST", "/api/agents"): "operator",
     ("GET", "/api/agents/{id}"): "viewer",

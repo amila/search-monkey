@@ -11,7 +11,8 @@ To share monkeys with other people, [install it on a server](install.md) instead
 
 - A Mac with an Apple processor and macOS 13 or later. Linux works too. Windows does not yet.
 - [Python](https://www.python.org/downloads/) 3.11 or later.
-- A model that answers: [Ollama](https://ollama.com) with a model such as `qwen3.5:9b`, or a key from Google Gemini, OpenAI or Anthropic.
+- 8 GB of memory or more to run the AI model on the computer itself. With less, a key from Google Gemini, OpenAI or Anthropic.
+- On Linux, to run the model yourself: [Ollama](https://ollama.com). On a Mac, Search Monkey fetches it.
 
 ## Install it
 
@@ -28,9 +29,13 @@ python3 -m venv .venv && .venv/bin/python -m pip install '.[control]'
 .venv/bin/search-monkey app
 ```
 
-Your browser opens the page, and you are signed in. Then [create your first monkey](first-monkey.md): give it a name, choose how it searches, and add your documents.
+Your browser opens the page, and you are signed in. The first time, it takes you through these steps:
 
-If your model runs in Ollama, there is nothing more to set up. For a hosted model, add its key under **Model providers** first. Questions, and the pages that monkeys read, are then sent to that company.
+1. **Where should the AI model run?** On this computer is free, and nothing leaves it. The model is downloaded once: 6.6 GB with 16 GB of memory or more,
+   3.3 GB with less. You can pause it, and it goes on the next time. Or choose an online service and paste your key. Your questions, and the pages that
+   monkeys read, are then sent to that company.
+2. **Make your first monkey.** Give it a name and drop in your documents. You can do this while the model downloads.
+3. **Ask it.** A question that you ask early is sent as soon as the model is there.
 
 Leave the terminal open while you use it. **Ctrl-C closes Search Monkey** and its monkeys. The next time, all is as you left it.
 If you closed only the page, run the same command again to get it back.

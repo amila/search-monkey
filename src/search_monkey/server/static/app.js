@@ -340,6 +340,7 @@ function view() {
     talk: given.get("talk") || "",
     start: given.get("start") || "",
     tab: given.get("tab") || "",
+    ask: given.get("ask") || "",
     q: given.get("q") || "",
     status: given.get("status") || "",
     sort: given.get("sort") || "newest",
@@ -599,6 +600,12 @@ async function refresh() {
   $("agent").hidden = false; // shown before drawing, so that charts know their width
   const now = view();
   if (opened && BASE && now.name === "test") $("prompt").focus(); // from the control plane's Ask button
+  if (opened && BASE && now.name === "test" && now.ask) { // the first question, from the control plane's first start
+    history.replaceState(history.state, "", address("test"));
+    shownAs = location.hash;
+    $("prompt").value = now.ask;
+    $("prompt-form").requestSubmit();
+  }
   const refreshByView = {
     overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
     questions: refreshQuestions, files: refreshFiles, learned: refreshLearned, notes: refreshNotes, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, tune: refreshTune,

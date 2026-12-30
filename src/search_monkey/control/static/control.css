@@ -256,3 +256,16 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 #versions summary { cursor: pointer; }
 .change { margin: 0.4rem 0; }
 #confirm-text { white-space: pre-line; max-height: 50vh; overflow: auto; }
+
+/* --- the first start of the app */
+#welcome { max-width: 760px; margin: 0 auto; }
+#welcome .head { align-items: center; justify-content: flex-start; gap: 16px; }
+#welcome .head .mark { width: 64px; height: 64px; border-radius: 50%; }
+#plane.welcoming { display: block; }
+.welcoming > header { display: none; }
+.welcoming #content { max-width: 800px; margin: 0 auto; }
+.drop { display: grid; justify-items: center; gap: 10px; padding: 20px; border: 2px dashed var(--edge); border-radius: 4px; text-align: center; }
+.drop.over { border-color: var(--accent); }
+.examples { display: grid; gap: 8px; justify-items: start; }
+#model-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
+#model-bar progress { flex: 1 1 160px; width: auto; }

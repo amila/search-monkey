@@ -3,11 +3,11 @@
 
 const POLL_MS = 3000;
 const ROLES = ["viewer", "operator", "admin"];
-const VIEWS = ["agents", "agent-view", "form-view", "people", "person-view", "group-view", "service-view", "access", "access-view", "models", "provider-view",
+const VIEWS = ["welcome", "agents", "agent-view", "form-view", "people", "person-view", "group-view", "service-view", "access", "access-view", "models", "provider-view",
   "connectors", "connector-view", "folders", "store-view", "tokens", "token-view", "alerts", "webhook-view", "audit"];
 const LATER = VIEWS.filter((name) => name.includes("-")); // shown once what they show is there
 // The view of one thing: the list it is in, which is marked in the menu.
-const WITHIN = { "agent-view": "agents", "form-view": "", "person-view": "people", "group-view": "people", "service-view": "people", "access-view": "access",
+const WITHIN = { welcome: "", "agent-view": "agents", "form-view": "", "person-view": "people", "group-view": "people", "service-view": "people", "access-view": "access",
   "provider-view": "models", "store-view": "folders", "connector-view": "connectors", "token-view": "tokens", "webhook-view": "alerts" };
 const NEEDS = { people: "admin", "person-view": "admin", "group-view": "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "operator", "provider-view": "operator",
   connectors: "operator", "connector-view": "operator", folders: "operator", "store-view": "operator", alerts: "admin", "webhook-view": "admin", audit: "admin" };
@@ -1873,6 +1873,7 @@ async function openForm({ id, start }) {
   drawKinds("f-search", SEARCHES, d.search, suitSearch);
   drawKinds("f-chunks", CHUNKS, d.chunks);
   suitSearch();
+  if (!editing && me.first_run?.provider) $("f-provider").value = me.first_run.provider;
   if (!editing && !$("f-provider").value) $("f-provider").selectedIndex = 0;
   $("f-think").checked = d.think;
   $("f-summaries").checked = d.summaries;
@@ -3651,6 +3652,7 @@ function part(text) {
 function view() {
   const [name, id, tab] = location.hash.slice(1).split("/").map(part);
   const found = (() => {
+    if (me.desktop && name === "welcome") return { name: "welcome", id: id || "where", tab };
     if (name === "agent" && id) return { name: "agent-view", id, tab: atLeast("operator") && Object.hasOwn(TABS, tab) ? tab : "overview" };
     if (name === "new") return { name: "form-view", start: id }; // from this connector or store
     if (name === "edit" && id) return { name: "form-view", id };
@@ -3699,6 +3701,7 @@ function showView() {
   started = true;
   shownAs = location.hash;
   shownPlace = placeOf(now);
+  $("plane").classList.toggle("welcoming", now.name === "welcome");
   for (const name of VIEWS) $(name).hidden = name !== now.name || (arrived && elsewhere && LATER.includes(name));
   for (const name of Object.keys(TABS)) $(`tab-${name}`).hidden = name !== now.tab;
   const current = WITHIN[now.name] ?? now.name;
@@ -3718,7 +3721,7 @@ function showView() {
   return [now, true, first ? null : title];
 }
 
-const DRAW = { agents: refreshAgents, access: refreshAccess, "agent-view": refreshAgent };
+const DRAW = { welcome: refreshWelcome, agents: refreshAgents, access: refreshAccess, "agent-view": refreshAgent };
 const OPEN = {
   "form-view": openForm, people: openPeople, "person-view": openPerson, "group-view": openGroup, "service-view": openService, "access-view": openGrant,
   models: openModels, "provider-view": openProvider, connectors: openConnectors, "connector-view": openConnector, folders: openFolders, "store-view": openStore,
@@ -3748,8 +3751,11 @@ async function refresh() {
   // What only makes sense with a server and other people.
   if (me.desktop) for (const node of document.querySelectorAll(".on-server")) node.hidden = true;
   drawNotices(me.notices);
+  drawModel();
   $("signed-out").hidden = true;
   $("plane").hidden = false;
+  // Until the first monkey is made, the front page is the next step of the first start.
+  if (me.first_run?.needed && !location.hash.slice(1)) history.replaceState(history.state, "", `#welcome/${me.first_run.where ? "monkey" : "where"}`);
   const shown = showView();
   if (!shown) return;
   const [now, arrived, title] = shown;
@@ -3818,5 +3824,177 @@ addEventListener("hashchange", async () => {
 addEventListener("beforeunload", (event) => { if (unsaved()) event.preventDefault(); });
 
 $("sign-out").onclick = () => attempt($("problem"), async () => { location.assign((await api("/auth/sign-out", "POST")).go); });
+// --- the first start of the app: where the model runs, the first monkey, the first question
+
+// The provider's name here, what people call it, and where its keys are made.
+const KEY_PAGES = {
+  gemini: ["Google Gemini", "Get one from Google", "https://aistudio.google.com/apikey"],
+  openai: ["OpenAI", "Get one from OpenAI", "https://platform.openai.com/api-keys"],
+  anthropic: ["Anthropic Claude", "Get one from Anthropic", "https://console.anthropic.com/settings/keys"],
+};
+const WELCOME = {
+  where: ["Welcome to Search Monkey", "Add your documents, ask questions, and get answers that name the page."],
+  key: ["Connect an online service", ""],
+  monkey: ["Make your first monkey", "A monkey reads your documents and answers questions about them."],
+  ask: ["", ""],
+};
+let firstFiles = [];
+let firstQuestion = ""; // asked before the monkey could answer
+
+const gigabytes = (bytes) => (bytes / 1e9).toFixed(1);
+const firstRun = (data) => api("/api/first-run", "POST", data);
+
+/** The download of the model, above every page until it is here. */
+function drawModel() {
+  const first = me.first_run;
+  const { state, done, total, said } = first?.download ?? {};
+  const shown = first?.where === "here" && ["getting", "paused", "failed"].includes(state);
+  $("model-bar").hidden = !shown;
+  if (!shown) return;
+  const what = said === "program" ? "Getting the program that runs the model" : "Getting the AI model";
+  const far = total ? `${gigabytes(done)} of ${gigabytes(total)} GB` : "starting";
+  $("model-said").textContent = state === "failed" ? said : `${state === "paused" ? "Paused" : what}: ${far}`;
+  $("model-far").hidden = state === "failed";
+  if (total) Object.assign($("model-far"), { max: total, value: done });
+  else $("model-far").removeAttribute("value");
+  $("model-pause").textContent = { getting: "Pause", paused: "Go on", failed: "Try again" }[state];
+  $("model-pause").onclick = () => attempt($("problem"), async () => {
+    await firstRun(state === "getting" ? { pause: true } : { where: "here" });
+    poll();
+  });
+}
+
+function openWelcome({ id: step, tab }) {
+  if (!Object.hasOwn(WELCOME, step)) return go("#welcome/where"), false;
+  for (const name of Object.keys(WELCOME)) $(`welcome-${name}`).hidden = name !== step;
+  const agent = agents.find((one) => one.id === tab);
+  if (step === "ask" && !agent) return go("#"), false;
+  const [title, what] = WELCOME[step];
+  $("welcome-title").textContent = title;
+  $("welcome-what").textContent = what;
+  say($("welcome-problem"), "");
+  const { model, size_gb: size, memory_gb: memory, where } = me.first_run;
+  if (step === "where") {
+    const here = model ? `Free, and nothing leaves this computer. Works without the internet. Answers take longer. Downloads ${size} GB, once.`
+      : `This computer has ${memory} GB of memory, which is too little for a model that answers well. It needs 8 GB.`;
+    drawKinds("welcome-places", {
+      here: [model ? "On this computer (suggested)" : "On this computer", here],
+      online: [model ? "With an online service" : "With an online service (suggested)",
+        "Faster answers. Your questions, and the pages it reads, are sent to Google, OpenAI or Anthropic, who charge for it. Needs a key from one of them."],
+    }, model && where !== "online" ? "here" : "online", saysNext);
+    $("welcome-places").querySelector("[value=here]").disabled = !model;
+    saysNext();
+  }
+  if (step === "key") {
+    $("welcome-service").replaceChildren(...Object.entries(KEY_PAGES).map(([kind, [name]]) => new Option(name, kind)));
+    $("welcome-secret").value = "";
+    saysWhereKeys();
+  }
+  if (step === "ask") {
+    $("welcome-question").value = firstQuestion = "";
+    $("welcome-examples").replaceChildren(...["What are these documents about?", "What are the most important points?"].map((text) =>
+      button(text, "", () => { $("welcome-question").value = text; })));
+    $("welcome-send").disabled = false;
+  }
+  return $("welcome-title");
+}
+
+const saysNext = () => { $("welcome-next").textContent = chosenKind("welcome-places") === "here" ? "Download and go on" : "Next"; };
+function saysWhereKeys() {
+  const [, text, address] = KEY_PAGES[$("welcome-service").value];
+  Object.assign($("welcome-get"), { textContent: text, href: address });
+}
+$("welcome-service").onchange = saysWhereKeys;
+
+$("welcome-where").onsubmit = (event) => {
+  event.preventDefault();
+  if (chosenKind("welcome-places") === "online") return go("#welcome/key");
+  return attempt($("welcome-problem"), async () => {
+    await firstRun({ where: "here" });
+    await refresh();
+    go("#welcome/monkey");
+  });
+};
+
+$("welcome-key").onsubmit = (event) => {
+  event.preventDefault();
+  const kind = $("welcome-service").value;
+  $("welcome-test").disabled = true;
+  say($("welcome-problem"), "");
+  attempt($("welcome-problem"), async () => {
+    await api(`/api/providers/${kind}`, "PUT", { kind, key: $("welcome-secret").value.trim() });
+    await api(`/api/providers/${kind}/test`, "POST");
+    await firstRun({ where: "online", provider: kind });
+    await refresh();
+    go("#welcome/monkey");
+  }).finally(() => { $("welcome-test").disabled = false; });
+};
+
+function takeFiles(files) {
+  firstFiles = [...firstFiles.filter((one) => !files.some((file) => file.name === one.name)), ...files];
+  $("welcome-chosen").replaceChildren(...firstFiles.map((file) => element("li", "", `${file.name} (${size(file.size)})`)));
+}
+$("welcome-choose").onclick = () => $("welcome-files").click();
+$("welcome-files").onchange = () => { takeFiles([...$("welcome-files").files]); $("welcome-files").value = ""; };
+$("welcome-drop").ondragover = (event) => { event.preventDefault(); $("welcome-drop").classList.add("over"); };
+$("welcome-drop").ondragleave = () => $("welcome-drop").classList.remove("over");
+$("welcome-drop").ondrop = (event) => {
+  event.preventDefault();
+  $("welcome-drop").classList.remove("over");
+  takeFiles([...event.dataTransfer.files]);
+};
+
+$("welcome-monkey").onsubmit = (event) => {
+  event.preventDefault();
+  if (!firstFiles.length) return say($("welcome-problem"), "Add at least one document for it to read.");
+  say($("welcome-problem"), "");
+  $("welcome-make").disabled = true;
+  return attempt($("welcome-problem"), async () => {
+    const from = me.first_run.provider ?? "ollama";
+    const found = (await api("/api/providers")).providers.find((one) => one.name === from);
+    const made = await api("/api/agents", "POST", { ...NEW, name: $("welcome-name").value.trim(), provider: from, model: found?.answer_models[0] ?? "" });
+    const failed = [];
+    for (const [i, file] of firstFiles.entries()) {
+      $("welcome-sending").textContent = `Adding ${file.name}, ${i + 1} of ${firstFiles.length}`;
+      await api(`/api/agents/${made.id}/documents/documents/${encodeURIComponent(file.name)}`, "PUT", file)
+        .catch((error) => failed.push(`${file.name}: ${error.message}`));
+    }
+    $("welcome-sending").textContent = "";
+    await api(`/api/agents/${made.id}/start`, "POST");
+    firstFiles = [];
+    $("welcome-chosen").replaceChildren();
+    await firstRun({ done: true });
+    await refresh();
+    // A file that was refused is said where it can be added again.
+    if (failed.length) go(`#agent/${made.id}/documents`, { text: failed.join(" "), bad: true });
+    else go(`#welcome/ask/${made.id}`);
+  }).finally(() => { $("welcome-make").disabled = false; });
+};
+
+$("welcome-ask").onsubmit = (event) => {
+  event.preventDefault();
+  firstQuestion = $("welcome-question").value.trim();
+  $("welcome-send").disabled = Boolean(firstQuestion);
+  poll();
+};
+
+/** Says whether it can be asked yet, and takes a question that waited to the monkey's own page. */
+function refreshWelcome(now, arrived) {
+  const { id: step, tab } = now;
+  if (arrived) openWelcome(now)?.focus();
+  if (step !== "ask") return;
+  const agent = agents.find((one) => one.id === tab);
+  if (!agent) return;
+  const coming = me.first_run.where === "here" && me.first_run.download.state !== "done";
+  const ready = !coming && agent.state === "running" && !learningNow(agent);
+  $("welcome-title").textContent = ready ? `${agent.name} is ready` : `${agent.name} is getting ready`;
+  $("welcome-what").textContent = ready ? "It has read your documents. Ask it anything about them."
+    : coming ? "The AI model is not all here yet." : "It is reading your documents.";
+  if (agent.error) say($("welcome-problem"), agent.error);
+  $("welcome-waiting").textContent = ready ? "The answer names the page it came from."
+    : firstQuestion ? "Your question is sent as soon as it is ready. Keep this page open." : "Ask already. The answer comes as soon as it is ready.";
+  if (ready && firstQuestion) location.assign(`/agents/${agent.id}/#test?${new URLSearchParams({ ask: firstQuestion })}`);
+}
+
 document.addEventListener("visibilitychange", () => { if (!document.hidden && me) poll(); });
 poll();
