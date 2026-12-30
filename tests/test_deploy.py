@@ -394,3 +394,33 @@ def test_converting_on_kubernetes(place):
     assert done.returncode == 0, done.stderr
     assert '{name: CONVERTER_IMAGE, value: "registry.example/monkey-converter:1"}' in place.calls
     assert "-t registry.example/monkey-converter:1 --push" in place.calls and "--from-literal=CONVERTER=yes" in place.calls
+
+
+# --- the guided setup
+
+def answering(place, *answers, **env):
+    place.calls_file.write_text("")
+    return subprocess.run([str(place.root / "monkey"), "setup"], env=place.env | env, input="".join(f"{one}\n" for one in answers),
+                          capture_output=True, text=True, timeout=60)
+
+
+def test_setup_asks_and_then_does_up_with_docker(place):
+    done = answering(place, "", "2", "no dot", "https://monkeys.example.com/", "", "")
+    assert done.returncode == 0, done.stderr
+    assert "./monkey up --url https://monkeys.example.com\n" in done.stdout
+    assert place.setting("PUBLIC_URL") == ["https://monkeys.example.com"]
+    assert " up -d " in place.calls
+
+
+@pytest.mark.parametrize("answers", [(), ("", "", "", "2")])
+def test_setup_that_is_stopped_changes_nothing(place, answers):
+    done = answering(place, *answers)
+    assert "Nothing was changed." in done.stdout + done.stderr
+    assert not (place.deploy / ".env").exists() and " up -d " not in place.calls
+
+
+def test_setup_asks_about_a_cluster(place):
+    done = answering(place, "2", "9", "1", "", "3", "2")
+    assert "Type a number from 1 to" in done.stdout
+    assert "./monkey up kubernetes --context " in done.stdout and "--with-ollama" in done.stdout
+    assert not (place.deploy / ".env").exists()

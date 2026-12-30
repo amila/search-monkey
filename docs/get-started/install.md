@@ -10,6 +10,15 @@ One command installs Search Monkey on a single machine, or on a Kubernetes clust
 git clone https://github.com/amila/search-monkey.git && cd search-monkey
 ```
 
+The easiest way is to answer a few questions:
+
+```bash
+./monkey setup
+```
+
+It asks where it should run (Docker or Kubernetes), who will use it and where the AI model should run, shows the command it came to, and runs it.
+The rest of this page is for typing that command yourself.
+
 ## One machine
 
 You need [Docker](https://docs.docker.com/get-started/get-docker/) 28 or later with Compose, running. On a Mac, Docker Desktop,
