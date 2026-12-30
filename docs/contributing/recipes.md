@@ -31,6 +31,7 @@ If people set something up there in more than one step, make it a [guided flow](
 2. `control/static/control.js`: both in `VIEWS`, the page in `WITHIN`, its addresses in `ONE_OF` and `ADDING`, and what fills them in `OPEN`. Say who may see them in `NEEDS`.
 3. Fill the form, then call `watch(form)`, so that leaving with unsaved changes asks first. After saving, `go(address, { text, key })` leads back to the list and marks the row.
    If a test follows the saving, call `saved()` before it, as the page of a provider does, so that nobody is held up or asked about changes that are saved already.
+   Call the API inside `attempt()`, which shows people [that it is busy](design.md#while-people-wait).
 4. Tabs for the parts of one thing go in `PARTS`.
 
 A list is only a list, and nothing fills in a form elsewhere on the screen. A small window (`small()`) is for a single field.
