@@ -28,6 +28,7 @@ from ..llm import LLM, LLMError
 from .checks import CheckConflict, Checks, side_by_side
 from .history import History
 from .jobs import Questions
+from .steps import Steps
 from .tuner import FEWEST, Tuner
 
 MOST = 15  # for each datasource, of those that the model writes
@@ -145,11 +146,13 @@ class Notes:
         self._lock = threading.RLock()
         self._stopping = threading.Event()
         self._testing: dict | None = None
+        self.steps = Steps(history, "notes_log")  # of the last test
         kept = history.fact("notes") or {}
         self._kept = {"on": True, "notes": [], "deleted": [], "made": {}, "test": None} | kept
         test = self._kept["test"]
         if test and test["status"] == "running":  # it died with the agent
             self._kept["test"] = test | {"status": "stopped", "error": STOPPED}
+            self.steps.say(f"{STOPPED} Nothing was changed.", "bad", save=True)
         self._tell()
 
     # --- what is in force
@@ -302,11 +305,15 @@ class Notes:
                 raise CheckConflict(missing)
             self._testing = {"step": "without"}
             self._stopping.clear()
+            self.steps.clear()
             self._save(test={"status": "running", "started_at": _now()})
         threading.Thread(target=self._test, name="notes", daemon=True).start()
 
     def stop(self) -> None:
         """After the question being asked."""
+        with self._lock:
+            if self._testing and not self._stopping.is_set():
+                self.steps.say("Asked to stop")
         self._stopping.set()
 
     def _test(self) -> None:
@@ -324,28 +331,43 @@ class Notes:
             try:
                 changes = {"on": found["better"] > found["worse"]} if found["status"] == "done" else {}
                 self._save(test={"started_at": started, "finished_at": _now()} | found, **changes)
+                self.steps.say(*self._ending(found), save=True)
             except Exception as exc:  # the next start says that it was cut short
                 print(f"  could not save the test of the notes: {exc}", file=sys.stderr, flush=True)
             self._testing = None
+
+    @staticmethod
+    def _ending(found: dict) -> tuple[str, str]:
+        if found["status"] != "done":
+            return f"Ended without a result. {found['error']} Nothing was changed.", "bad"
+        if found["better"] > found["worse"]:
+            return "Done. The notes gave more right answers, so the monkey uses them.", "good"
+        return "Done. The notes did not give more right answers, so the monkey does not use them.", ""
 
     def _compare(self) -> dict:
         """Raises LLMError if there is no result."""
         questions = self._checks.questions()
         with self._lock:
             notes, on = self._texts(), self._kept["on"]
-        runs = {}
+        runs, before = {}, []
         for used in (False, True):
             with self._lock:
                 self._testing = {"step": "with" if used else "without"}
+            self.steps.say(f"Asking the check questions {'with' if used else 'without'} the notes", "step")
             live = used is on  # an ordinary check, which may be there already
             run = self._checks.baseline() if live else None
-            if run is None:
+            if run:
+                self.steps.reused(run)
+            else:
+                if self._checks.busy():
+                    self.steps.say("Waiting for another check to end")
                 trial = None if live else replace(self._checks.settings, notes=notes if used else ())
                 run = self._checks.perform(
-                    questions, lambda spent: self._stopping.is_set(), trial, f"{'With' if used else 'Without'} the notes")
+                    questions, lambda spent: self._stopping.is_set(), trial, f"{'With' if used else 'Without'} the notes",
+                    self.steps.answers(questions, before))
             if run is None or run["outcome"] != "finished":
                 raise LLMError((run and run["error"]) or "It was stopped.")
-            runs[used] = run
+            runs[used], before = run, self._checks.results(run["id"])
         with self._lock:
             if self._texts() != notes or self._kept["on"] is not on:
                 raise LLMError("The notes were changed meanwhile, so the results cannot be compared. Test them again.")
@@ -354,8 +376,10 @@ class Notes:
         found = side_by_side(self._checks.results(runs[False]["id"]), self._checks.results(runs[True]["id"]))
         if not found["questions"]:
             raise LLMError("The check questions were changed meanwhile. Test the notes again.")
+        totals = found["totals"]
+        self.steps.sum_up(totals["before"]["correct"], totals["after"]["correct"], len(found["questions"]), found["better"], found["worse"])
         return {
             "before": runs[False]["id"], "after": runs[True]["id"], "questions": len(found["questions"]),
-            "without": found["totals"]["before"]["correct"], "with": found["totals"]["after"]["correct"],
+            "without": totals["before"]["correct"], "with": totals["after"]["correct"],
             "better": found["better"], "worse": found["worse"], "could_be_chance": found["could_be_chance"],
         }

@@ -205,6 +205,12 @@ def test_notes_stay_on_only_if_they_help(make):
         notes.test()
     state = finish(notes)
     assert (state["test"]["without"], state["test"]["with"], state["on"]) == (0, 20, True)
+    log = notes.steps.read()["entries"]
+    assert [e["text"] for e in log if e["tone"] == "step"] == [f"Asking the check questions {how} the notes" for how in ("without", "with")]
+    asked = [e for e in log if "question" in e]
+    assert len(asked) == 40 and asked[0]["text"] == "Question 1 of 20: wrong" and asked[-1]["text"] == "Question 20 of 20: right, was wrong"
+    assert log[-2]["text"].startswith("0 → 20 of 20 right") and "so the monkey uses them" in log[-1]["text"]
+    assert make(llm).steps.read()["entries"] == log  # after a restart too
     compared = notes._checks.compare_runs(state["test"]["before"], state["test"]["after"])
     assert {"name": "notes", "before": None, "after": LEAVE} in compared["setup"]["settings"]
 
@@ -213,6 +219,8 @@ def test_notes_stay_on_only_if_they_help(make):
     notes.test()
     state = finish(notes)
     assert (state["test"]["without"], state["test"]["with"], state["on"]) == (0, 0, False)
+    log = notes.steps.read()["entries"]
+    assert log[0]["tone"] == "step" and "does not use them" in log[-1]["text"]  # the log is of this test alone
     assert notes.asked._settings.notes == () and notes._checks.settings.notes == ()
 
 
@@ -224,6 +232,8 @@ def test_a_test_that_cannot_end_changes_nothing(make):
     notes.test()
     state = finish(notes)
     assert state["test"]["status"] == "failed" and "down" in state["test"]["error"] and state["on"]
+    log = notes.steps.read()["entries"]
+    assert "no answer: the model is down" in str(log) and "Nothing was changed." in log[-1]["text"]
     notes._checks.file.path.write_text("questions:\n  - {question: 'One?', expected: 'two'}\n")
     with pytest.raises(CheckConflict, match="at least 20"):
         notes.test()
@@ -241,6 +251,8 @@ def test_notes_over_http_are_for_those_who_manage_the_agent(tmp_path, model, ser
     for wrong in ({}, {"source": "docs"}, {"source": "none", "text": "A note"}, {"source": "docs", "text": ""}):
         assert call(url + "/api/notes", wrong, ana)[0] == 400
     assert call(url + "/api/notes/test", {}, ana)[0] == 409
+    assert call(url + "/api/notes/test/log", headers=ana)[1]["entries"] == []
+    assert call(url + "/api/notes/test/log", headers=kim)[0] == 403
     call(url + "/api/ask", {"question": "How much leave?"}, kim)
     assert "lessor" not in json.dumps(model.seen)
     call(url + "/api/ask", {"question": "How much leave?"}, bearer(SAM))

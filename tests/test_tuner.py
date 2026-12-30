@@ -211,7 +211,7 @@ def test_the_log_says_what_happened(make):
     tuner = make(model)
     tuner.start()
     wait_for(tuner)
-    log = tuner.log()
+    log = tuner.steps.read()
     said = [entry["text"] for entry in log["entries"]]
     assert [entry["text"] for entry in log["entries"] if entry["tone"] == "step"] == [
         "Seeing how the monkey does now", "Trying other ways of searching", "Answering with the best ways, 1 of 2",
@@ -223,14 +223,14 @@ def test_the_log_says_what_happened(make):
     assert "12 of these: searching never found the page with the answer" in said
     assert "Search as a new monkey does (as now): finds the page with the answer for 0 of 12" in said
     assert "0 → 12 of 12 right: 12 got better, none got worse" in said and said[-1].startswith("Done. The new way is better")
-    assert log["total"] == len(said) and tuner.log(log["total"] - 1)["entries"] == log["entries"][-1:]
+    assert log["total"] == len(said) and tuner.steps.read(log["total"] - 1)["entries"] == log["entries"][-1:]
 
     tuner.apply()
     later = make(model)  # it is still there after a restart, and goes with the next tuning
-    assert later.log()["entries"][:-1] == log["entries"] and later.log()["entries"][-1]["text"].startswith("Applied.")
+    assert later.steps.read()["entries"][:-1] == log["entries"] and later.steps.read()["entries"][-1]["text"].startswith("Applied.")
     later.start()
     wait_for(later)
-    assert later.log()["started_at"] != log["started_at"] and "Applied" not in str(later.log())
+    assert later.steps.read()["started_at"] != log["started_at"] and "Applied" not in str(later.steps.read())
 
 
 def test_the_log_says_why_it_ended(make):
@@ -239,7 +239,7 @@ def test_the_log_says_why_it_ended(make):
     tuner = make(model)
     tuner.start()
     wait_for(tuner)
-    entries = tuner.log()["entries"]
+    entries = tuner.steps.read()["entries"]
     assert "no answer: the model is down" in str(entries) and "Nothing was changed." in entries[-1]["text"]
     assert entries[-1]["tone"] == "bad"
 

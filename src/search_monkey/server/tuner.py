@@ -11,7 +11,6 @@ What was applied is kept in the history, as the agent may not write its own agen
 import hashlib
 import sys
 import threading
-import time
 from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, replace
@@ -24,6 +23,7 @@ from . import search_score
 from .checks import WAIT_SECONDS, CheckConflict, Checks, side_by_side
 from .history import History
 from .jobs import Questions
+from .steps import Steps
 
 FEWEST = 20  # check questions; with fewer, chance decides
 FEWEST_KNOWN = 10  # of them with the pages that hold the answer, without which a search cannot be judged
@@ -48,7 +48,6 @@ CAUSES = {
     "invented": "it answered although the documents do not say",
     "other": "no page is named, so the cause is not known",
 }
-SAVE_SECONDS = 5  # how much of the log may be lost if the agent dies
 STOPPED = "The monkey stopped during the tuning. Nothing was changed."
 
 
@@ -120,27 +119,13 @@ class Tuner:
         self._stopping = threading.Event()
         self._running: dict | None = None
         self._left: float = float("inf")  # tokens
-        self._log: list[dict] = history.fact("tuning_log") or []  # of the last tuning, for people to read
-        self._saved = 0.0
+        self.steps = Steps(history, "tuning_log")  # of the last tuning
         report = history.fact("tuning")
         if report and report["status"] == "running":  # it died with the agent
             history.set_fact("tuning", report | {"status": "stopped", "error": STOPPED})
-            self._say(STOPPED, "bad", save=True)
+            self.steps.say(STOPPED, "bad", save=True)
 
     # --- what others ask
-
-    def log(self, after: int = 0) -> dict:
-        """What the last tuning did, from that entry on. With another start, it is another log."""
-        with self._lock:
-            return {"started_at": self._log[0]["at"] if self._log else None, "entries": self._log[after:], "total": len(self._log)}
-
-    def _say(self, text: str, tone: str = "", save: bool = False, **more) -> None:
-        """Adds to the log. tone: good, bad or step, which begins a new part."""
-        with self._lock:
-            self._log.append({"at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"), "text": text, "tone": tone} | more)
-            if save or time.monotonic() - self._saved > SAVE_SECONDS:
-                self._history.set_fact("tuning_log", self._log)
-                self._saved = time.monotonic()
 
     def state(self) -> dict:
         questions = self._checks.questions()
@@ -203,7 +188,7 @@ class Tuner:
             self._running = {"step": "Starting", "waiting": False}
             self._left = float("inf")
             self._stopping.clear()
-            self._log = []
+            self.steps.clear()
             self._report = {
                 "status": "running", "started_at": _now(), "search": self._settings.search,
                 "from": asdict(self._settings.finding), "spent": 0,
@@ -215,7 +200,7 @@ class Tuner:
         """After the question being asked."""
         with self._lock:
             if self._running and not self._stopping.is_set():
-                self._say("Asked to stop")
+                self.steps.say("Asked to stop")
         self._stopping.set()
 
     def apply(self) -> None:
@@ -225,7 +210,7 @@ class Tuner:
             if not self._can_apply(report):
                 raise CheckConflict("There is no result that fits how the monkey searches now. Tune it again.")
             self._use(Finding(**report["finding"]), self._settings.finding)
-            self._say(f"Applied. From now on: {report['text']}.", "good", save=True)
+            self.steps.say(f"Applied. From now on: {report['text']}.", "good", save=True)
 
     def undo(self) -> None:
         """Back to what was in force before the last apply."""
@@ -236,7 +221,7 @@ class Tuner:
             if not kept or kept["search"] != self._settings.search or kept["previous"] is None:
                 raise CheckConflict("There is nothing to go back to.")
             self._use(Finding(**kept["previous"]), None)
-            self._say(f"Went back. From now on: {say(self._settings.finding)}.", save=True)
+            self.steps.say(f"Went back. From now on: {say(self._settings.finding)}.", save=True)
 
     def _use(self, finding: Finding, previous: Finding | None) -> None:
         self._history.set_fact("tuned", {
@@ -256,7 +241,7 @@ class Tuner:
     def _note(self, step: str) -> None:
         with self._lock:
             self._running = {"step": step, "waiting": False}
-        self._say(step, "step")
+        self.steps.say(step, "step")
 
     def _halt(self, spent: int) -> bool:
         return self._stopping.is_set() or spent > self._left
@@ -283,7 +268,7 @@ class Tuner:
         with self._lock:
             try:
                 self._history.set_fact("tuning", self._report | {"finished_at": _now()})
-                self._say(*self._ending(), save=True)
+                self.steps.say(*self._ending(), save=True)
             except Exception as exc:  # the next start says that it was cut short
                 print(f"  could not save the tuning: {exc}", file=sys.stderr, flush=True)
             self._running = None
@@ -303,29 +288,11 @@ class Tuner:
         """A finished run with this way of searching, or with the present one as an ordinary check, and its results.
 
         before has the results to compare each answer with, in the log only."""
-        texts = {q["id"]: q["question"] for q in questions}
-        was = {r["id"]: r["correct"] for r in before}
-        asked: set[str] = set()
-
-        def tell(run_id: str, result: dict) -> None:
-            number, asked_before = result["id"], result["id"] in asked
-            asked.add(number)
-            tone = "bad"
-            if "error" in result:
-                said = f"no answer: {result['error']}"
-            else:
-                right = result["correct"]
-                tone = "good" if right else "bad"
-                said = "right" if right else "wrong"
-                if number in was:
-                    said += ", as before" if was[number] is right else f", was {'right' if was[number] else 'wrong'}"
-            place = "Asked once more" if asked_before else f"Question {len(asked)} of {len(questions)}"
-            self._say(f"{place}: {said}", tone, question=texts[number], id=number, run=run_id)
-
         if self._checks.busy():
-            self._say("Waiting for another check to end")
+            self.steps.say("Waiting for another check to end")
         run = self._checks.perform(
-            questions, self._halt, None if finding is None else replace(self._settings, finding=finding), name, tell)
+            questions, self._halt, None if finding is None else replace(self._settings, finding=finding), name,
+            self.steps.answers(questions, before))
         if run is None:
             raise _Stopped("")
         results = self._checks.results(run["id"])
@@ -349,9 +316,9 @@ class Tuner:
         base = self._checks.baseline()
         if base:
             before = self._checks.results(base["id"])
-            self._say(f"Nothing has changed since the last check, so its answers are used: {base['correct']} of {base['total']} right")
+            self.steps.reused(base)
         else:
-            self._say("There is no check of the monkey as it is now, so all check questions are asked first")
+            self.steps.say("There is no check of the monkey as it is now, so all check questions are asked first")
             base, before = self._ask(questions)
         tokens = [r["tokens"] for r in before if r["tokens"]]
         if tokens:  # else the first run would say too little
@@ -369,9 +336,9 @@ class Tuner:
             "causes": [{"cause": name, "text": text, "count": causes[name]} for name, text in CAUSES.items() if causes[name]],
             "tried": [], "confirmed": [], "verdict": "none",
         }
-        self._say(f"{len(unseen)} questions are held back until the end. Of the other {len(practised)}, {len(wrong)} were answered wrongly")
+        self.steps.say(f"{len(unseen)} questions are held back until the end. Of the other {len(practised)}, {len(wrong)} were answered wrongly")
         for one in report["causes"]:
-            self._say(f"{one['count']} of these: {one['text']}")
+            self.steps.say(f"{one['count']} of these: {one['text']}")
         if not wrong:
             return report | {"verdict": "nothing_wrong"}
 
@@ -380,7 +347,7 @@ class Tuner:
         chosen, most_gained = None, 0
         for number, finding in enumerate(best, start=1):
             self._note(f"Answering with the best ways, {number} of {len(best)}")
-            self._say(say(finding))
+            self.steps.say(say(finding))
             run, after = self._ask(practice, finding, f"Tuning, way {number}", practised)
             self._same_documents(base, run)
             found = side_by_side(practised, after)
@@ -390,11 +357,11 @@ class Tuner:
                 chosen, most_gained, practised_after = finding, found["better"] - found["worse"], after
         if chosen is None:
             if best:
-                self._say("Neither gave more right answers" if len(best) > 1 else "It did not give more right answers")
+                self.steps.say("Neither gave more right answers" if len(best) > 1 else "It did not give more right answers")
             return report
 
         self._note("Proving it on the questions held back")
-        self._say(f"Chosen: {say(chosen)}")
+        self.steps.say(f"Chosen: {say(chosen)}")
         run, after = self._ask(held, chosen, "Tuning, questions held back", unseen)
         self._same_documents(base, run)
         found = side_by_side(unseen, after)
@@ -410,8 +377,7 @@ class Tuner:
         }
 
     def _sum_up(self, numbers: dict) -> None:
-        self._say(f"{numbers['before']} → {numbers['after']} of {numbers['questions']} right: {numbers['better'] or 'none'} got better, "
-                  f"{numbers['worse'] or 'none'} got worse", "good" if numbers["better"] > numbers["worse"] else "")
+        self.steps.sum_up(*(numbers[name] for name in ("before", "after", "questions", "better", "worse")))
 
     @staticmethod
     def _change(before: float | None, after: float | None) -> int | None:
@@ -442,20 +408,20 @@ class Tuner:
                 self._give_way()
                 scores.append(score := search_score.score(search_score.again(conn, results, by_meaning, way)))
                 if score:
-                    self._say(f"{say(way)}{' (as now)' if way == present else ''}: finds the page with the answer for "
-                              f"{score['found']} of {score['questions']}")
+                    self.steps.say(f"{say(way)}{' (as now)' if way == present else ''}: finds the page with the answer for "
+                                   f"{score['found']} of {score['questions']}")
         finally:
             conn.close()
         if scores[0] is None:  # no question of this side did a search
-            self._say("The monkey did not search for any question whose page is known, so there is nothing to compare")
+            self.steps.say("The monkey did not search for any question whose page is known, so there is nothing to compare")
             return [], []
         ranked = sorted(zip(ways[1:], scores[1:]), key=lambda one: (-one[1]["found"], -one[1]["score"]))  # keeps the cheaper first
         present_score = (scores[0]["found"], scores[0]["score"])
         better = [way for way, score in ranked if (score["found"], score["score"]) > present_score]
         tried = [{"text": say(way), "present": way == present} | score for way, score in zip(ways, scores)]
         if better:
-            self._say(f"{len(better)} of {len(ways) - 1} other ways find more pages, or find them higher up. "
-                      f"{'The best two answer' if len(better) > 1 else 'It answers'} the questions in full")
+            self.steps.say(f"{len(better)} of {len(ways) - 1} other ways find more pages, or find them higher up. "
+                           f"{'The best two answer' if len(better) > 1 else 'It answers'} the questions in full")
         else:
-            self._say("No other way finds more pages, or finds them higher up")
+            self.steps.say("No other way finds more pages, or finds them higher up")
         return tried, better[:CONFIRMED]

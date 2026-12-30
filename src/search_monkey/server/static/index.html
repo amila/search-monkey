@@ -369,7 +369,7 @@
       <section id="tune-logged" class="panel" aria-labelledby="tune-log-title" hidden>
         <div class="head"><h2 id="tune-log-title">Log</h2></div>
         <p class="note what">Everything that the tuning does, step by step, with the newest at the bottom. Choose a question to see how it was answered, once that step has ended.</p>
-        <ol id="tune-log" tabindex="0" aria-label="Steps of the tuning"></ol>
+        <ol id="tune-log" class="steps" tabindex="0" aria-label="Steps of the tuning"></ol>
       </section>
     </main>
 
@@ -448,6 +448,11 @@
           <p id="notes-verdict" class="verdict" aria-live="polite"></p>
           <p id="notes-missing" class="note"></p>
           <label class="tick"><input id="notes-on" type="checkbox"> Use the notes when answering</label>
+        </section>
+        <section class="panel" aria-labelledby="notes-log-title" hidden>
+          <div class="head"><h2 id="notes-log-title">Log of the test</h2></div>
+          <p class="note what">Everything that the test does, step by step, with the newest at the bottom. Choose a question to see how it was answered, once that step has ended.</p>
+          <ol id="notes-log" class="steps" tabindex="0" aria-label="Steps of the test"></ol>
         </section>
       </div>
     </main>

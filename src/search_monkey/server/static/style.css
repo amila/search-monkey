@@ -312,9 +312,9 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 1
 #tune-words p { max-width: 90ch; margin-bottom: 6px; }
 #tune-missing p + p, #tune-details { margin-top: 10px; }
 #tune-details h3 { margin-top: 14px; }
-#tune-log { position: relative; max-height: 420px; overflow: auto; }
-#tune-log li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px; padding: 3px 0; }
-#tune-log time { color: var(--soft); font-variant-numeric: tabular-nums; }
-#tune-log .step { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-weight: 600; }
-#tune-log .step:first-child { margin-top: 0; border: 0; }
-#tune-log .named { margin: 0; padding: 0; }
+ol.steps { position: relative; max-height: 420px; overflow: auto; }
+ol.steps li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px; padding: 3px 0; }
+ol.steps time { color: var(--soft); font-variant-numeric: tabular-nums; }
+ol.steps .step { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-weight: 600; }
+ol.steps .step:first-child { margin-top: 0; border: 0; }
+ol.steps .named { margin: 0; padding: 0; }
