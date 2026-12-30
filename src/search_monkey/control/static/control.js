@@ -2135,7 +2135,7 @@ const agentFlow = guided($("agent-form"), "form", {
     model: ["Model", "part-model"], limits: ["Limits", "part-limits"] },
   finer: ["part-finer", "part-model", "part-limits"],
   hides: () => (chosenKind("f-search") === "meaning" ? [] : ["part-finer"]),
-  checks: { where: () => [null, me.desktop && chosenKind("f-where") === "store" && !$("f-store").value ? "Choose a folder, or choose to upload." : chosenKind("f-where") === "connector" && !$("f-connector").value ? "There is no connector yet. Set one up first, or choose another place." : ""],
+  checks: { where: () => [null, chosenKind("f-where") === "folder" && !wherefrom() ? "Choose a folder, or choose to upload." : chosenKind("f-where") === "connector" && !$("f-connector").value ? "There is no connector yet. Set one up first, or choose another place." : ""],
     search: () => [null, chosenKind("f-search") === "meaning" && !$("f-embedding_provider").options.length
     ? "Search by meaning needs an embedding model, and no provider here has one. Choose By words, or have an administrator add one under Model providers." : ""] },
   lines() {
@@ -2154,10 +2154,12 @@ let folders = [];
 
 const placeName = (one) => (one.service ? `${one.title}: ${one.name}` : `${KINDS[one.kind]}: ${one.title ?? one.name}`);
 /** The store or connector that is chosen for a new monkey, or "" for uploads. */
-const wherefrom = () => ({ store: $("f-store").value, connector: $("f-connector").value })[chosenKind("f-where")] ?? "";
+const wherefrom = () => ({ folder: chosenFolders.f?.name, store: $("f-store").value, connector: $("f-connector").value })[chosenKind("f-where")] ?? "";
 
 async function openForm({ id, start }) {
-  $("f-folder-path").hidden = Boolean(me.picks_folders);
+  $("f-folder-path").hidden = $("f-source-folder-path").hidden = Boolean(me.picks_folders);
+  delete chosenFolders.f;
+  $("f-folder-chosen").textContent = "";
   const here = shownPlace;
   [{ providers }, folders] = await Promise.all([api("/api/providers"), allPlaces()]);
   if (here !== shownPlace) return false;
@@ -2190,15 +2192,16 @@ async function openForm({ id, start }) {
   $("f-rest").checked = d.protocols.includes("rest");
   $("f-mcp").checked = d.protocols.includes("mcp");
   $("f-sources").replaceChildren(...d.datasources.map((name) => drawSourceRow(name, d.folders[name])));
-  const [collected, stores] = [true, false].map((of) => folders.filter((one) => (one.kind === "connector") === of));
+  const [collected, others] = [true, false].map((of) => folders.filter((one) => (one.kind === "connector") === of));
+  const stores = me.desktop ? others.filter((one) => one.kind !== "folder") : others; // its own folders are chosen afresh
   const given = [[collected, "connector"], [stores, "store"]].find(([ones]) => ones.some((one) => one.name === start))?.[1];
   drawKinds("f-where", me.desktop ? WHERE_HERE : WHERE, given ?? "upload", suitWhere);
-  if (!me.desktop) $("f-where").querySelector("[value=store]").disabled = !stores.length;
+  $("f-where").querySelector("[value=store]").disabled = !stores.length;
   $("f-store").replaceChildren(...stores.map((one) => new Option(placeName(one), one.name)));
   $("f-connector").replaceChildren(...collected.map((one) => new Option(one.title, one.name)));
   if (given) $(`f-${given}`).value = start;
-  $("f-no-stores").hidden = me.desktop || stores.length > 0;
-  $("f-no-stores").replaceChildren("No shared place is set up yet. ",
+  $("f-no-stores").hidden = stores.length > 0;
+  $("f-no-stores").replaceChildren(me.desktop ? "No service is added yet. " : "No shared place is set up yet. ",
     ...(atLeast("admin") ? ["To use one, add it under ", link("Document stores", "#add-store", "", ""), " first."] : ["An administrator can add one under Document stores."]));
   if (!editing) suitWhere();
   drawAnswerers(d.model);
@@ -2209,9 +2212,8 @@ async function openForm({ id, start }) {
 
 function suitWhere() {
   const kind = chosenKind("f-where");
-  $("f-store-label").hidden = me.desktop || kind !== "store";
-  $("f-folder").hidden = !me.desktop || kind !== "store";
-  if (me.desktop && kind === "store") tellFolder("f", $("f-store").value);
+  $("f-store-label").hidden = kind !== "store";
+  $("f-folder").hidden = kind !== "folder";
   $("f-connector-label").hidden = kind !== "connector" || !$("f-connector").options.length;
   $("f-connector-note").hidden = kind !== "connector";
   const from = kind === "store" && folders.find((one) => one.name === $("f-store").value);
@@ -2225,7 +2227,9 @@ $("f-store").onchange = $("f-connector").onchange = suitWhere;
 
 const WHERE_HERE = {
   upload: WHERE.upload,
-  store: ["A folder on this computer", "The monkey reads the files where they are, and picks up new and changed ones by itself. Nothing is copied or changed."],
+  folder: ["A folder on this computer", "The monkey reads the files where they are, and picks up new and changed ones by itself. Nothing is copied or changed."],
+  connector: WHERE.connector,
+  store: ["From a service", "Such as SharePoint or Google Drive, once you have added it under Document stores."],
 };
 const chosenFolders = {}; // of the two forms that choose one: { name, path }
 
@@ -2235,7 +2239,7 @@ function tellFolder(form, name) {
 }
 /** Asks for a folder, with the computer's own window where it has one, and remembers what was chosen. */
 function wireFolder(form, chosen) {
-  $(`${form}-folder-choose`).onclick = () => attempt($(form === "f" ? "form-problem" : "welcome-problem"), async () => {
+  $(`${form}-folder-choose`).onclick = () => attempt($(form === "welcome" ? "welcome-problem" : "form-problem"), async () => {
     const path = me.picks_folders ? undefined : $(`${form}-folder-path`).value.trim();
     if (path === "") return;
     const found = await api("/api/this-folder", "POST", path ? { path } : {});
@@ -2245,14 +2249,17 @@ function wireFolder(form, chosen) {
     tellFolder(form, found.name);
   }, me.picks_folders ? { title: "Choose a folder", text: "Your computer has opened a window for that. If you do not see it, it may be behind this one." } : undefined);
 }
-wireFolder("f", ({ name, path }) => {
-  if (![...$("f-store").options].some((one) => one.value === name)) {
-    folders.push({ name, kind: "folder", title: path, where: path, path });
-    $("f-store").append(new Option(path, name));
-  }
-  $("f-store").value = name;
+/** Makes a folder that was just chosen one of the places that a datasource can be. */
+function knowFolder({ name, path }) {
+  if (folders.some((one) => one.name === name)) return;
+  folders.push({ name, kind: "folder", title: path, where: path, path });
+  for (const from of $("f-sources").querySelectorAll("select")) from.append(new Option(placeName(folders.at(-1)), name));
+}
+wireFolder("f", (found) => {
+  knowFolder(found);
   suitWhere();
 });
+wireFolder("f-source", knowFolder); // when a monkey is changed
 wireFolder("welcome", () => {});
 
 /** The answering models of the chosen provider, and the one that the monkey has, if its list has it no more. */
@@ -4079,7 +4086,7 @@ function view() {
   })();
   const needs = found.name in PARTS && found.id === undefined ? "admin" : NEEDS[found.name]; // operators only look at a store
   const hasPeople = me.accounts || !["people", "company"].includes(WITHIN[found.name] ?? found.name);
-  const onServer = me.desktop && (["access", "connectors", "folders"].includes(WITHIN[found.name] ?? found.name) || found.tab === "access");
+  const onServer = me.desktop && (["access"].includes(WITHIN[found.name] ?? found.name) || found.tab === "access");
   return hasPeople && !onServer && (!needs || atLeast(needs)) ? found : { name: "agents" };
 }
 
@@ -4161,7 +4168,11 @@ async function refresh() {
   for (const node of document.querySelectorAll(".with-accounts")) node.hidden = !me.accounts;
   // What only makes sense with a server and other people.
   if (me.desktop) for (const node of document.querySelectorAll(".on-server")) node.hidden = true;
-  if (me.desktop) KINDS.folder = "Folder on this computer";
+  if (me.desktop) {
+    KINDS.folder = "Folder on this computer";
+    $("f-source-folder").hidden = false;
+    $("store-no-shares").textContent = "Folders are chosen when you make a monkey. Network shares need Search Monkey on a server.";
+  }
   for (const group of $("nav").children) group.hidden = !group.querySelector("a:not([hidden])"); // no heading without anything below it
   drawNotices(me.notices);
   drawModel();

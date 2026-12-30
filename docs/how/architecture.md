@@ -40,7 +40,7 @@ Keycloak's API, with a service account that may manage people, groups and sign-i
 ### On one's own computer
 
 `search-monkey app` runs the same control plane [for one person](../get-started/this-computer.md), with four parts swapped. Agents are ordinary programs that the control plane starts itself. There is no
-Keycloak, since opening it signs in. An encrypted file takes the place of the vault, and there are no connectors. `control/desktop.py` puts this together.
+Keycloak, since opening it signs in. An encrypted file takes the place of the vault. Connectors are ordinary programs too, and collect only while it is open; there is no Convert to Markdown. `control/desktop.py` puts this together.
 
 ## What happens to a question
 

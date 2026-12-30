@@ -15,7 +15,8 @@ service account that the control plane has at Keycloak can manage people, so who
 
 [Search Monkey for one person](../get-started/this-computer.md), `search-monkey app`, has no containers, and so less protection:
 
-- **An agent may do what you may.** A harmful document that took one over could read your files and use the internet. Upload only documents that you would open yourself.
+- **An agent may do what you may.** A harmful document that took one over could read your files and use the internet. Give it only documents that you would open yourself.
+- A connector still connects only to public addresses, and to a server of your own that you allowed. Its parsers are not shut in either.
 - The page and the agents answer only to this computer, at `127.0.0.1`. The page needs a sign-in, which opening Search Monkey gives, and lasts a year. Agents answer only to the
   control plane, with a secret that is new at each start.
 - Agents still do not get a provider's key, nor the settings of the program that starts them.

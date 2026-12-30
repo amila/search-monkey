@@ -1,9 +1,12 @@
-"""Runs agents as ordinary programs of this computer, for one person who has no Docker. desktop.py uses it.
+"""Runs agents and connectors as ordinary programs of this computer, for one person who has no Docker. desktop.py uses it.
 
-An agent is not shut in here: it may do what the person may. It answers only to this computer, gets none of the
-settings of this program, and ends when this program ends, also when that is cut short.
+Neither is shut in here: each may do what the person may. A connector still connects only to the addresses it
+may (see reach.py of search_monkey_connectors). Both get none of the settings of this program, and end when this
+program ends, also when that is cut short. An agent answers only to this computer.
 """
 
+import importlib.util
+import json
 import os
 import socket
 import subprocess
@@ -14,18 +17,38 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .agents import settle_here
+from .connectors import folder_of
 from .launcher import LOG_LINES, STOP_SECONDS, LaunchError, Names, Things
 
 HERE = "127.0.0.1"
 IMAGE = "this-program"  # the only version there is, so there is no other to go back to
 KEPT = ("PATH", "HOME", "USER", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")  # of our environment, which may have keys in it
-NOT_HERE = "This works only with Search Monkey on a server. Here, monkeys read what you upload, or a folder on this computer"
+NOT_HERE = "This works only with Search Monkey on a server, which can open network shares and convert documents"
+NO_SERVICES = "Services such as SharePoint need more to be installed. Run: python -m pip install '.[app]'"
 
 
 def free_port() -> int:
     with socket.socket() as probe:
         probe.bind((HERE, 0))
         return probe.getsockname()[1]
+
+
+def _environment() -> dict[str, str]:
+    """What a program that we start gets of ours, which may have keys in it."""
+    return {name: os.environ[name] for name in KEPT if name in os.environ} | {
+        "PYTHONSAFEPATH": "1"}  # no code from the folder it starts in
+
+
+def _start(arguments: list[str], cwd: Path, environment: dict[str, str]) -> subprocess.Popen:
+    """One of this module's programs. It ends when we close what it reads; see main."""
+    try:
+        return subprocess.Popen(
+            [sys.executable, "-m", __name__, *arguments], cwd=cwd, env=environment,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+            start_new_session=True,  # so that Ctrl-C comes to us alone, and we stop them in our own way
+        )
+    except OSError as exc:
+        raise LaunchError(f"It could not be started: {exc.strerror}") from exc
 
 
 def pick_folder() -> str:
@@ -36,11 +59,13 @@ def pick_folder() -> str:
     return found.stdout.strip().rstrip("/") if found.returncode == 0 else ""
 
 
-class _Agent:
-    def __init__(self, launch: str, port: int, process: subprocess.Popen):
+class _Program:
+    """launch: of an agent, which definition it has; of a connector, which run this is."""
+
+    def __init__(self, launch: str, process: subprocess.Popen, port: int = 0):
         self.launch, self.port, self.process = launch, port, process
         self.said: deque[str] = deque(maxlen=LOG_LINES)
-        self._reader = threading.Thread(target=self._listen, name="agent output", daemon=True)
+        self._reader = threading.Thread(target=self._listen, name="program output", daemon=True)
         self._reader.start()
 
     def _listen(self) -> None:
@@ -70,7 +95,9 @@ class ProcessDriver:
     def __init__(self, data_dir: Path, control_port: int):
         self._own = data_dir.resolve().parent  # the folder of this program, which no monkey is pointed at
         self._agents_dir, self._control = data_dir / "agents", f"http://{HERE}:{control_port}"
-        self._agents: dict[str, _Agent] = {}
+        self._data_dir = data_dir
+        self._agents: dict[str, _Program] = {}
+        self._collectors: dict[str, _Program] = {}
         self._lock = threading.Lock()
         self._closed = False
 
@@ -95,23 +122,14 @@ class ProcessDriver:
         self.remove(agent_id)
         folder, port = (self._agents_dir / agent_id).resolve(), free_port()
         settle_here(folder, HERE, port, folders)
-        environment = {name: os.environ[name] for name in KEPT if name in os.environ} | {
+        environment = _environment() | {
             "MONKEY_CONTROL_URL": self._control, "MONKEY_STATE_DIR": str(folder / "state"),
             "NO_PROXY": "*", "no_proxy": "*",  # all it talks to is here
-            "PYTHONSAFEPATH": "1",  # no code from the folder it starts in
         }
         with self._lock:
             if self._closed:
                 raise LaunchError("Search Monkey is closing")
-            try:
-                process = subprocess.Popen(
-                    [sys.executable, "-m", __name__, str(folder / "config")], cwd=folder / "config", env=environment,
-                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-                    start_new_session=True,  # so that Ctrl-C comes to us alone, and we stop agents in our own way
-                )
-            except OSError as exc:
-                raise LaunchError(f"It could not be started: {exc.strerror}") from exc
-            self._agents[agent_id] = _Agent(launch, port, process)
+            self._agents[agent_id] = _Program(launch, _start([str(folder / "config")], folder / "config", environment), port)
 
     def stop(self, agent_id: str) -> None:
         if one := self._agents.get(agent_id):
@@ -131,7 +149,7 @@ class ProcessDriver:
         """Stops them all, at once."""
         with self._lock:
             self._closed = True
-            left = [*self._agents.values()]
+            left = [*self._agents.values(), *self._collectors.values()]
         for one in left:
             one.ask_to_stop()
         for one in left:
@@ -155,12 +173,6 @@ class ProcessDriver:
     def can_convert(self) -> bool:
         return False
 
-    def collectors(self) -> Things:
-        return []
-
-    def drop_collector(self, name: str) -> None:
-        pass
-
     def folders(self, path: str) -> Names:
         """The folders in a folder of this computer. Raises LaunchError if monkeys cannot read it."""
         found = Path(path)
@@ -179,19 +191,40 @@ class ProcessDriver:
     def try_share(self, share: dict) -> int:
         raise LaunchError(NOT_HERE)
 
-    def collect(self, name: str, run: str, near: bool = False) -> None:
-        raise LaunchError(NOT_HERE)
-
     def convert(self, name: str, run: str) -> None:
         raise LaunchError(NOT_HERE)
 
+    # --- connectors
+
+    def collect(self, name: str, run: str, near: bool = False) -> None:
+        """near is for the networks of containers. What a connector may connect to, it sees to itself."""
+        self.drop_collector(name)
+        folder = folder_of(self._data_dir, name).resolve()
+        job = json.loads((folder / "job" / "job.json").read_text(encoding="utf-8"))
+        if job.get("services") and not importlib.util.find_spec("unstructured_ingest"):
+            raise LaunchError(NO_SERVICES)
+        with self._lock:
+            if self._closed:
+                raise LaunchError("Search Monkey is closing")
+            process = _start(["--collect", str(folder)], folder, _environment() | {"PYTHONDONTWRITEBYTECODE": "1"})
+            self._collectors[name] = _Program(run, process)
+
+    def collectors(self) -> Things:
+        with self._lock:
+            return [{"id": name, "run": one.launch, "converts": False, "running": one.running, "out_of_memory": False}
+                    for name, one in self._collectors.items()]
+
+    def drop_collector(self, name: str) -> None:
+        with self._lock:
+            one = self._collectors.pop(name, None)
+        if one:
+            one.end(0)
+
 
 def main() -> int:
-    """One agent. It ends when whoever started it closes the pipe or is gone."""
+    """One agent, or one run of a connector. It ends when whoever started it closes the pipe or is gone."""
     import signal
     import time
-
-    from ..cli import main as command
 
     def listen() -> None:
         while os.read(0, 1024):
@@ -201,6 +234,14 @@ def main() -> int:
         os._exit(1)
 
     threading.Thread(target=listen, daemon=True).start()
+    if sys.argv[1] == "--collect":
+        from search_monkey_connectors.collect import main as collect
+
+        del sys.argv[1]
+        collect()
+        return 0
+    from ..cli import main as command
+
     return command(["serve", sys.argv[1]])
 
 

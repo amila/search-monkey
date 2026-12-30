@@ -29,7 +29,7 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: pyproject.toml
-      - run: python -m pip install -e '.[dev,control]'
+      - run: python -m pip install -e '.[dev,app]'
       # The tests use a fake model, so they need no keys.
       - run: python -m pytest -q
 
@@ -45,7 +45,7 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: pyproject.toml
-      - run: python -m pip install -e '.[dev,control]'
+      - run: python -m pip install -e '.[dev,app]'
       - run: python -m pytest -q tests/test_desktop.py
 
   # The layer over Unstructured Ingest, with the library, which is only in the image of connectors.
