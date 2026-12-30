@@ -10,7 +10,20 @@ sooner.
 - **Its documents.** It writes the notes once it has learned them, and again when documents change or you say something else about its purpose. That takes one call to its own model for
   each datasource. With `ingest.summaries: false` it writes none, and you can still add your own.
 
-It does not learn from the questions that people ask.
+- **What people ask, if you agree.** See below.
+
+## Suggestions from questions
+
+People often use other words than the documents. If a question took the agent a detour, such as a search that found nothing, it may suggest a note that would have helped. You see each suggestion
+under **Suggested from questions**, with the question and the page that had the answer. The number beside **Subject notes** in the menu says how many wait.
+
+- **Nothing is used before someone approves it.** Everyone who may see this page can, and the note then says who did. Approve it as it is, or **Edit** it first.
+- **Dismiss** one that is wrong. It is not suggested again.
+- **Check that it holds nothing private**, since a note helps with the questions of everyone who may ask about these documents.
+
+The agent looks after three or more such questions, when it has nothing else to do. That takes one call to its own model for each datasource they are about. It
+leaves out questions without an answer, and those answered from more than one datasource. With 10 suggestions waiting it makes no more. It also makes none while the notes are
+turned off, or with `ingest.summaries: false`.
 
 ## Read and change them
 
