@@ -176,7 +176,16 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
         time.sleep(0.05)
     assert later["answer"] == answer["answer"]
 
+    follow = {"question": "And for managers?", "follows": later["id"]}
+    model.seen.clear()
+    assert call(url + "/api/ask", follow)[1]["follows"] == {"id": later["id"], "question": "Again?"}
+    assert [m["content"] for m in model.seen[0]["messages"][1:]] == ["Again?", later["answer"], "And for managers?"]
+    for wrong in ("none", 3):
+        assert call(url + "/api/ask", follow | {"follows": wrong})[0] == 400
+
     listed, reply, failed, documents, progress = asyncio.run(use_mcp(url + "/mcp"))
+    assert f'follows "{reply.structured_content["id"]}"' in reply.content[0].text
+    assert "follows" in listed[0].input_schema["properties"] and listed[0].input_schema["required"] == ["question"]
     assert [t.name for t in listed] == ["ask", "list_documents"]
     assert "Knows the leave policy." in listed[0].description
     assert "23 days" in reply.content[0].text and "docs/leave.pdf, p. 1" in reply.content[0].text
@@ -187,7 +196,7 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
 
     questions = call(url + "/api/questions")[1]["questions"]
     assert [(q["source"], q["status"]) for q in questions] == [
-        ("mcp", "failed"), ("mcp", "done"), ("rest", "done"), ("rest", "done")
+        ("mcp", "failed"), ("mcp", "done"), ("rest", "done"), ("rest", "done"), ("rest", "done")
     ]
     found = call(url + "/api/questions?q=LEAVE&limit=1&offset=1")[1]
     assert found["total"] == 2 and [q["source"] for q in found["questions"]] == ["rest"]

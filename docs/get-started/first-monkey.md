@@ -19,6 +19,9 @@ You have [installed Search Monkey](install.md), opened the link from `./monkey s
 
     ![An answer with the page cited and each search the monkey made](../media/answer.png)
 
+4. **Ask more** in the same box. The monkey remembers the conversation, so "And the year before?" is enough. For something else, choose **New conversation**.
+   Earlier ones stay on the page, for you alone, and you can go on with them.
+
 A hosted model answers in seconds. A model on your own machine can take minutes.
 
 ## Let others ask

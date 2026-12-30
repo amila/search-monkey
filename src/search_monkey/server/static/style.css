@@ -180,6 +180,11 @@ summary { cursor: pointer; }
 .body ul { padding-left: 20px; }
 .body li { overflow-wrap: anywhere; }
 .body > .actions { margin-top: 6px; }
+.did { margin-top: 12px; }
+.entries .did { margin-bottom: 0; border: 0; }
+.entries .did > summary { padding: 2px 0; color: var(--accent); }
+#talks li { padding: 8px 0; border-top: 1px solid var(--line); }
+#talks li:first-child { border: 0; }
 .answer { font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 75ch; }
 
 

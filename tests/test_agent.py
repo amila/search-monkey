@@ -254,3 +254,32 @@ def test_steps_say_what_was_found_and_when(setup):
     assert [s["path"] for s in steps] == [None, None, None, "policy.pdf"]
     assert all(s["at"] >= 0 for s in steps)
     assert agent.steps([{"name": "search", "args": {}}], {}) == [{"name": "search", "args": {}, "path": None}]
+
+
+def test_a_follow_up_question_gets_the_conversation_but_must_read_again(setup):
+    conn, settings = setup
+    before = [("What is the rate?", "$45 [Policy, p. 1].")]
+    llm = ScriptedLLM(say("$45 [Policy, p. 1]."), call("read_pages", doc_id=1, start=1, end=1), say("Still $45 [doc 1, p. 1]."))
+    answer = agent.ask(conn, llm, "And now?", settings, earlier=before)
+
+    sent = llm.requests[0]["messages"]
+    assert [(m["role"], m["content"]) for m in sent[1:]] == [
+        ("user", "What is the rate?"), ("assistant", "$45 [Policy, p. 1]."), ("user", "And now?")]
+    assert "This is a conversation" in sent[0]["content"]
+    # The page was read for the earlier answer, not for this one.
+    assert "you did not read" in llm.requests[1]["messages"][-1]["content"]
+    assert answer.text == "Still $45 [Policy, p. 1]." and not answer.flags and answer.question == "And now?"
+
+    llm = ScriptedLLM(call("search", query="rate"), say("Not found."), say("Not found."))
+    agent.ask(conn, llm, "What is the rate?", settings)
+    assert "conversation" not in llm.requests[0]["messages"][0]["content"]
+
+
+def test_only_what_fits_of_a_conversation_is_told_again():
+    short = [(f"q{n}", f"a{n}") for n in range(9)]
+    assert agent.recall(short, 32768) == short[-agent.EARLIER:]
+    long = [("first", "x" * 1000), ("second", "y" * 1000), ("third", "z" * 900)]
+    assert agent.recall(long, 4096) == long[-1:]  # room for 1,280 characters
+    (question, text), = agent.recall([("q" * 4000, "z" * 9000)], 4096)
+    assert len(question) + len(text) == 1280 and text
+    assert agent.recall([], 4096) == []

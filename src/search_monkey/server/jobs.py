@@ -35,6 +35,7 @@ class NoAccess(RuntimeError):
     pass
 
 
+NOT_THERE = "The earlier question is not there, or it is not yours. Ask without it, and say all that the answer needs."
 NOTHING_TO_USE = "Not found. There are no documents that you have access to."
 
 
@@ -51,6 +52,7 @@ class Job:
     error: str | None = None
     paths: dict[int, str] = field(default_factory=dict)  # file of each document
     principal: Principal = UNRESTRICTED  # who asked, and what they may use
+    follows: dict | None = None  # the id and text of the question before it in the conversation
     finished: threading.Event = field(default_factory=threading.Event)
 
     @property
@@ -77,6 +79,7 @@ class Job:
             "tokens": answer.prompt_tokens + answer.completion_tokens,
             "seconds": answer.seconds,
             "error": self.error,
+            "follows": self.follows,
         } | ({"asked_by": self.principal.id} if self.principal.id else {})
 
 
@@ -116,6 +119,10 @@ def _visible(job: Job, principal: Principal) -> bool:
     return principal.may_see(job.principal.id, job.principal.datasources)
 
 
+def _is_by(principal: Principal, record: dict) -> bool:
+    return record.get("asked_by") == principal.id
+
+
 def _reader(principal: Principal) -> tuple[str, frozenset[str]] | None:
     return None if principal.manage else (principal.id, principal.datasources)
 
@@ -137,13 +144,23 @@ class Questions:
         for number in range(concurrent):
             threading.Thread(target=self._work, name=f"questions-{number}", daemon=True).start()
 
-    def submit(self, question: str, source: str, principal: Principal = UNRESTRICTED) -> Job:
-        """Raises ValueError, NotReady or QueueFull."""
+    def submit(
+        self, question: str, source: str, principal: Principal = UNRESTRICTED, follows: str | None = None
+    ) -> Job:
+        """follows: the id of an earlier question that this one goes on from. Raises ValueError, NotReady or QueueFull."""
         question = question.strip()
         if not question:
             raise ValueError("The question is empty.")
         if len(question) > MAX_QUESTION_CHARS:
             raise ValueError(f"The question is longer than {MAX_QUESTION_CHARS} characters.")
+        before = None
+        if follows:
+            found = self._own(follows, principal)
+            if not found:
+                raise ValueError(NOT_THERE)
+            if not found["finished_at"]:
+                raise ValueError("The earlier question is still being answered. Wait for its answer first.")
+            before = {"id": found["id"], "question": found["question"]}
         conn = store.connect(self._settings.index_path)
         try:
             if not store.document_hashes(conn):
@@ -151,7 +168,9 @@ class Questions:
         finally:
             conn.close()
 
-        job = Job(agent.Answer(question, id=uuid.uuid4().hex[:12], source=source), principal=principal)
+        job = Job(
+            agent.Answer(question, id=uuid.uuid4().hex[:12], source=source), principal=principal, follows=before
+        )
         with self._lock:
             finished = [j.id for j in self._jobs.values() if j.finished.is_set()]
             if len(self._jobs) - len(finished) >= self._room:
@@ -172,15 +191,39 @@ class Questions:
             return job.as_dict() if _visible(job, principal) else None
         return self._history.question(job_id, _reader(principal))
 
+    def _own(self, job_id: str, principal: Principal) -> dict | None:
+        """One that this person asked. Those who manage the agent see others' too, but do not go on from them."""
+        record = self.get(job_id, principal)
+        return record if record and _is_by(principal, record) else None
+
+    def _earlier(self, job: Job) -> list[tuple[str, str]]:
+        """What was said before in the conversation, oldest first, as far as the person may still see it."""
+        said: list[tuple[str, str]] = []
+        follows = job.follows
+        while follows and len(said) < agent.EARLIER:
+            record = self._own(follows["id"], job.principal)
+            if record is None:
+                if follows is job.follows:  # it may have been answered from what they may no longer use
+                    raise NoAccess(NOT_THERE)
+                break
+            if record["answer"]:  # one that failed says nothing
+                said.insert(0, (record["question"], record["answer"]))
+            follows = record.get("follows")
+        return said
+
     def find(
-        self, text: str = "", limit: int = 200, offset: int = 0, principal: Principal = UNRESTRICTED
+        self, text: str = "", limit: int = 200, offset: int = 0, principal: Principal = UNRESTRICTED,
+        mine: bool = False,
     ) -> tuple[list[dict], int]:
-        """Newest first, and how many there are in all."""
+        """Newest first, and how many there are in all. mine: without those of others, which managers see too."""
         with self._lock:
             jobs = [job.as_dict() for job in reversed(self._jobs.values()) if _visible(job, principal)]
-        now = [job for job in jobs if text.casefold() in job["question"].casefold()]
+        now = [
+            job for job in jobs
+            if text.casefold() in job["question"].casefold() and (not mine or _is_by(principal, job))
+        ]
         found, total = self._history.find_questions(
-            text, limit, max(0, offset - len(now)), _reader(principal)
+            text, limit, max(0, offset - len(now)), _reader(principal), (principal.id,) if mine else None
         )
         ids = {job["id"] for job in now}  # one may have been saved a moment ago
         listed = now[offset:] + [record for record in found if record["id"] not in ids]
@@ -234,6 +277,6 @@ class Questions:
             if not job.paths and job.principal.datasources is not None:
                 job.answer.text, job.answer.not_found = NOTHING_TO_USE, True
                 return
-            agent.ask(conn, self._llm, job.answer.question, self._settings, job.answer)
+            agent.ask(conn, self._llm, job.answer.question, self._settings, job.answer, self._earlier(job))
         finally:
             conn.close()

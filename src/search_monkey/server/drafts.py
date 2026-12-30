@@ -481,7 +481,8 @@ class Drafts:
         for asked in self._history.find_questions(limit=200)[0]:
             if offered >= count // 2 or tried >= count * TRIES:
                 break
-            if asked["status"] != "done" or same_question(asked["question"]) in known:
+            # A follow-up question means little alone, and check questions are asked alone.
+            if asked["status"] != "done" or asked.get("follows") or same_question(asked["question"]) in known:
                 continue
             tried += 1
             if draft := self._attempt(writer.from_user, asked):

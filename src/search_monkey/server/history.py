@@ -308,10 +308,13 @@ class History:
         return json.loads(rows[0]["record"]) if rows else None
 
     def find_questions(
-        self, text: str = "", limit: int = 50, offset: int = 0, reader: Reader | None = None
+        self, text: str = "", limit: int = 50, offset: int = 0, reader: Reader | None = None,
+        by: tuple[str | None] | None = None,
     ) -> tuple[list[dict], int]:
-        """Newest first, and how many there are in all."""
+        """Newest first, and how many there are in all. by: only from this owner, where (None,) is one not known."""
         only, values = _for(reader)
+        if by is not None:
+            only, values = f"{only} AND owner IS ?", (*values, *by)
         # Plain text to look for, so its % and _ mean themselves.
         pattern = "%" + _escaped(text) + "%"
         with self._lock:

@@ -471,14 +471,20 @@
       <p class="note what">Ask about anything in the monkey's documents. The answer names the pages it came from, so that you can check it.</p>
       <p id="who" class="note"></p>
       <p id="health-note" class="note" hidden></p>
+      <p id="talk-gone" class="note" hidden></p>
+      <ol id="tests" class="entries" aria-label="This conversation"></ol>
       <form id="prompt-form" class="form panel">
-        <label for="prompt">Question</label>
+        <label id="prompt-label" for="prompt">Question</label>
         <textarea id="prompt" rows="3" maxlength="4000" required aria-describedby="prompt-help"></textarea>
-        <p id="prompt-help" class="note">Enter sends it, Shift+Enter starts a new line. Each question is answered on its own, without the ones before it.</p>
-        <div class="actions"><button id="send" class="primary">Ask</button></div>
+        <p id="prompt-help" class="note">Enter sends it, Shift+Enter starts a new line. After the answer, you can ask follow-up questions.</p>
+        <div class="actions"><button id="send" class="primary">Ask</button><a id="new-talk" class="button" href="#test" hidden>New conversation</a></div>
         <p id="prompt-problem" class="bad" role="alert"></p>
       </form>
-      <ol id="tests" class="entries"></ol>
+      <section id="past" class="panel" aria-labelledby="past-title" hidden>
+        <h2 id="past-title">Earlier conversations</h2>
+        <p class="note what">What you asked here before. Open one to read the answers again, or to ask more about them.</p>
+        <ol id="talks"></ol>
+      </section>
       <p id="no-tests" class="empty" hidden>Answers appear here, with the pages cited and each step the monkey took.</p>
     </main>
     </div>

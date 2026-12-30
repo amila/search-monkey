@@ -179,6 +179,20 @@ the same way.
 
 The check proves that the cited page was read, **not** that the page supports the claim.
 
+### Follow-up questions
+
+A question can follow an earlier one. The model then gets the last five questions and answers of that conversation before the new question, so it can work out what "And the
+year before?" means. They are left out from the oldest on once they would take more than an eighth of the model's context, and one that failed is skipped.
+
+- **An earlier answer is not a source.** The citation check starts afresh, so the model must read a page again to cite it.
+- **Access is checked again.** Someone can go on only from their own questions, and the agent looks up what was said when the question's turn comes. If an earlier answer came from documents
+  that they may no longer use, it is not told again.
+- **Questions that stand alone are not affected.** The prompt gets its part about conversations only when there is one, so check questions and results are as before.
+
+How well models understand follow-up questions has not been measured yet.
+
+### Limits and log
+
 **Context budget.** Runs of spaces are compacted, one `read_pages` result is capped in size,
 and the oldest tool results are blanked when the conversation nears the model's limit. A
 server that runs out of context can otherwise drop instructions silently.

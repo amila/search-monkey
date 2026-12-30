@@ -152,6 +152,7 @@ def create_app(
                 "search": settings.search,
                 "concurrent_questions": config.concurrent_questions,
                 "queue_size": config.queue_size,
+                "follow_ups": True,  # the control plane's page also serves agents of versions without them
                 "datasources": sources,
                 "user": principal.identity.display_name if principal.identity else None,
                 "roles": list(principal.roles),
@@ -229,7 +230,10 @@ def create_app(
             question = data.get("question")
             if not isinstance(question, str):
                 raise ValueError("question must be text.")
-            return await asyncio.to_thread(questions.submit, question, source, who(request))
+            follows = data.get("follows")
+            if follows is not None and not isinstance(follows, str):
+                raise ValueError("follows must be the id of an earlier question.")
+            return await asyncio.to_thread(questions.submit, question, source, who(request), follows)
         except ValueError as exc:
             return _error(400, str(exc))
         except NotReady as exc:
@@ -261,6 +265,7 @@ def create_app(
         found, total = questions.find(
             request.query_params.get("q", "")[:200],
             number(request, "limit", 50, 200), number(request, "offset", 0, 10**9), who(request),
+            request.query_params.get("mine", "").lower() in ("true", "1", "yes"),
         )
         return JSONResponse({"questions": found, "total": total} | questions.load())
 

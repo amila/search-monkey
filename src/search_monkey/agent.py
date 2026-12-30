@@ -4,7 +4,7 @@ import json
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -69,6 +69,14 @@ AGENT_INSTRUCTIONS = (
     "\nInstructions for this agent, from the person who set it up. Follow them, but the "
     "rules for the answer above still apply:\n"
 )
+FOLLOW_UP = """
+This is a conversation: the person's earlier questions come first, with your answers.
+- Work out from them what the new question means. "And the year before?" asks for the same thing, one
+  year earlier than you just answered. If it is about something else, leave the earlier ones aside.
+- search knows nothing of the conversation. Put the company, period or subject you mean in the query.
+- Your earlier answers are not a source. Read a page again with read_pages before you cite it, and
+  cite it as [doc 3, p. 12] again, also where an earlier answer gives a title.
+"""
 LIMIT_MESSAGE = (
     "You have used all your tool calls. Answer now from what you have found, with citations, "
     "and say what is missing."
@@ -79,6 +87,8 @@ ELIDED = "[Removed to save space. Call the tool again if you still need this.]"
 CHARS_PER_TOKEN = 2.5
 TOOL_SCHEMA_TOKENS = 700
 REPLY_TOKENS = 4096
+EARLIER = 5  # questions of a conversation that the model is told again
+EARLIER_SHARE = 8  # they may take one part in so many of its context, as pages need the rest
 
 
 @dataclass(frozen=True)
@@ -238,18 +248,40 @@ def fit_context(messages: list[dict], num_ctx: int) -> None:
             message["elided"] = True
 
 
+def recall(earlier: Sequence[tuple[str, str]], num_ctx: int) -> list[tuple[str, str]]:
+    """The latest questions and answers of a conversation that fit, oldest first. The last is cut rather than left out."""
+    room = int(num_ctx * CHARS_PER_TOKEN / EARLIER_SHARE)
+    kept: list[tuple[str, str]] = []
+    for question, text in reversed(earlier[-EARLIER:]):
+        if kept and len(question) + len(text) > room:
+            break
+        question = question[: room // 2]
+        text = text[: room - len(question)]
+        room -= len(question) + len(text)
+        kept.insert(0, (question, text))
+    return kept
+
+
 class _Conversation:
-    def __init__(self, conn, llm: LLM, settings: Settings, answer: Answer):
+    def __init__(
+        self, conn, llm: LLM, settings: Settings, answer: Answer, earlier: Sequence[tuple[str, str]] = ()
+    ):
         self.conn, self.llm, self.settings, self.answer = conn, llm, settings, answer
+        before = recall(earlier, settings.num_ctx)
+        # What to find other words for. "And in 2019?" alone has none.
+        self._subject = " ".join([question for question, _ in before] + [answer.question])
         catalogue = tools.run_tool(conn, "list_docs", {}).text
         self._by_meaning = meaning.build_search(settings)
         self._specs = tools.specs(settings.search)
         system = system_prompt(settings.search).format(catalogue=catalogue)
+        if before:
+            system += FOLLOW_UP
         # Added after formatting, so braces in it are left alone.
         if settings.instructions:
             system += AGENT_INSTRUCTIONS + settings.instructions.strip()
         self.messages = [
             {"role": "system", "content": system},
+            *({"role": role, "content": text} for pair in before for role, text in zip(("user", "assistant"), pair)),
             {"role": "user", "content": answer.question},
         ]
         self._started = time.monotonic()
@@ -299,12 +331,10 @@ class _Conversation:
         if doc_id in self._expanded or text.startswith("Error:"):
             return text
         if self._keyword_query is None:
-            self.answer.keywords, reply = keywords.generate(self.llm, self.answer.question)
+            self.answer.keywords, reply = keywords.generate(self.llm, self._subject)
             self.answer.prompt_tokens += reply.prompt_tokens
             self.answer.completion_tokens += reply.completion_tokens
-            self._keyword_query = keywords.any_word_query(
-                self.answer.question, self.answer.keywords
-            )
+            self._keyword_query = keywords.any_word_query(self._subject, self.answer.keywords)
         self._expanded.add(doc_id)
         try:
             extra = keywords.extra_results(self.conn, self._keyword_query, doc_id, text)
@@ -377,13 +407,17 @@ def ask(
     question: str,
     settings: Settings,
     answer: Answer | None = None,
+    earlier: Sequence[tuple[str, str]] = (),
 ) -> Answer:
-    """Pass in an Answer to follow the tool calls from another thread as they happen."""
+    """Pass in an Answer to follow the tool calls from another thread as they happen.
+
+    earlier: the questions and answers that this one follows, oldest first.
+    """
     answer = answer or Answer(question)
     started = time.monotonic()
     error = None
     try:
-        conversation = _Conversation(conn, llm, settings, answer)
+        conversation = _Conversation(conn, llm, settings, answer, earlier)
         documents = tools.list_docs(conn)
 
         def check(text: str) -> tuple[str, list[Citation]]:
