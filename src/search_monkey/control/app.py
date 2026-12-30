@@ -7,6 +7,7 @@ for signing in.
 
 import asyncio
 import contextlib
+import os
 import json
 import re
 import signal
@@ -44,6 +45,7 @@ from .feeds import Feeds
 from .first_run import FirstRun
 from .gateway import KINDS, NoReply, TooLarge, ask_once, ask_text, create_gateway, installed_models, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
+from .processes import pick_folder
 from .passwords import Caretaker, Passwords, VaultError
 from .people import AccountsError, People
 from .services import Services
@@ -1149,12 +1151,40 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise ValueError("Send where, as here or online with its provider, or pause or done.")
         return first_run.state()
 
+    def this_folder(call: Call) -> dict:
+        """A folder of this computer, so that a monkey can read it. Without a path, the person is asked with the computer's own window."""
+        if not settings.desktop:
+            raise Problem(404, "This is only for Search Monkey on one's own computer.")
+        path = call.data.get("path")
+        if set(call.data) - {"path"} or not (path is None or isinstance(path, str) and len(path) <= 1000):
+            raise ValueError("Send path, as text, or nothing.")
+        if path is None:
+            if sys.platform != "darwin":
+                raise ValueError("Type the full path of the folder.")
+            path = pick_folder()
+            if not path:
+                return {"name": None, "path": None}
+        path = os.path.expanduser(path.strip())
+        try:
+            driver.folders(path)
+        except LaunchError as exc:
+            raise ValueError(str(exc)) from None
+        known = _folders()
+        name = next((name for name, kept in known.items() if kept == path), None)
+        if name is None:
+            slug = re.sub(r"[^a-z0-9]+", "-", os.path.basename(path).lower()).strip("-")[:40].strip("-") or "folder"
+            taken = {*known, *stores.names(), *connectors.names(), *services.names()}
+            name = next(one for one in (slug, *(f"{slug}-{i}" for i in range(2, 1000))) if one not in taken)
+            db.write("INSERT INTO folders VALUES (?, ?)", name, path)
+            db.log(call.person.name, "set server folder", detail=f"{name}: {path}")
+        return {"name": name, "path": path}
+
     def me(call: Call) -> dict:
         p = call.person
         notices = {"notices": _notices(p)} if p.at_least("admin") and settings.issuer else {}
         trouble = next((part.problem for part in (caretaker, directories) if part and part.problem), "") if p.at_least("admin") else ""
         problem = {"problem": trouble} if trouble else {}
-        first = {"first_run": first_run.state()} if first_run else {}
+        first = {"first_run": first_run.state(), "picks_folders": sys.platform == "darwin"} if first_run else {}
         return notices | problem | first | {
                 "user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
                 "tools_client_id": TOOLS_CLIENT if settings.issuer else "", "accounts": bool(settings.issuer),
@@ -1611,6 +1641,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         Route("/auth/sign-out", sign_out, methods=["POST"]),
         api("/api/me", "GET", "viewer", me),
         api("/api/first-run", "POST", "admin", set_first_run),
+        api("/api/this-folder", "POST", "admin", this_folder),
         api("/api/notices", "PUT", "admin", see_notices),
         api("/api/agents", "GET", "viewer", list_agents),
         api("/api/agents", "POST", "operator", create, 201),

@@ -194,7 +194,7 @@ def test_agents_get_none_of_our_settings(tmp_path, monkeypatch):
 
 def test_what_needs_a_server_says_so(tmp_path):
     driver = ProcessDriver(tmp_path, 1)
-    for ask in (lambda: driver.start("hr", "", 1, 1, {"documents": "hr"}, "", {}), lambda: driver.folders(""),
+    for ask in (lambda: driver.start("hr", "", 1, 1, {}, "", {"documents": {}}),
                 lambda: driver.collect("news", "1"), lambda: driver.convert("news", "1"), lambda: driver.try_share({})):
         with pytest.raises(LaunchError, match="on a server"):
             ask()
@@ -263,3 +263,12 @@ def test_signing_in_is_opening_it(tmp_path):
     assert client.get("/api/me").json()["desktop"] is True
     assert "Open Search Monkey again" in plane.client().get("/auth/sign-in").text
     assert "./monkey" not in plane.client().get("/auth/link?code=old").text
+
+
+def test_a_folder_of_this_computer_can_be_read_but_not_our_own(tmp_path):
+    driver = ProcessDriver(tmp_path / "app" / "data", 1)
+    (tmp_path / "papers" / "2026").mkdir(parents=True)
+    assert driver.folders(str(tmp_path / "papers")) == ["2026"]
+    for refused in (tmp_path, tmp_path / "app", tmp_path / "nothing", "papers"):
+        with pytest.raises(LaunchError):
+            driver.folders(str(refused))

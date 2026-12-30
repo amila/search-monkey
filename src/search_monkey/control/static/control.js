@@ -2005,15 +2005,14 @@ const agentFlow = guided($("agent-form"), "form", {
     model: ["Model", "part-model"], limits: ["Limits", "part-limits"] },
   finer: ["part-finer", "part-model", "part-limits"],
   hides: () => (chosenKind("f-search") === "meaning" ? [] : ["part-finer"]),
-  skips: () => (me.desktop ? ["where"] : []), // uploads are all there is
-  checks: { where: () => [null, chosenKind("f-where") === "connector" && !$("f-connector").value ? "There is no connector yet. Set one up first, or choose another place." : ""],
+  checks: { where: () => [null, me.desktop && chosenKind("f-where") === "store" && !$("f-store").value ? "Choose a folder, or choose to upload." : chosenKind("f-where") === "connector" && !$("f-connector").value ? "There is no connector yet. Set one up first, or choose another place." : ""],
     search: () => [null, chosenKind("f-search") === "meaning" && !$("f-embedding_provider").options.length
     ? "Search by meaning needs an embedding model, and no provider here has one. Choose By words, or have an administrator add one under Model providers." : ""] },
   lines() {
     const from = folders.find((one) => one.name === wherefrom());
     const model = $("f-model").value;
     return [["Name", $("f-name").value.trim(), "name"],
-      ["Documents", from ? placeName(from) : "You upload them next", me.desktop ? null : "where"],
+      ["Documents", from ? placeName(from) : "You upload them next", "where"],
       ["Search", SEARCHES[chosenKind("f-search")][0], "search"],
       ["Model that answers", model ? `${model}, from ${$("f-provider").value}` : "Not chosen yet", () => agentFlow.openMore("f-provider")]];
   },
@@ -2028,6 +2027,7 @@ const placeName = (one) => (one.service ? `${one.title}: ${one.name}` : `${KINDS
 const wherefrom = () => ({ store: $("f-store").value, connector: $("f-connector").value })[chosenKind("f-where")] ?? "";
 
 async function openForm({ id, start }) {
+  $("f-folder-path").hidden = Boolean(me.picks_folders);
   const here = shownPlace;
   [{ providers }, folders] = await Promise.all([api("/api/providers"), allPlaces()]);
   if (here !== shownPlace) return false;
@@ -2036,7 +2036,7 @@ async function openForm({ id, start }) {
   const d = editing ? editing.definition : NEW;
   $("form-title").textContent = editing ? `Edit ${editing.name}` : "New monkey";
   $("form-what").textContent = editing ? "Change how this monkey is set up. Each tab holds one part of it, and Save keeps them all."
-    : `Build a knowledge agent from your own documents, ${me.desktop ? "and ask it anything about them. Three" : "for others to ask. Four"} short steps, and it is ready.`;
+    : `Build a knowledge agent from your own documents, ${me.desktop ? "and ask it anything about them" : "for others to ask"}. Four short steps, and it is ready.`;
   $("save").hidden = !editing;
   $("save-restart").hidden = editing?.wanted !== "running";
   $("f-start").checked = true;
@@ -2062,12 +2062,12 @@ async function openForm({ id, start }) {
   $("f-sources").replaceChildren(...d.datasources.map((name) => drawSourceRow(name, d.folders[name])));
   const [collected, stores] = [true, false].map((of) => folders.filter((one) => (one.kind === "connector") === of));
   const given = [[collected, "connector"], [stores, "store"]].find(([ones]) => ones.some((one) => one.name === start))?.[1];
-  drawKinds("f-where", WHERE, given ?? "upload", suitWhere);
-  $("f-where").querySelector("[value=store]").disabled = !stores.length;
+  drawKinds("f-where", me.desktop ? WHERE_HERE : WHERE, given ?? "upload", suitWhere);
+  if (!me.desktop) $("f-where").querySelector("[value=store]").disabled = !stores.length;
   $("f-store").replaceChildren(...stores.map((one) => new Option(placeName(one), one.name)));
   $("f-connector").replaceChildren(...collected.map((one) => new Option(one.title, one.name)));
   if (given) $(`f-${given}`).value = start;
-  $("f-no-stores").hidden = stores.length > 0;
+  $("f-no-stores").hidden = me.desktop || stores.length > 0;
   $("f-no-stores").replaceChildren("No shared place is set up yet. ",
     ...(atLeast("admin") ? ["To use one, add it under ", link("Document stores", "#add-store", "", ""), " first."] : ["An administrator can add one under Document stores."]));
   if (!editing) suitWhere();
@@ -2079,7 +2079,9 @@ async function openForm({ id, start }) {
 
 function suitWhere() {
   const kind = chosenKind("f-where");
-  $("f-store-label").hidden = kind !== "store";
+  $("f-store-label").hidden = me.desktop || kind !== "store";
+  $("f-folder").hidden = !me.desktop || kind !== "store";
+  if (me.desktop && kind === "store") tellFolder("f", $("f-store").value);
   $("f-connector-label").hidden = kind !== "connector" || !$("f-connector").options.length;
   $("f-connector-note").hidden = kind !== "connector";
   const from = kind === "store" && folders.find((one) => one.name === $("f-store").value);
@@ -2088,6 +2090,40 @@ function suitWhere() {
   $("f-sources").replaceChildren(drawSourceRow("documents", wherefrom())); // what is sent
 }
 $("f-store").onchange = $("f-connector").onchange = suitWhere;
+
+// --- a folder of this computer, for the app
+
+const WHERE_HERE = {
+  upload: WHERE.upload,
+  store: ["A folder on this computer", "The monkey reads the files where they are, and picks up new and changed ones by itself. Nothing is copied or changed."],
+};
+const chosenFolders = {}; // of the two forms that choose one: { name, path }
+
+function tellFolder(form, name) {
+  const found = chosenFolders[form]?.name === name ? chosenFolders[form] : folders.find((one) => one.name === name);
+  $(`${form}-folder-chosen`).textContent = found ? found.path ?? found.where : "";
+}
+/** Asks for a folder, with the computer's own window where it has one, and remembers what was chosen. */
+function wireFolder(form, chosen) {
+  $(`${form}-folder-choose`).onclick = () => attempt($(form === "f" ? "form-problem" : "welcome-problem"), async () => {
+    const path = me.picks_folders ? undefined : $(`${form}-folder-path`).value.trim();
+    if (path === "") return;
+    const found = await api("/api/this-folder", "POST", path ? { path } : {});
+    if (!found.name) return;
+    chosenFolders[form] = found;
+    chosen(found);
+    tellFolder(form, found.name);
+  });
+}
+wireFolder("f", ({ name, path }) => {
+  if (![...$("f-store").options].some((one) => one.value === name)) {
+    folders.push({ name, kind: "folder", title: path, where: path, path });
+    $("f-store").append(new Option(path, name));
+  }
+  $("f-store").value = name;
+  suitWhere();
+});
+wireFolder("welcome", () => {});
 
 /** The answering models of the chosen provider, and the one that the monkey has, if its list has it no more. */
 function drawAnswerers(chosen = "") {
@@ -3969,6 +4005,7 @@ async function refresh() {
   for (const node of document.querySelectorAll(".with-accounts")) node.hidden = !me.accounts;
   // What only makes sense with a server and other people.
   if (me.desktop) for (const node of document.querySelectorAll(".on-server")) node.hidden = true;
+  if (me.desktop) KINDS.folder = "Folder on this computer";
   for (const group of $("nav").children) group.hidden = !group.querySelector("a:not([hidden])"); // no heading without anything below it
   drawNotices(me.notices);
   drawModel();
@@ -4137,6 +4174,11 @@ function openWelcome({ id: step, tab }) {
     $("welcome-warning").textContent = free ? free.warning : "You pay them directly. Your questions, and the pages it reads, are sent to them.";
     saysWhereKeys();
   }
+  if (step === "monkey") {
+    delete chosenFolders.welcome;
+    $("welcome-folder-chosen").textContent = "";
+    $("welcome-folder-path").hidden = Boolean(me.picks_folders);
+  }
   if (step === "ask") {
     $("welcome-question").value = firstQuestion = "";
     $("welcome-examples").replaceChildren(...["What are these documents about?", "What are the most important points?"].map((text) =>
@@ -4201,17 +4243,19 @@ $("welcome-drop").ondrop = (event) => {
 
 $("welcome-monkey").onsubmit = (event) => {
   event.preventDefault();
-  if (!firstFiles.length) return say($("welcome-problem"), "Add at least one document for it to read.");
+  const folder = chosenFolders.welcome;
+  if (!firstFiles.length && !folder) return say($("welcome-problem"), "Add at least one document for it to read, or choose a folder.");
   say($("welcome-problem"), "");
   $("welcome-make").disabled = true;
   return attempt($("welcome-problem"), async () => {
     const from = me.first_run.provider ?? "ollama";
     const found = (await api("/api/providers")).providers.find((one) => one.name === from);
     const made = await api("/api/agents", "POST", { ...NEW, name: $("welcome-name").value.trim(), provider: from, model: found?.answer_models[0] ?? "",
+      ...(folder ? { folders: { documents: folder.name } } : {}),
       // Cohere's free key takes 20 requests a minute.
       requests_per_minute: from === ONLINE.cohere.name ? 18 : null });
     const failed = [];
-    for (const [i, file] of firstFiles.entries()) {
+    for (const [i, file] of (folder ? [] : firstFiles).entries()) {
       $("welcome-sending").textContent = `Adding ${file.name}, ${i + 1} of ${firstFiles.length}`;
       await api(`/api/agents/${made.id}/documents/documents/${encodeURIComponent(file.name)}`, "PUT", file)
         .catch((error) => failed.push(`${file.name}: ${error.message}`));
