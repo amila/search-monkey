@@ -36,6 +36,26 @@ function element(tag, className, text) {
 // Models mark key figures as **bold**; every second part was between the asterisks.
 const rich = (text) => text.split(/\*\*(\S(?:.*?\S)?)\*\*/).map((part, i) => (i % 2 ? element("strong", "", part) : part));
 
+// The cited page in the viewer. Agents of earlier versions have none, and their citations stay text.
+function citationLink(text, { path, page }) {
+  if (!about?.open_documents || !path) return text;
+  const link = element("a", "", text);
+  // With its opener, so that the new tab has the token that was typed in this one.
+  Object.assign(link, { href: `${BASE}/view?${new URLSearchParams({ path, page })}`, target: "_blank", rel: "opener" });
+  return link;
+}
+
+// An answer, with each citation in its text, such as [Handbook, p. 3], as a link to that page.
+function answerText(text, citations) {
+  const cited = new Map(citations.map((c) => [`[${c.label}, ${c.place}]`, c]));
+  const linked = (piece) => piece.split(/(\[[^\[\]]+\])/).map((one) => (cited.has(one) ? citationLink(one, cited.get(one)) : one));
+  return rich(text).flatMap((part) => {
+    if (typeof part === "string") return linked(part);
+    part.replaceChildren(...linked(part.textContent));
+    return part;
+  });
+}
+
 // What answers cite: a page of a PDF, a slide, or a part of a file that has no pages.
 const unit = (path) => (/\.pptx$/i.test(path) ? "slide" : /\.(docx|html?|md|markdown|txt)$/i.test(path) ? "part" : "page");
 const range = (path, start, end) => (start === end ? `${unit(path)} ${start}` : `${unit(path)}s ${start} to ${end}`);
@@ -177,7 +197,7 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
   if (question.follows && !talk) body.append(element("p", "note", `A follow-up question, asked after “${question.follows.question}”`));
   if (question.answer) {
     const answer = element("p", "answer");
-    answer.append(...rich(question.answer));
+    answer.append(...answerText(question.answer, question.citations));
     body.append(answer);
   }
   if (question.error) body.append(element("p", "answer bad", question.error));
@@ -190,13 +210,16 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
     body.append(element("h3", "", title), entries);
   };
   const cited = new Map(question.citations.map((c) =>
-    [`${c.path || c.label}, ${(c.place || "").replace(/^p\. /, "page ") || `page ${c.page}`}${c.verified ? "" : " (not read by the agent)"}`, c.address]));
-  list("Where the answer is from", [...cited].map(([text, address]) => {
-    if (!/^https?:\/\//.test(address || "")) return text;
-    const link = element("a", "", address);
-    Object.assign(link, { href: address, target: "_blank", rel: "noopener noreferrer" });
-    const line = element("span", "", `${text}. `);
-    line.append(link);
+    [`${c.path || c.label}, ${(c.place || "").replace(/^p\. /, "page ") || `page ${c.page}`}${c.verified ? "" : " (not read by the agent)"}`, c]));
+  list("Where the answer is from", [...cited].map(([text, citation]) => {
+    const { address } = citation;
+    const line = element("span");
+    line.append(citationLink(text, citation));
+    if (/^https?:\/\//.test(address || "")) {
+      const link = element("a", "", address);
+      Object.assign(link, { href: address, target: "_blank", rel: "noopener noreferrer" });
+      line.append(". ", link);
+    }
     return line;
   }));
   if (question.tool_calls.length) {

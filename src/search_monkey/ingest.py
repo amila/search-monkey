@@ -157,6 +157,16 @@ def _files_of(settings: Settings, name: str, folder: Path) -> dict[str, Path | R
     return _visible_files(folder)
 
 
+def file_of(settings: Settings, path: str) -> "Path | RemoteFile":
+    """The file of a document, by its path in the catalogue. Raises OSError if it is not there."""
+    name, _, rel = path.partition("/") if settings.sources else ("", "", path)
+    folder = dict(_sources(settings)).get(name)
+    file = _files_of(settings, name, folder).get(rel) if folder is not None else None
+    if file is None:
+        raise FileNotFoundError(path)
+    return file
+
+
 def find_sources(settings: Settings) -> tuple[dict[str, Path | RemoteFile], list[str]]:
     """Files of every source by document path, and the names of sources that are not there.
 

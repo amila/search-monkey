@@ -7,6 +7,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
 from .. import store, tools
+from . import viewing
 from .access import Access, Principal
 from .agent_config import AgentConfig
 from .checks import Checks
@@ -27,11 +28,13 @@ def _progress_text(job: Job) -> str:
     return f"{calls[-1]['name']} {args}"[:200]
 
 
-def _result(job: Job, health: dict | None) -> CallToolResult:
+def _result(job: Job, health: dict | None, base: str) -> CallToolResult:
     data = job.as_dict()
+    data["citations"] = [c | {"link": viewing.link(base, c)} for c in data["citations"]]
     lines = [data["answer"]]
     sources = dict.fromkeys(
         f"- {c['path']}, {c['place'] or 'p. ' + str(c['page'])}" + (f", {c['address']}" if c["address"] else "")
+        + f", open: {c['link']}"
         for c in data["citations"] if c["path"]
     )
     if sources:
@@ -86,7 +89,8 @@ def build_mcp(
             silent += POLL_SECONDS
         if job.status == "failed":
             raise ToolError(job.error or "The question failed.")
-        return _result(job, await asyncio.to_thread(checks.notice))
+        base = viewing.base_of(ctx.request_context.request, config.public_url)
+        return _result(job, await asyncio.to_thread(checks.notice), base)
 
     @server.tool(
         name="list_documents",
