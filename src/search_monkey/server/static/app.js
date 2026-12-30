@@ -163,6 +163,7 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
   const meta = element("p", "meta");
   meta.append(element("span", ...outcome(question)));
   meta.append(element("span", "", SOURCES[question.source] || "Unknown"));
+  if (question.feedback && !talk) meta.append(element("span", question.feedback.right ? "good" : "bad", question.feedback.right ? "Marked right" : "Marked wrong"));
   if (question.asked_by && about.manage) meta.append(element("span", "", question.asked_by));
   meta.append(element("span", "", time(question.asked_at)));
   if (question.finished_at) meta.append(element("span", "", duration(question.seconds)));
@@ -180,6 +181,7 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
     body.append(answer);
   }
   if (question.error) body.append(element("p", "answer bad", question.error));
+  if (question.feedback?.text && !talk) body.append(element("p", "note", `It should have said: ${question.feedback.text}`));
   for (const warning of question.warnings) body.append(element("p", "bad", warning));
   const list = (title, lines) => {
     if (!lines.length) return;
@@ -211,8 +213,39 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
   return item;
 }
 
+// Under an answer of one's own: was it right, and if not, what should it have said.
+function drawRating({ id, feedback }) {
+  const box = element("div", "rating");
+  const send = async (right, text) => {
+    try {
+      await api(`/api/questions/${id}/feedback`, { method: "POST", body: JSON.stringify({ right, text }) });
+      await poll();
+    } catch (error) {
+      if (error instanceof NeedsToken) poll();
+      else problemLine.textContent = error.message;
+    }
+  };
+  const problemLine = element("p", "bad");
+  problemLine.setAttribute("role", "alert");
+  const form = element("form", "form");
+  form.hidden = true;
+  const text = element("textarea");
+  Object.assign(text, { rows: 2, maxLength: 2000, value: feedback?.text || "" });
+  const label = element("label", "", "What should it have said? (optional)");
+  label.append(text);
+  form.append(label, element("p", "note", "Whoever runs the monkey sees this and can use it to make its answers better."),
+    bar(element("button", "primary", "Send"), button("Cancel", () => { form.hidden = true; })));
+  form.addEventListener("submit", (event) => { event.preventDefault(); send(false, text.value); });
+  const asks = bar(element("span", "note", feedback ? (feedback.right ? "You marked this as right." : "You marked this as wrong.") : "Was this answer right?"),
+    button("Yes", () => send(true, ""), "small"), button("No", () => { form.hidden = false; text.focus(); }, "small"));
+  asks.className = "actions rate";
+  box.append(asks, form, problemLine);
+  return box;
+}
+
 function drawTurn({ first, ...question }, old) {
   const item = drawQuestion(question, old, { open: true, talk: true });
+  if (about.feedback && question.status === "done") item.querySelector(".body").append(drawRating(question));
   // Later ones mean something only here, and here they would follow their own answer. One that failed left none.
   if (question.finished_at && (first || question.status === "failed")) {
     const again = element("button", "again", "Edit and ask again");
@@ -339,6 +372,7 @@ function view() {
     doc: given.get("doc") || "",
     talk: given.get("talk") || "",
     start: given.get("start") || "",
+    wrong: given.get("wrong") === "true",
     tab: given.get("tab") || "",
     q: given.get("q") || "",
     status: given.get("status") || "",
@@ -550,6 +584,8 @@ function drawAbout() {
   const asked = about.manage ? "Users' questions" : "My questions";
   setLabel(document.querySelector("nav [data-view=questions]"), asked);
   showSuggested(about.suggested_notes);
+  if (about.marked_wrong) setLabel(document.querySelector("nav [data-view=questions]"), `${asked} (${about.marked_wrong})`);
+  $("wrong-line").hidden = !about.feedback;
   document.querySelector("#questions h1").textContent = asked;
   setText("questions-what", about.manage ? "What people asked this monkey, and what it answered. Read them to see what people need, and where it falls short."
     : "What you asked this monkey, and what it answered.");
@@ -659,7 +695,8 @@ function drawSuggestion({ note, editable, open }) {
   const item = element("li");
   const words = element("div");
   const why = element("p", "meta");
-  why.append(element("span", "", "From the question"), linkTo(questionLink(note.asked), note.question), element("span", "", `Answered from ${pageOf(note)}`));
+  why.append(element("span", "", note.wrong ? "From an answer marked wrong" : "From the question"), linkTo(questionLink(note.asked), note.question));
+  if (note.path) why.append(element("span", "", `Answered from ${pageOf(note)}`));
   words.append(element("p", "asked", note.text), why);
   const approve = (text) => changeNotes(`/suggestions/${note.id}`, "POST", text === undefined ? {} : { text });
   if (open) {
@@ -746,6 +783,7 @@ async function refreshNotes() {
   if (location.hash === shownAs) drawNotes(state);
 }
 
+$("wrong-only").addEventListener("change", () => { location.hash = address("questions", { q: view().q, wrong: $("wrong-only").checked || "" }); });
 $("note-new").addEventListener("click", () => { $("note-form").hidden = false; $("note-text").focus(); });
 $("note-cancel").addEventListener("click", () => { $("note-form").hidden = true; $("note-text").value = ""; });
 $("note-form").addEventListener("submit", async (event) => {
@@ -798,13 +836,14 @@ async function refreshTests(now) {
 }
 
 async function refreshQuestions(now) {
-  const query = new URLSearchParams({ q: now.q, limit: PAGE, offset: now.page * PAGE });
+  const query = new URLSearchParams({ q: now.q, limit: PAGE, offset: now.page * PAGE, wrong: now.wrong });
+  $("wrong-only").checked = now.wrong;
   const { questions, total } = await api(`/api/questions?${query}`);
   if (location.hash !== shownAs) return;
   const editable = Boolean(checks?.editable);
   drawList($("all-questions"), questions.map((q) => ({ ...q, editable })), (q) => q.id, drawKept);
-  setText("questions-shown", total ? plural(total, "question") : now.q ? "No questions match this search." : "No questions yet.");
-  drawPager("questions-pager", total, now, (page) => address("questions", { q: now.q, page }));
+  setText("questions-shown", total ? plural(total, "question") : now.q || now.wrong ? "No questions match." : "No questions yet.");
+  drawPager("questions-pager", total, now, (page) => address("questions", { q: now.q, wrong: now.wrong || "", page }));
 }
 
 // --- what an agent that searches by meaning has learned
@@ -891,11 +930,16 @@ function drawLearnedFrom({ title, path, total, empty, waiting, pieces }, now) {
 
 function drawKept(question, old) {
   const item = drawQuestion(question, old);
+  if (question.editable && question.feedback?.right === false && !question.feedback.done) {
+    const actions = bar(button("Add a note", () => { location.hash = address("notes"); $("note-new").click(); }),
+      button("Done with this", async () => { await api(`/api/questions/${question.id}/done`, { method: "POST" }); await poll(); }));
+    item.querySelector(".body").append(actions);
+  }
   if (question.editable && question.finished_at && !question.follows) { // check questions are asked alone
     const button = element("button", "", "Add to check questions");
     button.type = "button";
     button.addEventListener("click", () => {
-      answered = { question: question.question, answer: question.answer };
+      answered = { question: question.question, answer: question.answer, correction: question.feedback?.right === false ? question.feedback.text : "" };
       location.hash = address("pair", { start: question.question });
     });
     item.querySelector(".body").prepend(bar(button));
@@ -2058,7 +2102,9 @@ async function refreshPair(now) {
   $("pair-missing").checked = pair.not_in_documents;
   $("pair-sources").value = sourceLines(pair.sources);
   // Shown, not filled in: the agent's own answer may be the mistake to catch.
-  setText("pair-given", now.start && answered?.question === now.start ? `The monkey answered: ${answered.answer}` : "");
+  const from = now.start && answered?.question === now.start ? answered : null;
+  setText("pair-given", from ? `The monkey answered: ${from.answer}${from.correction ? ` It should have said: ${from.correction}` : ""}` : "");
+  if (from?.correction && index < 0) $("pair-expected").value = from.correction; // to check before saving
   setText("pair-problem", "");
   $("pair-away").hidden = $("pair-tabs").hidden = index < 0;
   $("pair-tabs").replaceChildren();
@@ -2308,7 +2354,7 @@ addEventListener("hashchange", () => {
 });
 let typing;
 for (const [id, link] of [
-  ["search", (q) => filesLink({ ...view(), q, page: 0 })], ["question-search", (q) => address("questions", { q })],
+  ["search", (q) => filesLink({ ...view(), q, page: 0 })], ["question-search", (q) => address("questions", { q, wrong: view().wrong || "" })],
   ["learned-search", (q) => learnedLink({ q })],
 ]) {
   $(id).addEventListener("input", () => {

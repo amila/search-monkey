@@ -93,6 +93,7 @@ MINE = (
     "owner = ? AND datasources IS NOT NULL AND NOT EXISTS (SELECT 1 FROM json_each(datasources) "
     "WHERE value NOT IN (SELECT value FROM json_each(?)))"
 )
+WRONG = "json_extract(record, '$.feedback.right') = 0"
 RESULT_COLUMNS = ("correct", "answer", "error", "cause", "judge_reason", "seconds", "tokens")
 RUN_CHANGES = ("name", "note", "finished_at", "outcome", "error", "setup", "correct",
                "avg_seconds", "avg_tokens")
@@ -316,14 +317,29 @@ class History:
         rows = self._rows("SELECT number, record FROM questions WHERE number > ? ORDER BY number LIMIT ?", number, limit)
         return [(row["number"], json.loads(row["record"])) for row in rows]
 
+    def mark(self, question_id: str, name: str, value) -> bool:
+        """Sets one field of a question's record. False if there is no such question."""
+        with self._lock, self._db:
+            changed = self._db.execute("UPDATE questions SET record = json_set(record, ?, json(?)) WHERE id = ?",
+                                       (f"$.{name}", json.dumps(value, ensure_ascii=False), question_id))
+            return changed.rowcount == 1
+
+    def count_wrong(self) -> int:
+        """Those marked wrong that nobody who runs the agent has dealt with."""
+        return self._rows(f"SELECT count(*) AS n FROM questions WHERE {WRONG} "
+                          "AND json_extract(record, '$.feedback.done') IS NULL")[0]["n"]
+
     def find_questions(
         self, text: str = "", limit: int = 50, offset: int = 0, reader: Reader | None = None,
-        by: tuple[str | None] | None = None,
+        by: tuple[str | None] | None = None, wrong: bool = False,
     ) -> tuple[list[dict], int]:
-        """Newest first, and how many there are in all. by: only from this owner, where (None,) is one not known."""
+        """Newest first, and how many there are in all. by: only from this owner, where (None,) is one not known.
+        wrong: only those marked wrong."""
         only, values = _for(reader)
         if by is not None:
             only, values = f"{only} AND owner IS ?", (*values, *by)
+        if wrong:
+            only = f"{only} AND {WRONG}"
         # Plain text to look for, so its % and _ mean themselves.
         pattern = "%" + _escaped(text) + "%"
         with self._lock:

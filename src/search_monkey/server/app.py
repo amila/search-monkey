@@ -153,13 +153,14 @@ def create_app(
                 "search": settings.search,
                 "concurrent_questions": config.concurrent_questions,
                 "queue_size": config.queue_size,
+                "feedback": True,
                 "follow_ups": True,  # the control plane's page also serves agents of versions without them
                 "datasources": sources,
                 "user": principal.identity.display_name if principal.identity else None,
                 "roles": list(principal.roles),
                 "manage": principal.manage,
             }
-            | ({"suggested_notes": len(notes.suggestions.open())} if principal.manage else {})
+            | ({"suggested_notes": len(notes.suggestions.open()), "marked_wrong": questions.count_wrong()} if principal.manage else {})
             | ({"access_error": access.error} if access and principal.manage else {})
             | health_note()
         )
@@ -268,6 +269,7 @@ def create_app(
             request.query_params.get("q", "")[:200],
             number(request, "limit", 50, 200), number(request, "offset", 0, 10**9), who(request),
             request.query_params.get("mine", "").lower() in ("true", "1", "yes"),
+            request.query_params.get("wrong", "").lower() in ("true", "1", "yes"),
         )
         return JSONResponse({"questions": found, "total": total} | questions.load())
 
@@ -276,6 +278,27 @@ def create_app(
         if question is None:
             return _error(404, "No such question.")
         return JSONResponse(question | (health_note() if question["status"] == "done" else {}))
+
+    async def rate_answer(request: Request) -> JSONResponse:
+        principal, question_id = who(request), request.path_params["id"]
+        try:
+            data = await _read_json(request)
+            right, text = data.get("right"), data.get("text", "")
+            if not isinstance(right, bool) or not isinstance(text, str):
+                raise ValueError('Send {"right": true or false}, with "text" for what it should have said.')
+            record = await asyncio.to_thread(questions.rate, question_id, principal, right, text)
+        except ValueError as exc:
+            return _error(400, str(exc))
+        if record is None:
+            return _error(404, "No such question of yours.")
+        if not right:
+            await asyncio.to_thread(notes.suggestions.rated, question_id)
+        return JSONResponse(record)
+
+    def done_with_answer(request: Request) -> JSONResponse:
+        if not questions.done_with(request.path_params["id"]):
+            return _error(404, "No such answer marked wrong.")
+        return JSONResponse({})
 
     def ingest_state(request: Request) -> JSONResponse:
         return JSONResponse(ingestion.state())
@@ -554,6 +577,8 @@ def create_app(
         route("/api/questions", list_questions, methods=["GET"], everyone=True),
         route("/api/questions", test_prompt, methods=["POST"], everyone=True),
         route("/api/questions/{id}", one_question, everyone=True),
+        route("/api/questions/{id}/feedback", rate_answer, methods=["POST"], everyone=True),
+        route("/api/questions/{id}/done", done_with_answer, methods=["POST"]),
     ]
     if "rest" in config.protocols:
         routes.append(route("/api/ask", ask, methods=["POST"], everyone=True))

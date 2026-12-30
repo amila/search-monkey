@@ -21,7 +21,7 @@ under **Suggested from questions**, with the question and the page that had the 
 - **Dismiss** one that is wrong. It is not suggested again.
 - **Check that it holds nothing private**, since a note helps with the questions of everyone who may ask about these documents.
 
-The agent looks after three or more such questions, when it has nothing else to do. That takes one call to its own model for each datasource they are about. It
+An answer that the person who asked [marks as wrong](feedback.md) is looked at too, even if it is the only one. The agent looks after three or more questions with a detour, when it has nothing else to do. That takes one call to its own model for each datasource they are about. It
 leaves out questions without an answer, and those answered from more than one datasource. With 10 suggestions waiting it makes no more. It also makes none while the notes are
 turned off, or with `ingest.summaries: false`.
 

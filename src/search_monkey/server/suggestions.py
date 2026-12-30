@@ -1,6 +1,6 @@
 """Notes that the agent suggests from what people ask. None is in force until a person approves it.
 
-It looks at questions that it answered only after a detour: a search that found nothing, several searches, or a question
+It looks at answers that the person who asked marked as wrong, and at questions that it answered only after a detour: a search that found nothing, several searches, or a question
 before it that got no answer. The words of the question and those of the page then often differ, and a note can say so.
 
 A question may hold something that is not for everyone. So a suggestion is seen only by those who manage the agent, who see
@@ -24,6 +24,7 @@ from .checks import CheckConflict
 from .history import History
 
 MAX_NOTE = 300  # characters
+MAX_WRONG_SAID = 1000  # of what it answered, and of what it should have said
 FEWEST = 3  # questions with a detour, before the model is asked
 AT_ONCE = 10  # of them, for each datasource
 LOOK_BACK = 200  # questions, of those from before
@@ -33,8 +34,8 @@ EVERY_SECONDS = 60
 AGAIN_SECONDS = 600  # after the model could not be asked
 PROMPT = f"""\
 You help an assistant that answers questions by searching a set of documents. You get questions that it answered only
-after a detour, what it searched for, and the page that had the answer. Suggest short notes with which it would have
-found the page sooner.
+after a detour, or wrongly, what it searched for, and the page that it answered from. Suggest short notes with which it
+would have found the right page sooner.
 
 A good note says what the documents call something that people name otherwise, such as 'People say "holiday"; the handbook
 says "annual leave".', or what an abbreviation or a name in a question stands for.
@@ -44,6 +45,8 @@ Rules:
 - Give the number of the question. Its page must show what the note says.
 - Each note is one or two sentences, of at most {MAX_NOTE} characters, helps with other questions too, and is understood without the
   question.
+- Some answers were marked wrong, at times with what it should have said. Suggest a note only if one about words, names or where things are
+  would have led to a better answer. What it should have said is not itself a note.
 - Nothing about the person who asked, and nothing private from a question.
 - No figures, amounts, dates or rules that answer a question. The assistant looks those up.
 - Do not repeat a note that is there already, nor one that people turned down, also not in other words.
@@ -97,7 +100,12 @@ def _shown(number: int, item: dict, text: str) -> str:
     for call in item["searches"][:8]:
         query = plain(str(call["args"].get("query", "")))[:200]
         lines.append(f"Searched for: {query}{' (nothing found)' if _nothing(call) else ''}")
-    return "\n".join([*lines, f"The page with the answer, {item['path']}, page {item['page']}:", text])
+    if item.get("wrong") is not None:
+        lines.append(f"It answered: {plain(item['answer'])[:MAX_WRONG_SAID]}")
+        lines.append("The person who asked marked this as wrong" + (f", and says: {plain(item['wrong'])[:MAX_WRONG_SAID]}" if item["wrong"] else "."))
+    if not item["path"]:
+        return "\n".join(lines)
+    return "\n".join([*lines, f"The page that it answered from, {item['path']}, page {item['page']}:", text])
 
 
 def suggest(llm: LLM, view: store.Store, items: list[dict], num_ctx: int, there: list[str], gone: list[str]) -> list[dict]:
@@ -107,9 +115,10 @@ def suggest(llm: LLM, view: store.Store, items: list[dict], num_ctx: int, there:
     given, parts = {}, []
     for item in items:
         rows = store.page_range(view, ids[item["path"]], item["page"], item["page"]) if item["path"] in ids else []
-        if rows:  # else the document has changed since
+        if rows or not item["path"]:  # else the document has changed since
             given[len(given) + 1] = item
-            parts.append(_shown(len(given), item, re.sub(r"[ \t]+", " ", rows[0]["content"]).strip()[:each]))
+            text = re.sub(r"[ \t]+", " ", rows[0]["content"]).strip()[:each] if rows else ""
+            parts.append(_shown(len(given), item, text))
     if not given:
         return []
     for title, texts in (("Notes that are there already", there), ("Notes that people turned down", gone)):
@@ -128,7 +137,8 @@ def suggest(llm: LLM, view: store.Store, items: list[dict], num_ctx: int, there:
         if item is None or not text or len(text) > MAX_NOTE or same(text) in known:
             continue
         known.add(same(text))
-        found.append({"text": text, "path": item["path"], "page": item["page"], "question": item["question"], "asked": item["id"]})
+        found.append({"text": text, "path": item["path"], "page": item["page"], "question": item["question"], "asked": item["id"],
+                      "wrong": item.get("wrong") is not None})
     return found
 
 
@@ -141,7 +151,7 @@ class Suggestions:
         self._settings, self._history, self._lock = settings, history, lock
         self._known, self._wanted = known, wanted
         self._closing = threading.Event()
-        self._kept = {"seen": None, "open": [], "dismissed": []} | (history.fact("note_suggestions") or {})
+        self._kept = {"seen": None, "open": [], "dismissed": [], "rated": []} | (history.fact("note_suggestions") or {})
 
     def _save(self, **values) -> None:
         self._history.set_fact("note_suggestions", self._kept | values)
@@ -150,7 +160,7 @@ class Suggestions:
     def open(self) -> list[dict]:
         names = {name for name, _ in self._settings.sources}
         with self._lock:
-            return [one | {"place": place(one["path"], one["page"])} for one in self._kept["open"] if one["source"] in names]
+            return [one | {"place": place(one["path"], one["page"]) if one["path"] else None} for one in self._kept["open"] if one["source"] in names]
 
     # --- what a person decides. Whoever calls holds the lock.
 
@@ -165,6 +175,11 @@ class Suggestions:
         """turned_down: the wording that must not be suggested again."""
         gone = [{"source": suggestion["source"], "text": turned_down}] if turned_down else []
         self._save(open=[one for one in self._kept["open"] if one["id"] != suggestion["id"]], dismissed=[*self._kept["dismissed"], *gone])
+
+    def rated(self, question_id: str) -> None:
+        """This answer was marked wrong, so look at it, however early or late that was."""
+        with self._lock:
+            self._save(rated=[*(i for i in self._kept["rated"] if i != question_id), question_id][-LOOK_BACK:])
 
     # --- looking for new ones
 
@@ -208,10 +223,41 @@ class Suggestions:
                               "source": where[0], "path": where[1], "page": where[2]})
         return found
 
+    def _marked(self, ids: list[str]) -> list[dict]:
+        """Those still marked wrong, where it is clear which datasource they are about."""
+        names, found = [name for name, _ in self._settings.sources], []
+        for question_id in ids:
+            record = self._history.question(question_id)
+            feedback = record and record.get("feedback")
+            if not feedback or feedback["right"]:
+                continue
+            cited = [(c["path"], c["page"]) for c in record["citations"] if c.get("path") and "/" in c["path"]]
+            sources = {path.split("/", 1)[0] for path, _ in cited} or set(names)
+            if len(sources) != 1:
+                continue
+            path, page = cited[0] if cited else (None, None)
+            found.append({"id": question_id, "question": record["question"], "before": self._before(record),
+                          "searches": _searches(record), "source": sources.pop(), "path": path, "page": page,
+                          "answer": record["answer"] or "", "wrong": feedback["text"]})
+        return found
+
+    def _look_at_marked(self, llm: LLM) -> None:
+        ids = list(self._kept["rated"])[:AT_ONCE]
+        if not ids:
+            return
+        items = self._marked(ids)
+        for source in [name for name, _ in self._settings.sources]:
+            some = [item for item in items if item["source"] == source]
+            if some and not self._closing.is_set():
+                self._add(llm, source, some)
+        with self._lock:
+            self._save(rated=[i for i in self._kept["rated"] if i not in ids])
+
     def look(self, llm: LLM) -> None:
         """Asks the model once for each datasource, if enough questions had a detour since the last time. Raises LLMError."""
         if not self._wanted() or len(self.open()) >= MOST_OPEN:
             return
+        self._look_at_marked(llm)
         seen = self._kept["seen"]
         if seen is None:
             seen = max(0, self._history.last_question() - LOOK_BACK)
