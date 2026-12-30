@@ -306,7 +306,7 @@ def test_the_app_installs_what_the_connectors_image_has():
 def test_the_mac_app_gets_the_address_and_stops_it_by_closing(tmp_path):
     started = subprocess.Popen(
         [sys.executable, "-m", "search_monkey.cli", "app", "--window", "--folder", str(tmp_path / "app")],
-        env=os.environ | {"PYTHONPATH": os.pathsep.join(sys.path), "HOME": str(tmp_path)},
+        env=os.environ | {"PYTHONPATH": os.pathsep.join(sys.path)},  # our own HOME, where a Mac has its keychain
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     try:
         said = started.stdout.readline()
