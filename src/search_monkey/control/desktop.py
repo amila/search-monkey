@@ -22,12 +22,13 @@ from .app import serve
 from .auth import Auth
 from .db import Database
 from .passwords import SealedFile
-from .processes import HERE, ProcessDriver
+from .processes import HERE, ProcessDriver, end_with_stdin
 from .settings import ControlSettings, SetupError
 
 FIRST_PORT, PORTS = 8430, 50
 OLLAMA = f"http://{HERE}:11434"
 SERVICE = "Search Monkey"  # as people see it in Keychain Access
+WINDOW_LINK = "search-monkey-page "  # begins the line that the Mac app reads; see desktop/src/main.rs
 NO_KEY = ("Your Mac did not give Search Monkey the key to what it saved. Open the app Keychain Access, unlock the keychain "
           "called login, and try again.")
 
@@ -142,6 +143,17 @@ def run(folder: Path | None = None, show=webbrowser.open) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     return 0
+
+
+def in_window(folder: Path | None = None) -> int:
+    """For the Mac app, in ../../../desktop: it shows the page in its own window, and closes our input to stop us."""
+    end_with_stdin()
+
+    def tell(link: str) -> bool:
+        print(f"{WINDOW_LINK}{link}", flush=True)
+        return True
+
+    return run(folder, show=tell)
 
 
 def _run(folder: Path, show) -> None:

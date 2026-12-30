@@ -22,7 +22,7 @@ from .launcher import LOG_LINES, STOP_SECONDS, LaunchError, Names, Things
 
 HERE = "127.0.0.1"
 IMAGE = "this-program"  # the only version there is, so there is no other to go back to
-KEPT = ("PATH", "HOME", "USER", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")  # of our environment, which may have keys in it
+KEPT = ("PATH", "HOME", "USER", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "PYTHONUTF8", "PYTHONDONTWRITEBYTECODE")  # of our environment, which may have keys in it
 NOT_HERE = "This works only with Search Monkey on a server, which can open network shares and convert documents"
 NO_SERVICES = "Services such as SharePoint need more to be installed. Run: python -m pip install '.[app]'"
 
@@ -49,6 +49,21 @@ def _start(arguments: list[str], cwd: Path, environment: dict[str, str]) -> subp
         )
     except OSError as exc:
         raise LaunchError(f"It could not be started: {exc.strerror}") from exc
+
+
+def end_with_stdin() -> None:
+    """Ends this program when whoever started it closes what it reads, or is gone."""
+    import signal
+    import time
+
+    def listen() -> None:
+        while os.read(0, 1024):
+            pass
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(STOP_SECONDS)
+        os._exit(1)
+
+    threading.Thread(target=listen, daemon=True).start()
 
 
 def pick_folder() -> str:
@@ -223,17 +238,7 @@ class ProcessDriver:
 
 def main() -> int:
     """One agent, or one run of a connector. It ends when whoever started it closes the pipe or is gone."""
-    import signal
-    import time
-
-    def listen() -> None:
-        while os.read(0, 1024):
-            pass
-        os.kill(os.getpid(), signal.SIGTERM)
-        time.sleep(STOP_SECONDS)
-        os._exit(1)
-
-    threading.Thread(target=listen, daemon=True).start()
+    end_with_stdin()
     if sys.argv[1] == "--collect":
         from search_monkey_connectors.collect import main as collect
 

@@ -1,0 +1,61 @@
+name: Mac app
+
+# Builds the app with a window of its own, from desktop/, and keeps its disk image with the run for a while.
+on:
+  pull_request:
+    paths: [desktop/**, pyproject.toml, src/search_monkey/control/desktop.py, .github/workflows/mac-app.yml]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and start the Mac app
+    runs-on: macos-15  # with an Apple processor
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install uv==0.9.*
+      - run: sh desktop/build.sh
+      - name: Start it from the disk image
+        run: |
+          hdiutil attach desktop/dist/Search-Monkey.dmg -mountpoint /tmp/image -nobrowse
+          # Not under /tmp, which is a link on a Mac, and an app does not start through a link.
+          cp -R "/tmp/image/Search Monkey.app" "$HOME/"
+          hdiutil detach /tmp/image
+          app="$HOME/Search Monkey.app/Contents"
+          PYTHONDONTWRITEBYTECODE=1 "$app/Resources/python/bin/python3" -c "import lancedb, pypdfium2, tantivy, unstructured_ingest, search_monkey"
+          "$app/MacOS/search-monkey" &
+          port="$HOME/Library/Application Support/Search Monkey/port"
+          for _ in $(seq 120); do test -s "$port" && curl -fs "http://127.0.0.1:$(cat "$port")/" >/dev/null && break; sleep 1; done
+          curl -fs "http://127.0.0.1:$(cat "$port")/" >/dev/null
+          sleep 10
+          screencapture -x /tmp/window.png || true
+          pgrep -f "search_monkey.cli app --window"
+          kill $!
+          for _ in $(seq 30); do pgrep -f "search_monkey.cli app --window" || break; sleep 1; done
+          ! pgrep -f "search_monkey.cli app --window"
+          codesign --verify --strict --verbose=4 "$HOME/Search Monkey.app"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: window
+          path: |
+            /tmp/window.png
+            ~/Library/Logs/io.github.amila.searchmonkey/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Search-Monkey-for-Mac
+          path: desktop/dist/Search-Monkey.dmg
+          retention-days: 30
