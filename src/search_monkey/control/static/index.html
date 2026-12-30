@@ -68,6 +68,8 @@
     </header>
 
     <div id="content">
+      <div id="model-bar" class="panel" hidden><p id="model-said" role="status"></p><progress id="model-far" aria-label="Getting the AI model"></progress>
+        <button id="model-pause" type="button"></button></div>
       <p id="problem" class="alert" role="alert" hidden></p>
       <!-- These three move to where they belong in the view that is shown. -->
       <div id="saved" role="status" hidden><p id="saved-text"></p><div id="saved-act"></div></div>
@@ -83,6 +85,46 @@
       </section>
 
       <section id="notices" class="alert" aria-label="Access to documents" hidden></section>
+
+      <main id="welcome" hidden>
+        <div class="head"><img class="mark" src="/static/monkey.png" alt=""><h1 id="welcome-title" tabindex="-1"></h1></div>
+        <p id="welcome-what" class="note what"></p>
+        <p id="welcome-problem" class="alert bad" role="alert" hidden></p>
+
+        <form id="welcome-where" class="panel form">
+          <h2 id="welcome-where-title">Where should the AI model run?</h2>
+          <p class="note what">The model is what reads your documents and writes the answers. You can change this later.</p>
+          <div id="welcome-places" class="kinds" role="radiogroup" aria-labelledby="welcome-where-title"></div>
+          <div class="moves actions"><button id="welcome-next" class="primary">Next</button></div>
+        </form>
+
+        <form id="welcome-key" class="panel form">
+          <p class="note what">Search Monkey uses your own account there, so you pay them directly.</p>
+          <label>Which service?<select id="welcome-service"></select></label>
+          <label>Your key<input id="welcome-secret" type="password" maxlength="2000" autocomplete="off" placeholder="Paste it here" required></label>
+          <p class="note">A key is like a password for programs. <a id="welcome-get" target="_blank" rel="noopener noreferrer"></a>, copy it, and paste it here. Your questions, and the pages it reads, are sent to them.</p>
+          <div class="moves actions"><a class="button" href="#welcome/where">Back</a><button id="welcome-test" class="primary">Test it and go on</button></div>
+        </form>
+
+        <form id="welcome-monkey" class="panel form">
+          <label>What should it be called?<input id="welcome-name" maxlength="100" required autocomplete="off" placeholder="Our policies"></label>
+          <p id="welcome-files-title">What should it read?</p>
+          <div id="welcome-drop" class="drop"><span>Drop files here: PDF, Word, PowerPoint, web pages, Markdown or text</span>
+            <button id="welcome-choose" type="button">Choose files</button>
+            <input id="welcome-files" type="file" multiple hidden accept=".pdf,.docx,.pptx,.html,.htm,.md,.markdown,.txt" aria-labelledby="welcome-files-title"></div>
+          <ul id="welcome-chosen"></ul>
+          <p id="welcome-sending" class="note" role="status"></p>
+          <div class="moves actions"><button id="welcome-make" class="primary">Make this monkey</button></div>
+        </form>
+
+        <form id="welcome-ask" class="panel form">
+          <label>Your question<textarea id="welcome-question" rows="3" maxlength="4000" required placeholder="How many days of leave do I get?"></textarea></label>
+          <p class="note">Or try one of these</p>
+          <div id="welcome-examples" class="examples"></div>
+          <p id="welcome-waiting" class="note" role="status"></p>
+          <div class="moves actions"><button id="welcome-send" class="primary">Ask</button></div>
+        </form>
+      </main>
 
       <main id="agents" hidden>
         <div class="head"><h1 tabindex="-1">Monkeys</h1><p id="summary" class="note"></p><div id="all-actions" class="actions"></div></div>

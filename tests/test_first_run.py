@@ -1,0 +1,146 @@
+"""The first start of the app: where the model runs, and getting it."""
+
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+from cryptography.fernet import Fernet
+
+from search_monkey.control import first_run
+from search_monkey.control.app import add_ollama
+from search_monkey.control.db import Database
+from search_monkey.control.passwords import SealedFile
+from search_monkey.control.settings import ControlSettings
+
+
+class Ollama(BaseHTTPRequestHandler):
+    """Enough of Ollama to fetch a model from. hold keeps a download going until it is set."""
+
+    models: set = set()
+    hold: threading.Event
+    fails = False
+
+    def log_message(self, *args):
+        pass
+
+    def _send(self, data):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
+
+    def do_GET(self):
+        self._send({"models": [{"name": name} for name in self.models]} if self.path == "/api/tags" else {"version": "0"})
+
+    def do_POST(self):
+        model = json.loads(self.rfile.read(int(self.headers["content-length"])))["model"]
+        self.send_response(200)
+        self.end_headers()
+
+        def say(**what):
+            self.wfile.write(json.dumps(what).encode() + b"\n")
+            self.wfile.flush()
+
+        if self.fails:
+            return say(error="no space left")
+        say(status="pulling", digest="a", total=100, completed=40)
+        while not self.hold.wait(0.05):
+            say(status="pulling", digest="a", total=100, completed=40)
+        say(status="pulling", digest="a", total=100, completed=100)
+        self.models.add(model)
+        say(status="success")
+
+
+@pytest.fixture
+def ollama():
+    Ollama.models, Ollama.hold, Ollama.fails = set(), threading.Event(), False
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Ollama)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    Ollama.hold.set()
+    server.shutdown()
+
+
+@pytest.fixture
+def start(tmp_path, ollama, monkeypatch):
+    monkeypatch.setattr(first_run, "memory_gb", lambda: 8)
+    box = Fernet(Fernet.generate_key())
+    settings = ControlSettings(public_url="http://127.0.0.1:1", data_dir=tmp_path, db_path=tmp_path / "control.db", box=box,
+                               vault=SealedFile(tmp_path / "passwords.json", box), ollama_url=ollama, desktop=True)
+    db = Database(settings.db_path)
+    add_ollama(settings, db)
+    made = []
+
+    def another():
+        made.append(first_run.FirstRun(settings, db))
+        return made[-1], db
+
+    yield another
+    for one in made:
+        one.end()
+
+
+def until(run, state):
+    ends = time.monotonic() + 10
+    while run.state()["download"]["state"] != state:
+        assert time.monotonic() < ends, run.state()
+        time.sleep(0.02)
+
+
+def test_memory_decides_the_model():
+    assert first_run.suggested(4) is None
+    assert first_run.suggested(8)[0] == "qwen3.5:4b"
+    assert first_run.suggested(32)[0] == "qwen3.5:9b"
+
+
+def test_the_model_is_fetched_with_progress_and_can_be_paused(start):
+    run, db = start()
+    assert run.state()["needed"] and run.state()["where"] is None
+    run.here()
+    until(run, "getting")
+    ends = time.monotonic() + 10
+    while not run.download["total"]:
+        assert time.monotonic() < ends
+        time.sleep(0.02)
+    assert (run.download["done"], run.download["total"]) == (40, 100)
+    run.pause()
+    assert run.state()["download"]["state"] == "paused"
+    Ollama.hold.set()
+    run.here()
+    until(run, "done")
+    assert db.row("SELECT answer_models FROM providers WHERE name = 'ollama'")["answer_models"] == '["qwen3.5:4b"]'
+    run.done()
+    assert not run.state()["needed"]
+
+
+def test_the_next_start_goes_on_and_needs_no_internet_for_a_model_that_is_there(start):
+    run, _ = start()
+    Ollama.hold.set()
+    run.here()
+    until(run, "done")
+    Ollama.fails = True  # as without a network
+    again, _ = start()
+    again.begin()
+    until(again, "done")
+
+
+def test_a_failed_download_says_so_in_plain_words(start):
+    run, _ = start()
+    Ollama.fails = True
+    run.here()
+    until(run, "failed")
+    assert "free space" in run.state()["download"]["said"]
+
+
+def test_too_little_memory_and_an_online_service_without_a_key_are_refused(start, monkeypatch):
+    monkeypatch.setattr(first_run, "memory_gb", lambda: 4)
+    run, db = start()
+    with pytest.raises(ValueError, match="too little"):
+        run.here()
+    with pytest.raises(ValueError, match="key"):
+        run.online("ollama")
+    db.write("INSERT INTO providers (name, kind, base_url, key) VALUES ('gemini', 'gemini', '', 'kept')")
+    run.online("gemini")
+    assert (run.state()["where"], run.state()["provider"]) == ("online", "gemini")
