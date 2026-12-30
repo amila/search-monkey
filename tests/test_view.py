@@ -16,6 +16,7 @@ from test_serve import SAM, bearer, call, make_agent, make_shared_agent, model, 
 from search_monkey import store
 from search_monkey.extract import extract
 from search_monkey.ingest import ingest
+from search_monkey.server import viewing
 from search_monkey.server.agent_config import load_agent
 
 
@@ -106,3 +107,26 @@ def test_signing_in_leads_back_to_the_document(plane, issuer):  # noqa: F811
     assert leads(wanted) == wanted
     for elsewhere in ("https://evil.example/", "//evil.example/view?x", "/agents/a/view?a\r\nb", "/agents/../view?x", "/"):
         assert leads(elsewhere) == "/"
+
+
+def test_the_passage_that_the_answer_came_from_is_picked_out():
+    lines = ["Leave", "Staff get 23 days of annual leave a year.", "Sick notes go to Human Resources.",
+             "Revenue  4,120  3,900", "Costs  2,000  1,800"]
+    record = {"answer": "Staff have **23 days** of leave [HR, p. 1]. Revenue was 4,120 [HR, p. 1].",
+              "citations": [{"path": "a.pdf", "page": 1, "label": "HR", "place": "p. 1"}]}
+    sentences = viewing.claims(record, "a.pdf", 1)
+    assert sentences == ["Staff have 23 days of leave", "Revenue was 4,120"]
+    assert viewing.passages(sentences, lines) == [1, 3]
+    assert viewing.claims(record, "a.pdf", 2) == []
+    assert viewing.passages(["Parking is free at weekends"], lines) == []
+
+
+def test_marks_are_for_those_who_may_see_the_question(tmp_path, model, serve):
+    path = make_agent(tmp_path, model)
+    _, url = serve(path)
+    answer = call(url + "/api/ask", {"question": "How much leave?"})[1]
+    link = answer["citations"][0]["link"]
+    found = call(link.replace("/view?", "/api/view?"))[1]
+    assert found["boxes"] and all(0 <= n <= 1 for box in found["boxes"] for n in box) and found["marks"]
+    plain = call(f"{url}/api/view?path=docs/leave.pdf&page=1&q=none")[1]
+    assert plain["boxes"] == plain["marks"] == []

@@ -20,10 +20,12 @@ Each citation is a link, in the answer and in the list below it. It opens the do
 
 | Kind | What opens |
 |---|---|
-| PDF | The cited page, as a picture. The file itself is not handed out |
-| Word | The document, drawn in the browser, with the cited part marked. It looks close to Word, but not the same, above all where pages break |
+| PDF | The cited page, as a picture, with the passage marked. The file itself is not handed out |
+| Word | The document, drawn in the browser, with the passage marked. It looks close to Word, but not the same, above all where pages break |
 | Everything else | The text that the agent read, a part or a slide at a time. Layout, pictures and charts are missing |
 
+- **The passage is highlighted.** A citation names a page, so Search Monkey picks the lines whose words and figures are closest to the sentence of the answer. It is a guess, and nothing is
+  marked where no lines are close, as on a scanned page or where the answer says it in other words. Only someone who may see the question gets the marks.
 - **Access is checked at each click**, and not when the answer was given. Someone who is sent the link signs in, and sees the document only if they may use its datasource.
 - Whoever can see a page can copy it. A Word file is sent to the browser to be drawn, so they could also save the file.
 - A Word file over 20 MB, or a file that was moved since it was read, is shown as text.

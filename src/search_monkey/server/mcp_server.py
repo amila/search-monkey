@@ -30,7 +30,7 @@ def _progress_text(job: Job) -> str:
 
 def _result(job: Job, health: dict | None, base: str) -> CallToolResult:
     data = job.as_dict()
-    data["citations"] = [c | {"link": viewing.link(base, c)} for c in data["citations"]]
+    data["citations"] = [c | {"link": viewing.link(base, c, data["id"])} for c in data["citations"]]
     lines = [data["answer"]]
     sources = dict.fromkeys(
         f"- {c['path']}, {c['place'] or 'p. ' + str(c['page'])}" + (f", {c['address']}" if c["address"] else "")

@@ -5,6 +5,7 @@ const $ = (id) => document.getElementById(id);
 const BASE = location.pathname.match(/^\/agents\/[^/]+(?=\/)/)?.[0] || "";
 const wanted = new URLSearchParams(location.search);
 const path = wanted.get("path") || "";
+const q = wanted.get("q") || ""; // the question whose answer led here
 let page = Number(wanted.get("page")) || 1;
 
 const show = (id, on) => { $(id).hidden = !on; };
@@ -12,7 +13,7 @@ const say = (id, text) => { $(id).textContent = text; show(id, Boolean(text)); }
 
 async function get() {
   const token = BASE ? null : sessionStorage.getItem("token");
-  const response = await fetch(`${BASE}/api/view?${new URLSearchParams({ path, page })}`,
+  const response = await fetch(`${BASE}/api/view?${new URLSearchParams({ path, page, q })}`,
     { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   const reply = await response.json().catch(() => ({}));
   if (response.ok) return reply;
@@ -26,16 +27,17 @@ async function get() {
     : reply.error || `The server answered with status ${response.status}.`);
 }
 
-// Marks what is on the cited part, and brings the first of it into view.
-function mark(box, text) {
-  const plain = (words) => words.replace(/[\s|#*_-]+/g, "").toLowerCase();
-  const part = plain(text);
+const plain = (words) => words.replace(/[\s|#*_-]+/g, "").toLowerCase();
+
+// In a Word file, marks the paragraphs of the passage, or of the whole cited part if none was picked out.
+function mark(box, passage) {
+  const part = plain(passage);
   const found = [...box.querySelectorAll("p, tr")].filter((node) => {
     const words = plain(node.textContent);
     return words.length >= 12 && part.includes(words);
   });
   for (const node of found) node.classList.add("cited");
-  found[0]?.scrollIntoView({ block: "center" });
+  return found[0];
 }
 
 async function draw(found) {
@@ -51,12 +53,19 @@ async function draw(found) {
   $("at").textContent = `${found.page} of ${found.pages}`;
   $("back").disabled = found.page <= 1;
   $("next").disabled = found.page >= found.pages;
-  show("picture", found.kind === "pdf");
+  let first;
+  show("page", found.kind === "pdf");
   show("word", found.kind === "word");
   show("text", found.kind === "text");
   if (found.kind === "pdf") {
     $("picture").src = `data:image/png;base64,${found.image}`;
     $("picture").alt = found.text || `Page ${found.page}`;
+    $("marks").replaceChildren(...found.boxes.map(([left, top, width, height]) => {
+      const box = document.createElement("div");
+      // Set one by one, which the page's policy allows.
+      Object.assign(box.style, { left: `${left * 100}%`, top: `${top * 100}%`, width: `${width * 100}%`, height: `${height * 100}%` });
+      return box;
+    }));
   } else if (found.kind === "word") {
     const bytes = Uint8Array.from(atob(found.file), (letter) => letter.charCodeAt(0));
     // Alt chunks are web pages inside a Word file, so they are left out.
@@ -66,10 +75,24 @@ async function draw(found) {
       if (/^https?:/i.test(link.getAttribute("href"))) Object.assign(link, { target: "_blank", rel: "noopener noreferrer" });
       else if (!link.getAttribute("href").startsWith("#")) link.removeAttribute("href");
     }
-    mark($("word"), found.text);
+    first = mark($("word"), found.marks.join("\n") || found.text);
   } else {
-    $("text").textContent = found.text;
+    $("text").replaceChildren(...found.text.split("\n").flatMap((line, i) => {
+      const marked = line.trim() && found.marks.includes(line);
+      const node = marked ? document.createElement("mark") : document.createTextNode(line);
+      if (marked) node.textContent = line;
+      return i ? ["\n", node] : [node];
+    }));
+    first = $("text").querySelector("mark");
   }
+  if (found.kind === "pdf") {
+    await $("picture").decode(); // the marks have no place until the picture has its size
+    first = $("marks").firstElementChild;
+  }
+  // A guess, so it says what it is.
+  const marked = found.boxes.length || found.marks.length;
+  say("guess", marked ? "Highlighted: the lines that best match the answer." : "");
+  first?.scrollIntoView({ block: "center" });
 }
 
 async function open() {
