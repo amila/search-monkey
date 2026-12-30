@@ -191,6 +191,20 @@ year before?" means. They are left out from the oldest on once they would take m
 
 How well models understand follow-up questions has not been measured yet.
 
+### Notes on the subject
+
+The prompt also has what the agent is for, and short [notes](../agents/notes.md) on its subject.
+
+- **How they are written.** For each datasource, the model gets the list of its documents and up to 24 pages: the first and the middle one of up to 12 documents. Code drops a note
+  that names a page the model did not get, one that is too long, and one that people deleted.
+- **One datasource at a time.** The model sees nothing of the others, and a question goes only with the notes of the datasources that its asker may use. So access is still decided before the
+  model runs.
+- **They are not a source.** The prompt says so, and the citation check asks for a page that was read.
+- **They have to help.** A test asks the check questions without and with them, and turns them off unless more answers are right with them. A run records the notes it had, so two runs
+  can be compared.
+
+Whether notes help with real documents and models has not been measured yet.
+
 ### Limits and log
 
 **Context budget.** Runs of spaces are compacted, one `read_pages` result is capped in size,

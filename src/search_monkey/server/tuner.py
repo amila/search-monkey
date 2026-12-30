@@ -243,9 +243,13 @@ class Tuner:
             "search": self._settings.search, "finding": asdict(finding), "previous": previous and asdict(previous),
             "at": _now(),
         })
-        self._settings = replace(self._settings, finding=finding)
-        self._questions.use(self._settings)
-        self._checks.use(self._settings)
+        for user in (self, self._questions, self._checks):
+            user.change(finding=finding)
+
+    def change(self, **values) -> None:
+        """What the live agent has from now on."""
+        with self._lock:
+            self._settings = replace(self._settings, **values)
 
     # --- the work
 

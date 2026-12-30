@@ -57,7 +57,7 @@ Only `datasources` and `agent_workspace` are required. The file is read once, at
 | Setting | Default | What it connects to |
 |---|---|---|
 | `name` | the file's name | The web page's title, the MCP server name, and the wording of its tools. |
-| `description` | none | Shown on the web page and given to MCP clients in the `ask` tool's description. A client's model uses it to decide **when to ask this agent**, so say what the documents cover. |
+| `description` | none | Shown on the web page and given to MCP clients in the `ask` tool's description. A client's model uses it to decide **when to ask this agent**, so say what the documents cover. The agent itself gets it with every question, and writes its [notes](notes.md) with it in mind. |
 | `meta_prompt` | none | Added to the instructions the model gets with every question, after the built-in rules on searching, citing and saying "Not found", which still apply. It shapes tone, format and focus. Clients do not see it, and it is not used for summaries. |
 
 ### `datasources`: where the documents are
@@ -203,7 +203,7 @@ answers only from the datasources of their roles. See [Who may use what](access.
 | Setting | Default | What it connects to |
 |---|---|---|
 | `watch_minutes` | 5 | How often the `datasources` are checked for new, changed and deleted files. 0 leaves only startup and the Re-scan button. |
-| `summaries` | `true` | One `llm` call per new document, for its title, type, date and summary. These go in the catalogue that helps the model pick a document. |
+| `summaries` | `true` | One `llm` call per new document, for its title, type, date and summary. These go in the catalogue that helps the model pick a document. Then one call for each datasource, for the [notes on its subject](notes.md). |
 | `vision_model` | none | An Ollama model, such as `qwen3.5:9b`, that reads scanned pages, charts and diagrams once the text is indexed. It runs in Ollama on this machine, or at `llm.base_url` when the provider is Ollama. A model busy with a picture makes questions to the same Ollama wait. See [File formats](formats.md). |
 
 Two settings of earlier versions are gone. `pause_questions` is accepted and ignored. `ocr: true`

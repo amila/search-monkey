@@ -234,9 +234,10 @@ class Questions:
             states = [job.status for job in self._jobs.values()]
         return {"running": states.count("running"), "waiting": states.count("queued")}
 
-    def use(self, settings: Settings) -> None:
+    def change(self, **values) -> None:
         """From the next question on."""
-        self._settings = replace(settings, log_path=None)
+        with self._lock:
+            self._settings = replace(self._settings, **values)
 
     def busy(self) -> bool:
         """Whether any question is waiting or being answered."""
@@ -277,6 +278,10 @@ class Questions:
             if not job.paths and job.principal.datasources is not None:
                 job.answer.text, job.answer.not_found = NOTHING_TO_USE, True
                 return
-            agent.ask(conn, self._llm, job.answer.question, self._settings, job.answer, self._earlier(job))
+            allowed = job.principal.datasources
+            settings = self._settings
+            if allowed is not None:  # the model never gets the notes on what the person may not see
+                settings = replace(settings, notes=tuple(note for note in settings.notes if note[0] in allowed))
+            agent.ask(conn, self._llm, job.answer.question, settings, job.answer, self._earlier(job))
         finally:
             conn.close()

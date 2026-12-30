@@ -320,7 +320,7 @@ function drawFile(file, old) {
 
 // Each view has an address, such as #files?q=...&status=..., so links and Back work.
 const PAGE = 50;
-const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "learned", "test"];
+const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "learned", "notes", "test"];
 const FOR_ALL = ["test", "questions", "learned"]; // the rest is for those who manage the agent
 const WITHIN = { compare: "runs", question: "checks", pair: "checks", drafts: "checks", tune: "checks" }; // views without a link of their own in the header
 
@@ -600,7 +600,7 @@ async function refresh() {
   if (opened && BASE && now.name === "test") $("prompt").focus(); // from the control plane's Ask button
   const refreshByView = {
     overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
-    questions: refreshQuestions, files: refreshFiles, learned: refreshLearned, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, tune: refreshTune,
+    questions: refreshQuestions, files: refreshFiles, learned: refreshLearned, notes: refreshNotes, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, tune: refreshTune,
   };
   const refreshHandler = Object.hasOwn(refreshByView, now.name) ? refreshByView[now.name] : null;
   if (typeof refreshHandler === "function") {
@@ -609,6 +609,117 @@ async function refresh() {
     await refreshOverview(now);
   }
 }
+
+// --- what it knows about its subject
+
+let fixing = null; // the id of the note that is being changed
+
+async function changeNotes(path, method, data) {
+  setText("notes-problem");
+  try {
+    drawNotes(await api(`/api/notes${path}`, { method, ...(data && { body: JSON.stringify(data) }) }));
+    return true;
+  } catch (error) {
+    if (error instanceof NeedsToken) poll();
+    else setText("notes-problem", error.message);
+    return false;
+  }
+}
+
+function button(text, work, className = "") {
+  const node = element("button", className, text);
+  node.type = "button";
+  node.addEventListener("click", work);
+  return node;
+}
+
+function drawNote({ note, editable, many, open }) {
+  const item = element("li");
+  const words = element("div");
+  const meta = element("p", "meta");
+  meta.append(element("span", "", note.by === "monkey" ? "Written by the monkey" : note.who ? `Written by ${note.who}` : "Written by a person"));
+  if (note.path) meta.append(element("span", "", `From ${note.path}, ${note.place.replace(/^p\. /, "page ")}`));
+  else if (many) meta.append(element("span", "", `About ${note.source}`));
+  if (open) {
+    const form = element("form", "form");
+    const text = element("textarea");
+    Object.assign(text, { value: note.text, rows: 3, maxLength: 300, required: true });
+    const label = element("label", "", "Change this note");
+    label.append(text);
+    form.append(label, bar(element("button", "primary", "Save note"), button("Cancel", () => { fixing = null; poll(); })));
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const before = fixing;
+      fixing = null;
+      if (!await changeNotes(`/${note.id}`, "PUT", { text: text.value })) fixing = before; // what was typed stays
+    });
+    item.append(form);
+    return item;
+  }
+  words.append(element("p", "asked", note.text), meta);
+  item.append(words);
+  if (editable) item.append(bar(
+    button("Edit", async () => { fixing = note.id; await poll(); $("note-list").querySelector("textarea")?.focus(); }),
+    button("Delete", () => {
+      if (confirm(`Delete this note? The monkey does not write it again.\n\n${note.text}`)) changeNotes(`/${note.id}`, "DELETE");
+    }, "danger")));
+  return item;
+}
+
+function drawNotes(state) {
+  const { notes, sources, editable, test, testing, written } = state;
+  setText("notes-about", state.about ? `What it is for: ${state.about}` : "Nobody has said yet what this monkey is for. Say it in its settings, and it can write better notes.");
+  setText("notes-count", notes.length ? plural(notes.length, "note") : "");
+  $("note-new").hidden = !editable;
+  $("note-source-line").hidden = sources.length < 2;
+  if ($("note-source").children.length !== sources.length) $("note-source").replaceChildren(...sources.map((name) => element("option", "", name)));
+  const failed = Object.entries(written).filter(([, one]) => one.error).map(([name, one]) => `${name}: ${one.error}`);
+  const last = Object.values(written).map((one) => one.at).sort().at(-1);
+  setText("notes-written", failed.join(" ") || (last && notes.length ? `Last written ${time(last)}.` : ""));
+  drawList($("note-list"), notes.map((note) => ({ note, editable, many: sources.length > 1, open: fixing === note.id })), ({ note }) => note.id, drawNote);
+  $("no-notes").hidden = notes.length > 0;
+  setText("no-notes", !state.automatic ? "This monkey is set not to describe its documents, so it writes no notes either. You can add your own."
+    : last ? "It found nothing worth noting in its documents. You can add your own." : "None yet. The monkey writes them once it has learned its documents.");
+
+  $("notes-on").checked = state.on;
+  $("notes-on").disabled = !editable || Boolean(testing);
+  $("notes-test").hidden = !editable || Boolean(testing);
+  $("notes-test").disabled = Boolean(state.missing) || !notes.length;
+  $("notes-stop").hidden = !testing;
+  $("notes-stop").disabled = Boolean(testing?.stopping);
+  setText("notes-missing", notes.length && !testing ? state.missing : "");
+  const done = !testing && test?.status === "done";
+  $("notes-compare").hidden = !done;
+  if (done) $("notes-compare").href = compareLink(test.before, test.after);
+  setText("notes-verdict", testing ? `Asking the check questions ${testing.step} the notes. This can take a while, and you can close this page.`
+    : done ? `${test.with > test.without ? "They help" : test.with < test.without ? "They got in the way" : "They made no difference"}: ${test.without} of ${test.questions} right without them, ${test.with} with them.`
+      + (test.better + test.worse && test.could_be_chance ? " This could be chance." : "")
+      : test?.error ? `No result. ${test.error}` : "Not tested yet.");
+}
+
+async function refreshNotes() {
+  let state;
+  try {
+    state = await api("/api/notes");
+  } catch (error) {
+    if (!error.message.endsWith(": 404")) throw error;
+    $("notes-parts").hidden = true;
+    return setText("notes-problem", "This monkey runs an earlier version, which keeps no notes. Upgrade it first.");
+  }
+  if (location.hash === shownAs) drawNotes(state);
+}
+
+$("note-new").addEventListener("click", () => { $("note-form").hidden = false; $("note-text").focus(); });
+$("note-cancel").addEventListener("click", () => { $("note-form").hidden = true; $("note-text").value = ""; });
+$("note-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!await changeNotes("", "POST", { source: $("note-source").value, text: $("note-text").value })) return;
+  $("note-text").value = "";
+  $("note-form").hidden = true;
+});
+$("notes-on").addEventListener("change", () => changeNotes("", "PUT", { on: $("notes-on").checked }));
+$("notes-test").addEventListener("click", () => changeNotes("/test", "POST"));
+$("notes-stop").addEventListener("click", () => changeNotes("/test/stop", "POST"));
 
 let sending = false;
 let lastTurn = null; // of the conversation on the page, which the next question follows

@@ -34,6 +34,7 @@ from .history import History
 from .ingestion import Ingestion
 from .jobs import Job, NotReady, Questions, QueueFull
 from .mcp_server import build_mcp
+from .notes import Notes
 from .security import Guard
 from .tuner import Tuner, settled
 
@@ -99,7 +100,7 @@ def _page(name: str):
 
 def create_app(
     config: AgentConfig, questions: Questions, ingestion: Ingestion, checks: Checks,
-    drafts: Drafts, tuner: Tuner, access: Access | None = None,
+    drafts: Drafts, tuner: Tuner, notes: Notes, access: Access | None = None,
 ) -> Guard:
     settings = config.settings
 
@@ -429,6 +430,36 @@ def create_app(
 
         return change
 
+    def list_notes(request: Request) -> JSONResponse:
+        return JSONResponse(notes.state())
+
+    def notes_action(work, body: bool = True):
+        """work gets what was sent, the note's id and who sent it. If it returns False, there is no such note."""
+        async def change(request: Request) -> JSONResponse:
+            if not notes.editable:
+                return _error(403, CLOSED)
+            identity = who(request).identity
+            try:
+                data = await _read_json(request) if body else {}
+                found = await asyncio.to_thread(work, data, request.path_params.get("id"), identity and identity.display_name)
+            except CheckConflict as exc:
+                return _error(409, str(exc))
+            except ValueError as exc:
+                return _error(400, str(exc))
+            return _error(404, "No such note.") if found is False else JSONResponse(await asyncio.to_thread(notes.state))
+
+        return change
+
+    def words(data: dict, name: str) -> str:
+        if not isinstance(data.get(name), str):
+            raise ValueError(f"{name} must be text.")
+        return data[name]
+
+    def switch_notes(data: dict, note_id: None, name: str | None) -> None:
+        if not isinstance(data.get("on"), bool):
+            raise ValueError("on must be true or false.")
+        notes.switch(data["on"])
+
     def check_run(request: Request) -> JSONResponse:
         run = checks.run_details(request.path_params["id"])
         return JSONResponse(run) if run else _error(404, "No such finished check.")
@@ -489,6 +520,16 @@ def create_app(
         route("/api/tuner/stop", tuning_action("stop"), methods=["POST"]),
         route("/api/tuner/apply", tuning_action("apply"), methods=["POST"]),
         route("/api/tuner/undo", tuning_action("undo"), methods=["POST"]),
+        route("/api/notes", list_notes, methods=["GET"]),
+        route("/api/notes", notes_action(lambda data, _, name: notes.add(words(data, "source"), words(data, "text"), name)),
+              methods=["POST"]),
+        route("/api/notes", notes_action(switch_notes), methods=["PUT"]),
+        route("/api/notes/test", notes_action(lambda *_: notes.test(), body=False), methods=["POST"]),
+        route("/api/notes/test/stop", notes_action(lambda *_: notes.stop(), body=False), methods=["POST"]),
+        route("/api/notes/{id}", notes_action(lambda data, note_id, name: notes.edit(note_id, words(data, "text"), name)),
+              methods=["PUT"]),
+        route("/api/notes/{id}", notes_action(lambda data, note_id, name: notes.delete(note_id), body=False),
+              methods=["DELETE"]),
         route("/api/checks/runs", check_runs),
         route("/api/checks/compare", compare_runs),
         route("/api/checks/questions/{id}", check_question),
@@ -635,8 +676,10 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
             config.settings, history, checks, questions, config.page_edits,
             busy=lambda: questions.busy() or ingestion.busy(),
         )
+        notes = ingestion.notes = Notes(
+            config.settings, history, checks, questions, tuner, config.page_edits, config.summaries)
         uvicorn_config = uvicorn.Config(
-            create_app(config, questions, ingestion, checks, drafts, tuner, access),
+            create_app(config, questions, ingestion, checks, drafts, tuner, notes, access),
             log_level="warning",
             access_log=False,
             server_header=False,
@@ -674,6 +717,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
                 heartbeat.stop()
             drafts.stop()
             tuner.stop()
+            notes.stop()
             checks.stop()
             ingestion.stop()
             info.unlink(missing_ok=True)

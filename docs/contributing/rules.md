@@ -21,7 +21,7 @@ What must stay true. If a change seems to need an exception, ask first.
 - **A connector is its owner's.** Others see no more of it than an administrator needs to stop it. A new route for connectors goes through `_connector` or `_own_connector` in `control/app.py`.
 - **What touches an agent's documents, questions or answers uses that agent's own model**: answers, check questions, their drafts, tuning. Everything else that needs a model uses
   Search Monkey's own, `_drawer` in `control/app.py`. Otherwise documents would go to a provider that nobody chose for them.
-- **Access is decided before the model runs.** Never ask the model to keep something back.
+- **Access is decided before the model runs.** Never ask the model to keep something back. The notes on a datasource are written from its documents alone, and go only with the questions of those who may use it.
 - **Passwords and keys for other services go through `control/passwords.py`** into the vault, and the database has only their name. Its own secrets are encrypted with the master key,
   or hashed if they only have to be recognised. None of them are not in logs, errors, the audit log, process
   lists or Git.

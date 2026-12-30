@@ -23,6 +23,7 @@ set, pictures are read last, when the text can already be searched.
 - **Users' questions** keeps every question asked, with its answer, and can turn one into a check question.
 - **Files** lists every file, including duplicates and failures, with its summary, and has the
   ingestion log.
+- **Subject notes** has what the agent [knows about its subject](../agents/notes.md), to read, change and test.
 - **What it learned**, for an agent that searches by meaning, shows the [pieces of text](../use/search.md#see-what-it-learned) in its vector database, and which come closest to a question.
 - **Ask a question**, at the top of every view, holds a conversation with the agent and shows each search and page read. Earlier conversations are below it, and can go on.
 
@@ -57,6 +58,9 @@ in the `agent_workspace`.
 | `GET /api/tuner` | How the last [tuning](../agents/checks.md#tuning) went, whether one is running, and how the agent searches now. |
 | `GET /api/tuner/log` | What the last tuning did, step by step. `after=20` leaves out the first 20 entries. |
 | `POST /api/tuner` | Starts a tuning, `/api/tuner/stop` ends it. `/api/tuner/apply` uses what it found, and `/api/tuner/undo` goes back. |
+| `GET /api/notes` | The [notes on its subject](../agents/notes.md), and how their last test went. `PUT /api/notes` takes `{"on": false}` to stop using them. |
+| `POST /api/notes`, `PUT /api/notes/{id}` | `{"source": "...", "text": "..."}` adds a note on a datasource, and `{"text": "..."}` changes one. `DELETE /api/notes/{id}` deletes it. |
+| `POST /api/notes/test` | Asks the check questions with and without the notes. `POST /api/notes/test/stop` ends it. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
 | `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |
 

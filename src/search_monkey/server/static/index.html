@@ -14,6 +14,7 @@
     <symbol id="i-checks" viewBox="0 0 24 24"><path d="M4 6l1.5 1.5L8 5M4 12.5l1.5 1.5L8 11.5M4 19l1.5 1.5L8 18M12 6.5h8M12 13h8M12 19.5h8"/></symbol>
     <symbol id="i-questions" viewBox="0 0 24 24"><path d="M4 5h12v8H9l-3.5 3v-3H4zM19 9h1v8h-1.5v3L15 17h-5"/></symbol>
     <symbol id="i-files" viewBox="0 0 24 24"><path d="M8 3h7l4 4v10H8zM15 3v4h4M5 7v14h10"/></symbol>
+    <symbol id="i-notes" viewBox="0 0 24 24"><path d="M6 4h12v11l-5 5H6zM18 15h-5v5M9 8h6M9 12h6"/></symbol>
     <symbol id="i-learned" viewBox="0 0 24 24"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></symbol>
     <symbol id="i-ask" viewBox="0 0 24 24"><path d="M4 5h16v11h-8l-4 4v-4H4zM12 7.5v6M9 10.5h6"/></symbol>
     <symbol id="i-try" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3M7.5 15h9"/></symbol>
@@ -47,6 +48,7 @@
         <a href="#questions" data-view="questions"><svg class="icon" aria-hidden="true"><use href="#i-questions"/></svg><span>Users' questions</span></a>
         <a href="#files" data-view="files"><svg class="icon" aria-hidden="true"><use href="#i-files"/></svg><span>Files</span></a>
         <a href="#learned" data-view="learned" hidden><svg class="icon" aria-hidden="true"><use href="#i-learned"/></svg><span>What it learned</span></a>
+        <a href="#notes" data-view="notes"><svg class="icon" aria-hidden="true"><use href="#i-notes"/></svg><span>Subject notes</span></a>
       </nav>
     </header>
 
@@ -418,6 +420,36 @@
         <div class="pager" id="files-pager" hidden><button type="button">Previous</button><p class="note"></p><button type="button">Next</button></div>
       </div>
       <ol id="activity" hidden></ol>
+    </main>
+
+    <main id="notes" hidden>
+      <h1 tabindex="-1">Subject notes</h1>
+      <p class="note what">What this monkey knows about its subject: the words that its documents use, the names in them, and where things are. The notes help it to understand questions and find the right pages. It still reads a page before it answers from it. Only people who run this monkey and may ask about all its documents see this page.</p>
+      <p id="notes-about" class="note"></p>
+      <p id="notes-problem" class="bad" role="alert"></p>
+      <div id="notes-parts">
+        <section class="panel" aria-labelledby="notes-title">
+          <div class="head"><h2 id="notes-title">Notes</h2><p id="notes-count" class="note"></p>
+            <div class="actions"><button id="note-new" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a note</span></button></div></div>
+          <p class="note what">The monkey writes these from its documents, and again when they change. Fix a note that is wrong, delete one that does not help, or add what only people know. Yours are never overwritten. Whoever asks gets help only from notes on documents that they may ask about.</p>
+          <form id="note-form" class="form" hidden>
+            <label id="note-source-line">Which documents is it about?<select id="note-source"></select></label>
+            <label>Your note<textarea id="note-text" rows="2" maxlength="300" required placeholder="When people say “the big client”, they mean Acme."></textarea></label>
+            <div class="actions"><button class="primary">Save note</button><button id="note-cancel" type="button">Cancel</button></div>
+          </form>
+          <p id="notes-written" class="note"></p>
+          <ol id="note-list"></ol>
+          <p id="no-notes" class="empty" hidden></p>
+        </section>
+        <section class="panel" aria-labelledby="notes-test-title">
+          <div class="head"><h2 id="notes-test-title">Do they help?</h2>
+            <div class="actions"><button id="notes-test" type="button">Test the notes</button><button id="notes-stop" type="button" hidden>Stop</button><a id="notes-compare" class="button" hidden>See the answers</a></div></div>
+          <p class="note what">The test asks your check questions without the notes and with them. If the notes do not give more right answers, the monkey stops using them.</p>
+          <p id="notes-verdict" class="verdict" aria-live="polite"></p>
+          <p id="notes-missing" class="note"></p>
+          <label class="tick"><input id="notes-on" type="checkbox"> Use the notes when answering</label>
+        </section>
+      </div>
     </main>
 
     <main id="learned" hidden>

@@ -652,13 +652,13 @@ def test_each_person_gets_only_their_datasources(tmp_path, model, serve):
 
 def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, serve):
     path = make_shared_agent(tmp_path, model)
-    app = server_app.create_app(load_agent(path), None, None, None, None, None)._app
+    app = server_app.create_app(load_agent(path), None, None, None, None, None, None)._app
     routes = {(r.path, method) for r in app.routes for method in r.methods or () if r.path.startswith("/api")}
     open_to_all = {("/api/agent", "GET"), ("/api/documents", "GET"), ("/api/questions", "GET"),
                    ("/api/questions", "POST"), ("/api/questions/{id}", "GET"), ("/api/ask", "POST"),
                    ("/api/learned", "GET"), ("/api/learned/{id}", "GET"), ("/api/learned/search", "POST")}
     closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
-    assert len(closed) == 27 and open_to_all <= routes
+    assert len(closed) == 34 and open_to_all <= routes
 
     _, url = serve(path)
     for place, method in closed:
@@ -721,7 +721,7 @@ def test_what_was_learned_is_shown_only_within_ones_datasources(tmp_path, model,
     log = tmp_path / "access.jsonl"
 
     def client_of(config):
-        app = server_app.create_app(config, None, None, None, None, None, Access(config, Audit(log)))
+        app = server_app.create_app(config, None, None, None, None, None, None, Access(config, Audit(log)))
         return TestClient(app, base_url="https://agent.example")
 
     client = client_of(config)

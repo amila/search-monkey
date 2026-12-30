@@ -14,6 +14,7 @@ from ..ingest import find_sources, find_unsupported, format_unsupported, has_cha
 from ..llm import LLM, LLMError, build_embedder
 from . import designer
 from .agent_config import AgentConfig
+from .notes import Notes
 
 LOGGED = ("added", "updated", "duplicate", "failed", "removed", "stopped")
 KEEP = 500
@@ -33,6 +34,7 @@ class Ingestion:
 
     def __init__(self, config: AgentConfig, llm: LLM):
         self._config, self._llm = config, llm
+        self.notes: Notes | None = None  # set by serve
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._rescan = False
@@ -395,6 +397,12 @@ class Ingestion:
             return self._stopping or self._broken_off
 
         failed = summarise(conn, self._config.settings, self._llm, events=follow, enough=enough)
-        self._summaries_due = self._broken_off
         for path, error in failed.items():
             self._set(error=f"No summary for {path}: {error}")
+        problem = None
+        if self.notes and not failed and not enough():  # they are made from the summaries too
+            problem = self.notes.learn(self._llm, enough, lambda source, position, total: follow(
+                {"path": f"the subject of {source}", "position": position, "total": total}))
+            if problem:
+                self._set(error=problem)
+        self._summaries_due = self._broken_off or bool(problem)

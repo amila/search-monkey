@@ -346,6 +346,7 @@ def _identity(question: str) -> str:
 CONDITIONS = {
     "model": ("provider", "model", "think", "num_ctx"),
     "prompt": ("prompt", "instructions"),
+    "notes": ("about", "notes"),
     "documents": ("documents",),
     "picture reading": ("pictures",),
     "search": ("search", "results", "widen"),
@@ -696,10 +697,15 @@ class Checks:
             raise ValueError("Change the model or the prompt first. To check the agent as it is, use Run now.")
         self._request(replace(self._settings, model=model, instructions=instructions))
 
-    def use(self, settings: Settings) -> None:
+    @property
+    def settings(self) -> Settings:
+        """Of the live agent."""
+        return self._settings
+
+    def change(self, **values) -> None:
         """What the live agent has from now on."""
         with self._lock:
-            self._settings = settings
+            self._settings = replace(self._settings, **values)
 
     def questions(self) -> list[dict]:
         """As they are asked."""
