@@ -8,12 +8,14 @@ A change is finished when the pages that describe it are right. The site is plai
 |---|---|
 | `monkey`, `deploy/*.sh` | `reference/monkey.md`, `get-started/install.md`, the help text in `monkey` |
 | `deploy/compose.yaml` | `deploy/docker.md`, `reference/environment.md` |
-| `control/desktop.py`, `control/processes.py` | `get-started/this-computer.md`, `how/security.md` |
+| `control/desktop.py`, `control/processes.py`, `control/first_run.py` | `get-started/this-computer.md`, `how/security.md` |
 | `deploy/kubernetes/` | `deploy/kubernetes.md` |
 | `control/settings.py` | `reference/environment.md` |
 | A route in `control/app.py` | `reference/control-api.md` |
-| Roles, accounts or sign-in: `control/auth.py`, `people.py`, `keycloak.py`, `set_up_accounts.py` | `deploy/sign-in.md`, `use/access.md` |
-| `control/stores.py` | `use/documents.md` |
+| Roles, accounts or sign-in: `control/auth.py`, `people.py`, `directory.py`, `keycloak.py`, `set_up_accounts.py` | `deploy/sign-in.md`, `use/access.md` |
+| `control/stores.py`, `control/services.py`, `control/feeds.py` | `use/documents.md`, `use/connectors.md`, `how/security.md` |
+| Model providers: `control/gateway.py`, the page **Model providers** | `use/models.md` |
+| `control/alerts.py` | `use/limits.md` |
 | `control/passwords.py`, `deploy/vault/` | `how/security.md` |
 | `control/connectors.py`, `control/draw.py`, `search_monkey_connectors/` | `use/connectors.md`, `how/security.md` |
 | `control/gateway.py`, a launcher | `how/architecture.md`, `how/security.md` |
@@ -21,12 +23,15 @@ A change is finished when the pages that describe it are right. The site is plai
 | `server/access.py`, `server/oidc.py` | `agents/access.md`, `examples/access.yaml` |
 | `server/checks.py`, `server/drafts.py`, `server/tuner.py` | `agents/checks.md`, `examples/checks.yaml` |
 | `server/notes.py`, `server/suggestions.py` | `agents/notes.md`, `how/methodology.md` |
+| What people say of an answer: `server/jobs.py`, `server/history.py` | `agents/feedback.md` |
 | A route in `server/app.py` | `reference/agent-api.md` |
 | `cli.py`, `config.py` | `reference/cli.md` |
 | `extract.py`, `figures.py` | `agents/formats.md` |
 | `agent.py`, `tools.py`, `store.py`, `meaning.py`, `ingest.py` | `how/methodology.md`, `use/search.md` |
 | A module that is new, renamed or gone | `contributing/code-map.md` |
 | How pages look or behave, in `control/static/` | `contributing/design.md` |
+| The menu, or a page in a picture | The pictures in `docs/media`, the video in the README |
+| What is built of the roadmap | `ROADMAP.md`, and the list *What you get* in the README |
 | An error message that people see | The tables of problems: `deploy/troubleshooting.md`, `agents/tasks.md` |
 
 `tests/test_docs.py` fails if a setting, a route, an option of `./monkey` or a module is missing from its page. It cannot tell whether the text is right.

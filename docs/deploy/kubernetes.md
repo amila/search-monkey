@@ -156,6 +156,6 @@ to private addresses. For a server at another port, add the port to that policy 
 
 ## What is different from Docker
 
-- SMB and NFS shares, and folders of the server, cannot be attached yet. Uploads and S3 buckets work.
+- SMB and NFS shares, and folders of the server, cannot be attached yet. Uploads, S3 buckets, [services](../use/documents.md#services) such as SharePoint, and connectors work.
 - A stopped agent's logs are kept until the launcher restarts, and may lack its very last lines.
 - There is no limit on processes for each agent, unless k3s is given `--kubelet-arg=pod-max-pids=256`.

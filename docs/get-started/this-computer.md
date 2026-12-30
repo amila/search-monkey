@@ -5,7 +5,7 @@ Search Monkey can run on your Mac for you alone, without Docker, accounts or a s
 To share monkeys with other people, [install it on a server](install.md) instead.
 
 !!! note
-    This is an early version, for people who are at home in a terminal. An app that you download and open is planned to follow.
+    This is an early version, for people who are at home in a terminal. There is no app to download yet.
 
 ## What you need
 

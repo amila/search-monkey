@@ -9,18 +9,19 @@ the answer. Share it with others, and each person gets answers only from the doc
 
 Connect your agents to Claude Code and other AI tools that support MCP, and those [can ask them too](get-started/first-monkey.md#ask-from-claude-code-and-other-ai-tools).
 
-Documents can be [PDF, Word, PowerPoint, web pages, Markdown and text](agents/formats.md).
+Documents can be [PDF, Word, PowerPoint, web pages, Markdown and text](agents/formats.md). Upload them, let agents read them [where they are](use/documents.md), such as in
+SharePoint or a bucket, or have a [connector](use/connectors.md) collect them from a website.
 
-![Recording: a knowledge agent is built on the web page in four short steps, documents are uploaded and learned, a question is answered with the page it came from, another gets the reply that the documents do not have the answer, and the page shows how to connect Claude Code](media/demo.gif)
+![Recording: a knowledge agent is built on the web page in four short steps, documents are uploaded and learned, a question and a follow-up are answered with the pages they came from, another gets the reply that the documents do not have the answer, and the page shows how to connect Claude Code](media/demo.gif)
 
-A real run, on a model without a graphics card. Waiting time is cut.
+A real run on five documents of an invented company, on a model without a graphics card. Waiting time is cut.
 
 ## How it answers
 
 A language model searches your documents, [by words or by meaning](use/search.md), reads the promising pages, searches
-again if needed, then answers. The model can run on your own machine or be a hosted one.
+again if needed, then answers. You can ask a follow-up question, and [say when an answer was wrong](agents/feedback.md). The model can run on your own machine or be a hosted one.
 
-![An answer with the page cited and each search the agent made](media/answer.png)
+![An answer with the page cited and each step the agent took](media/answer.png)
 
 ## Choose how to run it
 
@@ -28,9 +29,10 @@ again if needed, then answers. The model can run on your own machine or be a hos
 |---|---|---|
 | [Install on one machine](get-started/install.md#one-machine) | The control plane: a web page to build and run many knowledge agents, each shut in a container of its own | Docker |
 | [Install on Kubernetes](get-started/install.md#a-kubernetes-cluster) | The same, on a cluster that you have | `kubectl` |
+| [On your own computer](get-started/this-computer.md) | The same web page for you alone, without accounts, sharing or connectors | A Mac or Linux, and Python |
 | [One agent, without containers](get-started/one-agent.md) | A single knowledge agent with its own web page, set up in a file | Python |
 
-If you are not sure, install it on one machine. It takes one command.
+If you are not sure, install it on one machine. It takes one command. If nobody else will use it, your own computer is enough.
 
 ## What a knowledge agent is
 
@@ -41,8 +43,8 @@ On the web page it is called a **monkey**. These docs, the API and the commands 
 
 - **Get started** installs it and takes you to a first answer.
 - **Run it** covers addresses, sign-in, upgrades, backups and problems.
-- **Use it** covers access, models, documents, limits and alerts.
-- **One agent by itself** explains every line of `agent.yaml`, for agents that you run without the control plane.
+- **Use it** covers access, models, ways of searching, connectors, document stores, limits and alerts.
+- **One agent by itself** explains every line of `agent.yaml`, for agents that you run without the control plane. Its pages on checks, notes and wrong answers are for all agents.
 - **Reference** lists commands, APIs and settings.
 - **How it works** explains the design, and how well it does on 164 questions about company filings.
 - **For coding agents** is for whoever changes the code, people included.

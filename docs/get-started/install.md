@@ -57,7 +57,7 @@ Under **People**, [add an account for yourself](../deploy/sign-in.md#the-first-a
 === "A hosted model"
 
     Fast, with nothing to run. Get an API key from Google Gemini, OpenAI or Anthropic, and add it on the web page under
-    **Model providers**. Questions, and the pages that agents read, are sent to that company.
+    [**Model providers**](../use/models.md). Other services work too, if they speak OpenAI's language. Questions, and the pages that agents read, are sent to that company.
 
 ### On a server, for others
 

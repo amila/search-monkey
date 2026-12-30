@@ -9,7 +9,6 @@ sooner.
 - **What you say it is for**: the box *What should it know about?* when you make a monkey, or `description` in [`agent.yaml`](settings.md#the-agent). One sentence helps, with who asks and about what.
 - **Its documents.** It writes the notes once it has learned them, and again when documents change or you say something else about its purpose. That takes one call to its own model for
   each datasource. With `ingest.summaries: false` it writes none, and you can still add your own.
-
 - **What people ask, if you agree.** See below.
 
 ## Suggestions from questions

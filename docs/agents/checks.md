@@ -61,7 +61,7 @@ Put an answer such as `Yes`, `No` or `4.20` in quotes, or YAML changes it.
 - **Draft questions**, from *Check questions*, has the model write them for you; see below.
 - **Try a change** asks the check questions with another model or prompt; see below.
 - **Tune this monkey**, from *Overview* and *Check questions*, looks for a better way of searching; see [below](#tuning).
-- **Users' questions** has every question asked, with a search. "Add to check questions" copies one
+- **Users' questions** has every question asked, with a search, and those whose answer someone [marked as wrong](feedback.md). "Add to check questions" copies one
   over; you write the expected answer, since the agent's own may be wrong. Follow-up
   questions have no such button, because check questions are asked alone.
 

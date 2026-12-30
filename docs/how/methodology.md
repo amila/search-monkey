@@ -251,7 +251,7 @@ flowchart LR
   C -->|question, user and groups| A[agent]
   A -->|heartbeat, model calls, files| C
   C -->|adds the key| M[model provider]
-  C --> S[(S3 buckets)]
+  C --> S[(S3 buckets, services<br/>and connectors)]
   C -->|start, stop| L[launcher]
   L -->|containers or pods| A
 ```
@@ -259,7 +259,7 @@ flowchart LR
 - **People reach agents through it.** It checks who is asking, then tells the agent the user and groups in headers that
   the agent accepts only with a secret of its own. The agent's roles decide which documents the question may use, as above.
 - **Agents reach nothing else.** Model calls go to the control plane, which adds the provider's key, counts the
-  tokens and stops at the daily limit. Files in S3 buckets come through it too, and are deleted once indexed.
+  tokens and stops at the daily limit. Files from S3 buckets, services and connectors come through it too, and are deleted once indexed.
 - **It watches them.** Each agent reports its health, load and ingestion every 10 seconds. One that crashes is
   started again, up to five times, with longer waits between.
 - **The launcher is separate**, because the right to start containers is worth the most. It alone

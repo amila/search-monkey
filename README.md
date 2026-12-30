@@ -18,9 +18,9 @@ Documents can be PDF, Word, PowerPoint, web pages, Markdown and text. The model 
 [by words or by meaning](docs/use/search.md): with a keyword index ([Tantivy](https://github.com/quickwit-oss/tantivy)), or with embeddings in [LanceDB](https://github.com/lancedb/lancedb).
 
 <p align="center">
-  <img src="docs/media/demo.gif" width="860" alt="Recording: a knowledge agent is built on the web page in four short steps, documents are uploaded and learned, a question is answered with the page it came from, another gets the reply that the documents do not have the answer, and the page shows how to connect Claude Code">
+  <img src="docs/media/demo.gif" width="860" alt="Recording: a knowledge agent is built on the web page in four short steps, documents are uploaded and learned, a question and a follow-up are answered with the pages they came from, another gets the reply that the documents do not have the answer, and the page shows how to connect Claude Code">
 </p>
-<p align="center"><sub>A real run on six public company filings with Qwen3.5 9B on four CPU cores. Waiting time is cut. <a href="docs/media/demo.mp4">Watch it as a video</a>.</sub></p>
+<p align="center"><sub>A real run on five documents of an invented company, with Qwen3.5 9B on four CPU cores. Waiting time is cut. <a href="docs/media/demo.mp4">Watch it as a video</a>.</sub></p>
 
 ## Install
 
@@ -44,36 +44,40 @@ Or on your cluster:
 
 Then `./monkey sign-in` prints a link that signs you in. There you build a knowledge agent, called a monkey on the page: name it, upload your documents and ask.
 It needs a model: [Ollama](https://ollama.com) on your machine, `--with-ollama` to have one started for you, or a key from Google Gemini,
-OpenAI or Anthropic. [Install](docs/get-started/install.md) goes through it step by step.
+OpenAI, Anthropic or another service. [Install](docs/get-started/install.md) goes through it step by step.
 
-**On your own Mac, for you alone**, `search-monkey app` runs it [without Docker or accounts](docs/get-started/this-computer.md).
+**On your own Mac, for you alone**, `search-monkey app` runs it [without Docker or accounts](docs/get-started/this-computer.md), and helps you choose where the model runs.
 
 **Without containers**, `search-monkey serve` runs [one agent by itself](docs/get-started/one-agent.md). It needs only Python.
 
 ## What you get
 
 - **Knowledge agents in a few clicks**: a web page asks for a name, the documents and how to search, one step at a time.
-- **Answers with page citations**, on the web page or over REST.
+- **Answers with page citations**, on the web page or over REST, and follow-up questions as in a conversation.
+- **Agents that get to know their subject**: each writes [short notes](docs/agents/notes.md) on the words your documents use. People can correct them, and [say when an answer was wrong](docs/agents/feedback.md).
 - **A connection to your AI tools**: Claude Code and others that support MCP [can ask your agents](docs/get-started/first-monkey.md#ask-from-claude-code-and-other-ai-tools).
 - **Many agents in one place**, each shut in a container of its own, without internet access or your model provider's key.
 - **Access for each person and group**: documents that someone may not use are left out before the model searches.
-- **Accounts built in**, with a page to manage people, and sign-in with Microsoft, Google and others.
-- **Documents from uploads or S3 buckets**, and with Docker also from SMB and NFS shares and folders of the server.
-- **Check questions**, which an agent can draft from its own documents for you to approve, that show whether it still answers well, daily token limits, and alerts to a webhook.
+- **Accounts built in**, with a page to manage people, and sign-in with Microsoft, Google and others. Agents can be given to the [groups of your company](docs/deploy/sign-in.md#groups-from-microsoft) at Microsoft.
+- **Documents from where they are**: uploads, S3 buckets, [SharePoint, Google Drive, Slack and other services](docs/use/documents.md#services), and with Docker also SMB and NFS shares and folders of the server. Most services have not been tried with a real account yet.
+- **Connectors** that [collect documents from websites and services](docs/use/connectors.md) and keep them up to date. Draw one, or describe it in words.
+- **Check questions**, which an agent can draft from its own documents for you to approve, that show whether it still answers well. With enough of them, it can [look for a better way of searching](docs/agents/checks.md#tuning) by itself.
+- **Daily token limits, and alerts** to a webhook.
 
 | | |
 |---|---|
-| ![The first of four steps to build a monkey: its name, and what its documents are about](docs/media/new-monkey.png) | ![An answer with the page cited and each search the agent made](docs/media/answer.png) |
+| ![The first of four steps to build a monkey: its name, and what it should know about](docs/media/new-monkey.png) | ![An answer with the page cited and each step the agent took](docs/media/answer.png) |
 | Building an agent asks one thing at a time | Every answer shows its cited pages and steps |
 
 ## Documentation
 
 | | |
 |---|---|
-| [Install](docs/get-started/install.md), [your first monkey](docs/get-started/first-monkey.md) | From nothing to an answer |
+| [Install](docs/get-started/install.md), [on your own computer](docs/get-started/this-computer.md), [your first monkey](docs/get-started/first-monkey.md) | From nothing to an answer |
 | [With Docker](docs/deploy/docker.md), [on Kubernetes](docs/deploy/kubernetes.md), [accounts and sign-in](docs/deploy/sign-in.md), [upgrades and backups](docs/deploy/maintenance.md) | Running it |
 | [Access](docs/use/access.md), [models](docs/use/models.md), [how it searches](docs/use/search.md), [connectors](docs/use/connectors.md), [document stores](docs/use/documents.md) | Using it |
-| [Agent settings](docs/agents/settings.md), [who may use what](docs/agents/access.md), [checks](docs/agents/checks.md) | Agents that run by themselves |
+| [Agent settings](docs/agents/settings.md), [who may use what](docs/agents/access.md) | Agents that run by themselves |
+| [Checks](docs/agents/checks.md), [notes on its subject](docs/agents/notes.md), [right or wrong answers](docs/agents/feedback.md) | Keeping an agent good |
 | [monkey](docs/reference/monkey.md), [search-monkey](docs/reference/cli.md), [control plane API](docs/reference/control-api.md), [agent API](docs/reference/agent-api.md) | Reference |
 | [Architecture](docs/how/architecture.md), [methodology](docs/how/methodology.md), [results](docs/how/results.md) | How it works |
 | [For coding agents](docs/contributing/index.md), and [AGENTS.md](AGENTS.md) | Changing the code |
