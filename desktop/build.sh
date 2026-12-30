@@ -24,8 +24,8 @@ python="$app/Contents/Resources/python/bin/python3"
 # For the oldest macOS that the app says it runs on, not for the one that builds it.
 MACOSX_DEPLOYMENT_TARGET=13.0 uv pip install --python "$python" --python-platform aarch64-apple-darwin \
   --break-system-packages --no-cache "$root[app]"
-# Made now, since the app is not written to once it is signed.
-"$python" -m compileall -q -j 0 "$app/Contents/Resources/python/lib" >/dev/null || true
+# Made now, since the app is not written to once it is signed. Not checked against the dates of the files, which copying changes.
+"$python" -m compileall -q -f -j 0 --invalidation-mode unchecked-hash "$app/Contents/Resources/python/lib" >/dev/null || true
 rm -rf python-download
 
 # Signed by nobody: macOS asks the first time. Signing in Apple's way needs a developer account.
