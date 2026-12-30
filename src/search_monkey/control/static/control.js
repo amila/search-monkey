@@ -2361,12 +2361,14 @@ function drawModels(what, names) {
     const remove = named(button("Remove", "", () => change(names.filter((one) => one !== name))));
     if (users) remove.title = `${plural(users, "monkey")} use it. Give them another model first.`;
     const missing = lacks(name);
+    const unkept = Boolean(provider) && !(provider[`${what}_models`] ?? []).includes(name);
+    if (unkept) say(said, "Not saved yet. Press Save and test, or Make default, to keep it.");
     const row = element("li", "model", kept,
       element("div", "", element("strong", "", name), ...(i === 0 ? [element("span", "badge", "Default")] : []),
         ...(missing ? [element("span", "badge warn", "Not installed")] : []),
         ...(users ? [element("span", "note", `Used by ${plural(users, "monkey")}`)] : []),
         ...(isOwn(name) ? [element("span", "note", "Used for Search Monkey's own work")] : [])),
-      actions(...(i ? [named(button("Make default", "", () => change([name, ...names.filter((one) => one !== name)])))] : []),
+      actions(...(i ? [named(button("Make default", "", () => makeDefault(what, [name, ...names.filter((one) => one !== name)])))] : []),
         ...(provider ? [named(button("Test", "", () => testModel(what, name, said)))] : []), remove),
       said);
     return row;
@@ -2382,6 +2384,43 @@ function drawModels(what, names) {
     ...(only.length && JSON.stringify(only) !== JSON.stringify(names) ? [button("List only what is installed", "", () => change(only))] : [])] : []));
   $(`${what}-known`).hidden = !usual.length || JSON.stringify(usual) === JSON.stringify(names);
   providerFlow.redraw();
+}
+let makingDefault = false;
+/** For a provider that is there, this is saved at once, and what happens is said under the model. */
+async function makeDefault(what, names) {
+  if (makingDefault) return;
+  drawModels(what, names);
+  if (!provider) return; // a new one is saved at the end of its steps
+  const [name] = names;
+  const said = () => $(`${what}-models`).querySelector(".said"); // of the first, which this one is now
+  const tell = (kind, text) => { said().className = `said ${kind}`; say(said(), text); };
+  if ($("provider-key").value || $("provider-url").value.trim() !== provider.base_url) return tell("bad", "Press Save and test to keep this, with the new key or address.");
+  const one = provider;
+  makingDefault = true;
+  tell("", "Saving…");
+  try {
+    const kind = chosenKind("provider-kind");
+    const lists = Object.fromEntries(Object.keys(MODELS).map((each) => [`${each}_models`, MODELS[each].known[kind] ? modelsOf(each) : []]));
+    const now = await api(`/api/providers/${encodeURIComponent(one.name)}`, "PUT", { kind, base_url: one.base_url, ...lists });
+    if (provider !== one) return;
+    provider = now;
+    for (const each of Object.keys(MODELS)) drawModels(each, modelsOf(each));
+    watch($("provider-form"));
+    const done = `Saved. New monkeys now get ${name}. Monkeys you already have keep their model: choose Edit on a monkey to change it.`;
+    tell("", `${done} Now asking it a short question, to see that it answers…`);
+    try {
+      await askModel(one.name, what, name);
+      if (provider === now) tell("good", `${done} It answered.`);
+    } catch (error) {
+      if (error.status === 401) return signedOut();
+      if (provider === now) tell("bad", `Saved, but ${name} did not answer. ${error.message}`);
+    }
+  } catch (error) {
+    if (error.status === 401) return signedOut();
+    if (provider === one) tell("bad", `Not saved. ${error.message}`);
+  } finally {
+    makingDefault = false;
+  }
 }
 /** Adds what was typed, also if someone saves without pressing Add. */
 function addTyped(what) {

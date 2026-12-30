@@ -317,7 +317,7 @@ def test_keys_are_kept_secret(plane):
     admin = plane.client("admin")
     reply = admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "AIza-secret"})
     assert reply.json() == {"name": "gemini", "kind": "gemini", "base_url": "", "has_key": True,
-                            "usual_model": "gemini-3.8-flash", "answer_models": ["gemini-3.8-flash"],
+                            "usual_model": "gemini-3.8-flash", "answer_models": ["gemini-3.8-flash", "gemini-3.5-flash-lite"],
                             "embedding_models": ["gemini-embedding-2", "gemini-embedding-001"], "rerank_models": [],
                             "used_by": []}
     stored = plane.db.row("SELECT * FROM providers WHERE name = 'gemini'")
