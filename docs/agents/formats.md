@@ -16,7 +16,7 @@ anything else, save a copy as one of these kinds.
 
 ## Opening a cited document
 
-Beside each place that an answer comes from is **Open document**. It opens the document in the browser, where the answer was found. There is nothing to set.
+Each citation is a link, in the answer and in the list below it. It opens the document in the browser, where the answer was found. There is nothing to set.
 
 | Kind | What opens |
 |---|---|
