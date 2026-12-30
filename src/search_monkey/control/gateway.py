@@ -49,6 +49,7 @@ EMBEDDING_PATHS = {
 RERANK_PATHS = {"cohere": re.compile(r"v2/rerank"), "openai": re.compile(r"rerank")}
 PASSED_ON = ("anthropic-version", "anthropic-beta")
 TEST_TIMEOUT = 120  # Ollama may have to load the model first
+HOSTED_TEST_TIMEOUT = 30  # a company that runs models answers in seconds, or something is wrong
 
 
 class TooLarge(ValueError):
@@ -157,7 +158,9 @@ async def _ask(http: httpx.AsyncClient, provider: dict, key: str, path: str, bod
     headers = _with_key(kind, key) | ({"anthropic-version": "2023-06-01"} if kind == "anthropic" else {})
     try:
         response = await http.post(f"{(provider['base_url'] or usual).rstrip('/')}/{path}", json=body, headers=headers,
-                                   timeout=httpx.Timeout(TEST_TIMEOUT, connect=10))
+                                   timeout=httpx.Timeout(TEST_TIMEOUT if kind == "ollama" else HOSTED_TEST_TIMEOUT, connect=10))
+    except httpx.ReadTimeout:
+        raise NoReply("It was reached, but did not answer in time. Try again in a minute.") from None
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise NoReply(f"It cannot be reached ({type(exc).__name__}).") from None
     try:
