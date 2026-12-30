@@ -4093,6 +4093,7 @@ function openWelcome({ id: step, tab }) {
     $("welcome-service-label").hidden = Boolean(free);
     $("welcome-service").replaceChildren(...Object.entries(PAID).map(([kind, [name]]) => new Option(name, kind)));
     $("welcome-secret").value = "";
+    $("welcome-testing").textContent = "";
     $("welcome-steps").hidden = !free;
     $("welcome-warning").textContent = free ? free.warning : "You pay them directly. Your questions, and the pages it reads, are sent to them.";
     saysWhereKeys();
@@ -4133,13 +4134,16 @@ $("welcome-key").onsubmit = (event) => {
   const name = free?.name ?? kind;
   $("welcome-test").disabled = true;
   say($("welcome-problem"), "");
+  // What is wrong is said beside the button too, since the top of the page may be out of sight.
+  $("welcome-testing").textContent = "Testing your key. This can take up to half a minute.";
   attempt($("welcome-problem"), async () => {
     await api(`/api/providers/${name}`, "PUT", { kind, key: $("welcome-secret").value.trim(), ...free?.extra });
     await api(`/api/providers/${name}/test`, "POST");
     await firstRun({ where: "online", provider: name });
     await refresh();
     go("#welcome/monkey");
-  }).finally(() => { $("welcome-test").disabled = false; });
+  }).then((worked) => { $("welcome-testing").textContent = worked ? "" : $("welcome-problem").textContent; })
+    .finally(() => { $("welcome-test").disabled = false; });
 };
 
 function takeFiles(files) {
