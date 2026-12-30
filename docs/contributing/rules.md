@@ -25,7 +25,7 @@ These are for servers. `search-monkey app` runs agents as ordinary programs for 
   Search Monkey's own, `_drawer` in `control/app.py`. Otherwise documents would go to a provider that nobody chose for them.
 - **Access is decided before the model runs.** Never ask the model to keep something back. The notes on a datasource are written from its documents alone, and go only with the questions of those who may use it. A note made from what people ask is only a suggestion until a person approves it.
 - **Passwords and keys for other services go through `control/passwords.py`** into the vault, and the database has only their name. Its own secrets are encrypted with the master key,
-  or hashed if they only have to be recognised. None of them are not in logs, errors, the audit log, process
+  or hashed if they only have to be recognised. None of them may be in logs, errors, the audit log, process
   lists or Git.
 - **Model output is not trusted.** Tools return an error text for bad arguments, and the page never shows text as markup.
 

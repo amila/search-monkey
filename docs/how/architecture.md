@@ -16,7 +16,7 @@ flowchart LR
   C -->|start, stop| L[launcher]
   L -->|containers or pods| A
   L -->|containers or pods| N[connector]
-  N -->|fetches documents| W[public sites]
+  N -->|fetches documents| W[websites and services]
 ```
 
 ## The parts
@@ -88,7 +88,7 @@ and scanned text that are inside the image. It notes each document before it beg
 | Accounts, groups and connected sign-in services | Keycloak's Postgres, in the volume `monkey-accounts` or `accounts` | No |
 | Uploaded documents | `/data/agents/<id>/documents` | No |
 | What connectors collected | `/data/connectors/<name>/kept`, or their bucket. `known.json` beside it says where each came from | Yes, from the sites, if they still have it |
-| Questions and checks of an agent | `/data/agents/<id>/state/history.db`, SQLite | No |
+| Questions, checks, [notes](../agents/notes.md) and what people said of answers | `/data/agents/<id>/state/history.db`, SQLite | No |
 | By words: the Tantivy index | `/data/agents/<id>/state/workspace/index` | Yes, from the documents |
 | By meaning: pages and vectors, in LanceDB | `/data/agents/<id>/state/workspace/lancedb` | Yes, with calls to the embedding model |
 | Summaries and readings of pictures | `catalogue.json`, `figures.json` in the same workspace | Yes, with calls to a model |

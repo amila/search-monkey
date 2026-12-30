@@ -8,7 +8,7 @@ You have [installed Search Monkey](install.md), opened the link from `./monkey s
    The last step shows what you chose. Check the **Model that answers** there. For Ollama, it must be named exactly as `./monkey status` shows it.
    Leave *Start it right away* ticked, and choose **Create monkey**.
 
-    ![The first of four steps to build a monkey: its name, and what its documents are about](../media/new-monkey.png)
+    ![The first of four steps to build a monkey: its name, and what it should know about](../media/new-monkey.png)
 
 2. **Documents → Upload documents**, or drop them on the box. They can be [PDF, Word, PowerPoint, web pages, Markdown and text](../agents/formats.md). A file can have up to 200 MB.
    It learns them at once: the page shows **Learning** and how far it is. If you stop it meanwhile, it keeps what it has learned and carries on at the next start.
@@ -16,8 +16,9 @@ You have [installed Search Monkey](install.md), opened the link from `./monkey s
     ![A monkey that is learning its documents, with a bar that shows how far it is](../media/learning.png)
 
 3. **Give me access**, and then **Ask** a question. Creating a monkey does not open its documents to you: [everyone needs access](../use/access.md). The answer says which pages it is from. Click one to see it.
+   Below the answer, you can [say whether it was right](../agents/feedback.md), and what it should have said.
 
-    ![An answer with the page cited and each search the monkey made](../media/answer.png)
+    ![An answer with the page cited and each step the monkey took](../media/answer.png)
 
 4. **Ask more** in the same box. The monkey remembers the conversation, so "And the year before?" is enough. For something else, choose **New conversation**.
    Earlier ones stay on the page, for you alone, and you can go on with them.

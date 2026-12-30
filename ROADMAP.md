@@ -1,6 +1,6 @@
 # Roadmap
 
-What comes next for Search Monkey. Phases 1 and 7 are built, phases 3, 4 and 6 in part, and the rest is not. The pages in `docs/` describe only what exists, which is why this file is not among them.
+What comes next for Search Monkey. Phases 1 and 7 are built, phases 3 to 6 in part, and phase 2 is not. Some things were [built beside the phases](#built-beside-the-phases). The pages in `docs/` describe only what exists, which is why this file is not among them.
 
 ## Where this is going
 
@@ -23,13 +23,13 @@ For phase 1 the test is: *does a person have to open Keycloak to give someone an
 | [3. Questions without the work](#phase-3-questions-without-the-work) | **Mostly built.** The system drafts the check questions; people approve them | M | 2 |
 | [4. Search by meaning](#phase-4-search-by-meaning) | A second kind of agent, with embeddings and a vector index | L | 2; 3 to judge it |
 | [5. The tuner](#phase-5-the-tuner) | **Begun.** An agent that improves the others, with proof | L | 3, 4 |
-| [6. Collectors](#phase-6-collectors) | **Begun.** Websites and downloads as sources, kept up to date | L | 2 |
+| [6. Collectors](#phase-6-collectors) | **Mostly built.** Websites, downloads and services as sources, kept up to date | L | 2 |
 | [7. Easier screens](#phase-7-easier-screens) | **Built.** Change something on a page of its own, not in a form elsewhere on the screen | M | – |
 
 Phase 1 came first: Search Monkey is made for several people, and each install needed a sign-in service that someone set up elsewhere.
 
-Phase 3 comes before embeddings because both the embeddings and the tuner need something to be judged by. Today someone has to write the check
-questions by hand, and that is the work we want to remove.
+Phase 3 comes before embeddings because both the embeddings and the tuner need something to be judged by. Writing check questions by hand was the
+work to remove.
 
 Phase 6 depends on none of 3 to 5, but better answers come first. This order was decided on 2026-12-27.
 
@@ -117,7 +117,7 @@ aim at those 10. Another 9 were the wrong filing, where near-identical reports m
 every agent's documents in one place. The choice was LanceDB. The FinanceBench set would be about 36,000 vectors at three pieces a page.
 
 **Done when** all three kinds have run on FinanceBench and on a new invented set, the results are published whichever way they go, and the access tests pass for
-each kind. Words stays the default unless the numbers say otherwise. The README and docs, which now say "without embeddings", are changed to match.
+each kind. Words stays the default unless the numbers say otherwise.
 
 ## Phase 5: The tuner
 
@@ -179,9 +179,18 @@ anyone touching a setting.
 
 ## Phase 6: Collectors
 
-**6b and most of 6c were built in December 2026**, as [connectors](docs/use/connectors.md): lists of links and websites, put together on a board, once a day, once a week or when asked. Decided on
-the way: they are called connectors, and operators may set one up for any public site. Still to do of these: feeds and sitemaps, pages that need a browser, and addresses inside a
-private network that an administrator allows. FTP, SFTP and cloud drives come after.
+**6a, 6d and most of 6b, 6c and 6e were built in December 2026**, as [connectors](docs/use/connectors.md).
+
+What was decided on the way:
+
+- They are called connectors, and operators may set one up for any public site. Each belongs to whoever made it, who can share it.
+- A connector is a flow that people draw on a canvas, or have a model draw from a description. It can start on a schedule, when asked, or when another system calls.
+- Services such as SharePoint, Google Drive, SFTP and Slack come from a library, Unstructured Ingest, behind one thin layer. We write none by hand.
+- An administrator adds a service once, with its key. Connectors can take a part of it, and an agent can also read all of it directly.
+- A step converts documents to Markdown, also scanned ones, in a container without a network.
+
+**Still to do:** try the services with real accounts, as only SFTP, S3 and Azure were tried, with test servers. Then feeds and sitemaps, pages that need a browser, websites
+with a sign-in, and SFTP with a key file.
 
 People describe where data is, and it arrives and stays current. A **collector** fetches; an agent reads what it fetched. Several agents can use one
 collector, chosen as a datasource like a bucket is today.
@@ -194,10 +203,10 @@ Build it in steps, each useful by itself:
 | Step | What people can do |
 |---|---|
 | **6a. More formats** | **Built in December 2026**, with PowerPoint too. Use web pages, Word, Markdown and text files, not only PDF. A citation leads to the web address and heading where there are no pages |
-| **6b. Download on a schedule** | Give a list of links, a feed or a sitemap. New and changed files are fetched, unchanged ones are not |
-| **6c. Websites** | Give an address and how far to follow links. Pages that need a browser to load are supported |
-| **6d. Describe it in words** | "Get the council's meeting minutes every Monday." A model drafts the collector and shows ten results. The person approves before it runs |
-| **6e. Sites with a sign-in** | An administrator stores a login, encrypted. Only that collector can use it |
+| **6b. Download on a schedule** | **Built for lists of links.** Give a list of links, a feed or a sitemap. New and changed files are fetched, unchanged ones are not |
+| **6c. Websites** | **Built, but for pages that need a browser.** Give an address and how far to follow links. Pages that need a browser to load are supported |
+| **6d. Describe it in words** | **Built.** "Get the council's meeting minutes every Monday." A model drafts the collector and shows ten results. The person approves before it runs |
+| **6e. Sites with a sign-in** | **Built for services, not for websites.** An administrator stores a login, encrypted, and says who may use it |
 | **6f. Your own code** | An administrator runs a container that writes files to a folder. For everything else |
 
 **Rules for it**
@@ -271,6 +280,19 @@ It needed no new dependency, and stays plain HTML, CSS and JavaScript.
 **Done when** no button fills in a form elsewhere on the screen, every page above survives Back and reload, all of it works on a phone and by keyboard, and someone
 new changes a person's access without being shown how.
 
+## Built beside the phases
+
+These were not planned here, and were built in December 2026:
+
+| What people get | Still to do |
+|---|---|
+| [Follow-up questions](docs/how/methodology.md#follow-up-questions), as in a conversation | Measure how well models understand them |
+| [Notes on its subject](docs/agents/notes.md), which an agent writes and people correct, also suggested from questions | See whether they help with real documents and models |
+| [Right or wrong](docs/agents/feedback.md) below each answer, for those who run the agent to act on | – |
+| [On one's own computer](docs/get-started/this-computer.md), without Docker or accounts, with a guided first start | An app to download and open, first for the Mac, then for Windows |
+| [Company sign-in](docs/deploy/sign-in.md#groups-from-microsoft), with the groups of a company from Microsoft | Try it with a real company. Active Directory without Entra |
+| [A vault](docs/how/security.md#passwords-and-keys) for passwords and keys | Connect a vault that a company has already |
+
 ## Not now
 
 - **Questions that need calculation over tables**, such as totals from a spreadsheet or database. Search cannot answer these reliably; they need a query tool, which
@@ -285,4 +307,4 @@ new changes a person's access without being shown how.
 | Elasticsearch itself, or keep Tantivy? | Keep Tantivy. It ranks by keyword relevance as Elasticsearch does, without a server to run. Search an existing Elasticsearch later, if a user has one | Phase 4 |
 | Is *Both* a kind of its own? | Yes. It costs little once the other two exist, and suits people who do not know which to choose | Phase 4 |
 | Does the tuner apply changes by itself? | No. It proposes and a person clicks | Phase 5 |
-| Who may create connectors? | Operators, as built, for any public site. An administrator could allow each site first, which is safer and one more step. Logins and own code: administrators only | 6e |
+| Who may create connectors? | Operators, as built, for any public site. An administrator could allow each site first, which is safer and one more step. Logins and own code: administrators only, as built for services | 6f |
