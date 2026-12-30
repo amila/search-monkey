@@ -19,6 +19,7 @@ Claude Code and other AI tools.** This comes before everything below except secu
 - Do not add a step, a choice or a setting to building an agent if a good default can do. If one is needed, put it out of the way and explain it in plain words.
 - Every page, section and form says what it is for.
 - Setting something up that takes more than one step is a guided flow, one question at a time, like New monkey. Follow `docs/contributing/design.md`. The canvas of a connector is the one exception.
+- When people press something, they see what is going on and cannot press what has to wait: `docs/contributing/design.md`, While people wait.
 - If a request would make building an agent harder, say so and suggest a simpler way before you build it.
 - Describe the product as a platform for building knowledge agents, not as a tool for PDFs.
 

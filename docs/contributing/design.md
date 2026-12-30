@@ -65,6 +65,33 @@ draw flows of many steps and see how documents travel. Do not take it as a patte
 `flow.js` draws and moves steps and knows nothing of what they do. `STEPS` in `control.js` says that. It is our own, since a library (JointJS was looked at) would add
 half a megabyte, draw steps that are not real buttons, and still leave the arranging to us.
 
+## While people wait
+
+**Whenever someone presses something and Search Monkey works on it, they see what is going on, and cannot press anything that should wait.** Nobody should have to
+guess whether a press counted, or go on with something that is not ready. Amila chose the small window in December 2026, over a button that says it all and a bar across the top.
+
+| How long it takes | What people see | How to build it |
+|---|---|---|
+| A few seconds, such as Stop or Save | The button says it, such as *Stopping…*, with a turning ring. Its form, or the buttons beside it, wait. The rest of the page can be used | `attempt(problem, work)`. A button that is new gets its words in `DOING` |
+| Up to a few minutes, such as connecting, testing or uploading | A small window over the page. Nothing else can be pressed, the menu included | `attempt(problem, work, about)`, or `waitFor(about, work)` where the errors are shown in another way |
+| Many minutes or longer, such as learning or collecting | Nothing is locked. The thing itself says how far it is, and that people can leave the page | A state beside its name and a `progress` with the class `far`, as in `drawLearning()` |
+
+The window:
+
+1. **Its title says what is happening, with the name of the thing**: "Connecting to SharePoint", not "Please wait". The text says what for, and how long it can take. It counts the seconds, so that people see it is alive.
+2. **Several steps are listed and ticked off** (`steps` and `at`), and what can be counted has a bar (`far`). Show only steps that the page really knows about. Never make up progress.
+3. **There is a way out wherever one is possible.** If nothing is saved yet, it is **Stop** (`stop`), which drops the result and keeps what was typed. If all is saved, it is
+   **Go on without waiting** (`leave`), and the page says how it went once that is known. Between the two, such as while saving, there is no button.
+4. **It does not flash.** The page is locked at once, but the window is seen only after half a second. Work without an `about` gets a window by itself if it takes longer than two seconds.
+5. **When it ends, people see how it went**: the next page or step, or beside the button what went wrong, with everything they typed still there.
+
+Rules for the code:
+
+- Every press that calls the API goes through `attempt()` or `waitFor()`. Do not turn buttons off and on by hand, and do not write "Loading…" beside them.
+- Ask with `confirmed()` before the work, not inside it.
+- In a guided flow, `tries` needs `tells`: what the window says meanwhile. `run()` takes the `about` of the window, and gives `tell()` to change it.
+- Try it with a slow answer, and press twice.
+
 ## The menu
 
 One list under headings: **Use**, **Documents**, **People** and **Administration**. Amila chose it in December 2026 over a short menu with a settings page, so that every page stays in sight.
@@ -78,7 +105,7 @@ One list under headings: **Use**, **Documents**, **People** and **Administration
 - Each page, section and form [says what it is for](rules.md#words).
 - What people come to do with a thing, such as **Edit**, is a button beside its name, on the list and on its page. Do not leave it only inside a tab.
   Show it only to those whose role allows it. A name that opens something looks like a link.
-- Beside **Save** it says how things are: *Not saved yet*, *Saving…*, or *Saved. Testing…*. A button is off only while it is saving, never while something that is saved already is being tested. Only the last button of a guided flow waits for its test.
+- Beside **Save** it says how things are: *Not saved yet*, *Saving…*, or *Saved. Testing…*. What is saved already never holds people up while it is being tested: the window then has **Go on without waiting**. See [While people wait](#while-people-wait).
 - Tabs look like the tabs of folders: each has a box, and the open one joins the page below. Amila chose this in December 2026, since words with a line
   under them did not look clickable. Give the `nav` the class `tabs`, in `style.css`, for the control plane and the agent's own pages alike.
 - A list is only a list. [Adding a screen](recipes.md#add-a-screen-to-the-control-plane) has the parts that a list and a page are made of.

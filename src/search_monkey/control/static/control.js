@@ -117,11 +117,129 @@ function say(node, message) {
   if (node.classList.contains("alert")) node.hidden = !message;
 }
 
-/** Runs what someone asked for, and says beside it why it did not work. */
-async function attempt(node, work) {
+// --- while people wait: docs/contributing/design.md says when to use which
+
+const DOING = { // what a button says while its work goes on; the others keep their words
+  Start: "Starting…", "Start again": "Starting…", "Collect now": "Starting…", Stop: "Stopping…", "Force stop": "Stopping…", Restart: "Restarting…", "Restart now": "Restarting…",
+  Upgrade: "Upgrading…", "Upgrade all": "Upgrading…", Delete: "Deleting…", Remove: "Removing…", Revoke: "Revoking…", Block: "Blocking…", Unblock: "Unblocking…",
+  Save: "Saving…", "Save and restart": "Saving…", "Save and test": "Saving…", "Create token": "Creating…", Test: "Testing…", "Send a test": "Sending…", "Check now": "Checking…", Undo: "Undoing…",
+};
+let pressed = null; // the button that was pressed last, until its work begins
+document.addEventListener("click", ({ target }) => {
+  const node = target.closest?.("button");
+  if (!node?.closest("#confirm, #busy")) pressed = node ?? null;
+}, true);
+
+/** Locks the form of the button that was pressed, or the buttons beside it, and lets the button say what it does. Gives what ends that. */
+function hold() {
+  const node = pressed;
+  pressed = null;
+  if (!node?.isConnected) return null;
+  const around = node.closest("form, dialog") ?? node.closest(".actions, .file, .line, tr") ?? node;
+  const words = node.querySelector("span") ?? node;
+  const before = words.textContent;
+  const doing = DOING[before] ?? before;
+  around.inert = true;
+  const soon = setTimeout(() => { // what is done at once does not flicker
+    if (words.textContent === before) words.textContent = doing;
+    node.setAttribute("aria-busy", "true");
+    around.classList.add("held");
+  }, 200);
+  return () => {
+    clearTimeout(soon);
+    if (words.textContent === doing) words.textContent = before;
+    node.removeAttribute("aria-busy");
+    around.classList.remove("held");
+    around.inert = false;
+    if (document.activeElement === document.body && node.offsetParent) node.focus({ preventScroll: true });
+  };
+}
+
+const SLOW = { title: "Still working on it", text: "This takes longer than usual. Please keep this page open." };
+let waited = null; // what the small window tells about, while it is open
+const arriving = []; // work that is done and leads to another page, which is not shown yet
+const letGo = () => { for (const one of arriving.splice(0)) uncover(one); };
+
+/** Runs work that people wait for. The button that was pressed is held. With about, a small window over the page says what goes on, and nothing else can
+    be pressed. Without it, the window comes only if the work turns out to be slow.
+    about: its title, and a text on what happens and how long that can take. What work is given, tell(), changes any of it, and also has:
+    steps, with at for the one that is going on, and far: [how many are done, of how many].
+    stop: what to do when Stop is pressed, where nothing is saved yet. It must see to it that the result is dropped. The window goes, unless it answers "wait".
+    leave: the same for Go on without waiting, where all is saved, and the page says itself how the rest went. */
+async function waitFor(about, work) {
+  const free = hold();
+  const mine = { place: shownPlace, since: Date.now(), about: about ?? SLOW, free };
+  const open = () => {
+    if (waited || mine.over || mine.place !== shownPlace) return; // one at a time: work inside other work is part of it
+    waited = mine;
+    drawWaited();
+    $("busy").showModal(); // locks the page at once, and is seen a moment later
+    mine.clock = setInterval(drawSeconds, 1000);
+  };
+  const slow = about ? open() : free && setTimeout(open, 2000);
+  const tell = (more) => {
+    if (mine.over) return;
+    mine.about = mine.about === SLOW ? more : { ...mine.about, ...more };
+    if (waited === mine) drawWaited();
+    else open();
+  };
+  try {
+    return await work(tell);
+  } finally {
+    clearTimeout(slow);
+    if (!me || mine.place === placeOf(view())) uncover(mine);
+    else arriving.push(mine); // until the next page is there, the same button could be pressed again
+  }
+}
+
+/** Closes the window and lets the page go, also if the work itself goes on. */
+function uncover(one) {
+  if (one.over) return;
+  one.over = true;
+  clearInterval(one.clock);
+  if (waited === one) {
+    waited = null;
+    $("busy").close();
+  }
+  one.free?.();
+}
+
+function drawWaited() {
+  const { title, text = "", steps = [], at = 0, far, stop, leave } = waited.about;
+  $("busy-title").textContent = title;
+  $("busy").classList.toggle("in-steps", steps.length > 0);
+  $("busy-text").textContent = text;
+  $("busy-steps").replaceChildren(...steps.map((step, i) => {
+    const node = element("li", i < at ? "done" : "", ...(i < at ? [icon("tick")] : []), step);
+    if (i === at) node.setAttribute("aria-current", "step");
+    return node;
+  }));
+  $("busy-far").hidden = !far;
+  if (far) Object.assign($("busy-far"), { max: far[1], value: far[0] });
+  $("busy-end").hidden = !stop && !leave;
+  $("busy-end").textContent = leave ? "Go on without waiting" : "Stop";
+  drawSeconds();
+}
+
+function drawSeconds() {
+  const seconds = Math.floor((Date.now() - waited.since) / 1000);
+  $("busy-seconds").textContent = seconds < 1 ? "" : `${seconds < 120 ? plural(seconds, "second") : `${Math.floor(seconds / 60)} minutes`} so far`;
+}
+$("busy-end").onclick = () => {
+  const one = waited;
+  if (one && (one.about.leave ?? one.about.stop)() !== "wait") uncover(one);
+};
+$("busy").oncancel = (event) => {
+  event.preventDefault();
+  if (!$("busy-end").hidden) $("busy-end").click();
+};
+$("busy").onclose = () => { if (waited && !$("busy").open) $("busy").showModal(); }; // browsers let a second Escape through
+
+/** Runs what someone asked for, as waitFor() does, and says in node why it did not work. */
+async function attempt(node, work, about) {
   say(node, "");
   try {
-    await work();
+    await waitFor(about, work);
     return true;
   } catch (error) {
     if (error.status === 401) signedOut();
@@ -203,10 +321,10 @@ const inARow = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} 
     hides: the panels that make no sense with what was chosen. skips: the steps and tabs of which that is true.
     checks: for a step, what the browser cannot tell: [the field, what is wrong with it, or ""].
     tries: for a step, what has to work before it goes on, such as a connection: given a function that says whether people still wait for it,
-    it answers true, or says itself what is wrong. What it says in -doing goes when it ends. says: what Next says on a step, or "" where the choice itself leads on.
+    it answers true, or says itself what is wrong. tells: for the same step, what the small window says meanwhile. says: what Next says on a step, or "" where the choice itself leads on.
     lines: the summary: [what, its value, the step that asks for it, or what to do to change it].
     yes: what the last button says. */
-function guided(form, name, { steps, tabs, change = [], finer = [], opens = () => false, hides = () => [], skips = () => [], checks = {}, tries = {}, says = {}, lines, yes }) {
+function guided(form, name, { steps, tabs, change = [], finer = [], opens = () => false, hides = () => [], skips = () => [], checks = {}, tries = {}, tells = {}, says = {}, lines, yes }) {
   const at = (part) => $(`${name}-${part}`);
   const panels = new Set([...Object.values({ ...steps }), ...Object.values({ ...tabs })].flatMap((one) => one.slice(1)).concat(change, finer));
   const moving = form.querySelectorAll(".head button, .moves button");
@@ -314,9 +432,14 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
     if (busy) return;
     const mine = turn += 1;
     trying = shown;
+    say(at("doing"), "");
     lock(true);
     for (const id of parts()[shown].slice(1)) $(id).inert = true; // what is tried is what is saved later
-    const good = await tries[shown](() => mine === turn);
+    const stop = () => {
+      stopTrying();
+      say(at("doing"), "Stopped. Nothing was saved, and what you filled in is still there.");
+    };
+    const good = await waitFor({ ...tells[shown](), stop }, () => tries[shown](() => mine === turn));
     if (mine !== turn) return;
     stopTrying();
     if (good) goTo(beside(1));
@@ -362,8 +485,8 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
     },
     next: () => goTo(beside(1)),
     /** Saves, once at a time. If work goes on after that, such as with a test, it calls saved() in between: from then on people can leave
-        without being asked, and change and save more. saved(true) is for a form that was just filled in with what was saved. here() says whether what was saved is still what is shown. */
-    async run(work) {
+        without being asked, and change and save more. about is what the small window says, and tell() changes it: see waitFor(). saved(true) is for a form that was just filled in with what was saved. here() says whether what was saved is still what is shown. */
+    async run(work, about) {
       if (busy) return;
       const mine = turn += 1;
       const place = shownPlace;
@@ -378,13 +501,13 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
       lock(true);
       if (watched) watched.said = "Saving…";
       tellUnsaved();
-      const good = await attempt(at("problem"), async () => {
+      const good = await attempt(at("problem"), async (tell) => {
         try {
-          await work({ here, saved });
+          await work({ here, saved, tell });
         } catch (error) {
           if (here() || error.status === 401) throw error;
         }
-      });
+      }, about);
       if (!here()) return;
       lock(false);
       if (watched) watched.said = "";
@@ -902,8 +1025,15 @@ function drawDocument(agent, source, file, read, all) {
 async function send(agent, source, files) {
   const key = `${agent.id}/${source.name}`;
   const failed = [];
+  if (!files.length) return;
+  const text = "Keep Search Monkey open until they are all there. The monkey reads them after that.";
+  await waitFor({ title: `Adding ${plural(files.length, "document")}`, text, leave: () => {} }, (tell) => sendAll(agent, source, files, key, failed, tell));
+}
+
+async function sendAll(agent, source, files, key, failed, tell) {
   for (const [i, file] of files.entries()) {
     uploads[key] = { now: `Uploading ${file.name}, ${i + 1} of ${files.length}`, failed };
+    tell({ text: `${file.name}, ${i + 1} of ${files.length}. Keep Search Monkey open until they are all there.`, far: [i, files.length] });
     await refresh();
     const path = `/api/agents/${agent.id}/documents/${source.name}/${encodeURIComponent(file.name)}`;
     try {
@@ -1603,7 +1733,7 @@ async function checkNow(one) {
   await attempt($("company-problem"), async () => {
     const { problem } = await api(`/api/sign-in-services/${encodeURIComponent(one.name)}/look`, "POST");
     go("#company-sign-in", problem ? { text: problem, bad: true } : { text: `The groups of ${one.label} are up to date.` });
-  });
+  }, { title: `Reading the groups of ${one.label}`, text: "Search Monkey is looking for people who joined or left them." });
 }
 
 async function turnService(one) {
@@ -1627,7 +1757,6 @@ const serviceFlow = guided($("service-form"), "service", {
   } },
   tries: { async connection(waiting) {
     if (!readsGroups()) return true;
-    say($("service-doing"), "Trying it at Microsoft…");
     return attempt($("service-problem"), async () => {
       try {
         await api(serviceAt("test"), "POST", connection());
@@ -1637,6 +1766,7 @@ const serviceFlow = guided($("service-form"), "service", {
       }
     });
   } },
+  tells: { connection: () => ({ title: "Connecting to Microsoft", text: "Search Monkey is trying what you filled in, and looking for your groups. Nothing is saved yet." }) },
   lines() {
     const kind = chosenKind("service-kind");
     const own = { microsoft: ["Directory (tenant) ID", "tenant"], google: ["Only this domain", "domain"], openid: ["Issuer", "issuer"] }[kind];
@@ -2179,7 +2309,8 @@ function formData() {
 async function save(restart) {
   const warning = editing && embedsAgain(editing.definition, formData(), restart ? "This begins at once." : beginsLater(editing));
   if (warning && !await confirmed(...warning, restart ? "Delete, save and restart" : "Delete and save")) return;
-  await agentFlow.run(async () => {
+  const name = $("f-name").value.trim();
+  await agentFlow.run(async ({ tell }) => {
     if (editing) {
       await api(`/api/agents/${editing.id}`, "PUT", { ...formData(), version: editing.version });
       if (restart) await api(`/api/agents/${editing.id}/restart`, "POST");
@@ -2187,10 +2318,15 @@ async function save(restart) {
     } else {
       const made = await api("/api/agents", "POST", formData());
       const start = $("f-start").checked;
-      go(`#agent/${made.id}/documents`);
-      if (start) await api(`/api/agents/${made.id}/start`, "POST").catch((error) => say($("problem"), error.message));
+      let problem = null;
+      if (start) {
+        tell({ at: 1 });
+        await api(`/api/agents/${made.id}/start`, "POST").catch((error) => { problem = { text: error.message, bad: true }; });
+      }
+      go(`#agent/${made.id}/documents`, problem);
     }
-  });
+  }, editing ? { title: `Saving ${name}`, text: restart ? "It restarts after that." : "" }
+    : { title: `Making ${name}`, steps: ["Make the monkey", ...($("f-start").checked ? ["Start it"] : [])] });
 }
 $("agent-form").onsubmit = (event) => {
   event.preventDefault();
@@ -2311,14 +2447,15 @@ $("own-form").onsubmit = async (event) => {
   const sent = JSON.parse($("own-model").value);
   $("own-save").disabled = $("own-model").disabled = true;
   say(said, "");
-  await attempt($("own-problem"), async () => {
+  await attempt($("own-problem"), async (tell) => {
     const { chosen, usual } = await api("/api/own-model", "PUT", sent);
     if (!here()) return;
     watch($("own-form"));
     $("own-save").disabled = $("own-model").disabled = false;
     const { provider: name, model } = chosen ?? usual;
     said.className = "note";
-    say(said, `Saved. Now asking ${model} a short question, to see that it answers. A model on your own machine may have to be loaded first…`);
+    say(said, `Saved. Testing ${model}…`);
+    tell(testOf(model));
     try {
       const answer = await askModel(name, "answer", model);
       if (!here()) return;
@@ -2330,7 +2467,7 @@ $("own-form").onsubmit = async (event) => {
       said.className = "bad";
       say(said, `Saved, but ${model} did not answer. ${error.message}`);
     }
-  });
+  }, { title: "Saving your choice" });
   if (here()) $("own-save").disabled = $("own-model").disabled = false;
 };
 
@@ -2407,9 +2544,9 @@ async function makeDefault(what, names) {
     for (const each of Object.keys(MODELS)) drawModels(each, modelsOf(each));
     watch($("provider-form"));
     const done = `Saved. New monkeys now get ${name}. Monkeys you already have keep their model: choose Edit on a monkey to change it.`;
-    tell("", `${done} Now asking it a short question, to see that it answers…`);
+    tell("", `${done} Testing it…`);
     try {
-      await askModel(one.name, what, name);
+      await waitFor(testOf(name), () => askModel(one.name, what, name));
       if (provider === now) tell("good", `${done} It answered.`);
     } catch (error) {
       if (error.status === 401) return signedOut();
@@ -2438,15 +2575,19 @@ for (const what of Object.keys(MODELS)) {
   $(`${what}-known`).onclick = () => drawModels(what, MODELS[what].known[chosenKind("provider-kind")]);
 }
 
+/** What the small window says while a model is tested. What was saved is safe, so nobody has to wait for it. */
+const testOf = (model, leave = () => {}) => ({ title: `Testing ${model}`, leave,
+  text: "It is saved. Search Monkey now asks the model a short question, to see that it answers. A model on your own machine may have to be loaded first, which can take a few minutes." });
 const askModel = async (name, what, model) => (await api(`/api/providers/${encodeURIComponent(name)}/test`, "POST", { model, for: MODELS[what].ask })).said;
 
 /** The list need not be saved for this, but the key and address must be. */
 async function testModel(what, model, said) {
   if ($("provider-key").value || $("provider-url").value.trim() !== provider.base_url) return say(said, "Save the key and address first.");
   said.className = "said";
-  say(said, "Asking it. A model on your own machine may have to be loaded first…");
+  say(said, "Testing it…");
   try {
-    say(said, await askModel(provider.name, what, model));
+    say(said, await waitFor({ ...testOf(model), text: "Search Monkey asks it a short question, to see that it answers. A model on your own machine may have to be loaded first, which can take a few minutes." },
+      () => askModel(provider.name, what, model)));
     said.className = "said good";
   } catch (error) {
     if (error.status === 401) return signedOut();
@@ -2528,7 +2669,8 @@ $("provider-form").onsubmit = async (event) => {
   if (!providerFlow.done()) return;
   const kind = chosenKind("provider-kind");
   for (const what of Object.keys(MODELS)) if (MODELS[what].known[kind]) addTyped(what);
-  await providerFlow.run(async ({ here, saved }) => {
+  const chosenName = provider?.name ?? $("provider-name").value.trim();
+  await providerFlow.run(async ({ here, saved, tell }) => {
     const one = provider;
     const name = one ? one.name : $("provider-name").value.trim();
     const [key, url] = [$("provider-key").value.trim(), $("provider-url").value.trim()];
@@ -2551,7 +2693,8 @@ $("provider-form").onsubmit = async (event) => {
     if (!what) return tested(said, "#models", { text: `${name} is saved. It has no models yet, so monkeys cannot use it. Open it to add some.`, key: name });
     const model = lists[`${what}_models`][0];
     said.className = "note";
-    say(said, `Saved. Now asking ${model} a short question, to see that it answers. A model on your own machine may have to be loaded first…`);
+    say(said, `Saved. Testing ${model}…`);
+    tell(testOf(model, one ? undefined : () => go(`#models/${name}`, { text: `${name} is saved. Press Test beside a model to see that it answers.` }, true)));
     try {
       const answer = await askModel(name, what, model);
       if (here()) tested(said, "#models", { text: `${name} is saved. ${answer}`, key: name });
@@ -2560,7 +2703,7 @@ $("provider-form").onsubmit = async (event) => {
       // It has a page of its own by now, where everything typed is still there.
       if (here()) tested(said, `#models/${name}`, { text: `${name} is saved, but its default model, ${model}, did not answer. ${error.message}`, bad: true }, true);
     }
-  });
+  }, { title: `Saving ${chosenName}` });
 };
 $("provider-delete").onclick = async () => {
   const { name } = provider;
@@ -2632,6 +2775,7 @@ const storeFlow = guided($("store-form"), "store", {
   hides: () => (serviceKind() && me?.accounts ? [] : ["store-fillers"]),
   says: { kind: "", where: "Connect and look inside" },
   tries: { where: tryPlace },
+  tells: { where: () => ({ title: `Connecting to ${picked.title}`, text: `Search Monkey is looking inside, to show you what it finds.${picked.service ? " This can take a minute." : ""}` }) },
   checks: { check() {
     const name = $("store-name").value.trim();
     return [$("store-name"), allTheStores.some((one) => one.name === name) ? `There is a store called ${name} already. Choose another name.` : ""];
@@ -2798,7 +2942,6 @@ async function tryPlace(here) {
   const data = JSON.stringify(given);
   say($("store-failed"), "");
   if (tried?.data === data) return true;
-  say($("store-doing"), service ? "Connecting, and looking inside. This can take a minute…" : "Connecting, and looking inside…");
   try {
     let { id, found } = await api("/api/trials", "POST", service ? { service: given } : kind === "folder" ? { folder: given.path } : { store: given });
     if (id) found = await foundBy(id, here);
@@ -2915,21 +3058,23 @@ function keepConnectors(found) {
 }
 
 /** Stops a connector, or starts it again. */
-const stopConnector = (one, problem, done) => attempt(problem, async () => {
+const stopConnector = async (one, problem, done) => {
   if (!one.stopped && !await confirmed(`Stop ${one.title}?`, "It collects nothing until it is started again. What it has collected stays, and monkeys can still answer from it.", "Stop it")) return;
-  await done(await api(`/api/connectors/${encodeURIComponent(one.name)}/stopped`, "PUT", { stopped: !one.stopped }));
-});
+  await attempt(problem, async () => { await done(await api(`/api/connectors/${encodeURIComponent(one.name)}/stopped`, "PUT", { stopped: !one.stopped })); });
+};
 
 function drawOthers() {
   paint($("others-list"), othersConnectors.map((one) => [one.name, one.title, one.owner, one.state]), () => {
     const list = element("table");
     drawRows(list, ["Name", "Owner", "State", ""], othersConnectors.map((one) => ({ key: one.name, cells: [one.title, one.owner || "Nobody any more", connectorState(one), actions(
       button(one.stopped ? "Start again" : "Stop", "", () => stopConnector(one, $("others-problem"), followConnectors)),
-      button("Give me access", "", () => attempt($("others-problem"), async () => {
+      button("Give me access", "", async () => {
         if (!await confirmed(`Give yourself access to ${one.title}?`, "You can then see what it collects, change it, and build monkeys on its documents. This is logged, and the other administrators are told.", "Give me access")) return;
-        await api(`/api/connectors/${encodeURIComponent(one.name)}/open`, "POST");
-        go(`#connectors/${encodeURIComponent(one.name)}`);
-      })))] })));
+        await attempt($("others-problem"), async () => {
+          await api(`/api/connectors/${encodeURIComponent(one.name)}/open`, "POST");
+          go(`#connectors/${encodeURIComponent(one.name)}`);
+        });
+      }))] })));
     return [...list.children];
   });
   $("others-connectors").hidden = !othersConnectors.length;
@@ -3021,14 +3166,16 @@ function drawAddress(made = "") {
   $("address-new").classList.toggle("primary", !has);
 }
 $("address-copy").onclick = () => copy($("address-copy"), $("address-text").textContent);
-$("address-new").onclick = () => attempt($("connector-problem"), async () => {
+$("address-new").onclick = async () => {
   const one = connector;
   if (one.has_address && !await confirmed("Make a new address?", "The one from before stops working at once. Whatever calls it needs the new one.", "Make a new one")) return;
-  const { address } = await api(`/api/connectors/${encodeURIComponent(one.name)}/address`, "POST");
-  if (connector?.name !== one.name) return;
-  connector.has_address = true;
-  drawAddress(address);
-});
+  await attempt($("connector-problem"), async () => {
+    const { address } = await api(`/api/connectors/${encodeURIComponent(one.name)}/address`, "POST");
+    if (connector?.name !== one.name) return;
+    connector.has_address = true;
+    drawAddress(address);
+  });
+};
 
 function drawShared() {
   const { owner, groups, people, decides } = connector;
@@ -3143,7 +3290,6 @@ async function offerDrawing() {
   const mine = drawingNow += 1;
   beforeDrawing = null;
   $("describe-text").value = "";
-  $("describe-draw").disabled = false;
   $("describe-draw").textContent = "Draw it for me";
   $("describe-back").hidden = true;
   $("describe-said").replaceChildren();
@@ -3158,11 +3304,14 @@ $("describe-draw").onclick = async () => {
   const description = $("describe-text").value.trim();
   if (!description) return say($("describe-said"), "Say first what it should do.");
   const mine = drawingNow += 1;
-  $("describe-draw").disabled = true;
-  $("describe-draw").textContent = "Drawing…";
-  say($("describe-said"), "This takes from a few seconds to a minute or two.");
+  say($("describe-said"), "");
+  const stop = () => {
+    drawingNow += 1;
+    say($("describe-said"), "Stopped. Nothing was changed.");
+  };
   try {
-    const { title, flow, cannot } = await api("/api/drawings", "POST", { description, zone: zoneHere });
+    const { title, flow, cannot } = await waitFor({ title: "Drawing your flow", text: "A model reads your description and chooses the steps. This takes from a few seconds to a minute or two.", stop },
+      () => api("/api/drawings", "POST", { description, zone: zoneHere }));
     if (mine !== drawingNow) return;
     beforeDrawing ??= { flow: structuredClone(canvas.flow), title: $("connector-name").value };
     putOnCanvas(flow);
@@ -3175,7 +3324,6 @@ $("describe-draw").onclick = async () => {
     if (mine === drawingNow) say($("describe-said"), error.message);
   }
   if (mine !== drawingNow) return;
-  $("describe-draw").disabled = false;
   $("describe-draw").textContent = "Draw it again";
 };
 $("describe-back").onclick = () => {
@@ -3486,7 +3634,6 @@ function drawHint() {
 $("connector-may").onchange = drawHint;
 
 function forgetLook() {
-  $("look").disabled = false;
   $("look").textContent = "See what is there";
   $("look-found").replaceChildren();
 }
@@ -3495,23 +3642,26 @@ $("look").onclick = async () => {
   const source = canvas.step(canvas.chosen);
   if (!source || !isReady(source)) return say($("look-found"), troubleOf(source ?? { kind: "links", addresses: [] }));
   const mine = lookingAt += 1;
-  $("look").disabled = true;
-  $("look").textContent = "Looking…";
-  say($("look-found"), "This takes up to a minute.");
+  $("look-found").replaceChildren();
+  const stop = () => {
+    lookingAt += 1;
+    say($("look-found"), "Stopped. Nothing was collected.");
+  };
   try {
-    const { id } = await api("/api/looks", "POST", { flow: canvas.flow, source: source.id });
     let found = null;
-    while (!found && mine === lookingAt && me) {
-      await new Promise((done) => { setTimeout(done, 1500); });
-      if (mine === lookingAt) ({ found } = await api(`/api/looks/${id}`));
-    }
+    await waitFor({ title: "Looking for documents", text: "Search Monkey is looking at what is there. Nothing is collected yet. This can take a minute.", stop }, async () => {
+      const { id } = await api("/api/looks", "POST", { flow: canvas.flow, source: source.id });
+      while (!found && mine === lookingAt && me) {
+        await new Promise((done) => { setTimeout(done, 1500); });
+        if (mine === lookingAt) ({ found } = await api(`/api/looks/${id}`));
+      }
+    });
     if (mine === lookingAt) $("look-found").replaceChildren(...drawFound(found));
   } catch (error) {
     if (error.status === 401) return signedOut();
     if (mine === lookingAt) say($("look-found"), error.message);
   }
   if (mine !== lookingAt) return;
-  $("look").disabled = false;
   $("look").textContent = "Look again";
 };
 
@@ -3657,6 +3807,7 @@ async function lookAt({ name }) {
 }
 
 let testing = null; // the last test of a store, which is the one that the page tells about
+const testOfStore = (one) => ({ title: `Testing ${one.name}`, text: `Search Monkey is connecting to it and looking inside.${one.service ? " This can take a minute." : ""}`, leave: () => {} });
 async function testStore(one) {
   const mine = testing = {};
   const said = $("store-said");
@@ -3671,7 +3822,7 @@ async function testStore(one) {
 $("store-test").onclick = async () => {
   if (!savedFirst($("store-problem"))) return;
   $("store-test").disabled = true;
-  const going = testStore(store);
+  const going = waitFor(testOfStore(store), () => testStore(store));
   const mine = testing;
   const [said, error] = await going.then((text) => [text], (problem) => [null, problem]);
   if (error?.status === 401) return signedOut();
@@ -3683,7 +3834,8 @@ $("store-test").onclick = async () => {
 $("store-form").onsubmit = async (event) => {
   event.preventDefault();
   if (!storeFlow.done()) return;
-  await storeFlow.run(async ({ here, saved }) => {
+  const chosenName = store?.name ?? $("store-name").value.trim();
+  await storeFlow.run(async ({ here, saved, tell }) => {
     const service = Boolean(serviceKind());
     const { kind } = placeKind();
     const one = { kind, service, name: store ? store.name : $("store-name").value.trim() };
@@ -3703,6 +3855,8 @@ $("store-form").onsubmit = async (event) => {
     saved();
     const node = $("store-said");
     $("store-test").disabled = true; // it is being tested already
+    const about = testOfStore(one);
+    tell({ ...about, text: `It is saved. ${about.text}` });
     try {
       const said = await testStore(one);
       if (here()) tested(node, "#folders", { text: `${one.name} is saved. ${said}`, key: one.name });
@@ -3711,7 +3865,7 @@ $("store-form").onsubmit = async (event) => {
       if (here()) tested(node, `#folders/${one.name}`, { text: `${one.name} is saved, but it cannot be read yet. ${error.message}`, bad: true }, true);
     }
     if (here()) $("store-test").disabled = false;
-  });
+  }, { title: `Saving ${chosenName}` });
 };
 $("store-delete").onclick = async () => {
   const one = store;
@@ -3920,6 +4074,8 @@ function showView() {
   started = true;
   shownAs = location.hash;
   shownPlace = placeOf(now);
+  letGo();
+  if (waited && waited.place !== shownPlace) uncover(waited); // it told about the page before
   $("plane").classList.toggle("welcoming", now.name === "welcome");
   for (const name of VIEWS) $(name).hidden = name !== now.name || (arrived && elsewhere && LATER.includes(name));
   for (const name of Object.keys(TABS)) $(`tab-${name}`).hidden = name !== now.tab;
@@ -4016,6 +4172,7 @@ async function poll() {
       lost = false;
     }
   } catch (error) {
+    letGo();
     if (error.status === 401) return signedOut();
     lost = true;
     if (!error.status && !error.away) console.error(error);
@@ -4172,17 +4329,27 @@ $("welcome-key").onsubmit = (event) => {
   const kind = free?.kind ?? $("welcome-service").value;
   const name = free?.name ?? kind;
   $("welcome-test").disabled = true;
-  say($("welcome-problem"), "");
-  // What is wrong is said beside the button too, since the top of the page may be out of sight.
-  $("welcome-testing").textContent = "Testing your key. This can take up to half a minute.";
-  attempt($("welcome-problem"), async () => {
+  $("welcome-testing").textContent = "";
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    $("welcome-test").disabled = false;
+    $("welcome-testing").textContent = "Stopped. What you filled in is still there.";
+  };
+  attempt($("welcome-problem"), async (tell) => {
     await api(`/api/providers/${name}`, "PUT", { kind, key: $("welcome-secret").value.trim(), ...free?.extra });
-    await api(`/api/providers/${name}/test`, "POST");
+    await api(`/api/providers/${name}/test`, "POST").catch((error) => { if (!stopped) throw error; });
+    if (stopped) return;
+    tell({ stop: undefined }); // from here on it is chosen
     await firstRun({ where: "online", provider: name });
     await refresh();
     go("#welcome/monkey");
-  }).then((worked) => { $("welcome-testing").textContent = worked ? "" : $("welcome-problem").textContent; })
-    .finally(() => { $("welcome-test").disabled = false; });
+  }, { title: "Testing your key", text: "Search Monkey asks the service a short question. This can take up to half a minute.", stop }).then((worked) => {
+    if (stopped) return;
+    // What is wrong is said beside the button too, since the top of the page may be out of sight.
+    $("welcome-testing").textContent = worked ? "" : $("welcome-problem").textContent;
+    $("welcome-test").disabled = false;
+  });
 };
 
 function takeFiles(files) {
@@ -4204,28 +4371,41 @@ $("welcome-monkey").onsubmit = (event) => {
   if (!firstFiles.length) return say($("welcome-problem"), "Add at least one document for it to read.");
   say($("welcome-problem"), "");
   $("welcome-make").disabled = true;
-  return attempt($("welcome-problem"), async () => {
+  const many = firstFiles.length;
+  let stopped = false;
+  const stop = () => {
+    stopped = true;
+    waited.about.stop = undefined;
+    $("busy-text").textContent = "Stopping after this document…";
+    $("busy-end").hidden = true;
+    return "wait";
+  };
+  return attempt($("welcome-problem"), async (tell) => {
     const from = me.first_run.provider ?? "ollama";
     const found = (await api("/api/providers")).providers.find((one) => one.name === from);
     const made = await api("/api/agents", "POST", { ...NEW, name: $("welcome-name").value.trim(), provider: from, model: found?.answer_models[0] ?? "",
       // Cohere's free key takes 20 requests a minute.
       requests_per_minute: from === ONLINE.cohere.name ? 18 : null });
     const failed = [];
-    for (const [i, file] of firstFiles.entries()) {
-      $("welcome-sending").textContent = `Adding ${file.name}, ${i + 1} of ${firstFiles.length}`;
+    let sent = 0;
+    for (const file of firstFiles) {
+      if (stopped) break;
+      tell({ at: 1, text: `${file.name}, ${sent + 1} of ${many}`, far: [sent, many], stop });
+      sent += 1;
       await api(`/api/agents/${made.id}/documents/documents/${encodeURIComponent(file.name)}`, "PUT", file)
         .catch((error) => failed.push(`${file.name}: ${error.message}`));
     }
-    $("welcome-sending").textContent = "";
+    tell({ at: 2, text: "", far: null, stop: undefined });
     await api(`/api/agents/${made.id}/start`, "POST");
     firstFiles = [];
     $("welcome-chosen").replaceChildren();
     await firstRun({ done: true });
     await refresh();
     // A file that was refused is said where it can be added again.
+    if (stopped && sent < many) failed.push(`Stopped after ${sent} of ${many} documents. You can add the others here.`);
     if (failed.length) go(`#agent/${made.id}/documents`, { text: failed.join(" "), bad: true });
     else go(`#welcome/ask/${made.id}`);
-  }).finally(() => { $("welcome-make").disabled = false; });
+  }, { title: `Making ${$("welcome-name").value.trim()}`, steps: ["Make the monkey", "Add your documents", "Start it"] }).finally(() => { $("welcome-make").disabled = false; });
 };
 
 $("welcome-ask").onsubmit = (event) => {
