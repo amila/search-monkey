@@ -21,7 +21,7 @@ from .settings import ControlSettings
 
 # What the memory of a computer can run, largest first: the memory it takes in GB, the model and its download in GB.
 MODELS = ((16, "qwen3.5:9b", 6.6), (8, "qwen3.5:4b", 3.3))
-OLLAMA_VERSION = "0.40.9"
+OLLAMA_VERSION = "0.40.26"
 OLLAMA_RELEASE = f"https://github.com/ollama/ollama/releases/download/v{OLLAMA_VERSION}"
 OLLAMA_FILE = "ollama-darwin.tgz"
 START_WAIT = 60
