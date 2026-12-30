@@ -156,13 +156,35 @@ CREATE TABLE IF NOT EXISTS services (    -- that connectors collect from; see se
     near INTEGER NOT NULL DEFAULT 0,     -- it is in a private network, and an administrator allowed that
     groups TEXT                          -- whose connectors may use it; NULL: everyone's
 );
+CREATE TABLE IF NOT EXISTS directories ( -- sign-in services whose groups are read; see directory.py
+    name TEXT PRIMARY KEY,               -- as Keycloak has the service
+    kind TEXT NOT NULL,
+    tenant TEXT NOT NULL,
+    client_id TEXT NOT NULL,
+    secret BLOB,                         -- its name in the vault
+    ends TEXT NOT NULL DEFAULT '',       -- the day until which the secret is good, if someone said so
+    enter INTEGER NOT NULL DEFAULT 1,    -- whether everyone in the chosen groups may come in
+    is_on INTEGER NOT NULL DEFAULT 1,
+    tried_at REAL NOT NULL DEFAULT 0,
+    good_at REAL NOT NULL DEFAULT 0,     -- when the groups were last read
+    problem TEXT NOT NULL DEFAULT '',
+    told TEXT NOT NULL DEFAULT ''        -- what alerts have said, as JSON
+);
+CREATE TABLE IF NOT EXISTS directory_groups (  -- those that an administrator chose
+    directory TEXT NOT NULL REFERENCES directories(name) ON DELETE CASCADE,
+    theirs TEXT NOT NULL,                -- its ID there, which stays when it is renamed
+    ours TEXT NOT NULL UNIQUE,           -- the ID of the group in Keycloak
+    name TEXT NOT NULL,                  -- what it is called there
+    members TEXT NOT NULL DEFAULT '[]',  -- as last read, as JSON
+    PRIMARY KEY (directory, theirs)
+);
 CREATE TABLE IF NOT EXISTS loose (       -- names in the vault that may be unused, to delete there; see passwords.py
     name TEXT PRIMARY KEY,
     since REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -226,6 +248,7 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
         "UPDATE connectors SET flow = without_gone(flow), stopped = CASE stopped WHEN '' THEN 'user' ELSE stopped END, next_at = NULL WHERE flow != without_gone(flow)",
     ),
     20: (),  # services, a new table
+    21: (),  # directories and their groups, new tables
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},

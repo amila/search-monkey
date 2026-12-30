@@ -48,7 +48,7 @@ What was decided on the way:
   certificate of its own. The price is that passwords pass through the control plane, though it does not keep them.
 - `--no-accounts` leaves it out, for someone who works alone.
 
-**Still to do:** try Microsoft and Google with real accounts. So far they were tried against a second Keycloak that played a company's service.
+**Still to do:** try Microsoft and Google with real accounts. So far they were tried against a second Keycloak that played a company's service. The groups of a company are read from Microsoft Graph, and were tried against one that is played here.
 
 ## Phase 2: Clean start
 

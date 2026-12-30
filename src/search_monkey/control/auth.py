@@ -78,6 +78,7 @@ class Auth:
             for audience in (CLIENT, AUDIENCE)
         )
         # Opening the app on one's own computer is what signs in, so a page that stays open goes on working.
+        self.arrived = lambda user: False  # told who signs in; whether that changed their groups, see directory.py
         self.lasts = 365 * 86400 if settings.desktop else SESSION
         self._again = "Open Search Monkey again" if settings.desktop else "Make a new one: ./monkey sign-in"
         self.cookie = "__Host-monkey" if settings.secure else "monkey"
@@ -135,7 +136,9 @@ class Auth:
             if problem in ("invalid_client", "unauthorized_client"):
                 raise SignInError("The sign-in service does not accept this control plane's client secret.")
             raise SignInError("The sign-in service did not accept the sign-in. Try again.")
-        person = self._person(given, nonce)
+        user = self._user(self._claims(given, nonce))
+        # Someone's company says which groups they are in. If that is new, Keycloak has to say again who they are.
+        person = self._person((self._renewed(given) if self.arrived(user) else None) or given)
         cookie, now = secrets.token_urlsafe(32), self._clock()
         self._db.write("DELETE FROM sessions WHERE expires_at < ?", now)
         self._db.write(
@@ -148,7 +151,15 @@ class Auth:
     def _sealed(self, text) -> bytes | None:
         return self._settings.box.encrypt(text.encode()) if isinstance(text, str) and text else None
 
-    def _person(self, given: dict, nonce: str | None = None) -> Person:
+    def _renewed(self, given: dict) -> dict | None:
+        try:
+            response = self._token_request(grant_type="refresh_token", refresh_token=given.get("refresh_token", ""))
+            fresh = response.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+        return fresh if response.status_code == 200 and isinstance(fresh, dict) else None
+
+    def _claims(self, given: dict, nonce: str | None = None) -> dict:
         token = given.get("id_token")
         try:
             claims = self._verifier.claims(token) if isinstance(token, str) else None
@@ -158,16 +169,25 @@ class Auth:
             raise SignInError("The sign-in service did not say who you are.")
         if nonce is not None and claims.get("nonce") != nonce:
             raise SignInError("The sign-in does not match the one that began here. Try again.")
+        return claims
+
+    def _person(self, given: dict) -> Person:
+        claims = self._claims(given)
         try:
             return self._described(claims)
         except NoRole as exc:
             self._db.log(exc.user, "sign in refused", detail="no role")
             raise
 
-    def _described(self, claims: dict) -> Person:
+    @staticmethod
+    def _user(claims: dict) -> str:
         user = claims.get("preferred_username")
         if not isinstance(user, str) or not user.strip() or not user.isprintable() or len(user) > 200:
             raise SignInError("The sign-in service gave no usable name.")
+        return user.strip()
+
+    def _described(self, claims: dict) -> Person:
+        user = self._user(claims)
 
         def words(name: str) -> list[str]:
             value = claims.get(name)
@@ -175,9 +195,9 @@ class Auth:
 
         mine = [ROLE_NAMES[name] for name in words("roles") if name in ROLE_NAMES]
         if not mine:
-            raise NoRole(user.strip())
+            raise NoRole(user)
         groups = frozenset(filter(None, map(from_keycloak, words("groups"))))
-        return Person(user.strip(), max(mine, key=ROLES.index), groups)
+        return Person(user, max(mine, key=ROLES.index), groups)
 
     def access_token(self, given: str) -> Person | None:
         """Who a program acts for, by a token that Keycloak signed for this API. It counts until it

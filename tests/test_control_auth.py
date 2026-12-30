@@ -100,6 +100,20 @@ def test_signing_in_and_out(plane, issuer):
     assert client.get("/api/me").status_code == 401
 
 
+def test_groups_that_the_company_changed_count_at_once(plane, issuer):
+    """Someone new has no role until their groups are known."""
+    issuer.claims = {"roles": []}
+
+    def arrived(user):
+        issuer.claims = {"roles": ["monkey-viewer"], "groups": ["/Finance"]}
+        return user == "ana"
+
+    plane.auth.arrived = arrived
+    client, reply = sign_in(plane, issuer)
+    assert reply.status_code == 303 and client.get("/api/me").json()["groups"] == ["Finance"]
+    assert issuer.asked[-1]["grant_type"] == "refresh_token"
+
+
 def test_the_highest_role_counts(plane, issuer):
     issuer.claims = {"roles": ["monkey-viewer", "monkey-admin", "admin"]}
     assert sign_in(plane, issuer)[0].get("/api/me").json()["role"] == "admin"

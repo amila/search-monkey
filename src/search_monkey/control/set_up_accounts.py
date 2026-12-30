@@ -12,7 +12,7 @@ import time
 import httpx
 
 from .auth import ROLE_NAMES
-from .settings import ADMIN_SCOPE, AUDIENCE, CLIENT, REALM, TOOLS_CLIENT, SetupError, load_settings
+from .settings import ADMIN_SCOPE, AUDIENCE, CLIENT, DIRECTORY_ID, REALM, TOOLS_CLIENT, SetupError, load_settings
 
 WAIT = 300  # its first start makes its database, which takes a while on a small machine
 CONSOLE = "http://localhost:8480/keycloak"  # what ./monkey keycloak opens
@@ -135,13 +135,20 @@ def set_up(keycloak: Keycloak, public_url: str, secret: str) -> None:
     scope = next(scope for scope in keycloak.ask("GET", f"{at}/client-scopes") if scope["name"] == ADMIN_SCOPE)
     keycloak.ask("PUT", f"{at}/clients/{ours}/optional-client-scopes/{scope['id']}")
 
-    if (realm or {}).get("attributes", {}).get(READY) != "1":
+    ready = (realm or {}).get("attributes", {}).get(READY) == "1"
+    profile = keycloak.ask("GET", f"{at}/users/profile")
+    new = all(attribute["name"] != DIRECTORY_ID for attribute in profile["attributes"])
+    if new:  # what it does not know, it does not keep. Nobody may set their own, since it decides about groups
+        profile["attributes"].append({"name": DIRECTORY_ID, "displayName": "ID in the company's directory", "multivalued": False,
+                                      "permissions": {"view": ["admin"], "edit": ["admin"]}})
+    if not ready:
         # A name and an address are welcome, but nobody is stopped at the door for them.
-        profile = keycloak.ask("GET", f"{at}/users/profile")
         for attribute in profile["attributes"]:
             if attribute["name"] != "username":
                 attribute.pop("required", None)
+    if new or not ready:
         keycloak.ask("PUT", f"{at}/users/profile", profile)
+    if not ready:
         # Someone who comes from another service takes the name that it gives, and is not asked for one.
         for step in keycloak.ask("GET", f"{at}/authentication/flows/first%20broker%20login/executions"):
             if step.get("providerId") == "idp-review-profile" and step.get("authenticationConfig"):

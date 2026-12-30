@@ -3,20 +3,21 @@
 
 const POLL_MS = 3000;
 const ROLES = ["viewer", "operator", "admin"];
-const VIEWS = ["welcome", "agents", "agent-view", "form-view", "people", "person-view", "group-view", "service-view", "access", "access-view", "models", "provider-view",
+const VIEWS = ["welcome", "agents", "agent-view", "form-view", "people", "person-view", "group-view", "company", "service-view", "access", "access-view", "models", "provider-view",
   "connectors", "connector-view", "folders", "store-view", "tokens", "token-view", "alerts", "webhook-view", "audit"];
 const LATER = VIEWS.filter((name) => name.includes("-")); // shown once what they show is there
 // The view of one thing: the list it is in, which is marked in the menu.
-const WITHIN = { welcome: "", "agent-view": "agents", "form-view": "", "person-view": "people", "group-view": "people", "service-view": "people", "access-view": "access",
+const WITHIN = { welcome: "", "agent-view": "agents", "form-view": "", "person-view": "people", "group-view": "people", "service-view": "company", "access-view": "access",
   "provider-view": "models", "store-view": "folders", "connector-view": "connectors", "token-view": "tokens", "webhook-view": "alerts" };
-const NEEDS = { people: "admin", "person-view": "admin", "group-view": "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "operator", "provider-view": "operator",
+const NEEDS = { people: "admin", "person-view": "admin", "group-view": "admin", company: "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "operator", "provider-view": "operator",
   connectors: "operator", "connector-view": "operator", folders: "operator", "store-view": "operator", alerts: "admin", "webhook-view": "admin", audit: "admin" };
 // Addresses: #people/ana is one of a list, #add-person a new one. The tabs of a list have addresses of their own.
-const ONE_OF = { people: "person-view", groups: "group-view", "sign-in-services": "service-view", models: "provider-view", connectors: "connector-view", folders: "store-view", alerts: "webhook-view" };
+const ONE_OF = { people: "person-view", groups: "group-view", "company-sign-in": "service-view", models: "provider-view", connectors: "connector-view", folders: "store-view", alerts: "webhook-view" };
 const ADDING = { "add-person": "person-view", "add-service": "service-view", "add-access": "access-view", "add-provider": "provider-view",
   "add-connector": "connector-view", "add-store": "store-view", "add-webhook": "webhook-view", "add-token": "token-view" };
 const LISTS_OF = {
-  people: { everyone: "#people", groups: "#groups", services: "#sign-in-services", missing: "#without-account" },
+  people: { everyone: "#people", groups: "#groups", missing: "#without-account" },
+  company: { services: "#company-sign-in" },
   access: { access: "#access", people: "#access-people" },
 };
 // The tabs of one thing, such as #people/ana/access.
@@ -199,7 +200,7 @@ const inARow = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} 
     steps: for each, its short name and the panels with its question.
     tabs: the same for changing the thing later. Without them, a change shows the panels in change, all at once.
     finer: panels with usual values, in the last step once someone asks for them. opens: whether to show them unasked.
-    hides: the panels that make no sense with what was chosen. skips: the steps of which that is true.
+    hides: the panels that make no sense with what was chosen. skips: the steps and tabs of which that is true.
     checks: for a step, what the browser cannot tell: [the field, what is wrong with it, or ""].
     tries: for a step, what has to work before it goes on, such as a connection: given a function that says whether people still wait for it,
     it answers true, or says itself what is wrong. What it says in -doing goes when it ends. says: what Next says on a step, or "" where the choice itself leads on.
@@ -216,7 +217,7 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
   let trying = ""; // the step that is being tried
   let turn = 0; // of saving, and of opening the form: what an earlier one still waits for is no longer about what is shown
   let faulted = null; // the field that a check found wrong
-  const parts = () => (adding ? Object.fromEntries(Object.entries(steps).filter(([one]) => !skips().includes(one))) : tabs ?? {});
+  const parts = () => Object.fromEntries(Object.entries((adding ? steps : tabs) ?? {}).filter(([one]) => !skips().includes(one)));
   const beside = (way) => Object.keys(parts())[Object.keys(parts()).indexOf(shown) + way];
   const isLast = (step) => adding && step === Object.keys(steps).at(-1);
   const inStep = (step) => [...parts()[step].slice(1), ...(isLast(step) ? finer : [])];
@@ -405,7 +406,7 @@ function numberPlace() {
   if (history.state?.at === undefined) history.replaceState({ at: historyAt + 1 }, "");
 }
 
-const held = (form) => JSON.stringify([...form.querySelectorAll("input:not([type=search]), select, textarea")]
+const held = (form) => JSON.stringify([...form.querySelectorAll("input:not([type=search], [data-found]), select, textarea")]
   .map((field) => (["checkbox", "radio"].includes(field.type) ? field.checked : field.value)));
 const unsaved = () => Boolean(watched) && held(watched.form) !== watched.was;
 const leaving = () => unsaved() && placeOf(view()) !== shownPlace;
@@ -928,8 +929,8 @@ let names = null; // the groups and people that can be given access, by setting,
 
 /** Fetches the groups and people that administrators keep. Access is only given to those. */
 async function offerNames() {
-  const { groups, people } = await api("/api/known-names");
-  names = { access: groups, people };
+  const { groups, company, people } = await api("/api/known-names");
+  names = { access: groups, company, people };
   for (const field of document.querySelectorAll("select[data-names]")) offer(field, field.dataset.names);
 }
 
@@ -940,14 +941,14 @@ function offer(field, setting, chosen = field.value) {
   const gone = chosen && !some.includes(chosen);
   field.dataset.names = setting;
   field.replaceChildren(new Option(none, ""), ...(gone ? [new Option(names ? `${chosen} (${setting === "access" ? "no such group" : "no account"})` : chosen, chosen)] : []),
-    ...some.map((name) => new Option(name)));
+    ...some.map((name) => new Option(setting === "access" && names.company.includes(name) ? `${name} (from your company)` : name, name)));
   field.value = chosen;
 }
 
 /** Where the names to choose from are kept, for whoever misses one. */
 function tellWhere(node) {
   node.hidden = !me.accounts;
-  node.replaceChildren(...(atLeast("admin") ? ["Is a group or person missing? Add them under ", link("People", "#groups", "", ""), " first."]
+  node.replaceChildren(...(atLeast("admin") ? ["Is a group or person missing? Add them under ", link("People", "#groups", "", ""), " first, or choose a group of your company under ", link("Company sign-in", "#company-sign-in", "", ""), "."]
     : ["Is a group or person missing? Ask an administrator to add them first."]));
 }
 
@@ -1227,7 +1228,7 @@ const ROLE_NOTES = {
   "": "Without a role, someone cannot come in.",
 };
 const SERVICES = {
-  microsoft: ["Microsoft Entra ID", "Work accounts at Microsoft.", "microsoft", "Microsoft", "In the Microsoft Entra admin center, register an application of the kind Web with the return address below, and make a client secret. For groups, add the groups claim to its ID token."],
+  microsoft: ["Microsoft Entra ID", "Work accounts at Microsoft, with the groups of your company.", "microsoft", "Microsoft", ""],
   google: ["Google", "Google accounts.", "google", "Google", "In the Google Cloud console, make an OAuth client of the kind Web application with the return address below. Without a domain, anyone with a Google account can knock, but nobody comes in without a role from you."],
   openid: ["Another", "With OpenID Connect.", "company", "Company account", "Register a confidential client there, for the authorization code flow, with the return address below. User names from there begin with the name you choose here, so that nobody can take the name of someone else."],
 };
@@ -1253,16 +1254,15 @@ async function openPeople({ tab }) {
 }
 
 function drawPeople(tab) {
-  const { people = [], groups = [], services = [], missing = { people: [], groups: [] } } = folk ?? {};
+  const { people = [], groups = [], missing = { people: [], groups: [] } } = folk ?? {};
   const count = (some) => (folk ? ` (${some})` : "");
   drawTabs($("people-tabs"), LISTS_OF.people[tab], [["#people", `Everyone${count(people.length)}`], ["#groups", `Groups${count(groups.length)}`],
-    ["#sign-in-services", `Sign-in services${count(services.length)}`], ["#without-account", `Without an account${count(missing.people.length + missing.groups.length)}`]]);
+    ["#without-account", `Without an account${count(missing.people.length + missing.groups.length)}`]]);
   for (const name of Object.keys(LISTS_OF.people)) $(`people-${name}`).hidden = name !== tab;
   $("people-find").hidden = tab !== "everyone";
   paint($("people-actions"), tab, () => ({
     everyone: [link("Add someone", "#add-person", "plus", "button primary")],
     groups: [button("Add a group", "plus", newGroup, "primary")],
-    services: [link("Connect a service", "#add-service", "plus", "button primary")],
   }[tab] ?? []));
   say($("group-problem"), "");
   if (!folk) return;
@@ -1270,11 +1270,8 @@ function drawPeople(tab) {
   drawEveryone();
   drawRows($("group-list"), ["Group", "People", "May ask"], groups.map((group) => ({
     key: group.path, href: groupAddress(group.path),
-    cells: [group.path, number(group.members), agents.filter((agent) => mayAsk(agent, "access", group.path).length).map((agent) => agent.name).join(", ") || "Nothing yet"] })));
+    cells: [group.company ? element("span", "with-badge", group.path, element("span", "badge", group.company.from)) : group.path, number(group.members + (group.company?.waiting.length ?? 0)), agents.filter((agent) => mayAsk(agent, "access", group.path).length).map((agent) => agent.name).join(", ") || "Nothing yet"] })));
   $("no-groups-yet").hidden = groups.length > 0;
-  drawRows($("service-list"), ["Name", "Kind"], services.map((one) => ({
-    key: one.name, href: `#sign-in-services/${one.name}`, cells: [one.label, SERVICES[one.kind][0]] })));
-  $("no-services").hidden = services.length > 0;
   drawRows($("missing-list"), ["Name", "Kind", ""], [
     ...missing.groups.map((path) => ({ cells: [path, "Group", actions(...(!path.includes("/") ? [button("Add this group", "", () => addGroup(path, $("group-problem")))] : []))] })),
     ...missing.people.map((user) => ({ cells: [user, "Person", actions(link("Add an account", `#add-person/${encodeURIComponent(user)}`))] })),
@@ -1317,8 +1314,12 @@ async function openPerson({ id, start = "" }) {
   $("person-user").value = one?.user ?? start;
   $("person-name").value = "";
   $("person-role").value = one ? one.role ?? "" : alone() ? "admin" : "viewer";
+  const decided = folk.groups.filter((group) => group.company);
+  $("person-company").hidden = !decided.length;
+  $("person-company").textContent = `${inARow([...new Set(decided.map((group) => group.company.from))])} decides who is in ${inARow(decided.map((group) => group.path))}.`;
   $("person-groups").replaceChildren(folk.groups.length ? sourceTicks(folk.groups.map((group) => group.path), one?.groups ?? [])
     : element("p", "note", "There are none yet. Add one under ", link("Groups", "#groups", "", ""), "."));
+  for (const box of $("person-groups").querySelectorAll("input")) box.disabled = decided.some((group) => group.path === box.value);
   showRole();
   say($("person-problem"), "");
   drawAccount();
@@ -1451,18 +1452,20 @@ async function openGroup({ id }) {
   folk = found;
   const one = folk.groups.find((some) => some.path === id);
   if (!one) return say($("problem"), `There is no group called ${id}. It may have been renamed or deleted.`), false;
-  group = { ...one, filledBy: filling.filter((some) => some.groups.some(({ ours }) => ours === id)).map((some) => some.label) };
+  const from = folk.services.find((some) => some.directory?.groups.some(({ path }) => path === id));
+  group = { ...one, decidedBy: from?.label, filledBy: from ? [from.label] : filling.filter((some) => some.groups.some(({ ours }) => ours === id)).map((some) => some.label) };
   $("group-title").textContent = id;
   $("group-crumb").textContent = `› ${id}`;
   $("group-find").value = "";
   drawMembers();
-  partCounts.people = one.members;
+  partCounts.people = one.members + (one.company?.waiting.length ?? 0);
   say($("group-view-problem"), "");
   $("group-change-access").hidden = id.startsWith("/"); // made in Keycloak; it would read as another
   $("group-change-access").href = accessAddress("access", id);
   const line = (title, note, node) => element("div", "line", element("span", "", title, element("br"), element("span", "note", note)), node);
   $("group-naming").replaceChildren(line(id, "Everyone in it keeps their access when the name changes.", button("Rename", "", () => renameGroup(one))));
-  $("group-deleting").replaceChildren(line("Delete this group", "People in it keep their accounts, but lose the access that the group gave them.", button("Delete", "", () => removeGroup(one), "danger")));
+  $("group-deleting").replaceChildren(from ? line("Stop using this group", `It comes from ${from.label}. Take it off the list there, and it goes here too, with its access.`, link("Change the list", `#company-sign-in/${from.name}`))
+    : line("Delete this group", "People in it keep their accounts, but lose the access that the group gave them.", button("Delete", "", () => removeGroup(one), "danger")));
   watch($("group-form"));
 }
 
@@ -1471,20 +1474,27 @@ function drawMembers() {
   const isIn = (one) => one.groups.includes(group.path);
   const theirs = (one) => group.filledBy.includes(one.from);
   const everyone = [...folk.people].sort((a, b) => isIn(b) - isIn(a));
+  const waiting = (group.company?.waiting ?? []).slice(0, 500).map(({ user, name }) => {
+    const box = element("input");
+    box.type = "checkbox";
+    box.checked = box.disabled = true;
+    return element("label", "tick", box, ` ${name || user || "Someone without a name"} `, element("span", "note", [name && user, "has not been here yet"].filter(Boolean).join(", ")));
+  });
   $("group-members").replaceChildren(...everyone.map((one) => {
     const box = element("input");
     box.type = "checkbox";
     box.value = one.id;
     box.checked = isIn(one);
-    box.disabled = one.user === me.user || theirs(one);
+    box.disabled = one.user === me.user || theirs(one) || (Boolean(group.decidedBy) && !isIn(one));
     const about = [one.name && one.user, one.user === me.user && "you", theirs(one) && `decided by ${one.from}`, one.blocked && "blocked"].filter(Boolean).join(", ");
     return element("label", "tick", box, ` ${one.name || one.user}`, ...(about ? [" ", element("span", "note", about)] : []));
-  }));
-  $("group-nobody").hidden = everyone.length > 0;
-  $("group-find").hidden = !everyone.length;
+  }), ...waiting);
+  $("group-nobody").hidden = everyone.length + waiting.length > 0;
+  $("group-find").hidden = !everyone.length && !waiting.length;
+  $("group-members-what").textContent = group.decidedBy ? "The people in this group can ask whatever the group may ask." : "Tick everyone who belongs to this group. They can then ask whatever the group may ask.";
   $("group-self").hidden = !everyone.some((one) => one.user === me.user);
   $("group-filled").hidden = !group.filledBy.length;
-  $("group-filled").textContent = `${inARow(group.filledBy)} also decides who is in this group. For people who sign in that way, it is looked at again at each sign-in, so change it there.`;
+  $("group-filled").textContent = group.decidedBy ? `${group.decidedBy} decides who is in this group, so add people and take them out there. Search Monkey looks every 15 minutes, and when someone signs in.` : `${inARow(group.filledBy)} also decides who is in this group. For people who sign in that way, it is looked at again at each sign-in, so change it there.`;
 }
 $("group-find").oninput = () => {
   const wanted = $("group-find").value.trim().toLowerCase();
@@ -1546,29 +1556,114 @@ async function removeGroup(group) {
   });
 }
 
-// Services
+// Company sign-in: the services, and the groups that come from them
+
+async function openCompany() {
+  const here = shownPlace;
+  const found = await api("/api/sign-in-services");
+  if (here !== shownPlace) return false;
+  drawCompany(found.services);
+}
+
+function drawCompany(services) {
+  $("no-services").hidden = services.length > 0;
+  $("service-list").replaceChildren(...services.map(drawService));
+}
+
+function drawService(one) {
+  const { directory } = one;
+  const line = (what, value, node) => element("div", "line", element("span", "", element("span", "note", what), element("br"), value), ...(node ? [node] : []));
+  const state = !one.is_on ? ["off", "Off"] : directory?.problem ? ["warn", "On, but its groups need a look"] : ["good", "On"];
+  const change = link("Change", `#company-sign-in/${encodeURIComponent(one.name)}`);
+  const groups = element("table", "list");
+  if (directory) {
+    drawRows(groups, ["Group", "People", "May ask"], directory.groups.map((group) => ({ key: group.path, href: groupAddress(group.path),
+      cells: [group.path === group.name ? group.path : `${group.path}, there called ${group.name}`, number(group.members.length),
+        agents.filter((agent) => mayAsk(agent, "access", group.path).length).map((agent) => agent.name).join(", ") || "Nothing yet"] })));
+  }
+  const about = element("section", "panel", element("div", "head", element("h2", "", one.label), element("p", `state ${state[0]}`, state[1]), actions(change)),
+    element("p", "note what", !one.is_on ? "Nobody can come in with it now. Groups and access are kept for when you turn it on again."
+      : directory ? "People sign in with their work account, and their groups come along." : "People sign in with the account that they have there."),
+    ...(one.is_on && directory?.problem ? [element("p", "trouble", `${directory.problem} The last known groups count for 24 hours.`)] : []),
+    line("Kind", SERVICES[one.kind][0]),
+    ...(!directory ? [] : [
+      line("Who may come in", directory.enter ? "Everyone in the groups below, as viewers" : "Whoever you give a role, under People"),
+      line("Groups last read", directory.good_at ? `${ago(directory.good_at)}.${one.is_on ? " It looks every 15 minutes." : ""}` : "Not yet", one.is_on && button("Check now", "", () => checkNow(one))),
+      ...(directory.ends ? [line("The client secret ends", new Date(`${directory.ends}T12:00`).toLocaleDateString([], { dateStyle: "medium" }))] : [])]),
+    line(one.is_on ? "Turn it off" : "Turn it on", one.is_on ? "Everyone who came in with it is signed out." : "The button is on the sign-in page again.",
+      button(one.is_on ? "Turn off" : "Turn on", "", () => turnService(one), one.is_on ? "danger" : "primary")));
+  if (!directory) return about;
+  return element("div", "", about, element("section", "panel", element("div", "head", element("h2", "", "Groups from there")),
+    element("p", "note what", "Only these can be chosen when you give access. Open one to see who is in it."), groups,
+    ...(directory.groups.length ? [] : [element("p", "empty", "None yet. Choose Change to pick some.")]),
+    actions(link("Give access", "#add-access"))));
+}
+
+async function checkNow(one) {
+  await attempt($("company-problem"), async () => {
+    const { problem } = await api(`/api/sign-in-services/${encodeURIComponent(one.name)}/look`, "POST");
+    go("#company-sign-in", problem ? { text: problem, bad: true } : { text: `The groups of ${one.label} are up to date.` });
+  });
+}
+
+async function turnService(one) {
+  if (one.is_on && !await confirmed(`Turn off ${one.label}?`, "Everyone who came in with it is signed out, and cannot come back until you turn it on. Their API tokens are revoked for good. Accounts, groups and access stay.", "Turn it off")) return;
+  await attempt($("company-problem"), async () => {
+    await api(`/api/sign-in-services/${encodeURIComponent(one.name)}/turn`, "POST", { on: !one.is_on });
+    go("#company-sign-in", { text: `${one.label} is ${one.is_on ? "off" : "on again"}.` });
+  });
+}
+
+const readsGroups = () => chosenKind("service-kind") === "microsoft" && $("service-reads").checked;
+const chosenGroups = new Map(); // of the company, by their ID there, with their names
 
 const serviceFlow = guided($("service-form"), "service", {
-  steps: { kind: ["Service", "service-kinds"], connection: ["Connection", "service-connection"], people: ["People", "service-people"], check: ["Connect", "service-check"] },
-  change: ["service-connection", "service-people"],
+  steps: { kind: ["Service", "service-kinds"], connection: ["Connect", "service-connection"], groups: ["Groups", "service-company"], people: ["People", "service-people"], check: ["Turn on", "service-check"] },
+  tabs: { connection: ["Connection", "service-connection"], groups: ["Groups", "service-company"], people: ["People", "service-people"] },
+  skips: () => [readsGroups() ? "people" : "groups"],
   checks: { connection() {
     const name = $("service-name").value.trim();
-    return [$("service-name"), folk.services.some((one) => one.name === name) ? `There is a service called ${name} already. Choose another name in addresses.` : ""];
+    return [$("service-name"), !service && folk.services.some((one) => one.name === name) ? `There is a service called ${name} already. Choose another name in addresses.` : ""];
+  } },
+  tries: { async connection(waiting) {
+    if (!readsGroups()) return true;
+    say($("service-doing"), "Trying it at Microsoft…");
+    return attempt($("service-problem"), async () => {
+      try {
+        await api(serviceAt("test"), "POST", connection());
+        await findGroups("");
+      } catch (error) {
+        if (waiting()) throw error;
+      }
+    });
   } },
   lines() {
     const kind = chosenKind("service-kind");
-    const own = { microsoft: ["Tenant ID", "tenant"], google: ["Only this domain", "domain"], openid: ["Issuer", "issuer"] }[kind];
+    const own = { microsoft: ["Directory (tenant) ID", "tenant"], google: ["Only this domain", "domain"], openid: ["Issuer", "issuer"] }[kind];
     return [["Service", SERVICES[kind][0], "kind"],
       [own[0], $(`service-${own[1]}`).value.trim() || "Any", "connection"],
-      ["Client ID", $("service-id").value.trim(), "connection"],
+      [kind === "microsoft" ? "Application (client) ID" : "Client ID", connection().client_id, "connection"],
       ["Name on the button", $("service-label").value.trim() || $("service-name").value.trim(), "connection"],
-      ["New people begin as", $("service-role").selectedOptions[0].textContent, "people"],
-      ...(kind === "google" ? [] : [["Connected groups", $("service-groups").children.length || "None", "people"]])];
+      ...(readsGroups() ? [["Groups", inARow([...chosenGroups.values()]) || "None", "groups"],
+        ["Who may come in", $("service-enter").checked && chosenGroups.size ? "Everyone in these groups, as viewers" : "Whoever you give a role, under People", "groups"]]
+        : [["New people begin as", $("service-role").selectedOptions[0].textContent, "people"],
+          ...(kind === "google" ? [] : [["Connected groups", $("service-groups").children.length || "None", "people"]])])];
   },
-  yes: () => "Connect service",
+  yes: () => "Turn it on",
 });
 
-const showReturn = () => { $("service-return").textContent = folk.returnAddress.replace("NAME", $("service-name").value.trim() || "…"); };
+const serviceAt = (what) => `/api/sign-in-services/${encodeURIComponent($("service-name").value.trim())}/${what}`;
+/** What it takes to reach the service, as it is filled in now. */
+function connection() {
+  const kind = chosenKind("service-kind");
+  const own = { microsoft: "tenant", google: "domain", openid: "issuer" }[kind];
+  const [id, secret] = kind === "microsoft" ? ["app", "value"] : ["id", "secret"];
+  return { kind, [own]: $(`service-${own}`).value.trim(), client_id: $(`service-${id}`).value.trim(), client_secret: $(`service-${secret}`).value };
+}
+
+function showReturn() {
+  for (const node of document.querySelectorAll(".service-return")) node.textContent = folk.returnAddress.replace("NAME", $("service-name").value.trim() || "…");
+}
 
 function suitService() {
   const kind = chosenKind("service-kind");
@@ -1577,16 +1672,36 @@ function suitService() {
     node.hidden = !shown;
     for (const field of node.querySelectorAll("input, select")) field.disabled = !shown;
   }
-  $("service-tenant").required = $("service-issuer").required = true;
   const [title, , name, label, note] = SERVICES[kind];
   if (!service) {
-    $("service-name").value = name;
+    const taken = (one) => folk.services.some((some) => some.name === one);
+    let free = name;
+    for (let i = 2; taken(free); i += 1) free = `${name}-${i}`; // such as a second company at Microsoft
+    $("service-name").value = free;
     $("service-label").value = label;
   }
+  $("service-issuer").required = true;
+  $("service-name-label").hidden = Boolean(service) || kind !== "openid"; // where user names begin with it
+  $("service-reads").disabled ||= Boolean(service?.directory); // it is removed as a whole
   $("service-kind-title").textContent = title;
   $("service-note").textContent = note;
   showReturn();
+  suitReading();
 }
+
+/** Without the groups there is less to do at Microsoft, and another step to follow. */
+function suitReading() {
+  const kept = service && !(readsGroups() && !service.directory); // to read groups, the secret is needed here too
+  for (const id of ["service-secret", "service-value"]) {
+    $(id).required = !kept;
+    $(id).placeholder = kept ? "Empty: it stays" : "";
+  }
+  for (const node of document.querySelectorAll("#service-form .with-directory")) node.hidden = !readsGroups();
+}
+$("service-reads").onchange = () => {
+  suitReading();
+  serviceFlow.redraw();
+};
 
 async function openService({ id }) {
   const here = shownPlace;
@@ -1600,23 +1715,81 @@ async function openService({ id }) {
   $("service-form").reset();
   $("service-title").textContent = one ? `Change ${one.label}` : "Connect a service";
   $("service-crumb").textContent = `› ${one ? one.label : "Connect"}`;
+  $("service-reads").checked = !one || Boolean(one.directory);
   drawKinds("service-kind", SERVICES, one?.kind ?? "microsoft", suitService);
-  $("service-name-label").hidden = Boolean(one);
   $("service-away").hidden = !one;
-  $("service-secret").required = !one;
-  $("service-secret").placeholder = one ? "Empty: it stays" : "";
   suitService();
   if (one) {
-    for (const [name, value] of [["name", one.name], ["label", one.label], ["tenant", one.tenant], ["issuer", one.issuer], ["domain", one.domain], ["id", one.client_id], ["role", one.role ?? ""]]) $(`service-${name}`).value = value;
+    for (const [name, value] of [["name", one.name], ["label", one.label], ["tenant", one.tenant], ["issuer", one.issuer], ["domain", one.domain], ["id", one.client_id], ["app", one.client_id],
+      ["role", one.role ?? ""], ["ends", one.directory?.ends ?? ""]]) $(`service-${name}`).value = value;
     showReturn();
   }
+  $("service-enter").checked = one?.directory?.enter ?? true;
+  chosenGroups.clear();
+  // Groups that were connected by hand, by their ID, go on as they are.
+  for (const [key, name] of one?.directory ? one.directory.groups.map((group) => [group.id, group.name]) : (one?.kind === "microsoft" ? one.groups : []).map(({ theirs, ours }) => [theirs.toLowerCase(), ours])) chosenGroups.set(key, name);
+  foundGroups = [];
+  say($("service-more"), "");
+  drawGroupsFound();
   $("service-groups").replaceChildren(...(one?.groups ?? []).map(drawMapped));
   say($("service-problem"), "");
   serviceFlow.start(!one);
   watch($("service-form"));
+  if (one?.directory) searchGroups();
 }
 $("service-name").oninput = showReturn;
-$("service-copy").onclick = () => copy($("service-copy"), $("service-return").textContent);
+for (const node of document.querySelectorAll(".service-copy")) node.onclick = () => copy(node, node.parentElement.querySelector("code").textContent);
+
+// Which groups of the company to use here
+
+let foundGroups = [];
+let searches = 0;
+
+async function findGroups(text) {
+  const mine = searches += 1;
+  const { groups } = await api(serviceAt("find"), "POST", { ...connection(), find: text });
+  if (mine !== searches) return;
+  foundGroups = groups;
+  $("service-more").className = "note";
+  say($("service-more"), groups.length === 50 ? "These are the first 50. Type a part of the name to find others." : groups.length ? "" : "No group has a name like that.");
+  drawGroupsFound();
+}
+
+async function searchGroups() {
+  const here = shownPlace;
+  try {
+    await findGroups($("service-find").value.trim());
+  } catch (error) {
+    if (error.status === 401) return signedOut();
+    if (here !== shownPlace) return;
+    $("service-more").className = "bad";
+    say($("service-more"), error.message);
+  }
+}
+let typing;
+$("service-find").oninput = () => {
+  clearTimeout(typing);
+  typing = setTimeout(searchGroups, 300);
+};
+
+/** Those that were ticked, and then the others that were found. */
+function drawGroupsFound() {
+  $("service-ticked").value = [...chosenGroups.keys()].sort().join(" ");
+  const others = foundGroups.filter((one) => !chosenGroups.has(one.id));
+  const rows = [...[...chosenGroups].map(([id, name]) => ({ id, name, about: "" })), ...others];
+  $("service-found").replaceChildren(...rows.map(({ id, name, about }) => {
+    const box = element("input");
+    box.type = "checkbox";
+    box.dataset.found = id;
+    box.checked = chosenGroups.has(id);
+    box.onchange = () => { // it stays where it is until the next search, so that nothing jumps
+      if (box.checked) chosenGroups.set(id, name);
+      else chosenGroups.delete(id);
+      $("service-ticked").value = [...chosenGroups.keys()].sort().join(" ");
+    };
+    return element("label", "tick", box, ` ${name}`, ...(about ? [" ", element("span", "note", about)] : []));
+  }));
+}
 
 function drawMapped({ theirs = "", ours = "" }) {
   const name = element("input");
@@ -1632,26 +1805,33 @@ $("service-add-group").onclick = () => {
   $("service-groups").append(drawMapped({ ours: folk.groups[0].path }));
   $("service-groups").lastElementChild.querySelector("input").focus();
 };
-$("service-form").onsubmit = (event) => {
+$("service-form").onsubmit = async (event) => {
   event.preventDefault();
   if (!serviceFlow.done()) return;
+  const reads = readsGroups();
+  const dropped = reads ? (service?.directory?.groups ?? []).filter((group) => !chosenGroups.has(group.id)) : [];
+  if (dropped.length) {
+    const lost = agents.filter((agent) => dropped.some(({ path }) => mayAsk(agent, "access", path).length)).map((agent) => agent.name);
+    if (!await confirmed(`Stop using ${inARow(dropped.map((group) => group.path))}?`, `${dropped.length === 1 ? "The group is" : "The groups are"} deleted here, with the access given to ${dropped.length === 1 ? "it" : "them"}${lost.length ? `, which is to ${inARow(lost)}` : ""}. Nothing changes at ${service.label}.`, "Stop using")) return;
+  }
   serviceFlow.run(async () => {
-    const kind = chosenKind("service-kind");
     const name = $("service-name").value.trim();
-    const given = { kind, label: $("service-label").value.trim(), client_id: $("service-id").value.trim(), client_secret: $("service-secret").value, role: $("service-role").value || null };
-    const own = { microsoft: "tenant", google: "domain", openid: "issuer" }[kind];
-    given[own] = $(`service-${own}`).value.trim();
-    if (kind !== "google") given.groups = [...$("service-groups").children].map((row) => ({ theirs: row.querySelector("input").value.trim(), ours: row.querySelector("select").value }));
+    const given = { ...connection(), label: $("service-label").value.trim() };
+    if (reads) Object.assign(given, { company_groups: [...chosenGroups.keys()], enter: $("service-enter").checked, ends: $("service-ends").value });
+    else {
+      given.role = $("service-role").value || null;
+      if (given.kind !== "google") given.groups = [...$("service-groups").children].map((row) => ({ theirs: row.querySelector("input").value.trim(), ours: row.querySelector("select").value }));
+    }
     const saved = await api(`/api/sign-in-services/${encodeURIComponent(name)}`, "PUT", given);
-    go("#sign-in-services", { text: `Saved. ${saved.label} is on the sign-in page now. Try it in a private window.`, key: saved.name });
+    go("#company-sign-in", { text: `Saved. ${service ? "" : `${saved.label} is on the sign-in page now. Try it in a private window: whether the return address is right shows only there.`}` });
   });
 };
 $("service-delete").onclick = async () => {
   const one = service;
-  if (!await confirmed(`Remove ${one.label}?`, "People can no longer sign in with it. Their accounts stay, and need a password from you to be used.", "Remove the service")) return;
+  if (!await confirmed(`Remove ${one.label}?`, `People can no longer sign in with it, are signed out, and their API tokens are revoked. Their accounts stay, and need a password from you to be used.${one.directory ? " The groups from there stay with their access, but without those people." : ""}`, "Remove the service")) return;
   await attempt($("service-problem"), async () => {
     await api(`/api/sign-in-services/${encodeURIComponent(one.name)}`, "DELETE");
-    go("#sign-in-services", { text: `${one.label} is removed.` });
+    go("#company-sign-in", { text: `${one.label} is removed.` });
   });
 };
 
@@ -3650,7 +3830,7 @@ function part(text) {
 }
 
 function view() {
-  const [name, id, tab] = location.hash.slice(1).split("/").map(part);
+  const [name, id, tab] = location.hash.slice(1).replace(/^sign-in-services\b/, "company-sign-in").split("/").map(part);
   const found = (() => {
     if (me.desktop && name === "welcome") return { name: "welcome", id: id || "where", tab };
     if (name === "agent" && id) return { name: "agent-view", id, tab: atLeast("operator") && Object.hasOwn(TABS, tab) ? tab : "overview" };
@@ -3669,7 +3849,7 @@ function view() {
     return { name: VIEWS.includes(name) && !name.includes("-") ? name : "agents" };
   })();
   const needs = found.name in PARTS && found.id === undefined ? "admin" : NEEDS[found.name]; // operators only look at a provider
-  const hasPeople = me.accounts || (WITHIN[found.name] ?? found.name) !== "people";
+  const hasPeople = me.accounts || !["people", "company"].includes(WITHIN[found.name] ?? found.name);
   const onServer = me.desktop && (["access", "connectors", "folders"].includes(WITHIN[found.name] ?? found.name) || found.tab === "access");
   return hasPeople && !onServer && (!needs || atLeast(needs)) ? found : { name: "agents" };
 }
@@ -3723,7 +3903,7 @@ function showView() {
 
 const DRAW = { welcome: refreshWelcome, agents: refreshAgents, access: refreshAccess, "agent-view": refreshAgent };
 const OPEN = {
-  "form-view": openForm, people: openPeople, "person-view": openPerson, "group-view": openGroup, "service-view": openService, "access-view": openGrant,
+  "form-view": openForm, people: openPeople, company: openCompany, "person-view": openPerson, "group-view": openGroup, "service-view": openService, "access-view": openGrant,
   models: openModels, "provider-view": openProvider, connectors: openConnectors, "connector-view": openConnector, folders: openFolders, "store-view": openStore,
   tokens: openTokens, "token-view": openToken, alerts: openAlerts, "webhook-view": openWebhook, audit: openAudit,
 };
@@ -3746,7 +3926,7 @@ async function refresh() {
   $("user").textContent = me.user;
   $("role").textContent = `Role: ${me.role}`;
   for (const node of document.querySelectorAll("[data-role]")) node.hidden = !atLeast(node.dataset.role);
-  $("people-link").hidden = !me.accounts || !atLeast("admin");
+  $("people-link").hidden = $("company-link").hidden = !me.accounts || !atLeast("admin");
   for (const node of document.querySelectorAll(".with-accounts")) node.hidden = !me.accounts;
   // What only makes sense with a server and other people.
   if (me.desktop) for (const node of document.querySelectorAll(".on-server")) node.hidden = true;

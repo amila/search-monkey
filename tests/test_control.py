@@ -101,6 +101,10 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("GET", "/api/sign-in-services/{name}"): "admin",
     ("PUT", "/api/sign-in-services/{name}"): "admin",
     ("DELETE", "/api/sign-in-services/{name}"): "admin",
+    ("POST", "/api/sign-in-services/{name}/test"): "admin",
+    ("POST", "/api/sign-in-services/{name}/find"): "admin",
+    ("POST", "/api/sign-in-services/{name}/look"): "admin",
+    ("POST", "/api/sign-in-services/{name}/turn"): "admin",
     ("POST", "/api/connectors/{name}/address"): "operator",
     ("GET", "/api/drawings"): "operator",
     ("POST", "/api/drawings"): "operator",
@@ -249,7 +253,7 @@ def test_known_names(plane):
     plane.create(access={"law": ["documents"]}, people={"bob": ["documents"]})
     plane.session("viewer", ["hr"])
     found = plane.client("operator", ["staff"]).get("/api/known-names").json()
-    assert found == {"groups": ["hr", "law", "staff"], "people": ["bob", "operator-1", "viewer-1"]}
+    assert found == {"groups": ["hr", "law", "staff"], "company": [], "people": ["bob", "operator-1", "viewer-1"]}
 
 
 def test_people_stay_away_when_settings_come_back(plane):

@@ -17,6 +17,7 @@ REALM = "search-monkey"
 CLIENT = "search-monkey"  # signs people in at our page, and manages accounts for administrators
 TOOLS_CLIENT = "search-monkey-tools"  # with which AI tools sign people in
 AUDIENCE = "search-monkey-api"  # what an access token must be for, to count here
+DIRECTORY_ID = "monkeyDirectoryId"  # of an account in Keycloak: who they are in the directory of their company, see directory.py
 ADMIN_SCOPE = "kc-admin-api"  # which Keycloak wants to see before it lets a program manage accounts
 KEYCLOAK_PATH = "/keycloak"  # of our own address
 

@@ -39,6 +39,7 @@ from .alerts import Alerts
 from .auth import LOCAL, Auth, Person, SignInError
 from .connectors import Connectors, left_out, may_open
 from .db import Database
+from .directory import Directories
 from .feeds import Feeds
 from .first_run import FirstRun
 from .gateway import KINDS, NoReply, TooLarge, ask_once, ask_text, create_gateway, installed_models, read_body, today
@@ -98,7 +99,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                supervisor: Supervisor, http: httpx.AsyncClient, agent_address=proxy.agent_address,
                alerts: Alerts | None = None, people: People | None = None,
                connectors: Connectors | None = None, caretaker: Caretaker | None = None,
-               feeds: Feeds | None = None, first_run: FirstRun | None = None) -> Starlette:
+               feeds: Feeds | None = None, first_run: FirstRun | None = None,
+               directories: Directories | None = None) -> Starlette:
     host = urlsplit(settings.public_url).netloc
     files = agents.Folders(settings.data_dir)
     alerts = alerts or Alerts(settings, db)
@@ -110,6 +112,10 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     connectors.others = feeds.busy
     if settings.issuer and people is None:
         people = People(settings)
+    if people and directories is None:
+        directories = Directories(db, people, auth, passwords, alerts)
+    if directories:
+        auth.arrived = directories.arrived
 
     # --- who is asking
 
@@ -292,7 +298,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             return
         if new_groups and (gone := new_groups - {group["path"] for group in people.groups()}):
             raise ValueError(f"There is no group {', '.join(sorted(gone))}. An administrator can add it under People.")
-        if gone := [user for user in sorted(new_people) if not people.has(user)]:
+        if gone := [user for user in sorted(new_people - directories.user_names() if new_people else ()) if not people.has(user)]:
             raise ValueError(f"Nobody here has the user name {', '.join(gone)}. An administrator can add them under People.")
 
     def _save(call: Call, agent: dict, expected, definition: dict, action: str) -> dict:
@@ -337,8 +343,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         keeps any, so it is those that have been here, or have access."""
         if people is not None:
             # A group whose own name begins with a slash, made in Keycloak, cannot be given access: it would read as another.
-            return {"groups": [group["path"] for group in people.groups() if not group["path"].startswith("/")],
-                    "people": sorted(people.names())}
+            groups, ours = [group for group in people.groups() if not group["path"].startswith("/")], directories.all_groups()
+            return {"groups": [group["path"] for group in groups], "company": [group["path"] for group in groups if group["id"] in ours],
+                    "people": sorted({*people.names(), *directories.user_names()})}
         groups, names = set(call.person.groups), {call.person.user}
         for row in db.rows("SELECT user, groups FROM sessions UNION ALL SELECT owner, groups FROM tokens"):
             groups.update(json.loads(row["groups"]))
@@ -348,7 +355,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             definition = db.definition(agent["id"], agent["version"])
             groups.update(definition["access"])
             names.update(definition["people"])
-        return {"groups": sorted(groups), "people": sorted(names)}
+        return {"groups": sorted(groups), "company": [], "people": sorted(names)}
 
     def versions(call: Call) -> dict:
         agent, _ = _find(call, call.params["id"])
@@ -1139,7 +1146,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def me(call: Call) -> dict:
         p = call.person
         notices = {"notices": _notices(p)} if p.at_least("admin") and settings.issuer else {}
-        problem = {"problem": caretaker.problem} if p.at_least("admin") and caretaker and caretaker.problem else {}
+        trouble = next((part.problem for part in (caretaker, directories) if part and part.problem), "") if p.at_least("admin") else ""
+        problem = {"problem": trouble} if trouble else {}
         first = {"first_run": first_run.state()} if first_run else {}
         return notices | problem | first | {
                 "user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
@@ -1179,17 +1187,22 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def list_people(call: Call) -> dict:
         """And the names that have access or tokens here, but no account: after a move, or a typing mistake."""
-        found = _accounts(call).everyone()
+        found = _accounts(call).everyone(directories.entering())
         users, paths = {p["user"] for p in found["people"]}, {g["path"] for g in found["groups"]}
         named = {token["owner"] for token in auth.tokens()}
         grouped: set[str] = set()
         for _, definition in _with_access():
             named.update(definition["people"])
             grouped.update(definition["access"])
-        return found | {"missing": {"people": sorted(named - users - {LOCAL}), "groups": sorted(grouped - paths)}}
+        company = directories.all_groups()
+        for group in found["groups"]:
+            if about := company.get(group["id"]):  # and who may come, but never did
+                group["company"] = {"from": about["from"], "enter": about["enter"],
+                                    "waiting": [one for one in about["members"] if one["user"] not in users]}
+        return found | {"missing": {"people": sorted(named - users - directories.user_names() - {LOCAL}), "groups": sorted(grouped - paths)}}
 
     def add_person(call: Call) -> dict:
-        account, password = _accounts(call).add(call.data)
+        account, password = _accounts(call).add(call.data, set(directories.all_groups()))
         db.log(call.person.name, "add person", detail=f"{account.user}, {call.data.get('role') or 'no role'}")
         return {"id": account.id, "user": account.user, "password": password}
 
@@ -1200,7 +1213,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     def change_person(call: Call) -> dict:
         _not_yourself(call)
         account = _accounts(call).person(call.params["person"])
-        role, groups = _accounts(call).change(account.id, call.data)
+        role, groups = _accounts(call).change(account.id, call.data, directories.entering(), set(directories.all_groups()))
         auth.person_changed(account.user, role, groups)
         db.log(call.person.name, "change person", detail=f"{account.user}: {role or 'no role'}, {', '.join(groups) or 'no groups'}")
         return {"user": account.user, "role": role, "groups": groups}
@@ -1276,6 +1289,10 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise ValueError("Send add and remove, each a list of the ids of people.")
         if set(add) & set(remove):
             raise ValueError("The same person cannot be added and removed at once.")
+        if add and call.params["group"] in directories.all_groups():
+            raise ValueError("Your company decides who is in this group. Add them there.")
+        if remove and set(remove) & directories.held(call.params["group"]):
+            raise ValueError("Your company decides who is in this group. Take them out there.")
         changed = [_accounts(call).person(one) for one in dict.fromkeys([*remove, *add])]
         if any(account.user == call.person.user for account in changed):
             raise ValueError("You cannot do this to yourself. Ask another administrator.")
@@ -1297,27 +1314,106 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         return {"path": now}
 
     def remove_group(call: Call) -> dict:
-        path = _accounts(call).remove_group(call.params["group"])
+        if _accounts(call) and call.params["group"] in directories.all_groups():
+            raise ValueError("This group comes from your company. Take it off the list under Company sign-in.")
+        path = people.remove_group(call.params["group"])
         _follow_group(call, path, None)
         db.log(call.person.name, "remove group", detail=path)
         return {"path": path}
 
     def list_services(call: Call) -> dict:
         accounts = _accounts(call)
-        return {"services": accounts.services(), "return_address": accounts.return_address("NAME")}
+        return {"services": [service | {"directory": directories.about(service["name"])} for service in accounts.services()], "return_address": accounts.return_address("NAME")}
 
     def one_service(call: Call) -> dict:
-        return _accounts(call).service(call.params["name"])
+        return _accounts(call).service(call.params["name"]) | {"directory": directories.about(call.params["name"])}
 
     def set_service(call: Call) -> dict:
-        found = _accounts(call).set_service(call.params["name"], call.data)
+        """With company_groups, the groups are read from the company's directory, instead of from what each sign-in says."""
+        accounts, name, data = _accounts(call), call.params["name"], dict(call.data)
+        reads = "company_groups" in data
+        if reads and (data.get("groups") or data.get("role")):
+            raise ValueError("Send company_groups and enter, or groups and role, but not both.")
+        if not reads and directories.about(name):
+            raise ValueError("Send company_groups too, the IDs of the groups that are used here.")
+        wanted = directories.prepare(name, data) if reads else {}
+        if reads:
+            data = {key: value for key, value in data.items() if key not in ("company_groups", "ends", "enter")} | {"client_secret": wanted["secret"]}
+        there = any(service["name"] == name for service in accounts.services())
+        mapped = {group["theirs"].lower(): group["ours"] for group in accounts.service(name)["groups"]} if reads and there else {}
+        found = accounts.set_service(name, data)
         db.log(call.person.name, "set sign-in service", detail=f"{found['name']}, {found['kind']}")
-        return found
+        if reads:
+            for group_id in (leaving := directories.leaving(name, wanted["ids"])):
+                try:
+                    path = accounts.remove_group(group_id)
+                except AccountsError as exc:
+                    if exc.status != 404:
+                        raise
+                else:
+                    _follow_group(call, path, None)
+                    db.log(call.person.name, "remove group", detail=path)
+                directories.forget_group(group_id)
+            directories.save(name, wanted, mapped)
+            if leaving:  # coming in at all may have been by that group
+                directories.tell_all(name)
+            directories.look(name)
+        return found | {"directory": directories.about(name)}
+
+    def _those_from(call: Call, name: str) -> list:
+        """Whoever signs in with a service, for when that is about to end."""
+        those = _accounts(call).from_service(name)
+        if any(account.user == call.person.user for account in those):
+            raise ValueError("You sign in with this service yourself, so you would lock yourself out. Sign in as another administrator first.")
+        return those
+
+    def _send_away(those: list) -> int:
+        revoked = 0
+        for account in those:
+            revoked += auth.person_gone(account.user)
+            people.sign_out(account.id)
+        return revoked
 
     def remove_service(call: Call) -> dict:
-        _accounts(call).remove_service(call.params["name"])
-        db.log(call.person.name, "remove sign-in service", detail=call.params["name"])
-        return {"removed": call.params["name"]}
+        name, accounts = call.params["name"], _accounts(call)
+        accounts.service(name)
+        those = _those_from(call, name)
+        directories.remove(name)
+        accounts.remove_service(name)
+        revoked = _send_away(those)
+        db.log(call.person.name, "remove sign-in service", detail=f"{name}, with {revoked} API tokens")
+        return {"removed": name}
+
+    def turn_service(call: Call) -> dict:
+        """Off, nobody comes in with it, and whoever did is signed out. Accounts, groups and access stay."""
+        name, accounts, on = call.params["name"], _accounts(call), call.data.get("on")
+        if set(call.data) != {"on"} or type(on) is not bool:
+            raise ValueError("Send on, as true or false.")
+        accounts.service(name)
+        those = [] if on else _those_from(call, name)
+        accounts.turn_service(name, on)
+        directories.turn(name, on)
+        revoked = _send_away(those)
+        if on:
+            directories.look(name)
+        db.log(call.person.name, f"turn sign-in service {'on' if on else 'off'}", detail=f"{name}, with {revoked} API tokens" if those else name)
+        return one_service(call)
+
+    def try_directory(call: Call) -> dict:
+        _accounts(call)
+        directories.try_out(call.data | {"name": call.params["name"]})
+        return {"good": True}
+
+    def find_groups(call: Call) -> dict:
+        _accounts(call)
+        return {"groups": directories.find(call.data | {"name": call.params["name"]})}
+
+    def look_now(call: Call) -> dict:
+        _accounts(call)
+        if directories.about(call.params["name"]) is None:
+            raise Problem(404, "This service does not give its groups.")
+        directories.look(call.params["name"])
+        return directories.about(call.params["name"])
 
     def list_tokens(call: Call) -> dict:
         return {"tokens": auth.tokens(None if call.person.at_least("admin") else call.person.user)}
@@ -1565,6 +1661,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/sign-in-services/{name}", "GET", "admin", one_service),
         api("/api/sign-in-services/{name}", "PUT", "admin", set_service),
         api("/api/sign-in-services/{name}", "DELETE", "admin", remove_service),
+        *(api(f"/api/sign-in-services/{{name}}/{name}", "POST", "admin", work) for name, work in (
+            ("test", try_directory), ("find", find_groups), ("look", look_now), ("turn", turn_service))),
         api("/api/tokens", "GET", "viewer", list_tokens),
         api("/api/tokens", "POST", "viewer", new_token, 201),
         api("/api/tokens/{token}", "DELETE", "viewer", revoke_token),
@@ -1595,13 +1693,16 @@ async def serve(settings: ControlSettings, driver: Driver | None = None, agent_a
     passwords = Passwords(settings.vault, db, settings.box)
     caretaker = Caretaker(settings.vault, passwords)
     services = Services(passwords, db)
+    people = People(settings) if settings.issuer else None
+    directories = Directories(db, people, auth, passwords, alerts) if people else None
     collecting, feeds = Connectors(settings, db, driver, Stores(passwords, db, None), services, alerts), Feeds(settings, driver, services)
     limits = httpx.Limits(max_connections=500, max_keepalive_connections=50)
     async with httpx.AsyncClient(limits=limits, trust_env=False) as http:
         options = {"log_level": "warning", "access_log": False, "server_header": False, "proxy_headers": False,
                    "host": "0.0.0.0", "timeout_graceful_shutdown": 5}
         public = uvicorn.Server(uvicorn.Config(
-            create_app(settings, db, driver, auth, supervisor, http, agent_address, alerts=alerts, connectors=collecting, caretaker=caretaker, feeds=feeds, first_run=first_run), port=PORT, **options))
+            create_app(settings, db, driver, auth, supervisor, http, agent_address, alerts=alerts, people=people, connectors=collecting, caretaker=caretaker,
+                       feeds=feeds, first_run=first_run, directories=directories), port=PORT, **options))
         internal = uvicorn.Server(uvicorn.Config(
             create_gateway(settings, db, supervisor, http, feeds), port=INTERNAL_PORT, **options))
         for server in (public, internal):  # one handler for the two of them, instead of each its own
@@ -1622,6 +1723,8 @@ async def serve(settings: ControlSettings, driver: Driver | None = None, agent_a
         alerts.begin()
         supervisor.begin()
         collecting.begin()
+        if directories:
+            directories.begin()
         if first_run:
             first_run.begin()
         print(f"The control plane is running at {settings.public_url}", file=sys.stderr, flush=True)
@@ -1630,6 +1733,8 @@ async def serve(settings: ControlSettings, driver: Driver | None = None, agent_a
         finally:
             if first_run:
                 first_run.end()
+            if directories:
+                directories.end()
             collecting.end()
             supervisor.end()
             caretaker.end()

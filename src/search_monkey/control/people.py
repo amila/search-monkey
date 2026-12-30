@@ -15,17 +15,19 @@ import httpx
 
 from .auth import LOCAL, ROLE_NAMES
 from .groups import as_typed, from_keycloak, to_keycloak
-from .settings import ADMIN_SCOPE, CLIENT, ROLES, ControlSettings
+from .settings import ADMIN_SCOPE, CLIENT, DIRECTORY_ID, ROLES, ControlSettings
 
 PAGE = 200  # accounts in one reply of Keycloak
 MOST = 5000
+ALL = 50_000  # where someone who is left out would keep what they should lose
 # As Keycloak allows them, but with small letters, and nothing that means something in a list or an address.
 USER = re.compile(r"[a-z0-9][a-z0-9._@+-]{0,99}")
 ALIAS = re.compile(r"[a-z][a-z0-9-]{0,29}")
 SYLLABLES = [a + b for a in "bdfghjkmnprstvz" for b in "aeiou"]
 HIDDEN = "**********"  # Keycloak's own way of saying that it keeps the secret it has
-ROLE_MAPPER, GROUP_MAPPER, NAME_MAPPER = (
-    "oidc-hardcoded-role-idp-mapper", "oidc-advanced-group-idp-mapper", "oidc-username-idp-mapper")
+ROLE_MAPPER, GROUP_MAPPER, NAME_MAPPER, ATTRIBUTE_MAPPER = (
+    "oidc-hardcoded-role-idp-mapper", "oidc-advanced-group-idp-mapper", "oidc-username-idp-mapper", "oidc-user-attribute-idp-mapper")
+MICROSOFT_LOGIN = "https://login.microsoftonline.com"
 
 
 class AccountsError(Exception):
@@ -42,6 +44,7 @@ class Account:
     user: str
     name: str
     blocked: bool
+    directory_id: str = ""  # who they are in their company's directory, which stays when their name changes
 
 
 def temporary_password() -> str:
@@ -112,9 +115,9 @@ class People:
             raise AccountsError(f"Keycloak refused this: {why or reply.status_code}", 409 if reply.status_code == 409 else 400)
         return reply.json() if reply.content else None
 
-    def _all(self, path: str, **query) -> list[dict]:
+    def _all(self, path: str, most: int = MOST, **query) -> list[dict]:
         found: list[dict] = []
-        while len(found) < MOST:
+        while len(found) < most:
             some = self._ask("GET", path, first=len(found), max=PAGE, **query)
             found += some
             if len(some) < PAGE:
@@ -171,10 +174,22 @@ class People:
             self._ask("PUT", f"/users/{person_id}/groups/{group['id']}")
         return from_keycloak(group["path"])
 
+    def members(self, group_id: str) -> set[str]:
+        return {user["id"] for user in self._all(f"/groups/{group_id}/members", ALL, briefRepresentation="true")}
+
+    def group_ids(self, person_id: str) -> set[str]:
+        return {group["id"] for group in self._all(f"/users/{person_id}/groups")}
+
+    def lets_in(self, group_id: str, enter: bool) -> None:
+        """Whether being in this group is enough to come in, as a viewer. Whoever leaves it can then no longer."""
+        self._ask("POST" if enter else "DELETE", f"/groups/{group_id}/role-mappings/realm", [self._ask("GET", "/roles/monkey-viewer")])
+
     # --- people
 
-    def everyone(self) -> dict:
-        """Everyone, with what they may do. A question for each role, group and service, not for each person."""
+    def everyone(self, entering: set[str]) -> dict:
+        """Everyone, with what they may do. A question for each role, group and service, not for each person.
+
+        entering: the groups, by their id, whose people come in as viewers without a role of their own."""
         accounts = self._all("/users", briefRepresentation="true")
         groups = self.groups()
         role_of: dict[str, str] = {}
@@ -186,6 +201,8 @@ class People:
             group["members"] = len(members)
             for user in members:
                 in_groups.setdefault(user["id"], []).append(group["path"])
+                if group["id"] in entering:
+                    role_of.setdefault(user["id"], "viewer")
         comes_from = {
             user["id"]: service["label"] for service in self.services()
             for user in self._all("/users", briefRepresentation="true", idpAlias=service["name"])
@@ -208,7 +225,25 @@ class People:
     @staticmethod
     def _account(user: dict) -> Account:
         name = " ".join(filter(None, (user.get("firstName"), user.get("lastName"))))
-        return Account(user["id"], user["username"], name, not user.get("enabled", True))
+        return Account(user["id"], user["username"], name, not user.get("enabled", True),
+                       next(iter((user.get("attributes") or {}).get(DIRECTORY_ID, ())), ""))
+
+    def from_service(self, name: str) -> list[Account]:
+        """Everyone who signs in with it."""
+        return [self._account(user) for user in self._all("/users", ALL, briefRepresentation="false", idpAlias=name)]
+
+    def came_from(self, user: str) -> tuple[Account, str | None]:
+        """Someone, and the service that they sign in with, if any."""
+        found = next(iter(self._ask("GET", "/users", username=user, exact="true", briefRepresentation="false")), None)
+        if found is None:
+            raise AccountsError("That is not there any more. Open the page again.", 404)
+        return self._account(found), self.service_of(found["id"])
+
+    def service_of(self, person_id: str) -> str | None:
+        return next((one["identityProvider"] for one in self._ask("GET", f"/users/{person_id}/federated-identity")), None)
+
+    def sign_out(self, person_id: str) -> None:
+        self._ask("POST", f"/users/{person_id}/logout")
 
     def person(self, person_id: str) -> Account:
         found = self._ask("GET", f"/users/{quote(person_id, safe='')}")
@@ -223,8 +258,8 @@ class People:
         groups = [from_keycloak(group["path"]) for group in self._all(f"/users/{person_id}/groups")]
         return max(roles, key=ROLES.index, default=None), sorted(groups)
 
-    def add(self, data: dict) -> tuple[Account, str]:
-        """The account and its temporary password, which is nowhere else."""
+    def add(self, data: dict, decided: set[str]) -> tuple[Account, str]:
+        """The account and its temporary password, which is nowhere else. decided: see change()."""
         if unknown := set(data) - {"user", "name", "role", "groups"}:
             raise ValueError(f"Not known: {', '.join(sorted(unknown))}")
         user = _text(data, "user", 100).lower()
@@ -233,6 +268,8 @@ class People:
         if user == LOCAL or user.startswith("service-account-"):
             raise ValueError(f"The name {user} is taken by Search Monkey itself")
         role, groups, password = _role(data), self._wanted_groups(data), temporary_password()
+        if decided & {group["id"] for group in groups}:
+            raise ValueError("Who is in a group of your company is changed there, and not here.")
         first, _, last = _text(data, "name", needed=False).rpartition(" ")
         try:
             self._ask("POST", "/users", {
@@ -260,11 +297,19 @@ class People:
             raise ValueError(f"There is no group {', '.join(missing)}")
         return [there[path] for path in wanted]
 
-    def change(self, person_id: str, data: dict) -> tuple[str | None, list[str]]:
-        """Their new role and groups."""
+    def change(self, person_id: str, data: dict, entering: set[str], decided: set[str]) -> tuple[str | None, list[str]]:
+        """Their new role and groups. entering: see everyone(). decided: the groups that only a company puts people into."""
         if set(data) != {"role", "groups"}:
             raise ValueError("Send role and groups.")
-        self._give(self.person(person_id).id, _role(data), self._wanted_groups(data))
+        role, groups, account = _role(data), self._wanted_groups(data), self.person(person_id)
+        wanted = {group["id"] for group in groups}
+        if (wanted ^ self.group_ids(account.id)) & decided:
+            raise ValueError("Who is in a group of your company is changed there, and not here.")
+        if wanted & entering and role in (None, "viewer"):
+            if role is None:
+                raise ValueError("Everyone in their company groups may come in. To keep them out, block them.")
+            role = None  # they have it from the group. One of their own would stay when they leave that group
+        self._give(account.id, role, groups)
         return self.standing(person_id)
 
     def _give(self, person_id: str, role: str | None, groups: list[dict]) -> None:
@@ -322,7 +367,7 @@ class People:
             out.append({
                 "name": found["alias"], "label": found.get("displayName") or found["alias"], "kind": kind,
                 "client_id": config.get("clientId", ""), "tenant": config.get("monkeyTenant", ""),
-                "domain": config.get("hostedDomain", ""), "issuer": config.get("issuer", ""),
+                "domain": config.get("hostedDomain", ""), "issuer": config.get("issuer", ""), "is_on": found.get("enabled", True),
                 "return_address": self.return_address(found["alias"]),
             })
         return out
@@ -368,7 +413,7 @@ class People:
             tenant = _text(data, "tenant", 100).lower()
             if not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", tenant):
                 raise ValueError("The tenant is the ID of your organisation at Microsoft, like 1234abcd-12ab-34cd-56ef-1234567890ab")
-            at = f"https://login.microsoftonline.com/{tenant}"
+            at = f"{MICROSOFT_LOGIN}/{tenant}"
             config |= {
                 "monkeyTenant": tenant, "issuer": f"{at}/v2.0", "authorizationUrl": f"{at}/oauth2/v2.0/authorize",
                 "tokenUrl": f"{at}/oauth2/v2.0/token", "jwksUrl": f"{at}/discovery/v2.0/keys", "useJwksUrl": "true",
@@ -399,7 +444,7 @@ class People:
         pairs = [(theirs, group["path"]) for (theirs, _), group in zip(pairs, ours)]
 
         about = {
-            "alias": name, "providerId": "google" if kind == "google" else "oidc", "enabled": True,
+            "alias": name, "providerId": "google" if kind == "google" else "oidc", "enabled": there["is_on"] if there else True,
             "displayName": _text(data, "label", 100, needed=False) or name.capitalize(),
             # An address that matches is no proof that it is the same person.
             "trustEmail": False, "storeToken": False, "linkOnly": False, "config": config,
@@ -408,14 +453,17 @@ class People:
             self._ask("PUT", f"/identity-provider/instances/{name}", about)
         else:
             self._ask("POST", "/identity-provider/instances", about)
-        self._set_mappers(name, template, role, pairs)
+        self._set_mappers(name, template, role, pairs, kind == "microsoft")
         return self.service(name)
 
-    def _set_mappers(self, name: str, template: str, role: str | None, groups: list[tuple[str, str]]) -> None:
+    def _set_mappers(self, name: str, template: str, role: str | None, groups: list[tuple[str, str]],
+                     has_directory: bool) -> None:
         at = f"/identity-provider/instances/{name}/mappers"
         for mapper in self._ask("GET", at):
             self._ask("DELETE", f"{at}/{mapper['id']}")
         mappers = [("name", NAME_MAPPER, {"template": template, "target": "LOCAL", "syncMode": "IMPORT"})]
+        if has_directory:  # directory.py knows people by it. At each sign-in, for those who were here before it was asked for
+            mappers.append(("directory", ATTRIBUTE_MAPPER, {"claim": "oid", "user.attribute": DIRECTORY_ID, "syncMode": "FORCE"}))
         if role:  # once, so that taking the role from someone lasts
             mappers.append(("role", ROLE_MAPPER, {"role": f"monkey-{role}", "syncMode": "IMPORT"}))
         for number, (theirs, ours) in enumerate(groups):  # at each sign-in, so that leaving a group there counts here
@@ -424,6 +472,12 @@ class People:
                 "group": to_keycloak(ours), "syncMode": "FORCE"}))
         for title, kind, config in mappers:
             self._ask("POST", at, {"name": title, "identityProviderAlias": name, "identityProviderMapper": kind, "config": config})
+
+    def turn_service(self, name: str, on: bool) -> None:
+        """Off, nobody can sign in with it. All else stays for when it is on again."""
+        self.service(name)
+        at = f"/identity-provider/instances/{name}"
+        self._ask("PUT", at, self._ask("GET", at) | {"enabled": on})
 
     def remove_service(self, name: str) -> None:
         if not ALIAS.fullmatch(name):

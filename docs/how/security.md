@@ -26,7 +26,7 @@ The rest of this page is about servers.
 
 ## Passwords and keys
 
-The keys of model providers, the passwords of document stores and the addresses of webhooks are in a vault: [OpenBao](https://openbao.org), an open source program made for this. It is
+The keys of model providers, the passwords of document stores, the client secret with which the groups of a company are read and the addresses of webhooks are in a vault: [OpenBao](https://openbao.org), an open source program made for this. It is
 part of Search Monkey, sets itself up, and there is nothing to do for it. The control plane's database has only the name under which each one is kept.
 
 - The vault encrypts all it writes, and opens itself at each start with a key made from the master key. So the master key is the one thing to keep.

@@ -23,7 +23,7 @@ After an upgrade from a version where operators and administrators could ask eve
 
 To see what one person may ask, and through which group, open them under **People** and choose *May ask*.
 
-- **Groups and people are chosen from one list**, which administrators keep under [People](../deploy/sign-in.md#groups). New ones cannot be made while giving access, so a typing mistake never opens an agent to a name that someone gets later. An entry whose group or account is gone says so, and can be removed.
+- **Groups and people are chosen from one list**, which administrators keep under [People](../deploy/sign-in.md#groups). New ones cannot be made while giving access, so a typing mistake never opens an agent to a name that someone gets later. An entry whose group or account is gone says so, and can be removed. Groups [from Microsoft](../deploy/sign-in.md#groups-from-microsoft) are in it once an administrator has chosen them, and so are the people in them, also before they first come.
 - Groups are written by name: `HR`. One inside another has the outer one first: `Staff/Night shift`. A slash before or after the name is left out.
 - A person is written as their user name, in small letters. Someone gets what their groups may ask, and what they may themselves.
 - Everyone still needs a [role](../deploy/sign-in.md#roles) to sign in. Viewer is enough.
