@@ -116,7 +116,7 @@ OPEN = {"/", "/agents/{id}/", "/static/control.js", "/static/flow.js", "/static/
 def test_every_route_against_every_role(plane):
     routes = {
         (method, route.path) for route in plane.app.routes for method in route.methods - {"HEAD"}
-        if route.path not in OPEN
+        if route.path not in OPEN and not route.path.startswith("/static/logos/")
     }
     others = {("POST", "/auth/sign-out")} | {
         (method, "/agents/{id}/{path:path}") for method in ("GET", "POST", "PUT", "DELETE")}

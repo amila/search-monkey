@@ -63,6 +63,7 @@ PAGES = {
     "/static/control.js": STATIC / "control.js",
     "/static/flow.js": STATIC / "flow.js",
     "/static/control.css": STATIC / "control.css",
+    **{f"/static/logos/{file.name}": file for file in sorted((STATIC / "logos").glob("*.svg"))},
     "/agents/{id}/": AGENT_STATIC / "index.html",
     "/static/app.js": AGENT_STATIC / "app.js",
     "/static/style.css": AGENT_STATIC / "style.css",

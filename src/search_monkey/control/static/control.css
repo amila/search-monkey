@@ -118,7 +118,11 @@ button.plain:hover:not(:disabled) { background: none; text-decoration: underline
 .kind:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 4px; }
 
 /* Adding a document store: places to pick, what to do there, and what was found. */
-.letters { display: inline-grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 8px; color: #ffffff; font-size: 14px; font-weight: 700; }
+.logo { display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: #ffffff; color: #0d1f33; font-size: 14px; font-weight: 700; }
+.logo img { width: 26px; height: 26px; object-fit: contain; }
+.with-logo { display: inline-flex; align-items: center; gap: 10px; }
+.with-logo .logo { width: 28px; height: 28px; padding: 3px; border-radius: 6px; font-size: 11px; }
+.with-logo .logo img { width: 20px; height: 20px; }
 .find { max-width: 420px; }
 #store-kind h3 { margin: 22px 0 10px; }
 .places { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 10px; }

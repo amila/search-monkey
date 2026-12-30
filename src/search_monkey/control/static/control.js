@@ -2354,9 +2354,9 @@ const S3_FOR_CONNECTORS = "To let connectors put documents here, add a second ke
 /** Places that are no service. They are described like the services, which the server tells about: see search_monkey_connectors/services.py.
     later: a question that is only asked on the page of the store, once it is there. */
 const PLACES = {
-  folder: { mark: "Fo", tint: "#5b4a12", also: "disk directory docker", help: "", fields: [{ name: "path", label: "Folder", example: "contracts/2026" }],
+  folder: { also: "disk directory docker", help: "", fields: [{ name: "path", label: "Folder", example: "contracts/2026" }],
     steps: [{ title: "Which folder?", fields: ["path"] }] },
-  s3: { mark: "S3", tint: "#8a4b08", also: "amazon aws garage cloudflare r2 backblaze b2 minio bucket", usual: true, called: "bucket",
+  s3: { also: "amazon aws garage cloudflare r2 backblaze b2 minio bucket", usual: true, called: "bucket",
     help: `Give it a key that may only read. Monkeys fetch each document once, index it and keep only its text. They never get the key. ${S3_FOR_CONNECTORS} Leave it out otherwise.`,
     fields: [{ name: "bucket", label: "Bucket", example: "documents" }, { name: "endpoint", label: "Address of the storage", example: "https://s3.example.com", type: "url" },
       { name: "region", label: "Region", hint: "For Garage it is usually garage, and for Cloudflare R2 it is auto.", example: "us-east-1", free: true },
@@ -2366,13 +2366,13 @@ const PLACES = {
       { name: "write_secret_key", label: "For connectors: its secret key", secret: true, free: true, later: true }],
     steps: [{ title: "Which bucket?", text: "The page of the bucket shows its name and address, at Amazon, Cloudflare, Backblaze, or in your own Garage.", fields: ["bucket", "endpoint", "region"] },
       { title: "Let Search Monkey in", text: "Make a key that may only list and read this bucket. Leave both empty if everyone may read it.", fields: ["key_id", "secret_key"] }] },
-  smb: { mark: "Wi", tint: "#0b5a9e", also: "smb samba network drive synology qnap", called: "path", help: "Give it a user that may only read. A change here reaches a monkey when it is restarted.",
+  smb: { also: "smb samba network drive synology qnap", called: "path", help: "Give it a user that may only read. A change here reaches a monkey when it is restarted.",
     fields: [{ name: "host", label: "Server", example: "nas.example.com" }, { name: "path", label: "Share and folder", example: "documents/contracts" },
       { name: "user", label: "User", example: "None, for a share open to guests", free: true }, { name: "password", label: "Password", secret: true, free: true },
       { name: "domain", label: "Windows domain", example: "None", free: true }],
     steps: [{ title: "Which share?", text: "What people type to open it. In \\\\nas\\documents, nas is the server and documents the share.", fields: ["host", "path"] },
       { title: "Let Search Monkey in", text: "Best with an account that may only read. Leave all of it empty if guests may open the share.", fields: ["user", "password", "domain"] }] },
-  nfs: { mark: "Li", tint: "#3d4f61", also: "network nas export unix", called: "path",
+  nfs: { also: "network nas export unix", called: "path",
     help: "The share must be exported to the machine that runs the monkeys, and its files readable for everyone or for user 10001. A change here reaches a monkey when it is restarted.",
     fields: [{ name: "host", label: "Server", example: "nas.example.com" }, { name: "path", label: "Exported folder", example: "/export/documents" },
       { name: "version", label: "NFS version", choices: { 4: "4", 3: "3, for older servers" }, usual: "4" }],
@@ -2476,9 +2476,14 @@ function drawStoreFields() {
   $("store-note").textContent = untried(place);
 }
 
-const markOf = ({ mark, tint }) => {
-  const node = element("span", "letters", mark);
-  node.style.background = tint;
+/** The logo of a place, or the letters its name begins with if there is none in logos/. */
+const logoOf = ({ kind, title }) => {
+  const picture = element("img");
+  picture.alt = "";
+  picture.draggable = false; // the button around it may be
+  picture.onerror = () => picture.replaceWith(title.slice(0, 2));
+  picture.src = `/static/logos/${kind}.svg`;
+  const node = element("span", "logo", picture);
   node.setAttribute("aria-hidden", "true");
   return node;
 };
@@ -2496,7 +2501,7 @@ function drawPlaces() {
     left = left.filter((one) => !here.includes(one));
     return here.length ? [element("h3", "", title), element("div", "places", ...here.map((one) => {
       const node = button(one.title, "", () => pickPlace(one), "place");
-      node.prepend(markOf(one));
+      node.prepend(logoOf(one));
       return node;
     }))] : [];
   }));
@@ -2520,7 +2525,7 @@ function pickPlace(one) {
 /** What to do at the place, step by step, with each question where its answer is found. */
 function drawToDo() {
   const { title, steps, kind, service, own } = picked;
-  $("store-mark").replaceChildren(markOf(picked));
+  $("store-mark").replaceChildren(logoOf(picked));
   $("store-connect-title").textContent = `Connect ${title}`;
   say($("store-failed"), "");
   const inSteps = new Set(steps.flatMap((one) => one.fields));
@@ -2619,7 +2624,7 @@ function freeName() {
 function showReady(name) {
   $("store-form").hidden = true;
   $("store-ready").hidden = false;
-  $("store-ready-mark").replaceChildren(markOf(picked));
+  $("store-ready-mark").replaceChildren(logoOf(picked));
   $("store-ready-title").textContent = `${name} is ready`;
   const connectorsOnly = picked.service && picked.kind === "s3";
   $("store-ready-what").textContent = connectorsOnly ? "Connectors can now collect documents from it."
@@ -3009,7 +3014,9 @@ function drawLibrary() {
   const more = element("p", "note", ...(atLeast("admin") ? [link("Add a service", "#add-store", "", ""), ", such as SharePoint, Google Drive, SFTP or Slack."]
     : connectorServices.length ? [] : ["An administrator can add services here, such as SharePoint or Slack."]));
   $("library").replaceChildren(...Object.entries(GROUPS).map(([group, [title]]) => element("div", "shelf", element("h3", "", title), ...tiles(group).map((tile) => {
-    const node = button(tile.title, STEPS[tile.kind][2], () => addStep(tile), "part");
+    const service = connectorServices.find(({ name }) => name === tile.more?.service);
+    const node = button(tile.title, service ? "" : STEPS[tile.kind][2], () => addStep(tile), service ? "part with-logo" : "part");
+    if (service) node.prepend(logoOf(service));
     node.draggable = true;
     node.ondragstart = (event) => { dragged = tile; event.dataTransfer.setData("text/plain", tile.title); event.dataTransfer.effectAllowed = "copy"; };
     node.ondragend = () => { dragged = null; $("canvas").classList.remove("over"); };
@@ -3356,7 +3363,7 @@ async function openFolders() {
   const [found, collecting] = await Promise.all([allStores(), api("/api/connectors")]);
   keepConnectors(collecting);
   drawRows($("store-list"), ["Name", "Kind", "Where", "Used by"], found.map((one) => ({
-    key: one.name, href: `#folders/${one.name}`, cells: [one.name, kindName(one), one.where, usedBy(usersOfStore(one.name).length, one.service ? usersOfService(one.name).length : 0)] })));
+    key: one.name, href: `#folders/${one.name}`, cells: [one.name, element("span", "with-logo", logoOf({ kind: one.kind, title: kindName(one) }), kindName(one)), one.where, usedBy(usersOfStore(one.name).length, one.service ? usersOfService(one.name).length : 0)] })));
   $("no-stores").hidden = found.length > 0;
 }
 
