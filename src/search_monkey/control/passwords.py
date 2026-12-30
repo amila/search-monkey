@@ -6,11 +6,14 @@ class with the methods of Vault. Nothing outside this file knows which one it is
 A name is never used twice: a password that changes gets a new one. So what was read once stays right.
 """
 
+import json
+import os
 import re
 import secrets
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Protocol
 
 import httpx
@@ -106,6 +109,50 @@ class OpenBao:
     def check(self) -> None:
         self._token or self._sign_in()
         self._refuse(self._ask("GET", "sys/health"), "health")  # this one it does not write in its log
+
+
+class SealedFile:
+    """A file that the master key encrypts, for Search Monkey on one's own computer. See desktop.py for that key."""
+
+    def __init__(self, path: Path, box: Fernet):
+        self._path, self._box = path, box
+        self._lock = threading.Lock()
+
+    def _all(self) -> dict[str, str]:
+        try:
+            return json.loads(self._box.decrypt(self._path.read_bytes()))
+        except FileNotFoundError:
+            return {}
+        except (OSError, InvalidToken, ValueError) as exc:
+            raise VaultError(AWAY, f"{self._path} cannot be read ({type(exc).__name__})") from None
+
+    def _write(self, kept: dict[str, str]) -> None:
+        new = self._path.with_name(f"{self._path.name}.new")
+        try:
+            new.unlink(missing_ok=True)
+            with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as file:
+                file.write(self._box.encrypt(json.dumps(kept).encode()))
+                file.flush()
+                os.fsync(file.fileno())
+            new.replace(self._path)
+        except OSError as exc:
+            raise VaultError(AWAY, f"{self._path} cannot be written ({exc.strerror})") from None
+
+    def save(self, name: str, text: str) -> None:
+        with self._lock:
+            self._write(self._all() | {name: text})
+
+    def read(self, name: str) -> str | None:
+        return self._all().get(name)
+
+    def delete(self, name: str) -> None:
+        with self._lock:
+            kept = self._all()
+            if kept.pop(name, None) is not None:
+                self._write(kept)
+
+    def check(self) -> None:
+        self._all()
 
 
 class Remembered:

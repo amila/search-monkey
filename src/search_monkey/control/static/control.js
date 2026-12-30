@@ -247,6 +247,7 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
 
   function drawChosen() {
     at("chosen").replaceChildren(...lines().map(([what, value, how]) => {
+      if (!how) return element("div", "line", element("span", "", element("span", "note", what), element("br"), value));
       const node = button("Change", "", typeof how === "string" ? () => goTo(how) : how);
       node.setAttribute("aria-label", `Change: ${what}`);
       return element("div", "line", element("span", "", element("span", "note", what), element("br"), value), node);
@@ -783,7 +784,7 @@ async function refreshAgent({ id, tab }, arrived) {
   const learning = drawLearning(agent);
   $("agent-learning").hidden = !learning.length;
   paint($("learning"), [agent.state, agent.report.ingest, agent.learning, agent.definition.search], () => learning);
-  paint($("agent-tabs"), [id, tab], () => Object.entries(TABS).map(([name, text]) => {
+  paint($("agent-tabs"), [id, tab], () => Object.entries(TABS).filter(([name]) => name !== "access" || !me.desktop).map(([name, text]) => {
     const node = link(text, `#agent/${id}/${name}`, "", "");
     if (name === tab) node.setAttribute("aria-current", "page");
     return node;
@@ -1672,8 +1673,8 @@ async function refreshSettings(agent, arrived) {
     ["Datasources", d.datasources.map((name) => (d.folders[name] ? `${name} (from ${d.folders[name]})` : name)).join(", ")],
     ["How it answers", d.meta_prompt || "No instructions of its own"],
     ["Other programs", d.protocols.map((name) => name.toUpperCase()).join(" and ") || "None"],
-    ["Limits", `${d.memory_mb} MB of memory, ${plural(d.cpus, "CPU")}, ${d.daily_tokens ? `${number(d.daily_tokens)} tokens in a day` : "any number of tokens"}`],
-    ["Search Monkey built", agent.built ? date(Date.parse(agent.built) / 1000) : "Chosen at its first start"],
+    ["Limits", `${me.desktop ? "" : `${d.memory_mb} MB of memory, ${plural(d.cpus, "CPU")}, `}${d.daily_tokens ? `${number(d.daily_tokens)} tokens in a day` : "any number of tokens"}`],
+    ...(me.desktop ? [] : [["Search Monkey built", agent.built ? date(Date.parse(agent.built) / 1000) : "Chosen at its first start"]]),
     ["Created", `${date(agent.created_at)} by ${agent.created_by}`],
   ]);
   if (arrived) $("chunking-panel").hidden = true;
@@ -1824,6 +1825,7 @@ const agentFlow = guided($("agent-form"), "form", {
     model: ["Model", "part-model"], limits: ["Limits", "part-limits"] },
   finer: ["part-finer", "part-model", "part-limits"],
   hides: () => (chosenKind("f-search") === "meaning" ? [] : ["part-finer"]),
+  skips: () => (me.desktop ? ["where"] : []), // uploads are all there is
   checks: { where: () => [null, chosenKind("f-where") === "connector" && !$("f-connector").value ? "There is no connector yet. Set one up first, or choose another place." : ""],
     search: () => [null, chosenKind("f-search") === "meaning" && !$("f-embedding_provider").options.length
     ? "Search by meaning needs an embedding model, and no provider here has one. Choose By words, or have an administrator add one under Model providers." : ""] },
@@ -1831,7 +1833,7 @@ const agentFlow = guided($("agent-form"), "form", {
     const from = folders.find((one) => one.name === wherefrom());
     const model = $("f-model").value;
     return [["Name", $("f-name").value.trim(), "name"],
-      ["Documents", from ? placeName(from) : "You upload them next", "where"],
+      ["Documents", from ? placeName(from) : "You upload them next", me.desktop ? null : "where"],
       ["Search", SEARCHES[chosenKind("f-search")][0], "search"],
       ["Model that answers", model ? `${model}, from ${$("f-provider").value}` : "Not chosen yet", () => agentFlow.openMore("f-provider")]];
   },
@@ -1854,7 +1856,7 @@ async function openForm({ id, start }) {
   const d = editing ? editing.definition : NEW;
   $("form-title").textContent = editing ? `Edit ${editing.name}` : "New monkey";
   $("form-what").textContent = editing ? "Change how this monkey is set up. Each tab holds one part of it, and Save keeps them all."
-    : "Build a knowledge agent from your own documents, for others to ask. Four short steps, and it is ready.";
+    : `Build a knowledge agent from your own documents, ${me.desktop ? "and ask it anything about them. Three" : "for others to ask. Four"} short steps, and it is ready.`;
   $("save").hidden = !editing;
   $("save-restart").hidden = editing?.wanted !== "running";
   $("f-start").checked = true;
@@ -3666,7 +3668,8 @@ function view() {
   })();
   const needs = found.name in PARTS && found.id === undefined ? "admin" : NEEDS[found.name]; // operators only look at a provider
   const hasPeople = me.accounts || (WITHIN[found.name] ?? found.name) !== "people";
-  return hasPeople && (!needs || atLeast(needs)) ? found : { name: "agents" };
+  const onServer = me.desktop && (["access", "connectors", "folders"].includes(WITHIN[found.name] ?? found.name) || found.tab === "access");
+  return hasPeople && !onServer && (!needs || atLeast(needs)) ? found : { name: "agents" };
 }
 
 /** What makes two addresses the same place. The tabs of one person or provider are parts of one form. */
@@ -3742,6 +3745,8 @@ async function refresh() {
   for (const node of document.querySelectorAll("[data-role]")) node.hidden = !atLeast(node.dataset.role);
   $("people-link").hidden = !me.accounts || !atLeast("admin");
   for (const node of document.querySelectorAll(".with-accounts")) node.hidden = !me.accounts;
+  // What only makes sense with a server and other people.
+  if (me.desktop) for (const node of document.querySelectorAll(".on-server")) node.hidden = true;
   drawNotices(me.notices);
   $("signed-out").hidden = true;
   $("plane").hidden = false;

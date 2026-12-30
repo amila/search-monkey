@@ -11,6 +11,8 @@ What must stay true. If a change seems to need an exception, ask first.
 
 ## Security
 
+These are for servers. `search-monkey app` runs agents as ordinary programs for one person, so there nothing but their own code keeps them from the network. All else holds there too, and [it listens only on 127.0.0.1](../how/security.md#on-your-own-computer).
+
 - **Agents reach only port 8100 of the control plane.** No new way out: no DNS, no internet, no other agent.
 - **Connectors reach public sites, and one server in a private network only if an administrator allowed it.** They get the keys of the services in their own flow and no others, in a file that is gone once it is read. They never get a document that they did not fetch, and the control plane checks what they leave. What converts documents reaches nothing at all.
 - **Agents never get a provider's key**, a store's password or anyone's session. The gateway adds keys, and removes them from replies.

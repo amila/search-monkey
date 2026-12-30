@@ -4,7 +4,7 @@ A knowledge platform that lets anyone build knowledge agents from their own docu
 answers questions: a language model searches by words (Tantivy) or by meaning (embeddings), reads pages and cites them. One Python package, `src/search_monkey`, that runs in two ways:
 
 - **One agent**: `search-monkey serve FOLDER`, set up by an `agent.yaml`. Code in `server/`, on top of the modules beside it.
-- **The control plane**: a web page and API that run many agents, each in a locked-down container or pod. Code in `control/`, deployment in `deploy/`.
+- **The control plane**: a web page and API that run many agents, each in a locked-down container or pod. Code in `control/`, deployment in `deploy/`. `search-monkey app` runs the same on one's own computer, for one person, without containers.
 
 Beside it, `src/search_monkey_connectors` is a small package that collects documents. It runs in containers of its own image, and never imports `search_monkey`.
 
