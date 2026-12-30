@@ -32,6 +32,7 @@
     <symbol id="i-connector" viewBox="0 0 24 24"><path d="M12 3v10M8 9l4 4 4-4M4 14v6h16v-6"/></symbol>
     <symbol id="i-web" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
     <symbol id="i-links" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4 7h1M4 12h1M4 17h1"/></symbol>
+    <symbol id="i-company" viewBox="0 0 24 24"><path d="M5 21V4h9v17M14 9h5v12M3 21h18M8 8h3M8 12h3M8 16h3"/></symbol>
     <symbol id="i-service" viewBox="0 0 24 24"><path d="M7 18a4 4 0 0 1-.5-8a5.500 5.500 0 0 1 10.500-1.500A4.500 4.500 0 0 1 17 18z"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18M12 7v5l3 2"/></symbol>
     <symbol id="i-store" viewBox="0 0 24 24"><path d="M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0"/></symbol>
@@ -66,6 +67,7 @@
           <a class="on-server" href="#access" data-view="access" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-access"/></svg><span>Access</span></a>
         </div>
         <div role="group" aria-labelledby="menu-administration"><p id="menu-administration">Administration</p>
+          <a id="company-link" class="on-server" href="#company-sign-in" data-view="company" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-company"/></svg><span>Company sign-in</span></a>
           <a href="#models" data-view="models" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span>Model providers</span></a>
           <a href="#alerts" data-view="alerts" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>Alerts</span></a>
           <a href="#audit" data-view="audit" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg><span>Audit log</span></a>
@@ -511,9 +513,6 @@
         <section id="people-groups" class="panel" aria-label="Groups">
           <p class="note what">A group is a set of people, such as a team. What it may ask counts for everyone in it. Open one to choose who is in it. Access to monkeys can only be given to groups in this list.</p>
           <table id="group-list" class="list"></table><p id="no-groups-yet" class="empty" hidden>No groups yet. With one, you give access once for several people.</p></section>
-        <section id="people-services" class="panel" aria-label="Sign-in services">
-          <p class="note">People can use the account that they have at Microsoft, Google or elsewhere. The button for it appears on the sign-in page.</p>
-          <table id="service-list" class="list"></table><p id="no-services" class="empty" hidden>None yet, so everyone signs in with a password.</p></section>
         <section id="people-missing" class="panel" aria-label="Without an account">
           <p class="note">These names have access or API tokens here, but no account or group. With the same name, they get what it was given.</p>
           <table id="missing-list" class="list"></table><p id="no-missing" class="empty" hidden>None. Every name that has access also has an account or is a group.</p></section>
@@ -536,7 +535,7 @@
               <p class="note what">The role says what they may do on this site. Groups give them monkeys to ask.</p>
               <div class="pairs"><label>Role<select id="person-role"><option value="viewer">Viewer</option><option value="operator">Operator</option><option value="admin">Administrator</option><option value="">None yet</option></select></label></div>
               <p id="person-role-note" class="note"></p>
-              <fieldset><legend>Groups</legend><div id="person-groups"></div></fieldset>
+              <fieldset><legend>Groups</legend><div id="person-groups"></div><p id="person-company" class="note" hidden></p></fieldset>
             </fieldset>
           </section>
           <section id="person-view-access" class="panel" aria-label="May ask">
@@ -560,7 +559,7 @@
           <nav id="group-view-tabs" class="tabs" aria-label="Parts of this group"></nav>
           <section id="group-view-people" class="panel" aria-labelledby="members-title">
             <div class="head"><h2 id="members-title">Who is in it</h2><div class="actions"><input id="group-find" type="search" placeholder="Find" aria-label="Find people"></div></div>
-            <p class="note what">Tick everyone who belongs to this group. They can then ask whatever the group may ask.</p>
+            <p id="group-members-what" class="note what"></p>
             <p id="group-filled" class="note"></p>
             <div id="group-members"></div>
             <p id="group-nobody" class="empty">Nobody has an account yet. <a href="#add-person">Add someone</a> first.</p>
@@ -578,33 +577,73 @@
         </form>
       </main>
 
+      <main id="company" hidden>
+        <div class="head"><h1 tabindex="-1">Company sign-in</h1><div class="actions"><a class="button primary" href="#add-service"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Connect a service</span></a></div></div>
+        <p class="note what">Let people come in with the account that they have at work, such as at Microsoft, and give the groups of your company access to monkeys. All of it is optional.</p>
+        <p id="company-problem" class="alert bad" role="alert" hidden></p>
+        <section id="no-services" class="panel" aria-labelledby="no-services-title" hidden><h2 id="no-services-title">Nothing is connected</h2>
+          <p class="note what">Everyone signs in with a user name and password from you, which you look after under <a href="#people">People</a>. That goes on working after you connect a service.</p>
+          <p><a class="button" href="#add-service">Connect Microsoft, Google or another service</a></p></section>
+        <div id="service-list"></div>
+      </main>
+
       <main id="service-view" hidden>
-        <p class="crumb"><a href="#people">People</a> <span class="note">›</span> <a href="#sign-in-services">Sign-in services</a> <span id="service-crumb" class="note"></span></p>
+        <p class="crumb"><a href="#company-sign-in">Company sign-in</a> <span id="service-crumb" class="note"></span></p>
         <form id="service-form" novalidate>
-          <div class="head"><h1 id="service-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button class="primary">Save service</button><a class="button cancel" href="#sign-in-services">Cancel</a></div></div>
+          <div class="head"><h1 id="service-title" tabindex="-1"></h1><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button class="primary">Save service</button><a class="button cancel" href="#company-sign-in">Cancel</a></div></div>
           <p id="service-problem" class="alert bad" role="alert" hidden></p>
           <ol id="service-steps" class="steps" aria-label="Steps"></ol>
           <section id="service-kinds" class="panel"><div class="head"><h2>Where do people have an account?</h2></div><p class="note what">They can then sign in here with that account, and need no new password.</p><fieldset><legend class="unseen">Kind</legend><div id="service-kind" class="kinds"></div></fieldset></section>
           <section id="service-connection" class="panel"><div class="head"><h2>How do we connect to it?</h2></div>
-            <p class="note what">You find these values in the settings of <span id="service-kind-title"></span>.</p>
-            <p id="service-note" class="note"></p>
-            <p class="given">Return address: <code id="service-return"></code> <button id="service-copy" type="button" class="copy">Copy</button></p>
+            <div data-kind="google openid">
+              <p class="note what">You find these values in the settings of <span id="service-kind-title"></span>.</p>
+              <p id="service-note" class="note"></p>
+              <p class="given">Return address: <code class="service-return"></code> <button type="button" class="copy service-copy">Copy</button></p>
+            </div>
+            <div data-kind="microsoft">
+              <p class="note what">Search Monkey needs an entry of its own at Microsoft. Whoever looks after Microsoft Entra in your company can make it, in about ten minutes.</p>
+              <label class="tick"><input id="service-reads" type="checkbox"> Also use the groups of your company</label>
+              <p class="note">Then you give a monkey to a group such as Finance, and Microsoft says who is in it. Without this, people only sign in there.</p>
+              <ol class="asks">
+                <li><h3>Register Search Monkey</h3><p>In the <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener">Microsoft Entra admin center</a>, under App registrations, choose New registration. Name it Search Monkey, for accounts in this directory only. As its redirect address, choose Web and paste this:</p>
+                  <p class="given"><code class="service-return"></code> <button type="button" class="copy service-copy">Copy</button></p></li>
+                <li><h3>Copy two IDs</h3><p>They are on the Overview page of what you just registered.</p>
+                  <div class="pairs"><label>Application (client) ID<input id="service-app" required autocomplete="off" spellcheck="false" placeholder="1234abcd-…"></label>
+                    <label>Directory (tenant) ID<input id="service-tenant" required autocomplete="off" spellcheck="false" placeholder="1234abcd-…"></label></div></li>
+                <li><h3>Make a client secret</h3><p>Under Certificates &amp; secrets, choose New client secret. Copy its Value right away, and not its Secret ID: Microsoft shows it only once.</p>
+                  <div class="pairs"><label>Value<input id="service-value" type="password" autocomplete="new-password"></label>
+                    <label class="with-directory">Ends on, if you want to be reminded<input id="service-ends" type="date"></label></div></li>
+                <li class="with-directory"><h3>Allow it to read groups</h3><p>Under API permissions, choose Add a permission, Microsoft Graph and then Application permissions. Tick these two, and then press Grant admin consent:</p>
+                  <ul><li><code>GroupMember.Read.All</code>: the names of groups, and who is in them.</li><li><code>User.ReadBasic.All</code>: people's names and work addresses.</li></ul>
+                  <p class="note">Search Monkey cannot read mail, files or calendars with these, and cannot change anything at Microsoft. Only a Global Administrator or a Privileged Role Administrator can grant them.</p></li>
+              </ol>
+            </div>
             <div class="pairs">
-              <label data-kind="microsoft">Tenant ID<input id="service-tenant" autocomplete="off" spellcheck="false"></label>
               <label data-kind="openid">Issuer<input id="service-issuer" type="url" autocomplete="off" placeholder="https://"></label>
               <label data-kind="google">Only this domain<input id="service-domain" autocomplete="off" spellcheck="false" placeholder="example.com"></label>
-              <label>Client ID<input id="service-id" required autocomplete="off" spellcheck="false"></label>
-              <label>Client secret<input id="service-secret" type="password" autocomplete="new-password"></label>
+              <label data-kind="google openid">Client ID<input id="service-id" required autocomplete="off" spellcheck="false"></label>
+              <label data-kind="google openid">Client secret<input id="service-secret" type="password" autocomplete="new-password"></label>
               <label id="service-name-label">Name in addresses<input id="service-name" required maxlength="30" autocomplete="off" spellcheck="false"></label>
               <label>Name on the button<input id="service-label" maxlength="100" autocomplete="off"></label>
             </div>
+            <p id="service-doing" class="note" role="status"></p>
+          </section>
+          <section id="service-company" class="panel"><div class="head"><h2>Which groups do you want to use here?</h2></div>
+            <p class="note what">Tick those that you will give monkeys to. The other groups of your company do not show up under Access. You can change this at any time.</p>
+            <input id="service-find" type="search" class="find" maxlength="100" placeholder="Find a group" aria-label="Find a group">
+            <input id="service-ticked" type="hidden">
+            <div id="service-found"></div>
+            <p id="service-more" class="note" role="status"></p>
+            <h3>Who may come in?</h3>
+            <label class="tick"><input id="service-enter" type="checkbox"> Everyone in these groups</label>
+            <p class="note">They come in as viewers, who can only ask the monkeys that they or their groups were given. Whoever leaves the groups can no longer come in this way. Without the tick, you let in each person yourself, under People.</p>
           </section>
           <section id="service-people" class="panel"><div class="head"><h2>What may people from there do?</h2></div>
             <p class="note what">What someone gets the first time they sign in this way. If you are not sure, keep Without a role. You then decide for each person.</p>
             <div class="pairs"><label>New people begin as<select id="service-role"><option value="">Without a role</option><option value="viewer">Viewer</option></select></label></div>
             <p class="note">Without a role, new people see a page that says to ask an administrator, and appear in the list of people.</p>
             <div data-kind="microsoft openid">
-              <p class="note">Groups there can put people into groups here, at each sign-in. Microsoft names a group by its object ID.</p>
+              <p class="note">Groups there can put people into groups here, at each sign-in.<span data-kind="microsoft"> Microsoft names a group by its object ID, and leaves the groups out for someone who is in more than 200. To choose groups by name, go back a step and tick that you want to use them.</span></p>
               <ol id="service-groups"></ol><button id="service-add-group" type="button">Connect a group</button>
             </div>
           </section>
@@ -613,7 +652,7 @@
             <div id="service-chosen" class="chosen"></div>
           </section>
           <div id="service-moves" class="moves actions"><button id="service-back" type="button">Back</button><button id="service-next" class="primary"></button></div>
-          <section id="service-away" class="panel danger-zone"><div class="line"><span>Remove this service<br><span class="note">People can no longer sign in with it. Their accounts stay.</span></span><button id="service-delete" type="button" class="danger">Remove</button></div></section>
+          <section id="service-away" class="panel danger-zone"><div class="line"><span>Remove this service<br><span class="note">People can no longer sign in with it, and are signed out. Their accounts stay.</span></span><button id="service-delete" type="button" class="danger">Remove</button></div></section>
         </form>
       </main>
 

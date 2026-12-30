@@ -1,5 +1,6 @@
 """The People page's API, with a Keycloak that is played here: accounts, groups and services to sign in with."""
 
+import copy
 import json
 import re
 import time
@@ -23,7 +24,7 @@ class Realm:
 
     def __init__(self):
         self.users, self.groups, self.services, self.mappers, self.asked = {}, {}, {}, {}, []
-        self.made, self.broken = 0, None
+        self.made, self.broken, self.entering = 0, None, set()  # entering: groups with the role of a viewer
 
     def new_id(self):
         self.made += 1
@@ -64,7 +65,9 @@ class Realm:
             (f"PUT {user}/reset-password", lambda i, data, **_: self.users[i].update(password=data)),
             (f"GET {user}/credentials", lambda i, **_: self.users[i]["credentials"]),
             (f"DELETE {user}/credentials/([^/]+)", self.drop_credential),
-            (f"GET {roles}(?:/composite)?", lambda i, **_: [{"name": r} for r in ["default-roles", *self.users[i]["roles"]]]),
+            (f"GET {roles}", lambda i, **_: [{"name": r} for r in ["default-roles", *self.users[i]["roles"]]]),
+            (f"GET {roles}/composite", lambda i, **_: [{"name": r} for r in [
+                *self.users[i]["roles"], *(["monkey-viewer"] if self.entering & set(self.users[i]["groups"]) else [])]]),
             (f"POST {roles}", lambda i, data, **_: self.users[i]["roles"].extend(r["name"] for r in data)),
             (f"DELETE {roles}", lambda i, data, **_: [self.users[i]["roles"].remove(r["name"]) for r in data] and None),
             (f"GET {user}/groups", lambda i, **_: [self.group(g) for g in self.users[i]["groups"]]),
@@ -79,6 +82,9 @@ class Realm:
             (f"DELETE {group}", self.drop_group),
             (f"GET {group}/children", lambda g, **_: [self.group(c) for c, (_, inside) in self.groups.items() if inside == g]),
             (f"GET {group}/members", lambda g, **_: [u for u in self.users.values() if g in u["groups"]]),
+            (f"(POST|DELETE) {group}/role-mappings/realm", self.let_in),
+            (f"GET {user}/federated-identity", lambda i, **_: [{"identityProvider": self.users[i]["from"]}] if self.users[i].get("from") else []),
+            ("GET /identity-provider/instances/([^/]+)", lambda name, **_: self.services[name]),
             ("GET /identity-provider/instances", lambda **_: list(self.services.values())),
             ("POST /identity-provider/instances", lambda data, **_: self.services.update({data["alias"]: data})),
             ("PUT /identity-provider/instances/([^/]+)", lambda name, data, **_: self.services.update({name: data})),
@@ -119,8 +125,14 @@ class Realm:
         self.groups[made := self.new_id()] = (data["name"], inside)
         return {"id": made}
 
+    def let_in(self, method, g, data, **_):
+        assert data == [{"name": "monkey-viewer"}]
+        (self.entering.add if method == "POST" else self.entering.discard)(self.group(g)["id"])
+
     def drop_group(self, g, **_):
         self.groups = {k: v for k, v in self.groups.items() if k != g and v[1] != g}
+        for user in self.users.values():
+            user["groups"] = [one for one in user["groups"] if one in self.groups]
 
 
 @pytest.fixture
@@ -309,7 +321,7 @@ def test_names_to_choose_from(plane, realm):
     plane.admin.post("/api/groups", json={"name": "HR"})
     plane.create_long_ago(access={"Old": ["documents"]}, people={"zoe": ["documents"]})
     plane.session("viewer", ["Elsewhere"])  # was here, but nobody keeps an account or group of that name
-    assert plane.admin.get("/api/known-names").json() == {"groups": ["HR"], "people": ["ana"]}
+    assert plane.admin.get("/api/known-names").json() == {"groups": ["HR"], "company": [], "people": ["ana"]}
     realm.broken = httpx.ConnectError("away")
     assert plane.admin.get("/api/known-names").status_code == 503
     away = plane.admin.get("/api/people")
@@ -375,7 +387,7 @@ def test_microsoft(plane, realm):
     # Without the secret, the one that is there stays.
     plane.admin.put("/api/sign-in-services/microsoft", json=MICROSOFT | {"client_secret": ""})
     assert realm.services["microsoft"]["config"]["clientSecret"] == "**********"
-    assert [m["name"] for m in realm.mappers["microsoft"]] == ["name"]
+    assert [m["name"] for m in realm.mappers["microsoft"]] == ["name", "directory"]
     assert plane.admin.delete("/api/sign-in-services/microsoft").status_code == 200 and realm.services == {}
 
 
@@ -463,6 +475,7 @@ class Fresh:
 
     def __init__(self):
         self.realms, self.clients, self.roles, self.done, self.left = {"master": {}}, {}, set(), [], None
+        self.profile = {"attributes": [{"name": "username", "required": {}}, {"name": "email", "required": {"roles": ["user"]}}]}
 
     def ask(self, method, path, data=None, missing=False):
         if self.left is not None:
@@ -495,7 +508,9 @@ class Fresh:
         elif at == "/client-scopes":
             return [{"id": "s", "name": "kc-admin-api"}]
         elif at == "/users/profile" and method == "GET":
-            return {"attributes": [{"name": "username", "required": {}}, {"name": "email", "required": {"roles": ["user"]}}]}
+            return copy.deepcopy(self.profile)
+        elif at == "/users/profile":
+            self.profile = data
         elif at.endswith("/executions"):
             return [{"providerId": "idp-review-profile", "authenticationConfig": "c"}]
         elif at == "/authentication/config/c" and method == "GET":
@@ -515,6 +530,8 @@ def test_preparing_keycloak():
     assert given == [[{"name": "manage-users"}]]  # nothing that reaches the realm itself
     profile = next(data for method, path, data in keycloak.done if method == "PUT" and path.endswith("/users/profile"))
     assert [a["name"] for a in profile["attributes"] if "required" in a] == ["username"]
+    ours_alone = next(a for a in profile["attributes"] if a["name"] == "monkeyDirectoryId")
+    assert ours_alone["permissions"] == {"view": ["admin"], "edit": ["admin"]}  # it decides about groups
     # Again, at another address: what an administrator may have changed is left alone.
     realm["passwordPolicy"] = "length(20)"
     keycloak.done.clear()

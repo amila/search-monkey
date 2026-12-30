@@ -284,3 +284,14 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 #model-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
 #model-bar progress { flex: 1 1 160px; width: auto; }
 #welcome-steps { list-style: decimal; padding-left: 20px; margin: 0; }
+
+/* --- connecting the sign-in of a company */
+.asks { display: grid; gap: 18px; list-style: decimal; margin: 16px 0 6px; padding-left: 24px; }
+.asks > li::marker { color: var(--accent); font-weight: 700; }
+.asks h3 { color: var(--ink); font-size: 15px; }
+.asks p, .asks ul { margin: 6px 0; }
+.asks ul { padding-left: 18px; }
+#service-found { max-height: 340px; margin: 10px 0; overflow: auto; }
+#service-found .tick { padding: 6px 0; overflow-wrap: anywhere; }
+#service-company h3 { margin-top: 18px; color: var(--ink); }
+.with-badge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }

@@ -8,7 +8,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `POST /api/agents` | Create one; it needs only a `name` |
 | `PUT /api/agents/{id}` | Change settings. Send the `version` you are changing. Applies at the next restart |
 | `PUT /api/agents/{id}/access` | Who may use which datasource: `access` for groups, `people` for single people. What you leave out stays. A new name must be a group or account that is there. Applies at once. `may_ask` in an agent says which datasources you were given: an operator or administrator needs access too, to ask it |
-| `GET /api/known-names` | The groups and people that access can be given to: those kept under **People**. Without accounts, those that have signed in or have access |
+| `GET /api/known-names` | The groups and people that access can be given to: those kept under **People**, and those in the groups of the company. `company` names the groups that come from there. Without accounts, those that have signed in or have access |
 | `POST /api/agents/{id}/start`, `stop`, `restart`, `kill` | `stop` lets it finish cleanly, `kill` does not (*Force stop* on the page) |
 | `POST /api/agents/{id}/upgrade`, `POST /api/upgrade` | Use the newest search-monkey, for one agent or all |
 | `GET /api/agents/{id}/logs?lines=200`, `/versions`, `/usage` | Its output, its earlier settings, and its tokens by day |
@@ -40,7 +40,9 @@ Send `Authorization: Bearer <token>` with each request.
 | `POST /api/people/{id}/new-password`, `forget-two-step`, `block`, `unblock` | As on the page **People** |
 | `PUT /api/groups/{id}/members` | Who is in a group: `add` and `remove`, each a list of the ids of people. Not yourself |
 | `POST /api/groups`, `PUT` and `DELETE /api/groups/{id}` | Groups, by `name`. Access follows a new name. A group is written without a slash in front, as `HR` or `Staff/Night shift`; with one, it is taken off |
-| `GET /api/sign-in-services`, `PUT` and `DELETE /api/sign-in-services/{name}` | Microsoft, Google and other services to sign in with |
+| `GET /api/sign-in-services`, `PUT` and `DELETE /api/sign-in-services/{name}` | Microsoft, Google and other services to sign in with. For the [groups of a company](../deploy/sign-in.md#groups-from-microsoft), send `company_groups` with their IDs instead of `groups` and `role`, and if needed `enter` (whether everyone in them may come in) and `ends` (the day on which the secret ends). `directory` in the reply says who is in them |
+| `POST /api/sign-in-services/{name}/test`, `find` | Try a connection to Microsoft, and `find` groups by a part of their name. Send what `PUT` takes; without `client_secret`, the one that is kept is used |
+| `POST /api/sign-in-services/{name}/look`, `turn` | Read the groups of the company now. Turn the service `on` or off |
 | `GET`, `POST /api/tokens`, `DELETE /api/tokens/{id}` | API tokens |
 | `GET /api/audit` | Who did what |
 | `POST /agents/{id}/api/ask`, `/agents/{id}/mcp` | Ask an agent, by REST or MCP |
