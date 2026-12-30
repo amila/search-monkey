@@ -64,7 +64,7 @@ in the `agent_workspace`.
 | `POST /api/questions/{id}/done` | For those who manage the agent: an answer marked wrong is dealt with. `GET /api/questions?wrong=true` lists those marked wrong. |
 | `POST /api/notes/suggestions/{id}` | Approves a note [suggested from questions](../agents/notes.md#suggestions-from-questions), as it is or with another `{"text": "..."}`. `DELETE` turns it down for good. `GET /api/notes` lists them. |
 | `POST /api/notes/test` | Asks the check questions with and without the notes. `POST /api/notes/test/stop` ends it. `GET /api/notes/test/log` has what it did, step by step, with `after` as for the tuner. |
-| `GET /api/view?path=&page=` | One cited page: a picture of a PDF page, a Word file, or else the text, as JSON. `/view?path=&page=` is the page that shows it. |
+| `GET /api/view?path=&page=&q=` | One cited page: a picture of a PDF page, a Word file, or else the text, as JSON. `/view?path=&page=&q=` is the page that shows it. `q`, the id of a question, has the passage of its answer marked. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
 | `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |
 

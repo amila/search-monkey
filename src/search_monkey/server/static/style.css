@@ -332,7 +332,11 @@ ol.steps .named { margin: 0; padding: 0; }
 body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; }
 .view-head { position: static; display: grid; gap: 6px; height: auto; margin-bottom: 16px; padding: 0; overflow: visible; background: none; border: 0; justify-items: start; }
 #turn { align-items: center; gap: 12px; }
-#picture { display: block; width: 100%; height: auto; border: 1px solid var(--line); background: #fff; }
+#page { position: relative; border: 1px solid var(--line); background: #fff; }
+#picture { display: block; width: 100%; height: auto; }
+/* Over the words, which show through. */
+#marks div { position: absolute; background: #ffe45c; mix-blend-mode: multiply; }
+#text mark { background: #fff0a8; color: #000; }
 #text { padding: 18px 20px; border: 1px solid var(--line); background: var(--panel); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A Word file looks as it was written, on paper of its own, also in the dark. */
 #word { overflow-x: auto; color: #000; }

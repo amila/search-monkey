@@ -124,7 +124,7 @@ def create_app(
     def linked(request: Request, record: dict) -> dict:
         """With an address for each citation, for programs that show the answer elsewhere."""
         base = viewing.base_of(request, config.public_url)
-        return record | {"citations": [c | {"link": viewing.link(base, c)} for c in record.get("citations") or []]}
+        return record | {"citations": [c | {"link": viewing.link(base, c, record["id"])} for c in record.get("citations") or []]}
 
     def answered(request: Request, job: Job) -> dict:
         return linked(request, job.as_dict()) | (health_note() if job.status == "done" else {})
@@ -200,7 +200,9 @@ def create_app(
         conn = None
         try:
             conn = store.snapshot(settings.index_path, principal.datasources)
-            shown = viewing.show(settings, conn, path, number(request, "page", 1, 10**9))
+            asked = request.query_params.get("q", "")
+            record = questions.get(asked, principal) if asked else None  # only one that they may see
+            shown = viewing.show(settings, conn, path, number(request, "page", 1, 10**9), record)
         except viewing.Unknown as exc:
             return _error(404, str(exc))
         except store.IndexUnusable as exc:
