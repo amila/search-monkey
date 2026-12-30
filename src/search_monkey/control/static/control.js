@@ -3892,7 +3892,9 @@ function openWelcome({ id: step, tab }) {
   say($("welcome-problem"), "");
   const { model, size_gb: size, memory_gb: memory, where } = me.first_run;
   if (step === "where") {
-    const here = model ? `Free, and nothing leaves this computer. Works without the internet. Answers take longer. Downloads ${size} GB, once.`
+    // The smaller model was right less often than the larger one when both were tried.
+    const smaller = model === "qwen3.5:4b" ? " This computer gets a smaller model, which makes more mistakes: check its answers against the page they name." : "";
+    const here = model ? `Free, and nothing leaves this computer. Works without the internet. Answers take longer. Downloads ${size} GB, once.${smaller}`
       : `This computer has ${memory} GB of memory, which is too little for a model that answers well. It needs 8 GB.`;
     drawKinds("welcome-places", {
       here: [model ? "On this computer (suggested)" : "On this computer", here],
