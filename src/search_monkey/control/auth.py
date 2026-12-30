@@ -77,6 +77,9 @@ class Auth:
             oidc.Verifier(settings.issuer, [audience], keys, trusted=True) if settings.issuer else None
             for audience in (CLIENT, AUDIENCE)
         )
+        # Opening the app on one's own computer is what signs in, so a page that stays open goes on working.
+        self.lasts = 365 * 86400 if settings.desktop else SESSION
+        self._again = "Open Search Monkey again" if settings.desktop else "Make a new one: ./monkey sign-in"
         self.cookie = "__Host-monkey" if settings.secure else "monkey"
         self.sign_in_cookie = f"{self.cookie}-sign-in"
 
@@ -95,6 +98,8 @@ class Auth:
     def begin(self) -> tuple[str, str]:
         """Where to send the browser, and what its short-lived cookie holds."""
         if not self._settings.issuer:
+            if self._settings.desktop:
+                raise SignInError("Open Search Monkey again on this computer. That signs you in.")
             raise SignInError("There are no accounts here. Whoever runs Search Monkey can make a link to sign in once: ./monkey sign-in")
         state, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(3))
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=")
@@ -203,8 +208,8 @@ class Auth:
         """The new session's cookie. Deleting the link is what uses it, so that it cannot work twice."""
         now = self._clock()
         if not self._db.write("DELETE FROM links WHERE hash = ? AND expires_at > ?", hash_of(code), now):
-            raise SignInError("This link was used already, or is too old. Make a new one: ./monkey sign-in")
-        cookie, ends = secrets.token_urlsafe(32), now + SESSION
+            raise SignInError(f"This link was used already, or is too old. {self._again}")
+        cookie, ends = secrets.token_urlsafe(32), now + self.lasts
         # Checked when it ends, so never: Keycloak does not know this person.
         self._db.write("INSERT INTO sessions VALUES (?, ?, 'admin', '[]', NULL, ?, ?)", hash_of(cookie), LOCAL, ends, ends)
         self._db.log(LOCAL, "sign in", detail="with a link")

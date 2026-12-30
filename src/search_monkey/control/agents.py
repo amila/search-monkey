@@ -317,6 +317,17 @@ def write_files(config_dir: Path, definition: dict, providers: dict[str, dict], 
     _write(config_dir / "agent.yaml", _yaml(_agent_yaml(definition, providers, fetched)))
 
 
+def settle_here(folder: Path, host: str, port: int) -> None:
+    """For an agent that is no container: where its folders really are, and where it listens."""
+    path = folder / "config" / "agent.yaml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    for source in data["datasources"]:
+        source["path"] = str(folder / "documents" / source["name"])
+    data["agent_workspace"] = str(folder / "state" / "workspace")
+    data["server"] |= {"host": host, "port": port}
+    _write(path, _yaml(data))
+
+
 def document_name(given: str) -> str:
     """As the file is called here, with the folders it is in. Raises ValueError for one that an agent
     would not read."""

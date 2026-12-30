@@ -44,6 +44,7 @@ nav:
   - Get started:
       - Introduction: index.md
       - Install: get-started/install.md
+      - On your own computer: get-started/this-computer.md
       - Your first monkey: get-started/first-monkey.md
       - One agent, without containers: get-started/one-agent.md
   - Run it:

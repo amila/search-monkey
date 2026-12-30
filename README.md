@@ -46,6 +46,8 @@ Then `./monkey sign-in` prints a link that signs you in. There you build a knowl
 It needs a model: [Ollama](https://ollama.com) on your machine, `--with-ollama` to have one started for you, or a key from Google Gemini,
 OpenAI or Anthropic. [Install](docs/get-started/install.md) goes through it step by step.
 
+**On your own Mac, for you alone**, `search-monkey app` runs it [without Docker or accounts](docs/get-started/this-computer.md).
+
 **Without containers**, `search-monkey serve` runs [one agent by itself](docs/get-started/one-agent.md). It needs only Python.
 
 ## What you get

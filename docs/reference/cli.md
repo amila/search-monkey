@@ -4,6 +4,7 @@
 |---|---|
 | `search-monkey new my-agent` | Creates an agent and its folder, with a sample `agent.yaml`. `--folder DIR`, `--documents DIR`, `--provider`, `--search words` or `meaning`, `--chunks` (`passages`, `sentences`, `pages` or `custom`). Without `--search` it asks, or takes words in a script. |
 | `search-monkey serve my-agent` | Runs an agent, with its web page, REST and MCP. |
+| `search-monkey app` | Runs Search Monkey [on your own computer](../get-started/this-computer.md), for you alone, and opens its page. `--folder DIR` keeps everything there. |
 | `search-monkey ingest` | Reads and indexes new or changed documents, and writes catalogue summaries. `--force` reads everything again, `--no-summaries` skips the summaries, `--no-figures` the pictures. |
 | `search-monkey docs` | Lists indexed documents and their ids. |
 | `search-monkey search "query"` | Ranked pages, found the way the agent searches. `--exact`, for search by words, finds the text as written, such as a figure or a section number. `--doc ID`, `--limit N`. |

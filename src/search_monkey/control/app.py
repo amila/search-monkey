@@ -10,6 +10,7 @@ import contextlib
 import json
 import re
 import signal
+import socket
 import sqlite3
 import sys
 import time
@@ -1124,7 +1125,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         problem = {"problem": caretaker.problem} if p.at_least("admin") and caretaker and caretaker.problem else {}
         return notices | problem | {
                 "user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
-                "tools_client_id": TOOLS_CLIENT if settings.issuer else "", "accounts": bool(settings.issuer)}
+                "tools_client_id": TOOLS_CLIENT if settings.issuer else "", "accounts": bool(settings.issuer),
+                "desktop": settings.desktop}
 
     def _accounts(call: Call) -> People:
         """For people at a browser. A token that leaks must not be able to make accounts."""
@@ -1409,7 +1411,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def _signed_in(cookie: str) -> Response:
         response = RedirectResponse("/", 303, API_HEADERS)
-        response.set_cookie(auth.cookie, cookie, max_age=8 * 3600, path="/", secure=settings.secure,
+        response.set_cookie(auth.cookie, cookie, max_age=auth.lasts, path="/", secure=settings.secure,
                             httponly=True, samesite="lax")
         return response
 
@@ -1560,11 +1562,13 @@ def add_ollama(settings: ControlSettings, db: Database) -> None:
         db.write("INSERT INTO providers (name, kind, base_url) VALUES ('ollama', 'ollama', ?)", settings.ollama_url)
 
 
-async def serve(settings: ControlSettings) -> None:
+async def serve(settings: ControlSettings, driver: Driver | None = None, agent_address=proxy.agent_address,
+                sockets: tuple[socket.socket, socket.socket] | None = None, ready=lambda: None) -> None:
+    """sockets: for people and for agents, if not at the usual ports of all addresses. ready is called once both answer."""
     db = Database(settings.db_path)
     add_ollama(settings, db)
     agents.Folders(settings.data_dir).clear_incoming()
-    driver = LauncherClient(settings.launcher_socket)
+    driver = driver or LauncherClient(settings.launcher_socket)
     alerts = Alerts(settings, db)
     supervisor = Supervisor(settings, db, driver, alerts=alerts)
     auth = Auth(settings, db)
@@ -1577,7 +1581,7 @@ async def serve(settings: ControlSettings) -> None:
         options = {"log_level": "warning", "access_log": False, "server_header": False, "proxy_headers": False,
                    "host": "0.0.0.0", "timeout_graceful_shutdown": 5}
         public = uvicorn.Server(uvicorn.Config(
-            create_app(settings, db, driver, auth, supervisor, http, alerts=alerts, connectors=collecting, caretaker=caretaker, feeds=feeds), port=PORT, **options))
+            create_app(settings, db, driver, auth, supervisor, http, agent_address, alerts=alerts, connectors=collecting, caretaker=caretaker, feeds=feeds), port=PORT, **options))
         internal = uvicorn.Server(uvicorn.Config(
             create_gateway(settings, db, supervisor, http, feeds), port=INTERNAL_PORT, **options))
         for server in (public, internal):  # one handler for the two of them, instead of each its own
@@ -1585,6 +1589,12 @@ async def serve(settings: ControlSettings) -> None:
 
         def leave() -> None:
             public.should_exit = internal.should_exit = True
+
+        async def tell() -> None:
+            while not (public.started and internal.started or public.should_exit):
+                await asyncio.sleep(0.05)
+            if not public.should_exit:
+                await run_in_threadpool(ready)
 
         for name in (signal.SIGTERM, signal.SIGINT):
             asyncio.get_running_loop().add_signal_handler(name, leave)
@@ -1594,7 +1604,7 @@ async def serve(settings: ControlSettings) -> None:
         collecting.begin()
         print(f"The control plane is running at {settings.public_url}", file=sys.stderr, flush=True)
         try:
-            await asyncio.gather(public.serve(), internal.serve())
+            await asyncio.gather(*(server.serve([sockets[i]] if sockets else None) for i, server in enumerate((public, internal))), tell())
         finally:
             collecting.end()
             supervisor.end()

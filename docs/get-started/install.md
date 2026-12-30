@@ -2,6 +2,8 @@
 
 Installing is done once, in a terminal. After that, people build knowledge agents on a web page.
 
+This page is for a server or a team. Only for yourself, on a Mac? You can do [without Docker](this-computer.md).
+
 One command installs Search Monkey on a single machine, or on a Kubernetes cluster that you have. First get the project:
 
 ```bash

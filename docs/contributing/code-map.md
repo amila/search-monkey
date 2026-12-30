@@ -64,6 +64,8 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `supervisor.py` | Makes what runs match what is wanted; upgrades and going back | `test_control_supervisor.py`, `test_control_daily.py` |
 | `launcher.py` | The `Driver` that others implement, the one for Docker, and the launcher's socket | `test_control.py`, `test_stores.py` |
 | `kube_launcher.py` | The driver for Kubernetes | `test_kube_launcher.py` |
+| `desktop.py` | `search-monkey app`: all of it on one's own computer, and the key in the Mac's keychain | `test_desktop.py` |
+| `processes.py` | The driver that runs agents without containers, for `desktop.py` | `test_desktop.py` |
 | `gateway.py` | What agents reach: heartbeat, model, files | `test_control.py`, `test_stores.py` |
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |
 | `stores.py` | S3 buckets, SMB and NFS shares | `test_stores.py` |

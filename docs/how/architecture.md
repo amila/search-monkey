@@ -37,6 +37,11 @@ People reach Keycloak only through the control plane, at `/keycloak` of the same
 account, and nothing else: not the administration, and not other realms. So Keycloak needs no address or certificate of its own. The page **People** uses
 Keycloak's API, with a service account that may manage people, groups and sign-in services in this one realm.
 
+### On one's own computer
+
+`search-monkey app` runs the same control plane [for one person](../get-started/this-computer.md), with four parts swapped. Agents are ordinary programs that the control plane starts itself. There is no
+Keycloak, since opening it signs in. An encrypted file takes the place of the vault, and there are no connectors. `control/desktop.py` puts this together.
+
 ## What happens to a question
 
 1. The control plane finds out who is asking, from a session, an API token or a signed token, and whether they may see the agent.

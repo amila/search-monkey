@@ -39,6 +39,7 @@ class ControlSettings:
         default_factory=lambda: {f"monkey-{role}": role for role in ROLES}
     )
     ollama_url: str = "http://host.docker.internal:11434"
+    desktop: bool = False  # for one person on their own computer; see desktop.py
 
     @property
     def secure(self) -> bool:

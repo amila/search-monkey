@@ -11,6 +11,19 @@ Accounts are apart from agents too. Agents cannot reach Keycloak or its database
 database. Passwords are typed on Keycloak's pages, which the control plane passes on, so they go through it on their way, but it does not keep them. The
 service account that the control plane has at Keycloak can manage people, so whoever takes over the control plane controls the accounts.
 
+## On your own computer
+
+[Search Monkey for one person](../get-started/this-computer.md), `search-monkey app`, has no containers, and so less protection:
+
+- **An agent may do what you may.** A harmful document that took one over could read your files and use the internet. Upload only documents that you would open yourself.
+- The page and the agents answer only to this computer, at `127.0.0.1`. The page needs a sign-in, which opening Search Monkey gives, and lasts a year. Agents answer only to the
+  control plane, with a secret that is new at each start.
+- Agents still do not get a provider's key, nor the settings of the program that starts them.
+- Saved passwords are in one encrypted file. Its key is in the Mac's keychain, and on Linux in a file that only you can read. It protects copies and backups of the folder, but not from
+  other programs that you run.
+
+The rest of this page is about servers.
+
 ## Passwords and keys
 
 The keys of model providers, the passwords of document stores and the addresses of webhooks are in a vault: [OpenBao](https://openbao.org), an open source program made for this. It is

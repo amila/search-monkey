@@ -55,15 +55,15 @@
       <nav id="nav" aria-label="Views">
         <a href="#" data-view="agents"><svg class="icon" aria-hidden="true"><use href="#i-agents"/></svg><span>Monkeys</span></a>
         <a id="people-link" href="#people" data-view="people" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-people"/></svg><span>People</span></a>
-        <a href="#access" data-view="access" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-access"/></svg><span>Access</span></a>
+        <a class="on-server" href="#access" data-view="access" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-access"/></svg><span>Access</span></a>
         <a href="#models" data-view="models" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span>Model providers</span></a>
-        <a href="#connectors" data-view="connectors" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-connector"/></svg><span>Connectors</span></a>
-        <a href="#folders" data-view="folders" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Document stores</span></a>
+        <a class="on-server" href="#connectors" data-view="connectors" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-connector"/></svg><span>Connectors</span></a>
+        <a class="on-server" href="#folders" data-view="folders" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Document stores</span></a>
         <a href="#tokens" data-view="tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>API tokens</span></a>
         <a href="#alerts" data-view="alerts" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>Alerts</span></a>
         <a href="#audit" data-view="audit" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg><span>Audit log</span></a>
       </nav>
-      <div id="who"><p id="user"></p><p id="role" class="note"></p>
+      <div id="who" class="on-server"><p id="user"></p><p id="role" class="note"></p>
         <button id="sign-out" type="button"><svg class="icon" aria-hidden="true"><use href="#i-out"/></svg><span>Sign out</span></button></div>
     </header>
 
@@ -246,9 +246,9 @@
                 <label>Questions at a time<input id="f-concurrent_questions" type="number" min="1" placeholder="Usual"></label>
                 <label>Questions that may wait<input id="f-queue_size" type="number" min="0" required></label>
                 <label>Look for new files, in minutes<input id="f-watch_minutes" type="number" min="0" step="any" required></label>
-                <label>Memory, in MB<input id="f-memory_mb" type="number" min="512" max="16384" required></label>
+                <label class="on-server">Memory, in MB<input id="f-memory_mb" type="number" min="512" max="16384" required></label>
                 <label>Tokens in a day<input id="f-daily_tokens" type="number" min="1" placeholder="No limit"></label>
-                <label>CPUs<input id="f-cpus" type="number" min="0.25" max="16" step="0.25" required></label>
+                <label class="on-server">CPUs<input id="f-cpus" type="number" min="0.25" max="16" step="0.25" required></label>
               </div>
               <p class="note">Once the tokens of a day are used up, the monkey cannot ask its model until 00:00 UTC. A new limit applies at once.</p>
             </section>
