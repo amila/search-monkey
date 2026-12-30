@@ -4,6 +4,8 @@
 of the machine that runs the containers. `./monkey up --ollama-url URL` names another at the first start. Administrators add others there: Gemini, OpenAI, Anthropic, Cohere,
 another Ollama, or any server that speaks OpenAI's language, each with its address and key.
 
+Only administrators see this page. Operators choose among its models when they set up a monkey.
+
 **Add a provider** asks one thing at a time: who runs the models, then the key or address. The last step sums it up, with the usual models already chosen.
 **Add and test** saves it and asks the first model a short question.
 
