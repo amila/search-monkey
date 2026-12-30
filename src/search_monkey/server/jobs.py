@@ -20,6 +20,7 @@ from .access import UNRESTRICTED, Access, Principal
 from .history import History
 
 MAX_QUESTION_CHARS = 4000
+MAX_CORRECTION = 2000  # characters
 KEEP = 200  # finished questions kept in memory when they cannot be saved
 
 
@@ -213,21 +214,47 @@ class Questions:
 
     def find(
         self, text: str = "", limit: int = 200, offset: int = 0, principal: Principal = UNRESTRICTED,
-        mine: bool = False,
+        mine: bool = False, wrong: bool = False,
     ) -> tuple[list[dict], int]:
-        """Newest first, and how many there are in all. mine: without those of others, which managers see too."""
+        """Newest first, and how many there are in all. mine: without those of others, which managers see too.
+        wrong: only those marked wrong."""
         with self._lock:
             jobs = [job.as_dict() for job in reversed(self._jobs.values()) if _visible(job, principal)]
         now = [
             job for job in jobs
-            if text.casefold() in job["question"].casefold() and (not mine or _is_by(principal, job))
+            if not wrong and text.casefold() in job["question"].casefold() and (not mine or _is_by(principal, job))
         ]
         found, total = self._history.find_questions(
-            text, limit, max(0, offset - len(now)), _reader(principal), (principal.id,) if mine else None
+            text, limit, max(0, offset - len(now)), _reader(principal), (principal.id,) if mine else None, wrong
         )
         ids = {job["id"] for job in now}  # one may have been saved a moment ago
         listed = now[offset:] + [record for record in found if record["id"] not in ids]
         return listed[:limit], len(now) + total
+
+    def rate(self, question_id: str, principal: Principal, right: bool, text: str = "") -> dict | None:
+        """What the person who asked says of the answer. None if it is not one of theirs. Raises ValueError."""
+        record = self._own(question_id, principal)
+        if record is None:
+            return None
+        if record["status"] != "done":
+            raise ValueError("Only an answer can be marked right or wrong.")
+        text = "" if right else " ".join(text.split())
+        if len(text) > MAX_CORRECTION:
+            raise ValueError(f"What it should have said can have {MAX_CORRECTION} characters.")
+        feedback = {"right": right, "text": text, "at": _now()}
+        if not self._history.mark(question_id, "feedback", feedback):
+            raise ValueError("The answer is still being saved. Try again.")
+        return record | {"feedback": feedback}
+
+    def done_with(self, question_id: str) -> bool:
+        """Somebody who runs the agent has dealt with an answer marked wrong. False if there is none."""
+        record = self._history.question(question_id)
+        if not record or not record.get("feedback"):
+            return False
+        return self._history.mark(question_id, "feedback", record["feedback"] | {"done": _now()})
+
+    def count_wrong(self) -> int:
+        return self._history.count_wrong()
 
     def load(self) -> dict:
         with self._lock:

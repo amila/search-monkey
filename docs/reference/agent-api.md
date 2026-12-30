@@ -60,6 +60,8 @@ in the `agent_workspace`.
 | `POST /api/tuner` | Starts a tuning, `/api/tuner/stop` ends it. `/api/tuner/apply` uses what it found, and `/api/tuner/undo` goes back. |
 | `GET /api/notes` | The [notes on its subject](../agents/notes.md), and how their last test went. `PUT /api/notes` takes `{"on": false}` to stop using them. |
 | `POST /api/notes`, `PUT /api/notes/{id}` | `{"source": "...", "text": "..."}` adds a note on a datasource, and `{"text": "..."}` changes one. `DELETE /api/notes/{id}` deletes it. |
+| `POST /api/questions/{id}/feedback` | `{"right": false, "text": "..."}` says of an answer of your own that it was [wrong](../agents/feedback.md), with what it should have said. |
+| `POST /api/questions/{id}/done` | For those who manage the agent: an answer marked wrong is dealt with. `GET /api/questions?wrong=true` lists those marked wrong. |
 | `POST /api/notes/suggestions/{id}` | Approves a note [suggested from questions](../agents/notes.md#suggestions-from-questions), as it is or with another `{"text": "..."}`. `DELETE` turns it down for good. `GET /api/notes` lists them. |
 | `POST /api/notes/test` | Asks the check questions with and without the notes. `POST /api/notes/test/stop` ends it. `GET /api/notes/test/log` has what it did, step by step, with `after` as for the tuner. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |

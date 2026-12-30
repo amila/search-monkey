@@ -318,3 +318,12 @@ ol.steps time { color: var(--soft); font-variant-numeric: tabular-nums; }
 ol.steps .step { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-weight: 600; }
 ol.steps .step:first-child { margin-top: 0; border: 0; }
 ol.steps .named { margin: 0; padding: 0; }
+
+/* Marking an answer */
+.rating { margin-top: 12px; }
+.actions.rate { align-items: center; }
+.rate button.small { padding: 2px 12px; }
+.rating form { margin-top: 8px; }
+#wrong-line { display: flex; flex-direction: row; align-items: center; gap: 8px; align-self: flex-end; padding-bottom: 8px; }
+#wrong-line[hidden] { display: none; }
+#wrong-line input { width: auto; margin: 0; }
