@@ -706,6 +706,7 @@ async function refreshNotes() {
     $("notes-parts").hidden = true;
     return setText("notes-problem", "This monkey runs an earlier version, which keeps no notes. Upgrade it first.");
   }
+  await readNotesLog();
   if (location.hash === shownAs) drawNotes(state);
 }
 
@@ -1854,28 +1855,31 @@ async function refreshTune() {
 }
 
 // Only what is new is fetched, since a tuning can have many hundred lines.
-let tuneLog = { started: null, count: 0 };
-
-async function readTuneLog() {
-  let found;
-  try {
-    found = await api(`/api/tuner/log?after=${tuneLog.count}`);
-  } catch (error) {
-    if (error.message.endsWith(": 404")) return; // a monkey of the version before, which kept no log
-    throw error;
-  }
-  const again = found.started_at !== tuneLog.started;
-  if (again && tuneLog.count) found = await api("/api/tuner/log"); // another tuning has begun
-  const list = $("tune-log");
-  const atEnd = again || list.scrollHeight - list.scrollTop - list.clientHeight < 40; // else someone reads further up
-  if (again) list.replaceChildren();
-  // Another call may have added some of these meanwhile.
-  const added = found.entries.slice(Math.max(0, list.children.length - (found.total - found.entries.length)));
-  list.append(...added.map(drawLogged));
-  tuneLog = { started: found.started_at, count: list.children.length };
-  $("tune-logged").hidden = !tuneLog.count;
-  if (atEnd && (added.length || again)) list.scrollTop = list.scrollHeight;
+function follower(path, id) {
+  let known = { started: null, count: 0 };
+  return async () => {
+    let found;
+    try {
+      found = await api(`${path}?after=${known.count}`);
+    } catch (error) {
+      if (error.message.endsWith(": 404")) return; // a monkey of an earlier version, which kept no log
+      throw error;
+    }
+    const again = found.started_at !== known.started;
+    if (again && known.count) found = await api(path); // another one has begun
+    const list = $(id);
+    const atEnd = again || list.scrollHeight - list.scrollTop - list.clientHeight < 40; // else someone reads further up
+    if (again) list.replaceChildren();
+    // Another call may have added some of these meanwhile.
+    const added = found.entries.slice(Math.max(0, list.children.length - (found.total - found.entries.length)));
+    list.append(...added.map(drawLogged));
+    known = { started: found.started_at, count: list.children.length };
+    list.parentElement.hidden = !known.count;
+    if (atEnd && (added.length || again)) list.scrollTop = list.scrollHeight;
+  };
 }
+const readTuneLog = follower("/api/tuner/log", "tune-log");
+const readNotesLog = follower("/api/notes/test/log", "notes-log");
 
 function drawLogged({ at, text, tone, question, id, run }) {
   const item = element("li", tone === "step" ? "step" : "");

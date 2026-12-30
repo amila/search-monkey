@@ -415,7 +415,7 @@ def create_app(
         return JSONResponse(tuner.state())
 
     def tuning_log(request: Request) -> JSONResponse:
-        return JSONResponse(tuner.log(number(request, "after", 0, 10**9)))
+        return JSONResponse(tuner.steps.read(number(request, "after", 0, 10**9)))
 
     def tuning_action(name: str):
         """Each takes nothing but the request."""
@@ -432,6 +432,9 @@ def create_app(
 
     def list_notes(request: Request) -> JSONResponse:
         return JSONResponse(notes.state())
+
+    def notes_log(request: Request) -> JSONResponse:
+        return JSONResponse(notes.steps.read(number(request, "after", 0, 10**9)))
 
     def notes_action(work, body: bool = True):
         """work gets what was sent, the note's id and who sent it. If it returns False, there is no such note."""
@@ -525,6 +528,7 @@ def create_app(
               methods=["POST"]),
         route("/api/notes", notes_action(switch_notes), methods=["PUT"]),
         route("/api/notes/test", notes_action(lambda *_: notes.test(), body=False), methods=["POST"]),
+        route("/api/notes/test/log", notes_log),
         route("/api/notes/test/stop", notes_action(lambda *_: notes.stop(), body=False), methods=["POST"]),
         route("/api/notes/{id}", notes_action(lambda data, note_id, name: notes.edit(note_id, words(data, "text"), name)),
               methods=["PUT"]),
