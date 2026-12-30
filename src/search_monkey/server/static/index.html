@@ -438,8 +438,14 @@
             <div class="actions"><button class="primary">Save note</button><button id="note-cancel" type="button">Cancel</button></div>
           </form>
           <p id="notes-written" class="note"></p>
-          <ol id="note-list"></ol>
+          <ol id="note-list" class="notes"></ol>
           <p id="no-notes" class="empty" hidden></p>
+        </section>
+        <section id="suggested" class="panel" aria-labelledby="suggested-title" hidden>
+          <div class="head"><h2 id="suggested-title">Suggested from questions</h2><p id="suggested-count" class="note"></p></div>
+          <p class="note what">When people use other words than the documents, the monkey suggests a note here. It uses a suggestion only after someone approves it. Everyone who sees this page can do that, and the note then says who did. Check that it is true and holds nothing private, because it helps with everyone’s questions on these documents.</p>
+          <ol id="suggested-list" class="notes"></ol>
+          <p id="no-suggested" class="empty" hidden></p>
         </section>
         <section class="panel" aria-labelledby="notes-test-title">
           <div class="head"><h2 id="notes-test-title">Do they help?</h2>

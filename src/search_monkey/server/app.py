@@ -159,6 +159,7 @@ def create_app(
                 "roles": list(principal.roles),
                 "manage": principal.manage,
             }
+            | ({"suggested_notes": len(notes.suggestions.open())} if principal.manage else {})
             | ({"access_error": access.error} if access and principal.manage else {})
             | health_note()
         )
@@ -463,6 +464,9 @@ def create_app(
             raise ValueError("on must be true or false.")
         notes.switch(data["on"])
 
+    def approve_note(data: dict, suggestion_id: str, name: str | None) -> None:
+        notes.approve(suggestion_id, words(data, "text") if "text" in data else None, name)
+
     def check_run(request: Request) -> JSONResponse:
         run = checks.run_details(request.path_params["id"])
         return JSONResponse(run) if run else _error(404, "No such finished check.")
@@ -527,6 +531,9 @@ def create_app(
         route("/api/notes", notes_action(lambda data, _, name: notes.add(words(data, "source"), words(data, "text"), name)),
               methods=["POST"]),
         route("/api/notes", notes_action(switch_notes), methods=["PUT"]),
+        route("/api/notes/suggestions/{id}", notes_action(approve_note), methods=["POST"]),
+        route("/api/notes/suggestions/{id}", notes_action(lambda data, one, name: notes.dismiss(one), body=False),
+              methods=["DELETE"]),
         route("/api/notes/test", notes_action(lambda *_: notes.test(), body=False), methods=["POST"]),
         route("/api/notes/test/log", notes_log),
         route("/api/notes/test/stop", notes_action(lambda *_: notes.stop(), body=False), methods=["POST"]),
@@ -711,6 +718,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
             _announce(config, url, port, access)
             ingestion.start()
             checks.start()
+            notes.suggestions.start(llm, busy=lambda: questions.busy() or ingestion.busy() or checks.busy())
             if heartbeat:
                 heartbeat.start()
             server.run(sockets=[sock])
@@ -721,7 +729,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
                 heartbeat.stop()
             drafts.stop()
             tuner.stop()
-            notes.stop()
+            notes.close()
             checks.stop()
             ingestion.stop()
             info.unlink(missing_ok=True)

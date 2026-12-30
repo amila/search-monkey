@@ -202,6 +202,8 @@ The prompt also has what the agent is for, and short [notes](../agents/notes.md)
 - **They are not a source.** The prompt says so, and the citation check asks for a page that was read.
 - **They have to help.** A test asks the check questions without and with them, and turns them off unless more answers are right with them. A run records the notes it had, so two runs
   can be compared.
+- **Questions only lead to suggestions.** The model gets up to 10 answered questions that took a detour, with the searches and the cited page, and may suggest a note on each. Code keeps it
+  out of the prompt until a person approves it.
 
 Whether notes help with real documents and models has not been measured yet.
 

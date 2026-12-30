@@ -4,6 +4,8 @@ The model writes them from the documents and from what the agent is for: which w
 say, the names and periods in them, and which document covers what. People can read, change and delete them. A note is
 never a source. The agent still has to read a page to say what is on it.
 
+From what people ask, the model only suggests notes, in suggestions.py, and a person decides.
+
 Notes are written for one datasource at a time, by a model that sees nothing of the others. So a question can go with the
 notes of the datasources that its asker may use, and nothing of the rest comes through.
 
@@ -18,7 +20,6 @@ import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime, timezone
 
 from .. import store
 from ..agent import CHARS_PER_TOKEN
@@ -29,11 +30,11 @@ from .checks import CheckConflict, Checks, side_by_side
 from .history import History
 from .jobs import Questions
 from .steps import Steps
+from .suggestions import MAX_NOTE, Suggestions, now, plain, same
 from .tuner import FEWEST, Tuner
 
 MOST = 15  # for each datasource, of those that the model writes
 MOST_OWN = 100  # of those that people write
-MAX_NOTE = 300  # characters
 MAX_ABOUT = 2000
 MATERIAL = 40000  # characters of documents that the model reads for the notes of a datasource
 SAMPLES = 12  # documents of which it sees pages; it sees the titles of more
@@ -68,24 +69,12 @@ SCHEMA = {
 STOPPED = "The agent was stopped before the test ended."
 
 
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def _plain(text: str) -> str:
-    return " ".join(text.split())
-
-
-def _same(text: str) -> str:
-    return re.sub(r"\W+", " ", text).strip().casefold()
-
-
 def _material(view: store.Store, documents: list[dict], room: int) -> tuple[str, set[tuple[int, int]]]:
     """The list of documents and pages from some of them, and which pages may be named."""
     listed, shown = [], set()
     for doc in documents:
         details = ", ".join(filter(None, (doc["title"], doc["doc_type"], doc["doc_date"])))
-        line = _plain(f"doc {doc['doc_id']}: {doc['path']}: {details}. {doc['summary'] or ''}")
+        line = plain(f"doc {doc['doc_id']}: {doc['path']}: {details}. {doc['summary'] or ''}")
         if sum(map(len, listed)) + len(line) > room // 2:
             break
         listed.append(line)
@@ -121,15 +110,15 @@ def write(llm: LLM, view: store.Store, about: str, num_ctx: int, there: list[str
     if not isinstance(given, dict) or not isinstance(given.get("notes"), list):
         raise ValueError("no list of notes")
     paths = {doc["doc_id"]: doc["path"] for doc in documents}
-    known, found = {_same(text) for text in (*there, *deleted)}, []
+    known, found = {same(text) for text in (*there, *deleted)}, []
     for one in given["notes"]:
         if not isinstance(one, dict) or not isinstance(one.get("text"), str):
             continue
-        text, where = _plain(one["text"]), (one.get("doc_id"), one.get("page"))
+        text, where = plain(one["text"]), (one.get("doc_id"), one.get("page"))
         # A note without a page that shows it may be made up.
-        if not text or len(text) > MAX_NOTE or _same(text) in known or where not in shown:
+        if not text or len(text) > MAX_NOTE or same(text) in known or where not in shown:
             continue
-        known.add(_same(text))
+        known.add(same(text))
         found.append({"text": text, "path": paths[where[0]], "page": where[1]})
     return found[:MOST]
 
@@ -153,6 +142,7 @@ class Notes:
         if test and test["status"] == "running":  # it died with the agent
             self._kept["test"] = test | {"status": "stopped", "error": STOPPED}
             self.steps.say(f"{STOPPED} Nothing was changed.", "bad", save=True)
+        self.suggestions = Suggestions(settings, history, self._lock, self._known, lambda: automatic and editable and self._kept["on"])
         self._tell()
 
     # --- what is in force
@@ -166,6 +156,11 @@ class Notes:
         """People's own first, as they stay if there is not room for all."""
         notes = sorted(self._current(), key=lambda note: note["by"] != "person")
         return tuple((note["source"], note["text"]) for note in notes)
+
+    def _known(self, source: str) -> tuple[list[str], list[str]]:
+        """The notes on a datasource, and those that people deleted."""
+        with self._lock:
+            return tuple([n["text"] for n in self._kept[kind] if n["source"] == source] for kind in ("notes", "deleted"))
 
     def _tell(self) -> None:
         notes = self._texts() if self._kept["on"] else ()
@@ -208,16 +203,16 @@ class Notes:
             finally:
                 view.close()
             with self._lock:
-                made = self._kept["made"] | {source: {"from": made_from, "at": _now(), "error": error}}
+                made = self._kept["made"] | {source: {"from": made_from, "at": now(), "error": error}}
                 if error:
                     self._save(made=made)
                     continue
                 # Someone may have written or deleted some meanwhile.
-                decided = {_same(n["text"]) for n in (*self._kept["notes"], *self._kept["deleted"])
+                decided = {same(n["text"]) for n in (*self._kept["notes"], *self._kept["deleted"])
                            if n["source"] == source and n.get("by") != "monkey"}
                 kept = [n for n in self._kept["notes"] if n["source"] != source or n["by"] == "person"]
-                new = [{"id": uuid.uuid4().hex[:12], "source": source, "by": "monkey", "who": None, "at": _now()} | note
-                       for note in found if _same(note["text"]) not in decided]
+                new = [{"id": uuid.uuid4().hex[:12], "source": source, "by": "monkey", "who": None, "at": now()} | note
+                       for note in found if same(note["text"]) not in decided]
                 self._save(made=made, notes=kept + new)
         return None
 
@@ -233,6 +228,7 @@ class Notes:
                 "about": self._settings.about, "sources": sources,
                 "notes": [note | {"place": place(note["path"], note["page"]) if note["path"] else None}
                           for note in self._current()],
+                "suggestions": self.suggestions.open(),
                 "written": {name: {k: made[name][k] for k in ("at", "error")} for name in sources if name in made},
                 "testing": self._testing and self._testing | {"stopping": self._stopping.is_set()},
                 "test": self._kept["test"],
@@ -242,25 +238,26 @@ class Notes:
 
     @staticmethod
     def _checked(text: str) -> str:
-        text = _plain(text)
+        text = plain(text)
         if not text:
             raise ValueError("The note is empty.")
         if len(text) > MAX_NOTE:
             raise ValueError(f"A note can have {MAX_NOTE} characters, and this one has {len(text)}.")
         return text
 
-    def add(self, source: str, text: str, who: str | None = None) -> None:
+    def add(self, source: str, text: str, who: str | None = None, approved: dict | None = None) -> None:
+        """approved: the suggestion that it was."""
         text = self._checked(text)
         with self._lock:
             if source not in {name for name, _ in self._settings.sources}:
                 raise ValueError("Choose which documents the note is about.")
             if sum(note["by"] == "person" for note in self._kept["notes"]) >= MOST_OWN:
                 raise ValueError(f"There can be {MOST_OWN} notes that people wrote. Delete one first.")
-            if _same(text) in {_same(note["text"]) for note in self._current() if note["source"] == source}:
+            if same(text) in {same(note["text"]) for note in self._current() if note["source"] == source}:
                 raise ValueError("This note is there already.")
             self._save(notes=[*self._kept["notes"], {
                 "id": uuid.uuid4().hex[:12], "source": source, "text": text, "by": "person", "who": who,
-                "path": None, "page": None, "at": _now()}])
+                "path": approved and approved["path"], "page": approved and approved["page"], "approved": bool(approved), "at": now()}])
 
     def edit(self, note_id: str, text: str, who: str | None = None) -> bool:
         """It is a person's from now on, so the model does not replace it. False if there is no such note."""
@@ -271,7 +268,7 @@ class Notes:
                 return False
             if old["text"] == text:
                 return True
-            new = old | {"text": text, "by": "person", "who": who, "at": _now()}
+            new = old | {"text": text, "by": "person", "who": who, "at": now()}
             # The wording before must not come back beside it.
             before = [{"source": old["source"], "text": old["text"]}] if old["by"] == "monkey" else []
             self._save(notes=[new if note is old else note for note in self._kept["notes"]],
@@ -287,6 +284,20 @@ class Notes:
             self._save(notes=[note for note in self._kept["notes"] if note is not old],
                        deleted=[*self._kept["deleted"], {"source": old["source"], "text": old["text"]}])
             return True
+
+    def approve(self, suggestion_id: str, text: str | None = None, who: str | None = None) -> None:
+        """Makes a suggestion a note of whoever approves it. text: what they made of it. Raises CheckConflict or ValueError."""
+        with self._lock:  # so that two people do not add it twice
+            one = self.suggestions.take(suggestion_id)
+            text = one["text"] if text is None else self._checked(text)
+            self.add(one["source"], text, who, one)
+            self.suggestions.decided(one, one["text"] if text != one["text"] else None)
+
+    def dismiss(self, suggestion_id: str) -> None:
+        """For good: it is not suggested again. Raises CheckConflict."""
+        with self._lock:
+            one = self.suggestions.take(suggestion_id)
+            self.suggestions.decided(one, one["text"])
 
     def switch(self, on: bool) -> None:
         with self._lock:
@@ -306,7 +317,7 @@ class Notes:
             self._testing = {"step": "without"}
             self._stopping.clear()
             self.steps.clear()
-            self._save(test={"status": "running", "started_at": _now()})
+            self._save(test={"status": "running", "started_at": now()})
         threading.Thread(target=self._test, name="notes", daemon=True).start()
 
     def stop(self) -> None:
@@ -315,6 +326,10 @@ class Notes:
             if self._testing and not self._stopping.is_set():
                 self.steps.say("Asked to stop")
         self._stopping.set()
+
+    def close(self) -> None:
+        self.stop()
+        self.suggestions.close()
 
     def _test(self) -> None:
         with self._lock:
@@ -330,7 +345,7 @@ class Notes:
         with self._lock:
             try:
                 changes = {"on": found["better"] > found["worse"]} if found["status"] == "done" else {}
-                self._save(test={"started_at": started, "finished_at": _now()} | found, **changes)
+                self._save(test={"started_at": started, "finished_at": now()} | found, **changes)
                 self.steps.say(*self._ending(found), save=True)
             except Exception as exc:  # the next start says that it was cut short
                 print(f"  could not save the test of the notes: {exc}", file=sys.stderr, flush=True)

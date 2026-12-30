@@ -307,6 +307,15 @@ class History:
         rows = self._rows(f"SELECT record FROM questions WHERE id = ?{only}", question_id, *values)
         return json.loads(rows[0]["record"]) if rows else None
 
+    def last_question(self) -> int:
+        """Its number. Later ones have higher numbers, and none is given twice."""
+        return self._rows("SELECT coalesce(max(number), 0) AS n FROM questions")[0]["n"]
+
+    def questions_after(self, number: int, limit: int) -> list[tuple[int, dict]]:
+        """Of everyone, oldest first."""
+        rows = self._rows("SELECT number, record FROM questions WHERE number > ? ORDER BY number LIMIT ?", number, limit)
+        return [(row["number"], json.loads(row["record"])) for row in rows]
+
     def find_questions(
         self, text: str = "", limit: int = 50, offset: int = 0, reader: Reader | None = None,
         by: tuple[str | None] | None = None,

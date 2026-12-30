@@ -549,6 +549,7 @@ function drawAbout() {
   }
   const asked = about.manage ? "Users' questions" : "My questions";
   setLabel(document.querySelector("nav [data-view=questions]"), asked);
+  showSuggested(about.suggested_notes);
   document.querySelector("#questions h1").textContent = asked;
   setText("questions-what", about.manage ? "What people asked this monkey, and what it answered. Read them to see what people need, and where it falls short."
     : "What you asked this monkey, and what it answered.");
@@ -612,6 +613,8 @@ async function refresh() {
 
 // --- what it knows about its subject
 
+const showSuggested = (count) => setLabel(document.querySelector("nav [data-view=notes]"), count ? `Subject notes (${count})` : "Subject notes");
+
 let fixing = null; // the id of the note that is being changed
 
 async function changeNotes(path, method, data) {
@@ -633,33 +636,57 @@ function button(text, work, className = "") {
   return node;
 }
 
+function noteForm(note, done, save) {
+  const form = element("form", "form");
+  const text = element("textarea");
+  Object.assign(text, { value: note.text, rows: 3, maxLength: 300, required: true });
+  const label = element("label", "", "Change this note");
+  label.append(text);
+  form.append(label, bar(element("button", "primary", done), button("Cancel", () => { fixing = null; poll(); })));
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const before = fixing;
+    fixing = null;
+    if (!await save(text.value)) fixing = before; // what was typed stays
+  });
+  return form;
+}
+
+const editButton = (note, list) => button("Edit", async () => { fixing = note.id; await poll(); $(list).querySelector("textarea")?.focus(); });
+const pageOf = (note) => `${note.path}, ${note.place.replace(/^p\. /, "page ")}`;
+
+function drawSuggestion({ note, editable, open }) {
+  const item = element("li");
+  const words = element("div");
+  const why = element("p", "meta");
+  why.append(element("span", "", "From the question"), linkTo(questionLink(note.asked), note.question), element("span", "", `Answered from ${pageOf(note)}`));
+  words.append(element("p", "asked", note.text), why);
+  const approve = (text) => changeNotes(`/suggestions/${note.id}`, "POST", text === undefined ? {} : { text });
+  if (open) {
+    item.append(noteForm(note, "Approve note", approve), why);
+    return item;
+  }
+  item.append(words);
+  if (editable) item.append(bar(button("Approve", () => approve()), editButton(note, "suggested-list"),
+    button("Dismiss", () => changeNotes(`/suggestions/${note.id}`, "DELETE"))));
+  return item;
+}
+
 function drawNote({ note, editable, many, open }) {
   const item = element("li");
   const words = element("div");
   const meta = element("p", "meta");
-  meta.append(element("span", "", note.by === "monkey" ? "Written by the monkey" : note.who ? `Written by ${note.who}` : "Written by a person"));
-  if (note.path) meta.append(element("span", "", `From ${note.path}, ${note.place.replace(/^p\. /, "page ")}`));
+  meta.append(element("span", "", note.by === "monkey" ? "Written by the monkey" : note.approved ? `Suggested by the monkey, approved by ${note.who || "a person"}` : note.who ? `Written by ${note.who}` : "Written by a person"));
+  if (note.path) meta.append(element("span", "", `From ${pageOf(note)}`));
   else if (many) meta.append(element("span", "", `About ${note.source}`));
   if (open) {
-    const form = element("form", "form");
-    const text = element("textarea");
-    Object.assign(text, { value: note.text, rows: 3, maxLength: 300, required: true });
-    const label = element("label", "", "Change this note");
-    label.append(text);
-    form.append(label, bar(element("button", "primary", "Save note"), button("Cancel", () => { fixing = null; poll(); })));
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const before = fixing;
-      fixing = null;
-      if (!await changeNotes(`/${note.id}`, "PUT", { text: text.value })) fixing = before; // what was typed stays
-    });
-    item.append(form);
+    item.append(noteForm(note, "Save note", (text) => changeNotes(`/${note.id}`, "PUT", { text })));
     return item;
   }
   words.append(element("p", "asked", note.text), meta);
   item.append(words);
   if (editable) item.append(bar(
-    button("Edit", async () => { fixing = note.id; await poll(); $("note-list").querySelector("textarea")?.focus(); }),
+    editButton(note, "note-list"),
     button("Delete", () => {
       if (confirm(`Delete this note? The monkey does not write it again.\n\n${note.text}`)) changeNotes(`/${note.id}`, "DELETE");
     }, "danger")));
@@ -680,6 +707,15 @@ function drawNotes(state) {
   $("no-notes").hidden = notes.length > 0;
   setText("no-notes", !state.automatic ? "This monkey is set not to describe its documents, so it writes no notes either. You can add your own."
     : last ? "It found nothing worth noting in its documents. You can add your own." : "None yet. The monkey writes them once it has learned its documents.");
+
+  const suggested = state.suggestions || []; // an earlier version has none
+  $("suggested").hidden = !state.suggestions || !state.automatic && !suggested.length;
+  setText("suggested-count", suggested.length ? `${suggested.length} to decide on` : "");
+  drawList($("suggested-list"), suggested.map((note) => ({ note, editable, open: fixing === note.id })), ({ note }) => note.id, drawSuggestion);
+  $("no-suggested").hidden = suggested.length > 0;
+  setText("no-suggested", state.on ? "None now. They come once a few questions took the monkey more than one search."
+    : "None now. The monkey suggests notes only while it uses them when answering.");
+  showSuggested(suggested.length);
 
   $("notes-on").checked = state.on;
   $("notes-on").disabled = !editable || Boolean(testing);
