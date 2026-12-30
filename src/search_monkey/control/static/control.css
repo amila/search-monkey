@@ -269,3 +269,4 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 .examples { display: grid; gap: 8px; justify-items: start; }
 #model-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; }
 #model-bar progress { flex: 1 1 160px; width: auto; }
+#welcome-steps { list-style: decimal; padding-left: 20px; margin: 0; }

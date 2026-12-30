@@ -99,10 +99,12 @@
         </form>
 
         <form id="welcome-key" class="panel form">
-          <p class="note what">Search Monkey uses your own account there, so you pay them directly.</p>
-          <label>Which service?<select id="welcome-service"></select></label>
+          <label id="welcome-service-label">Which service?<select id="welcome-service"></select></label>
+          <p><a id="welcome-get" class="button" target="_blank" rel="noopener noreferrer"></a></p>
+          <ol id="welcome-steps"></ol>
           <label>Your key<input id="welcome-secret" type="password" maxlength="2000" autocomplete="off" placeholder="Paste it here" required></label>
-          <p class="note">A key is like a password for programs. <a id="welcome-get" target="_blank" rel="noopener noreferrer"></a>, copy it, and paste it here. Your questions, and the pages it reads, are sent to them.</p>
+          <p class="note">A key is like a password for programs. It is kept on this computer.</p>
+          <p id="welcome-warning" class="alert"></p>
           <div class="moves actions"><a class="button" href="#welcome/where">Back</a><button id="welcome-test" class="primary">Test it and go on</button></div>
         </form>
 
