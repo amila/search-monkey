@@ -19,13 +19,21 @@ from .launcher import LOG_LINES, STOP_SECONDS, LaunchError, Names, Things
 HERE = "127.0.0.1"
 IMAGE = "this-program"  # the only version there is, so there is no other to go back to
 KEPT = ("PATH", "HOME", "USER", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE")  # of our environment, which may have keys in it
-NOT_HERE = "This works only with Search Monkey on a server. Here, monkeys read the documents that you upload"
+NOT_HERE = "This works only with Search Monkey on a server. Here, monkeys read what you upload, or a folder on this computer"
 
 
 def free_port() -> int:
     with socket.socket() as probe:
         probe.bind((HERE, 0))
         return probe.getsockname()[1]
+
+
+def pick_folder() -> str:
+    """Asks with the Mac's own window. Nothing if it was closed."""
+    found = subprocess.run(
+        ["/usr/bin/osascript", "-e", "activate", "-e", 'POSIX path of (choose folder with prompt "Which folder should the monkey read?")'],
+        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
+    return found.stdout.strip().rstrip("/") if found.returncode == 0 else ""
 
 
 class _Agent:
@@ -60,6 +68,7 @@ class ProcessDriver:
     """See Driver in launcher.py. control_port is where agents reach the control plane."""
 
     def __init__(self, data_dir: Path, control_port: int):
+        self._own = data_dir.resolve().parent  # the folder of this program, which no monkey is pointed at
         self._agents_dir, self._control = data_dir / "agents", f"http://{HERE}:{control_port}"
         self._agents: dict[str, _Agent] = {}
         self._lock = threading.Lock()
@@ -79,11 +88,13 @@ class ProcessDriver:
 
     def start(self, agent_id: str, launch: str, memory_mb: int, cpus: float,
               folders: dict[str, str], image: str, shares: dict[str, dict]) -> None:
-        if folders or shares:
+        if shares:
             raise LaunchError(NOT_HERE)
+        for path in folders.values():
+            self.folders(path)
         self.remove(agent_id)
         folder, port = (self._agents_dir / agent_id).resolve(), free_port()
-        settle_here(folder, HERE, port)
+        settle_here(folder, HERE, port, folders)
         environment = {name: os.environ[name] for name in KEPT if name in os.environ} | {
             "MONKEY_CONTROL_URL": self._control, "MONKEY_STATE_DIR": str(folder / "state"),
             "NO_PROXY": "*", "no_proxy": "*",  # all it talks to is here
@@ -151,7 +162,19 @@ class ProcessDriver:
         pass
 
     def folders(self, path: str) -> Names:
-        raise LaunchError(NOT_HERE)
+        """The folders in a folder of this computer. Raises LaunchError if monkeys cannot read it."""
+        found = Path(path)
+        try:
+            if not found.is_absolute() or not found.is_dir():
+                raise LaunchError(f"There is no folder {path}")
+            found = found.resolve()
+            if found.is_relative_to(self._own) or self._own.is_relative_to(found):
+                raise LaunchError("That folder holds Search Monkey's own files. Choose a folder with only your documents, "
+                                  "such as one inside Documents")
+            return sorted(one.name for one in found.iterdir() if one.is_dir() and not one.name.startswith("."))
+        except OSError as exc:
+            raise LaunchError(f"{path} cannot be read: {exc.strerror}. On a Mac, allow it under System Settings, "
+                              "Privacy & Security, Files and Folders") from None
 
     def try_share(self, share: dict) -> int:
         raise LaunchError(NOT_HERE)

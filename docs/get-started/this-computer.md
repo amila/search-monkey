@@ -37,7 +37,7 @@ Your browser opens the page, and you are signed in. The first time, it takes you
    Or choose **Google Gemini, free** or **Cohere, free**: the page shows how to get a key, which you paste there. A service you pay for works too.
    With an online service, your questions and the pages that monkeys read are sent to that company.
    Free plans may let it use them, so do not use one for private documents. Cohere's free key is for trying out: 1,000 calls a month.
-2. **Make your first monkey.** Give it a name and drop in your documents. You can do this while the model downloads.
+2. **Make your first monkey.** Give it a name and drop in your documents, or point it at a folder. You can do this while the model downloads.
 3. **Ask it.** A question that you ask early is sent as soon as the model is there.
 
 Leave the terminal open while you use it. **Ctrl-C closes Search Monkey** and its monkeys. The next time, all is as you left it.
@@ -46,7 +46,9 @@ If you closed only the page, run the same command again to get it back.
 ## What is different from a server
 
 - **You are the only one.** There are no people, groups or access to set up, and nobody else on your network can reach it.
-- **Monkeys read what you upload.** Connectors and document stores need a server.
+- **Monkeys read what you upload, or a folder on your computer.** Choose **A folder on this computer** when you make a monkey. It reads the files where they are,
+  copies and changes nothing, and picks up new and changed ones every few minutes. On a Mac, allow it if macOS asks whether it may open the folder.
+  Connectors need a server.
 - **Monkeys are ordinary programs**, and not shut in. [What that means](../how/security.md#on-your-own-computer).
 - **AI tools on this computer can ask your monkeys** while it is open, such as [Claude Code](first-monkey.md#ask-from-claude-code-and-other-ai-tools).
 
