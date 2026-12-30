@@ -15,7 +15,8 @@ Only administrators see this page. Operators choose among its models when they s
     - **Finds pages by meaning**: an [embedding model](search.md#the-embedding-model), for monkeys that search by meaning.
     - **Puts the best pages first**: a [reranking model](search.md#re-sorting-the-results), which is optional. Ollama, Gemini and Anthropic have none. A provider of the kind OpenAI can have some if it has an address
       of its own, such as one of vLLM, llama.cpp or OpenRouter.
-- A new monkey gets the **default**, unless someone picks another. **Make default** changes that for new monkeys only: those that are there keep their model.
+- A new monkey gets the **default**, unless someone picks another. **Make default** saves at once and asks the model a short question. It changes new
+  monkeys only: those that are there keep their model.
 - An Ollama is asked what is installed on it. Click a name to add it to the list. A model in the list that is not installed is marked, with the command that installs it. **List only what is installed** tidies the list, and keeps what monkeys use.
 - **Test** asks one model a short question. **Save and test**, on the page of a provider, saves and asks the first default.
 - Beside that button it says whether your changes are *Not saved yet*, or *Saved* and still being tested. Once they are saved you can leave the page, or go on changing things, without waiting for the answer.
