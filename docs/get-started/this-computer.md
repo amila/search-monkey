@@ -11,7 +11,7 @@ To share monkeys with other people, [install it on a server](install.md) instead
 
 - A Mac with an Apple processor and macOS 13 or later. Linux works too. Windows does not yet.
 - [Python](https://www.python.org/downloads/) 3.11 or later.
-- 8 GB of memory or more to run the AI model on the computer itself. With less, a key from Google Gemini, OpenAI or Anthropic.
+- 8 GB of memory or more to run the AI model on the computer itself. With less, a free or paid key from an online service.
 - On Linux, to run the model yourself: [Ollama](https://ollama.com). On a Mac, Search Monkey fetches it.
 
 ## Install it
@@ -32,8 +32,10 @@ python3 -m venv .venv && .venv/bin/python -m pip install '.[control]'
 Your browser opens the page, and you are signed in. The first time, it takes you through these steps:
 
 1. **Where should the AI model run?** On this computer is free, and nothing leaves it. The model is downloaded once: 6.6 GB with 16 GB of memory or more,
-   3.3 GB with less. You can pause it, and it goes on the next time. Or choose an online service and paste your key. Your questions, and the pages that
-   monkeys read, are then sent to that company.
+   3.3 GB with less. You can pause it, and it goes on the next time.
+   Or choose **Google Gemini, free** or **Cohere, free**: the page shows how to get a key, which you paste there. A service you pay for works too.
+   With an online service, your questions and the pages that monkeys read are sent to that company.
+   Free plans may let it use them, so do not use one for private documents. Cohere's free key is for trying out: 1,000 calls a month.
 2. **Make your first monkey.** Give it a name and drop in your documents. You can do this while the model downloads.
 3. **Ask it.** A question that you ask early is sent as soon as the model is there.
 

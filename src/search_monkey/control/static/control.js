@@ -3826,15 +3826,31 @@ addEventListener("beforeunload", (event) => { if (unsaved()) event.preventDefaul
 $("sign-out").onclick = () => attempt($("problem"), async () => { location.assign((await api("/auth/sign-out", "POST")).go); });
 // --- the first start of the app: where the model runs, the first monkey, the first question
 
-// The provider's name here, what people call it, and where its keys are made.
-const KEY_PAGES = {
-  gemini: ["Google Gemini", "Get one from Google", "https://aistudio.google.com/apikey"],
-  openai: ["OpenAI", "Get one from OpenAI", "https://platform.openai.com/api-keys"],
-  anthropic: ["Anthropic Claude", "Get one from Anthropic", "https://console.anthropic.com/settings/keys"],
+// Who can run the model online. name is the provider's name here; steps say how to get a key.
+const ONLINE = {
+  gemini: {
+    name: "gemini", kind: "gemini", title: "Google Gemini", heading: "Get a free key from Google",
+    address: "https://aistudio.google.com/apikey", page: "Google AI Studio",
+    steps: ["Sign in with a Google account. You must be 18 or older.", "Press Create API key. No payment card is asked for.", "Copy the key, and paste it below."],
+    warning: "On the free plan Google may use what is sent to improve its products, and people there may read it. Do not use it for private or confidential documents.",
+  },
+  cohere: {
+    // Cohere speaks OpenAI's language at this address.
+    name: "cohere", kind: "openai", title: "Cohere", heading: "Get a free key from Cohere",
+    address: "https://dashboard.cohere.com/api-keys", page: "Cohere's dashboard",
+    steps: ["Sign up, or sign in. No payment card is asked for.", "Copy the key marked Trial.", "Paste it below."],
+    warning: "A free Cohere key is for trying out: 20 questions to the model a minute and 1,000 a month, and Cohere asks for a paid key for real work. Do not use it for private documents.",
+    extra: { base_url: "https://api.cohere.ai/compatibility/v1", answer_models: ["command-a-03-2025"], embedding_models: [], rerank_models: [] },
+  },
+};
+const PAID = {
+  openai: ["OpenAI", "https://platform.openai.com/api-keys"],
+  anthropic: ["Anthropic Claude", "https://console.anthropic.com/settings/keys"],
+  gemini: ["Google Gemini", "https://aistudio.google.com/apikey"],
 };
 const WELCOME = {
   where: ["Welcome to Search Monkey", "Add your documents, ask questions, and get answers that name the page."],
-  key: ["Connect an online service", ""],
+  key: ["Connect an online service", "Search Monkey uses your own account there."],
   monkey: ["Make your first monkey", "A monkey reads your documents and answers questions about them."],
   ask: ["", ""],
 };
@@ -3868,6 +3884,7 @@ function openWelcome({ id: step, tab }) {
   if (!Object.hasOwn(WELCOME, step)) return go("#welcome/where"), false;
   for (const name of Object.keys(WELCOME)) $(`welcome-${name}`).hidden = name !== step;
   const agent = agents.find((one) => one.id === tab);
+  if (step === "key" && tab !== "other" && !Object.hasOwn(ONLINE, tab)) return go("#welcome/where"), false;
   if (step === "ask" && !agent) return go("#"), false;
   const [title, what] = WELCOME[step];
   $("welcome-title").textContent = title;
@@ -3879,15 +3896,22 @@ function openWelcome({ id: step, tab }) {
       : `This computer has ${memory} GB of memory, which is too little for a model that answers well. It needs 8 GB.`;
     drawKinds("welcome-places", {
       here: [model ? "On this computer (suggested)" : "On this computer", here],
-      online: [model ? "With an online service" : "With an online service (suggested)",
-        "Faster answers. Your questions, and the pages it reads, are sent to Google, OpenAI or Anthropic, who charge for it. Needs a key from one of them."],
-    }, model && where !== "online" ? "here" : "online", saysNext);
+      gemini: [model ? "Google Gemini, free" : "Google Gemini, free (suggested)",
+        "Faster answers. Your questions, and the pages it reads, are sent to Google. Takes two minutes to set up."],
+      cohere: ["Cohere, free", "Faster answers. Your questions, and the pages it reads, are sent to Cohere. For trying out."],
+      other: ["A service you pay for", "OpenAI, Anthropic or Google, with a key from them."],
+    }, model && where !== "online" ? "here" : "gemini", saysNext);
     $("welcome-places").querySelector("[value=here]").disabled = !model;
     saysNext();
   }
   if (step === "key") {
-    $("welcome-service").replaceChildren(...Object.entries(KEY_PAGES).map(([kind, [name]]) => new Option(name, kind)));
+    const free = ONLINE[tab];
+    $("welcome-title").textContent = free ? free.heading : "Connect an online service";
+    $("welcome-service-label").hidden = Boolean(free);
+    $("welcome-service").replaceChildren(...Object.entries(PAID).map(([kind, [name]]) => new Option(name, kind)));
     $("welcome-secret").value = "";
+    $("welcome-steps").hidden = !free;
+    $("welcome-warning").textContent = free ? free.warning : "You pay them directly. Your questions, and the pages it reads, are sent to them.";
     saysWhereKeys();
   }
   if (step === "ask") {
@@ -3900,15 +3924,18 @@ function openWelcome({ id: step, tab }) {
 }
 
 const saysNext = () => { $("welcome-next").textContent = chosenKind("welcome-places") === "here" ? "Download and go on" : "Next"; };
+const keyFor = () => view().tab;
 function saysWhereKeys() {
-  const [, text, address] = KEY_PAGES[$("welcome-service").value];
-  Object.assign($("welcome-get"), { textContent: text, href: address });
+  const free = ONLINE[keyFor()];
+  const [title, address] = free ? [free.page, free.address] : PAID[$("welcome-service").value];
+  Object.assign($("welcome-get"), { textContent: free ? `Open ${title}` : `Get a key from ${title}`, href: address });
+  $("welcome-steps").replaceChildren(...(free?.steps ?? []).map((text) => element("li", "", text)));
 }
 $("welcome-service").onchange = saysWhereKeys;
 
 $("welcome-where").onsubmit = (event) => {
   event.preventDefault();
-  if (chosenKind("welcome-places") === "online") return go("#welcome/key");
+  if (chosenKind("welcome-places") !== "here") return go(`#welcome/key/${chosenKind("welcome-places")}`);
   return attempt($("welcome-problem"), async () => {
     await firstRun({ where: "here" });
     await refresh();
@@ -3918,13 +3945,15 @@ $("welcome-where").onsubmit = (event) => {
 
 $("welcome-key").onsubmit = (event) => {
   event.preventDefault();
-  const kind = $("welcome-service").value;
+  const free = ONLINE[keyFor()];
+  const kind = free?.kind ?? $("welcome-service").value;
+  const name = free?.name ?? kind;
   $("welcome-test").disabled = true;
   say($("welcome-problem"), "");
   attempt($("welcome-problem"), async () => {
-    await api(`/api/providers/${kind}`, "PUT", { kind, key: $("welcome-secret").value.trim() });
-    await api(`/api/providers/${kind}/test`, "POST");
-    await firstRun({ where: "online", provider: kind });
+    await api(`/api/providers/${name}`, "PUT", { kind, key: $("welcome-secret").value.trim(), ...free?.extra });
+    await api(`/api/providers/${name}/test`, "POST");
+    await firstRun({ where: "online", provider: name });
     await refresh();
     go("#welcome/monkey");
   }).finally(() => { $("welcome-test").disabled = false; });
@@ -3952,7 +3981,9 @@ $("welcome-monkey").onsubmit = (event) => {
   return attempt($("welcome-problem"), async () => {
     const from = me.first_run.provider ?? "ollama";
     const found = (await api("/api/providers")).providers.find((one) => one.name === from);
-    const made = await api("/api/agents", "POST", { ...NEW, name: $("welcome-name").value.trim(), provider: from, model: found?.answer_models[0] ?? "" });
+    const made = await api("/api/agents", "POST", { ...NEW, name: $("welcome-name").value.trim(), provider: from, model: found?.answer_models[0] ?? "",
+      // Cohere's free key takes 20 requests a minute.
+      requests_per_minute: from === ONLINE.cohere.name ? 18 : null });
     const failed = [];
     for (const [i, file] of firstFiles.entries()) {
       $("welcome-sending").textContent = `Adding ${file.name}, ${i + 1} of ${firstFiles.length}`;
