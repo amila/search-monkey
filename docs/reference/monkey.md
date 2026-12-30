@@ -5,6 +5,7 @@
 
 | Command | What it does |
 |---|---|
+| `./monkey setup` | Asks a few questions, one at a time, then does `up` with your answers. The easiest way to start |
 | `./monkey up` | Installs or updates it, with Docker on this machine |
 | `./monkey up kubernetes` | The same, on a cluster |
 | `./monkey sign-in` | Prints a link that signs you in once, as an administrator. For a cluster without an address, it also opens a tunnel |

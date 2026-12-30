@@ -106,6 +106,7 @@ A package of its own with its own image. It must not import `search_monkey`, whi
 |---|---|
 | `monkey` | Reads options, then runs a command from one of the next two |
 | `deploy/docker.sh`, `deploy/kubernetes/cluster.sh` | Each defines `up`, `sign_in`, `status`, `logs`, `down`, `uninstall`, `backup`, `restore` and `keycloak_console` |
+| `deploy/guide.sh` | The questions of `./monkey setup`, which then does `up` with the answers |
 | `deploy/setup.sh` | Makes `deploy/.env` and the secrets |
 | `deploy/vault/`, `deploy/keys.sh` | How OpenBao starts and sets itself up, and its two secrets, made from the master key |
 | `deploy/compose.yaml`, `deploy/Dockerfile`, `deploy/Caddyfile` | Docker. One image for control plane, launcher and agents |

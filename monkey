@@ -9,6 +9,7 @@ help() {
   cat <<'END'
 Search Monkey: the simple way to build knowledge agents
 
+./monkey setup              asks a few questions, then sets it up. Start here
 ./monkey up                 on this machine, with Docker: http://localhost:8400
 ./monkey up kubernetes      on your cluster, with kubectl
 ./monkey sign-in            a link that signs you in once, as an administrator
@@ -123,6 +124,12 @@ case $url in
 esac
 case $command in backup|restore) [ -n "$folder" ] || fail "Say which folder: ./monkey $command FOLDER" ;; esac
 
+if [ "$command" = setup ]; then
+  [ -z "$place$url$with_ollama$ollama_url$kube_context$only_kubernetes$folder" ] || fail "\"./monkey setup\" asks for what it needs: run it without options."
+  . "$deploy/guide.sh"
+  guide
+  command=up
+fi
 case $command in
   up) place=${place:-$(saved place)}; place=${place:-docker} ;;
   sign-in|status|logs|down|uninstall|backup|restore|keycloak)
