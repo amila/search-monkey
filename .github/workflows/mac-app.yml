@@ -30,9 +30,10 @@ jobs:
       - name: Start it from the disk image
         run: |
           hdiutil attach desktop/dist/Search-Monkey.dmg -mountpoint /tmp/image -nobrowse
-          cp -R "/tmp/image/Search Monkey.app" /tmp/
+          # Not under /tmp, which is a link on a Mac, and an app does not start through a link.
+          cp -R "/tmp/image/Search Monkey.app" "$HOME/"
           hdiutil detach /tmp/image
-          app="/tmp/Search Monkey.app/Contents"
+          app="$HOME/Search Monkey.app/Contents"
           "$app/Resources/python/bin/python3" -c "import lancedb, pypdfium2, tantivy, unstructured_ingest, search_monkey"
           "$app/MacOS/search-monkey" &
           port="$HOME/Library/Application Support/Search Monkey/port"
@@ -44,7 +45,7 @@ jobs:
           kill $!
           for _ in $(seq 30); do pgrep -f "search_monkey.cli app --window" || break; sleep 1; done
           ! pgrep -f "search_monkey.cli app --window"
-          codesign --verify --strict "/tmp/Search Monkey.app"
+          codesign --verify --strict "$HOME/Search Monkey.app"
       - if: always()
         uses: actions/upload-artifact@v4
         with:

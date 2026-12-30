@@ -23,18 +23,18 @@ const STOPPING: Duration = Duration::from_secs(20);
 struct Running(Mutex<Option<(Child, Option<ChildStdin>)>>);
 
 /// The Python inside the app. SEARCH_MONKEY_PYTHON names another, for working on the app.
-fn python(app: &AppHandle) -> PathBuf {
-    match std::env::var_os("SEARCH_MONKEY_PYTHON") {
+fn python(app: &AppHandle) -> tauri::Result<PathBuf> {
+    Ok(match std::env::var_os("SEARCH_MONKEY_PYTHON") {
         Some(found) => found.into(),
-        None => app.path().resource_dir().expect("the app has a folder").join("python/bin/python3"),
-    }
+        None => app.path().resource_dir()?.join("python/bin/python3"),
+    })
 }
 
-fn start(app: &AppHandle) -> std::io::Result<()> {
-    let logs = app.path().app_log_dir().expect("the app has a place for logs");
+fn start(app: &AppHandle) -> tauri::Result<()> {
+    let logs = app.path().app_log_dir()?;
     fs::create_dir_all(&logs)?;
     let log = logs.join("search-monkey.log");
-    let mut child = Command::new(python(app))
+    let mut child = Command::new(python(app)?)
         .args(["-m", "search_monkey.cli", "app", "--window"])
         // Nothing is written into the app, which would break its signature.
         .envs([("PYTHONDONTWRITEBYTECODE", "1"), ("PYTHONUTF8", "1"), ("PYTHONSAFEPATH", "1")])
