@@ -117,6 +117,8 @@ NEEDS = {  # every route of the API; a new one has to be added here
 }
 OPEN = {"/", "/agents/{id}/", "/static/control.js", "/static/flow.js", "/static/control.css", "/static/app.js",
         "/static/style.css", "/static/monkey.png",
+        # The page that shows a cited document, and what draws it. The document itself is asked of the agent.
+        "/agents/{id}/view", "/static/view.js", "/static/jszip.min.js", "/static/docx-preview.min.js",
         "/health", "/start/{code}", "/keycloak/{path:path}", "/auth/sign-in", "/auth/callback", "/auth/link", "/.well-known/oauth-protected-resource/agents/{id}/mcp"}
 
 

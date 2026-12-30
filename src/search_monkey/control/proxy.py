@@ -15,6 +15,7 @@ from starlette.background import BackgroundTask
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
+from ..server.viewing import PAGE_HEADER
 from .agents import GROUPS_HEADER, USER_HEADER, group_names
 from .auth import Person
 from .gateway import TooLarge, read_body
@@ -85,7 +86,7 @@ async def files(request: Request, http: httpx.AsyncClient, agent_id: str, secret
 
 async def forward(
     request: Request, http: httpx.AsyncClient, agent_id: str, secret: str, person: Person, path: str,
-    manager: bool, address=agent_address,
+    manager: bool, address=agent_address, page: str = "",
 ) -> Response:
     target = clean_path(path)
     if target is None:
@@ -93,6 +94,8 @@ async def forward(
     # Made anew. Whatever the caller sent as a token, a cookie or these names is left behind.
     headers = [(name, request.headers[name].encode("latin-1")) for name in SENT if name in request.headers]
     headers += _signed(secret, person, manager)
+    if page:  # so that links in answers lead to where people open this agent
+        headers.append((PAGE_HEADER, page.encode()))
     query = f"?{request.url.query}" if request.url.query else ""
     try:
         body = await read_body(request, MAX_BODY)

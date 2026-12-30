@@ -190,13 +190,20 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
     body.append(element("h3", "", title), entries);
   };
   const cited = new Map(question.citations.map((c) =>
-    [`${c.path || c.label}, ${(c.place || "").replace(/^p\. /, "page ") || `page ${c.page}`}${c.verified ? "" : " (not read by the agent)"}`, c.address]));
-  list("Where the answer is from", [...cited].map(([text, address]) => {
-    if (!/^https?:\/\//.test(address || "")) return text;
-    const link = element("a", "", address);
-    Object.assign(link, { href: address, target: "_blank", rel: "noopener noreferrer" });
-    const line = element("span", "", `${text}. `);
-    line.append(link);
+    [`${c.path || c.label}, ${(c.place || "").replace(/^p\. /, "page ") || `page ${c.page}`}${c.verified ? "" : " (not read by the agent)"}`, c]));
+  list("Where the answer is from", [...cited].map(([text, { address, path, page }]) => {
+    const line = element("span", "", text);
+    if (/^https?:\/\//.test(address || "")) {
+      const link = element("a", "", address);
+      Object.assign(link, { href: address, target: "_blank", rel: "noopener noreferrer" });
+      line.append(". ", link);
+    }
+    if (about?.open_documents && path) {
+      // With its opener, so that the new tab has the token that was typed in this one.
+      const open = element("a", "", "Open document");
+      Object.assign(open, { href: `${BASE}/view?${new URLSearchParams({ path, page })}`, target: "_blank", rel: "opener" });
+      line.append(" · ", open);
+    }
     return line;
   }));
   if (question.tool_calls.length) {

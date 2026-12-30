@@ -42,7 +42,7 @@ in the `agent_workspace`.
 
 | Address | What it does |
 |---|---|
-| `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. A citation has the `path` and `page`, `place`, which says it in words, such as `p. 3`, `slide 3` or `part 3: Leave > Holidays`, and the `address` of a [saved web page](../agents/formats.md#web-pages). With `?wait=false` it returns an id at once. `"follows": "<id>"` asks a [follow-up question](#follow-up-questions). |
+| `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. A citation has the `path` and `page`, `place`, which says it in words, such as `p. 3`, `slide 3` or `part 3: Leave > Holidays`, the `address` of a [saved web page](../agents/formats.md#web-pages), and a `link` that [opens the cited document](../agents/formats.md#opening-a-cited-document). With `?wait=false` it returns an id at once. `"follows": "<id>"` asks a [follow-up question](#follow-up-questions). |
 | `GET /api/questions`, `/api/questions/{id}` | Users' questions, newest first, with their status and tool calls. Takes `q`, `limit` and `offset`, and `mine=true` leaves out those of others. `POST /api/questions` is how the web page asks. |
 | `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
 | `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |
@@ -64,12 +64,13 @@ in the `agent_workspace`.
 | `POST /api/questions/{id}/done` | For those who manage the agent: an answer marked wrong is dealt with. `GET /api/questions?wrong=true` lists those marked wrong. |
 | `POST /api/notes/suggestions/{id}` | Approves a note [suggested from questions](../agents/notes.md#suggestions-from-questions), as it is or with another `{"text": "..."}`. `DELETE` turns it down for good. `GET /api/notes` lists them. |
 | `POST /api/notes/test` | Asks the check questions with and without the notes. `POST /api/notes/test/stop` ends it. `GET /api/notes/test/log` has what it did, step by step, with `after` as for the tuner. |
+| `GET /api/view?path=&page=` | One cited page: a picture of a PDF page, a Word file, or else the text, as JSON. `/view?path=&page=` is the page that shows it. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
 | `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |
 
 With [roles](../agents/access.md), every address but `/health` needs `Authorization: Bearer <token>`. Status 401 means that
 the token was not accepted, and 403 that its owner has no role, or may not use that address. `/api/ask`,
-`/api/documents`, `/api/agent`, `/api/questions`, `/api/learned` and `/mcp` are for every role, each within its own
+`/api/documents`, `/api/agent`, `/api/questions`, `/api/learned`, `/api/view` and `/mcp` are for every role, each within its own
 datasources and questions. The rest needs `manage`.
 
 ```bash

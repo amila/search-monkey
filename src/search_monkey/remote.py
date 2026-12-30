@@ -6,7 +6,9 @@ size and version shows whether it has changed, so it is fetched again only if it
 
 import hashlib
 import json
+import os
 import shutil
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -74,7 +76,9 @@ class RemoteFile:
         there = sorted(folder.iterdir(), key=lambda path: path.stat().st_mtime_ns)
         while there and sum(path.stat().st_size for path in there) + self.size > KEEP:
             there.pop(0).unlink()
-        part, titled = target.with_suffix(".part"), target.with_suffix(TITLE)
+        # A part of its own, as the page that shows a document may fetch it at the same time as the ingestion.
+        part = target.with_suffix(f".{os.getpid()}-{threading.get_ident()}.part")
+        titled = target.with_suffix(TITLE)
         try:
             with _open(self.settings, f"{quote(self.source)}/{quote(self.name)}?{urlencode({'tag': self.tag})}") as reply:
                 with part.open("wb") as file:

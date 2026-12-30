@@ -33,7 +33,7 @@ from search_monkey_connectors import services as known_services
 from ..config import KNOWN_ANSWER_MODELS, KNOWN_EMBEDDING_MODELS, KNOWN_RERANK_MODELS, PROVIDERS
 from ..extract import READERS, check_start
 from ..server import oidc
-from ..server.app import PAGE_HEADERS
+from ..server.app import PAGE_HEADERS, VIEW_HEADERS
 from . import agents, draw, keycloak, proxy
 from .alerts import Alerts
 from .auth import LOCAL, Auth, Person, SignInError
@@ -68,10 +68,16 @@ PAGES = {
     "/static/control.css": STATIC / "control.css",
     **{f"/static/logos/{file.name}": file for file in sorted((STATIC / "logos").glob("*.svg"))},
     "/agents/{id}/": AGENT_STATIC / "index.html",
+    "/agents/{id}/view": AGENT_STATIC / "view.html",
+    "/static/view.js": AGENT_STATIC / "view.js",
+    "/static/jszip.min.js": AGENT_STATIC / "jszip.min.js",
+    "/static/docx-preview.min.js": AGENT_STATIC / "docx-preview.min.js",
     "/static/app.js": AGENT_STATIC / "app.js",
     "/static/style.css": AGENT_STATIC / "style.css",
     "/static/monkey.png": AGENT_STATIC / "monkey.png",
 }
+# Where a sign-in may lead back to, besides the front page. Nothing that leads to another site fits.
+DOCUMENT_PAGE = re.compile(r"/agents/[A-Za-z0-9_-]+/view\?[A-Za-z0-9._~%+*=&-]*")
 GAVE_THEMSELVES, TOOK_CONNECTOR = "give themselves access", "give themselves a connector"
 NOTICES = (GAVE_THEMSELVES, TOOK_CONNECTOR, "reset password", "reset two-step verification")  # in the audit log: other administrators are told
 NOTICE_DAYS = 30
@@ -1502,7 +1508,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         secret = settings.box.decrypt(agent["secret"]).decode()
         if path == "api/files" and manager is UPKEEP_ONLY and request.method in ("GET", "HEAD"):
             return await proxy.files(request, http, agent["id"], secret, person, agent_address)
-        return await proxy.forward(request, http, agent["id"], secret, person, path, bool(manager), agent_address)
+        return await proxy.forward(request, http, agent["id"], secret, person, path, bool(manager), agent_address,
+                                   f"{settings.public_url}/agents/{agent['id']}")
 
     # --- signing in
 
@@ -1511,9 +1518,12 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         return Response(f"{message}\n\nGo back to {settings.public_url}/ to try again.\n", status,
                         PAGE_HEADERS | {"Cache-Control": "no-store"}, media_type="text/plain")
 
+    then_cookie = f"{auth.sign_in_cookie}-then"  # the document that someone clicked a link to
+
     async def sign_in(request: Request) -> Response:
         if request.headers.get("host", "").lower() != host:
-            return RedirectResponse(f"{settings.public_url}/auth/sign-in", 302)
+            query = f"?{request.url.query}" if request.url.query else ""
+            return RedirectResponse(f"{settings.public_url}/auth/sign-in{query}", 302)
         try:
             address, held = await run_in_threadpool(auth.begin)
         except SignInError as exc:
@@ -1521,10 +1531,16 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         response = RedirectResponse(address, 302, API_HEADERS)
         response.set_cookie(auth.sign_in_cookie, held, max_age=600, path="/", secure=settings.secure,
                             httponly=True, samesite="lax")
+        then = request.query_params.get("to", "")
+        if DOCUMENT_PAGE.fullmatch(then):
+            response.set_cookie(then_cookie, then, max_age=600, path="/", secure=settings.secure,
+                                httponly=True, samesite="lax")
+        else:
+            response.delete_cookie(then_cookie, path="/", secure=settings.secure, httponly=True, samesite="lax")
         return response
 
-    def _signed_in(cookie: str) -> Response:
-        response = RedirectResponse("/", 303, API_HEADERS)
+    def _signed_in(cookie: str, then: str = "/") -> Response:
+        response = RedirectResponse(then, 303, API_HEADERS)
         response.set_cookie(auth.cookie, cookie, max_age=auth.lasts, path="/", secure=settings.secure,
                             httponly=True, samesite="lax")
         return response
@@ -1550,7 +1566,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         except SignInError as exc:
             response = _page(str(exc), 403)
         else:
-            response = _signed_in(cookie)
+            then = request.cookies.get(then_cookie, "")
+            response = _signed_in(cookie, then if DOCUMENT_PAGE.fullmatch(then) else "/")
+        response.delete_cookie(then_cookie, path="/", secure=settings.secure, httponly=True, samesite="lax")
         response.delete_cookie(auth.sign_in_cookie, path="/", secure=settings.secure, httponly=True, samesite="lax")
         return response
 
@@ -1578,7 +1596,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def page(path: Path):
         async def send(request: Request) -> FileResponse:
-            return FileResponse(path, headers=PAGE_HEADERS)
+            return FileResponse(path, headers=VIEW_HEADERS if path.name == "view.html" else PAGE_HEADERS)
 
         return send
 
