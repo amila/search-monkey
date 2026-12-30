@@ -9,7 +9,7 @@ const LATER = VIEWS.filter((name) => name.includes("-")); // shown once what the
 // The view of one thing: the list it is in, which is marked in the menu.
 const WITHIN = { welcome: "", "agent-view": "agents", "form-view": "", "person-view": "people", "group-view": "people", "service-view": "people", "access-view": "access",
   "provider-view": "models", "store-view": "folders", "connector-view": "connectors", "token-view": "tokens", "webhook-view": "alerts" };
-const NEEDS = { people: "admin", "person-view": "admin", "group-view": "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "operator", "provider-view": "operator",
+const NEEDS = { people: "admin", "person-view": "admin", "group-view": "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "admin", "provider-view": "admin",
   connectors: "operator", "connector-view": "operator", folders: "operator", "store-view": "operator", alerts: "admin", "webhook-view": "admin", audit: "admin" };
 // Addresses: #people/ana is one of a list, #add-person a new one. The tabs of a list have addresses of their own.
 const ONE_OF = { people: "person-view", groups: "group-view", "sign-in-services": "service-view", models: "provider-view", connectors: "connector-view", folders: "store-view", alerts: "webhook-view" };
@@ -3668,7 +3668,7 @@ function view() {
     }
     return { name: VIEWS.includes(name) && !name.includes("-") ? name : "agents" };
   })();
-  const needs = found.name in PARTS && found.id === undefined ? "admin" : NEEDS[found.name]; // operators only look at a provider
+  const needs = found.name in PARTS && found.id === undefined ? "admin" : NEEDS[found.name]; // operators only look at a store
   const hasPeople = me.accounts || (WITHIN[found.name] ?? found.name) !== "people";
   const onServer = me.desktop && (["access", "connectors", "folders"].includes(WITHIN[found.name] ?? found.name) || found.tab === "access");
   return hasPeople && !onServer && (!needs || atLeast(needs)) ? found : { name: "agents" };
@@ -3750,6 +3750,7 @@ async function refresh() {
   for (const node of document.querySelectorAll(".with-accounts")) node.hidden = !me.accounts;
   // What only makes sense with a server and other people.
   if (me.desktop) for (const node of document.querySelectorAll(".on-server")) node.hidden = true;
+  for (const group of $("nav").children) group.hidden = !group.querySelector("a:not([hidden])"); // no heading without anything below it
   drawNotices(me.notices);
   drawModel();
   $("signed-out").hidden = true;

@@ -31,7 +31,7 @@ from those datasources. They need an account first: add it under [**People**](..
 
 ## Ask from Claude Code and other AI tools
 
-For Claude Code, run the command that is on the monkey's *Overview*. Other tools that support MCP over HTTP take the MCP address from there. It takes a token from **API tokens**, where the role viewer is
+For Claude Code, run the command that is on the monkey's *Overview*. Other tools that support MCP over HTTP take the MCP address from there. It takes a token from **Connect AI tools**, where the role viewer is
 enough for asking. If you [set that up](../deploy/sign-in.md#sign-in-from-tools-and-scripts), it signs in through the browser instead.
 
 ## Change it later

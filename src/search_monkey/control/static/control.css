@@ -1,7 +1,15 @@
 /* What the control plane adds to the agent page's own look, in style.css. */
 #plane { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
 #new-link { justify-content: center; margin: 14px 0 0; padding: 10px 12px; font-size: 15px; }
-#plane #nav { margin-top: 14px; }
+#plane #nav { margin-top: 10px; }
+#nav [role=group] + [role=group] { margin-top: 12px; }
+#nav p { padding: 0 10px 2px; font-size: 13px; font-weight: 600; }
+#nav [role=group] a { padding: 7px 10px; }
+/* So that the whole menu fits on a laptop */
+@media (max-height: 860px) and (min-width: 901px) {
+  #plane .brand { display: flex; align-items: center; font-size: 18px; }
+  #plane .brand .mark { width: 44px; height: 44px; }
+}
 #who { display: grid; gap: 6px; margin-top: auto; padding: 14px 8px 0; overflow-wrap: anywhere; }
 #who button { justify-self: start; }
 main > .panel, main > form > .panel, main > div > .panel { margin-top: 12px; }
@@ -226,6 +234,12 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   #plane { display: block; }
   #plane #nav { margin-top: 0; }
+  /* A line for each heading, with its pages beside it */
+  #nav [role=group] { display: flex; flex-wrap: wrap; width: 100%; padding-left: 98px; }
+  #nav [role=group] + [role=group] { margin: 0; }
+  #nav p { width: 98px; margin-left: -98px; padding: 9px 0; }
+  #nav [role=group] a { padding: 9px 7px; }
+  #nav [role=group] .icon { display: none; }
   #new-link { margin: 0 0 0 auto; padding: 7px 14px; }
   #who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: 100%; margin: 0; padding: 6px 0; }
   #who button { margin-left: auto; }

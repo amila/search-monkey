@@ -1,6 +1,8 @@
 """The control plane's API: who may do what, and what passes to and from agents."""
 
 import json
+import re
+from pathlib import Path
 
 import httpx
 import pytest
@@ -956,3 +958,13 @@ def test_one_agent_cannot_use_up_the_gateway(tmp_path, monkeypatch):
             return sorted(first), (await ask()).status_code
 
     assert asyncio.run(many()) == ([200, 200, 429], 200)
+
+
+def test_the_menu_shows_a_page_to_those_who_may_open_it():
+    static = Path(control.__file__).parent / "static"
+    menu = (static / "index.html").read_text().partition('<nav id="nav"')[2].partition("</nav>")[0]
+    needs = dict(re.findall(r'"?([\w-]+)"?: "(\w+)"', re.search(r"const NEEDS = \{(.*?)\};", (static / "control.js").read_text(), re.S)[1]))
+    links = [(re.search(r'data-view="([\w-]+)"', link)[1], re.search(r'data-role="(\w+)"', link)) for link in re.findall(r"<a [^>]*>", menu)]
+    assert len(links) == 9
+    for page, role in links:
+        assert (role and role[1]) == needs.get(page), page
