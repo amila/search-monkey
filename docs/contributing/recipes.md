@@ -44,6 +44,7 @@ The services that connectors collect from are those of [Unstructured Ingest](htt
    `PYTHONPATH=src python -m search_monkey_connectors.library > src/search_monkey_connectors/library.json`
 3. `search_monkey_connectors/services.py`: a title, plain words for each field, and `steps`: what people do there to get each answer, checked in the
    documentation of the service. Each question that must be answered is in exactly one step. Set `tried` only after a real run.
+   Put its logo in `control/static/logos/KIND.svg`, from a collection that may be used freely, such as [Simple Icons](https://simpleicons.org).
 4. In that environment, `PYTHONPATH=src python -m pytest -q --noconftest tests/test_layer.py`. The usual tests skip this file, since they do without the library.
 
 ## Store a password or key

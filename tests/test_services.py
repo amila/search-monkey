@@ -2,6 +2,7 @@
 
 import json
 import stat
+from pathlib import Path
 
 import pytest
 from control_fakes import Plane
@@ -13,6 +14,7 @@ from search_monkey.control.launcher import create_app as create_launcher
 from search_monkey_connectors import services
 from search_monkey_connectors.flow import simple
 
+LOGOS = Path(services.__file__).parents[1] / "search_monkey/control/static/logos"
 WORD = "a-very-secret-word"
 SFTP = {"kind": "sftp", "host": "files.example", "user": "ana", "password": WORD, "folder": "/reports/"}
 KEY, OTHER = "A" * 68, "B" * 68
@@ -61,7 +63,8 @@ def test_each_question_is_at_the_step_where_its_answer_is_found():
         told = [name for step in one["steps"] for name in step["fields"]]
         assert len(told) == len(set(told)) and set(told) <= set(asked), kind
         assert {name for name, field in asked.items() if not field.get("free")} <= set(told), kind
-        assert all(step["title"] and step["text"] for step in one["steps"]) and one["mark"] and one["tint"], kind
+        assert all(step["title"] and step["text"] for step in one["steps"]), kind
+        assert (LOGOS / f"{kind}.svg").is_file(), kind
         assert all(not step["link"] or step["link"]["address"].startswith("https://") for step in one["steps"]), kind
         assert not one["called"] or not asked[one["called"]].get("secret"), kind
 
