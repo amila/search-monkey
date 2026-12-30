@@ -19,7 +19,7 @@ A real run on five documents of an invented company, on a model without a graphi
 ## How it answers
 
 A language model searches your documents, [by words or by meaning](use/search.md), reads the promising pages, searches
-again if needed, then answers. You can ask a follow-up question, and [say when an answer was wrong](agents/feedback.md). The model can run on your own machine or be a hosted one.
+again if needed, then answers. Click a citation to [see the page](agents/formats.md#opening-a-cited-document), ask a follow-up question, and [say when an answer was wrong](agents/feedback.md). The model can run on your own machine or be a hosted one.
 
 ![An answer with the page cited and each step the agent took](media/answer.png)
 

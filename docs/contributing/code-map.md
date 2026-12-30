@@ -35,6 +35,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `security.py` | Token, `Host` and `Origin`, for every request | `test_serve.py` |
 | `access.py`, `oidc.py` | Who someone is, their roles, their datasources | `test_access.py`, `test_oidc.py` |
 | `jobs.py` | The queue of questions | `test_serve.py` |
+| `viewing.py` | Shows a cited document: what of it is sent, and the link to it | `test_view.py` |
 | `ingestion.py`, `ingest_worker.py` | When files are read, and the process that does it | `test_ingestion.py` |
 | `checks.py` | Check questions, schedule, health, trials | `test_checks.py` |
 | `drafts.py` | Drafts of check questions: the prompts, what is let through, what a person decides | `test_drafts.py` |

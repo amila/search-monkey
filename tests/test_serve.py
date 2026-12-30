@@ -163,7 +163,7 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
     assert answer["answer"] == "They get 23 days [leave, p. 1]."
     assert answer["citations"] == [
         {"doc_id": 1, "label": "leave", "page": 1, "verified": True, "place": "p. 1", "address": None,
-         "path": "docs/leave.pdf"}
+         "path": "docs/leave.pdf", "link": f"{url}/view?path=docs%2Fleave.pdf&page=1"}
     ]
     assert "Be brief." in model.seen[0]["messages"][0]["content"]
 
@@ -189,6 +189,7 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
     assert [t.name for t in listed] == ["ask", "list_documents"]
     assert "Knows the leave policy." in listed[0].description
     assert "23 days" in reply.content[0].text and "docs/leave.pdf, p. 1" in reply.content[0].text
+    assert f"open: {url}/view?path=docs%2Fleave.pdf&page=1" in reply.content[0].text
     assert reply.structured_content["source"] == "mcp"
     assert failed.is_error and "400" in failed.content[0].text
     assert "leave" in documents.content[0].text
@@ -657,7 +658,8 @@ def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, s
     open_to_all = {("/api/agent", "GET"), ("/api/documents", "GET"), ("/api/questions", "GET"),
                    ("/api/questions", "POST"), ("/api/questions/{id}", "GET"), ("/api/ask", "POST"),
                    ("/api/questions/{id}/feedback", "POST"),
-                   ("/api/learned", "GET"), ("/api/learned/{id}", "GET"), ("/api/learned/search", "POST")}
+                   ("/api/learned", "GET"), ("/api/learned/{id}", "GET"), ("/api/learned/search", "POST"),
+                   ("/api/view", "GET")}
     closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
     assert len(closed) == 38 and open_to_all <= routes
 

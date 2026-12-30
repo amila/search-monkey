@@ -26,7 +26,7 @@ A change is finished when the pages that describe it are right. The site is plai
 | What people say of an answer: `server/jobs.py`, `server/history.py` | `agents/feedback.md` |
 | A route in `server/app.py` | `reference/agent-api.md` |
 | `cli.py`, `config.py` | `reference/cli.md` |
-| `extract.py`, `figures.py` | `agents/formats.md` |
+| `extract.py`, `figures.py`, `server/viewing.py` | `agents/formats.md` |
 | `agent.py`, `tools.py`, `store.py`, `meaning.py`, `ingest.py` | `how/methodology.md`, `use/search.md` |
 | A module that is new, renamed or gone | `contributing/code-map.md` |
 | How pages look or behave, in `control/static/` | `contributing/design.md` |

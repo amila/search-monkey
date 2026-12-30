@@ -15,8 +15,8 @@ You have [installed Search Monkey](install.md), opened the link from `./monkey s
 
     ![A monkey that is learning its documents, with a bar that shows how far it is](../media/learning.png)
 
-3. **Give me access**, and then **Ask** a question. Creating a monkey does not open its documents to you: [everyone needs access](../use/access.md). The answer says which pages it is from.
-   Below it, you can [say whether it was right](../agents/feedback.md), and what it should have said.
+3. **Give me access**, and then **Ask** a question. Creating a monkey does not open its documents to you: [everyone needs access](../use/access.md). The answer says which pages it is from. Click one to see it.
+   Below the answer, you can [say whether it was right](../agents/feedback.md), and what it should have said.
 
     ![An answer with the page cited and each step the monkey took](../media/answer.png)
 

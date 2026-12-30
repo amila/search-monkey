@@ -53,7 +53,7 @@ OpenAI, Anthropic or another service. [Install](docs/get-started/install.md) goe
 ## What you get
 
 - **Knowledge agents in a few clicks**: a web page asks for a name, the documents and how to search, one step at a time.
-- **Answers with page citations**, on the web page or over REST, and follow-up questions as in a conversation.
+- **Answers with page citations**, on the web page or over REST. Click a citation to [see the page it names](docs/agents/formats.md#opening-a-cited-document), or ask a follow-up question.
 - **Agents that get to know their subject**: each writes [short notes](docs/agents/notes.md) on the words your documents use. People can correct them, and [say when an answer was wrong](docs/agents/feedback.md).
 - **A connection to your AI tools**: Claude Code and others that support MCP [can ask your agents](docs/get-started/first-monkey.md#ask-from-claude-code-and-other-ai-tools).
 - **Many agents in one place**, each shut in a container of its own, without internet access or your model provider's key.

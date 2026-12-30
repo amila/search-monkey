@@ -82,6 +82,10 @@ An agent's index, by words or by meaning, is files in its own state folder. Ther
 Tantivy run inside the agent. No other agent has the folder, and questions only come in through the control plane, which says who asks. Datasources that someone may not use are left
 out before anything is searched or ranked.
 
+[Opening a cited document](../agents/formats.md#opening-a-cited-document) goes the same way: the agent looks up who asks at every click, and shows only a document of a datasource that they
+may use. The link holds no right of its own. A PDF is drawn by the agent, a page at a time. A Word file is sent to the reader's browser, which draws it under a policy that lets
+nothing in it run or load anything from elsewhere. Those who only look after an agent cannot open its documents.
+
 Operators and administrators [need access like anyone else](../use/access.md). The control plane tells an agent that someone manages it only if they were given all of its datasources. It is a rule
 with witnesses, not a wall. Someone who runs agents can still:
 

@@ -36,6 +36,7 @@ from .jobs import Job, NotReady, Questions, QueueFull
 from .mcp_server import build_mcp
 from .notes import Notes
 from .security import Guard
+from . import viewing
 from .tuner import Tuner, settled
 
 FIRST_PORT, LAST_RANDOM_PORT, LAST_PORT = 8001, 9999, 65535
@@ -48,6 +49,10 @@ PAGES = {
     "/static/app.js": "app.js",
     "/static/style.css": "style.css",
     "/static/monkey.png": "monkey.png",
+    "/view": "view.html",
+    "/static/view.js": "view.js",
+    "/static/jszip.min.js": "jszip.min.js",
+    "/static/docx-preview.min.js": "docx-preview.min.js",
 }
 PAGE_HEADERS = {
     "Cache-Control": "no-cache",
@@ -55,6 +60,13 @@ PAGE_HEADERS = {
     # Even if document text slipped into the page as markup, it could not run or load anything.
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
     "img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+    "frame-ancestors 'none'",
+}
+# The page that shows a document. A Word file is drawn with styles and pictures of its own, which come from
+# inside it. It still can run nothing and load nothing from elsewhere.
+VIEW_HEADERS = PAGE_HEADERS | {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
     "frame-ancestors 'none'",
 }
 CLOSED = (
@@ -93,7 +105,7 @@ async def _read_json(request: Request, limit: int = MAX_BODY) -> dict:
 
 def _page(name: str):
     async def send(request: Request) -> FileResponse:
-        return FileResponse(STATIC / name, headers=PAGE_HEADERS)
+        return FileResponse(STATIC / name, headers=VIEW_HEADERS if name == "view.html" else PAGE_HEADERS)
 
     return send
 
@@ -109,8 +121,13 @@ def create_app(
         notice = checks.notice()
         return {"health": notice} if notice else {}
 
-    def answered(job: Job) -> dict:
-        return job.as_dict() | (health_note() if job.status == "done" else {})
+    def linked(request: Request, record: dict) -> dict:
+        """With an address for each citation, for programs that show the answer elsewhere."""
+        base = viewing.base_of(request, config.public_url)
+        return record | {"citations": [c | {"link": viewing.link(base, c)} for c in record.get("citations") or []]}
+
+    def answered(request: Request, job: Job) -> dict:
+        return linked(request, job.as_dict()) | (health_note() if job.status == "done" else {})
 
     def who(request: Request) -> Principal:
         return request.scope["principal"]  # from Guard; without it, this fails
@@ -155,6 +172,7 @@ def create_app(
                 "queue_size": config.queue_size,
                 "feedback": True,
                 "follow_ups": True,  # the control plane's page also serves agents of versions without them
+                "open_documents": True,  # likewise
                 "datasources": sources,
                 "user": principal.identity.display_name if principal.identity else None,
                 "roles": list(principal.roles),
@@ -174,6 +192,25 @@ def create_app(
             return JSONResponse({"documents": [dict(row) for row in store.list_documents(conn)]})
         finally:
             conn.close()
+
+    def view(request: Request) -> JSONResponse:
+        """A cited page, for whoever may use its datasource at the time of asking."""
+        principal = who(request)
+        path = request.query_params.get("path", "")
+        conn = None
+        try:
+            conn = store.snapshot(settings.index_path, principal.datasources)
+            shown = viewing.show(settings, conn, path, number(request, "page", 1, 10**9))
+        except viewing.Unknown as exc:
+            return _error(404, str(exc))
+        except store.IndexUnusable as exc:
+            return _error(502, str(exc))
+        finally:
+            if conn is not None:
+                conn.close()
+        if access:
+            access.audit.write(f"open document {path}"[:300], principal)
+        return JSONResponse(shown, headers={"Cache-Control": "no-store"})
 
     def by_meaning(endpoint):
         """For what an agent that searches by meaning has learned. Each person sees only what is in their datasources."""
@@ -253,7 +290,7 @@ def create_app(
             return JSONResponse(job.as_dict(), 202, location)
         while not job.finished.is_set():
             await asyncio.sleep(0.1)
-        return JSONResponse(answered(job), 200 if job.status == "done" else 502)
+        return JSONResponse(answered(request, job), 200 if job.status == "done" else 502)
 
     async def test_prompt(request: Request) -> JSONResponse:
         # For the web page, so there whatever server.protocols says.
@@ -277,7 +314,7 @@ def create_app(
         question = questions.get(request.path_params["id"], who(request))
         if question is None:
             return _error(404, "No such question.")
-        return JSONResponse(question | (health_note() if question["status"] == "done" else {}))
+        return JSONResponse(linked(request, question) | (health_note() if question["status"] == "done" else {}))
 
     async def rate_answer(request: Request) -> JSONResponse:
         principal, question_id = who(request), request.path_params["id"]
@@ -571,6 +608,7 @@ def create_app(
         route("/api/checks/runs/{id}", describe_run, methods=["PUT"]),
         route("/api/agent", about, everyone=True),
         route("/api/documents", documents, everyone=True),
+        route("/api/view", view, methods=["GET"], everyone=True),
         route("/api/learned", learned, methods=["GET"], everyone=True),
         route("/api/learned/search", search_learned, methods=["POST"], everyone=True),
         route("/api/learned/{id}", learned_from, methods=["GET"], everyone=True),

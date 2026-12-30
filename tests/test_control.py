@@ -117,6 +117,8 @@ NEEDS = {  # every route of the API; a new one has to be added here
 }
 OPEN = {"/", "/agents/{id}/", "/static/control.js", "/static/flow.js", "/static/control.css", "/static/app.js",
         "/static/style.css", "/static/monkey.png",
+        # The page that shows a cited document, and what draws it. The document itself is asked of the agent.
+        "/agents/{id}/view", "/static/view.js", "/static/jszip.min.js", "/static/docx-preview.min.js",
         "/health", "/start/{code}", "/keycloak/{path:path}", "/auth/sign-in", "/auth/callback", "/auth/link", "/.well-known/oauth-protected-resource/agents/{id}/mcp"}
 
 
@@ -317,7 +319,7 @@ def test_keys_are_kept_secret(plane):
     admin = plane.client("admin")
     reply = admin.put("/api/providers/gemini", json={"kind": "gemini", "key": "AIza-secret"})
     assert reply.json() == {"name": "gemini", "kind": "gemini", "base_url": "", "has_key": True,
-                            "usual_model": "gemini-3.8-flash", "answer_models": ["gemini-3.8-flash"],
+                            "usual_model": "gemini-3.8-flash", "answer_models": ["gemini-3.8-flash", "gemini-3.5-flash-lite"],
                             "embedding_models": ["gemini-embedding-2", "gemini-embedding-001"], "rerank_models": [],
                             "used_by": []}
     stored = plane.db.row("SELECT * FROM providers WHERE name = 'gemini'")

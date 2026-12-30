@@ -14,6 +14,21 @@ Agents that search by words and those that search by meaning read the same kinds
 Other files are left alone and listed by `ingest` and on the web page. For Excel, older Word and PowerPoint files (`.doc`, `.ppt`) and
 anything else, save a copy as one of these kinds.
 
+## Opening a cited document
+
+Each citation is a link, in the answer and in the list below it. It opens the document in the browser, where the answer was found. There is nothing to set.
+
+| Kind | What opens |
+|---|---|
+| PDF | The cited page, as a picture. The file itself is not handed out |
+| Word | The document, drawn in the browser, with the cited part marked. It looks close to Word, but not the same, above all where pages break |
+| Everything else | The text that the agent read, a part or a slide at a time. Layout, pictures and charts are missing |
+
+- **Access is checked at each click**, and not when the answer was given. Someone who is sent the link signs in, and sees the document only if they may use its datasource.
+- Whoever can see a page can copy it. A Word file is sent to the browser to be drawn, so they could also save the file.
+- A Word file over 20 MB, or a file that was moved since it was read, is shown as text.
+- Claude Code and other AI tools get the same link with each source. An agent has to be [upgraded](../deploy/maintenance.md) once before it can show documents.
+
 ## Files without pages
 
 Word, web pages, Markdown and text have no fixed pages, so they are divided into parts of up to about 4,000 characters. A part begins at a
