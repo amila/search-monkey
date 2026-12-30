@@ -106,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Runs Search Monkey on this computer, for one person, without Docker or accounts, and opens its page "
         "in your browser. Your monkeys and documents stay in one folder, and are there again the next time.")
     app_parser.add_argument("--folder", type=Path, metavar="DIR", help="where to keep everything (default: the usual place for apps)")
+    app_parser.add_argument("--window", action="store_true", help=argparse.SUPPRESS)  # how the Mac app starts it
     import_parser = commands.add_parser(
         "import", help="move an agent to a control plane, with its documents and history",
         description="Moves an agent to a control plane. The agent's folder is only read, and keys stay in it. "
@@ -145,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         except ImportError as exc:
             print(f"error: {exc}; install the 'control' extra (see the README)", file=sys.stderr)
             return 2
-        return desktop.run(args.folder)
+        return desktop.in_window(args.folder) if args.window else desktop.run(args.folder)
 
     agent_file = getattr(args, "agent", None)
     try:

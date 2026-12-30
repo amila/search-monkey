@@ -1,0 +1,20 @@
+# The Mac app: a window around `search-monkey app`. Search Monkey itself is all in ../src. See build.sh.
+[package]
+name = "search-monkey-window"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[[bin]]
+name = "search-monkey"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+tauri = "2"
+
+[profile.release]
+lto = true
+strip = true

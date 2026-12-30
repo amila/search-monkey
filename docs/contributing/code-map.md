@@ -68,6 +68,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `kube_launcher.py` | The driver for Kubernetes | `test_kube_launcher.py` |
 | `desktop.py` | `search-monkey app`: all of it on one's own computer, and the key in the Mac's keychain | `test_desktop.py` |
 | `first_run.py` | The first start of the app: choosing where the model runs, and fetching Ollama and the model | `test_first_run.py` |
+| `../../../desktop/` | The Mac app: a window around `search-monkey app`, and `build.sh` that makes its disk image | `test_desktop.py`, the Mac app workflow |
 | `processes.py` | The driver that runs agents and connectors without containers, for `desktop.py` | `test_desktop.py` |
 | `gateway.py` | What agents reach: heartbeat, model, files | `test_control.py`, `test_stores.py` |
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |

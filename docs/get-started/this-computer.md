@@ -5,7 +5,21 @@ Search Monkey can run on your Mac for you alone, without Docker, accounts or a s
 To share monkeys with other people, [install it on a server](install.md) instead.
 
 !!! note
-    This is an early version, for people who are at home in a terminal. There is no app to download yet.
+    This is an early version. The Mac app is not signed with Apple yet, so macOS asks before it opens it, and it does not update itself.
+
+## The Mac app
+
+For a Mac with an Apple processor and macOS 13 or later. It needs no terminal.
+
+1. Open the latest run of [Mac app](https://github.com/amila/search-monkey/actions/workflows/mac-app.yml) on `main`, and download **Search-Monkey-for-Mac** at the bottom.
+   You need to be signed in to GitHub.
+2. Open the download, then `Search-Monkey.dmg`, and drag Search Monkey into **Applications**.
+3. Open it. macOS says that it cannot check the app. Choose **Done**, then open **System Settings, Privacy & Security**, scroll down and choose **Open Anyway**.
+   This is asked once for each new version.
+
+Search Monkey then has its own window, and closing it stops everything. To update, download it again. Your monkeys stay, also those you made with `search-monkey app`.
+
+The next three parts are for running it from the source instead.
 
 ## What you need
 
