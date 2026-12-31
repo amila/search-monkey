@@ -4,7 +4,7 @@ import re
 import unicodedata
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
-KINDS = {".pdf", ".docx", ".pptx", ".html", ".htm", ".md", ".markdown", ".txt"}  # what is kept: all that agents read
+KINDS = {".pdf", ".docx", ".doc", ".pptx", ".html", ".htm", ".md", ".markdown", ".txt"}  # what is kept: all that agents read
 
 
 def plain(address: str) -> str:

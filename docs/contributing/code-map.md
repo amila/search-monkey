@@ -10,6 +10,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `extract.py` | A PDF to text, page by page. `READERS` chooses by file extension, and `place` says where a page is | `test_extract.py`, `test_formats.py` |
 | `formats.py` | Text, Markdown and web pages, and how files without pages are divided into parts | `test_formats.py` |
 | `office.py` | Word and PowerPoint | `test_formats.py` |
+| `old_word.py` | Word files of the older kind, `.doc` | `test_old_word.py` |
 | `figures.py` | Scans, charts and diagrams to text, with a vision model | `test_figures.py` |
 | `store.py` | What was read: pages, documents, file records, snapshots, who may see what. And the Tantivy index, for search by words | `test_store.py` |
 | `lance.py` | The same in LanceDB, for search by meaning, and the limits on its memory | `test_store.py`, `test_meaning.py` |

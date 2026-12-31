@@ -15,6 +15,7 @@ import pypdfium2.raw as pdfium
 
 from .formats import read_html, read_markdown, read_text
 from .office import read_docx, read_pptx
+from .old_word import read_doc
 
 
 def read_pdf(path: Path) -> list[str]:
@@ -196,10 +197,10 @@ def _place(cells: list[_Cell], margin: float, unit: float) -> str:
 
 
 READERS: dict[str, Callable[[Path], list[str]]] = {
-    ".pdf": read_pdf, ".docx": read_docx, ".pptx": read_pptx, ".html": read_html, ".htm": read_html,
+    ".pdf": read_pdf, ".docx": read_docx, ".doc": read_doc, ".pptx": read_pptx, ".html": read_html, ".htm": read_html,
     ".md": read_markdown, ".markdown": read_markdown, ".txt": read_text,
 }
-KINDS = "PDF, Word (.docx), PowerPoint (.pptx), web pages (.html), Markdown (.md) and text (.txt)"  # for people
+KINDS = "PDF, Word (.docx, .doc), PowerPoint (.pptx), web pages (.html), Markdown (.md) and text (.txt)"  # for people
 MAX_PLACE = 80
 
 
@@ -229,6 +230,9 @@ def check_start(name: str, start: bytes) -> None:
     if kind == ".pdf":
         if b"%PDF-" not in start:
             raise ValueError("This is not a PDF, whatever its name says.")
+    elif kind == ".doc":
+        if not start.startswith((b"\xd0\xcf\x11\xe0", b"PK")):
+            raise ValueError("This is not a Word file, whatever its name says.")
     elif kind in (".docx", ".pptx"):
         if start.startswith(b"\xd0\xcf\x11\xe0"):
             raise ValueError("This file has a password or is of an older kind. Save it again without a password, "

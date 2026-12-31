@@ -69,12 +69,36 @@ Reply with only the JSON."""
 SERVER = "Search Monkey"  # what people call the storage on this server
 
 
-def question(description: str, places: list[str], services: list[dict] = ()) -> list[dict]:
-    """services: name and title of each."""
+CHANGE = """
+The person has a flow already. What they write now says what to change in it. Reply with the whole form of the changed flow. Keep every step
+that they did not ask to change, with the same id and the same settings."""
+
+
+def as_form(current: dict) -> list[dict]:
+    """The steps of a flow on the canvas, as a model fills them in. Raises ValueError."""
+    try:
+        steps = {one["id"]: {key: value for key, value in one.items() if key not in ("x", "y", "zone") and value not in (None, "")}
+                 for one in current["steps"] if one["kind"] in flow.CALLED}
+        if not 0 < len(steps) <= flow.MAX_STEPS:
+            raise ValueError("The flow has too many steps, or none.")
+        for one in steps.values():
+            if one["kind"] == "storage":
+                one["store"] = one.get("store") or SERVER
+        for line in current["lines"]:
+            if line["from"] in steps and line["to"] in steps and flow.role(steps[line["from"]]["kind"]) != "start":
+                steps[line["from"]][line.get("way") or "next"] = line["to"]
+    except (KeyError, TypeError, AttributeError):
+        raise ValueError("That is not a flow.") from None
+    return list(steps.values())
+
+
+def question(description: str, places: list[str], services: list[dict] = (), current: list[dict] = ()) -> list[dict]:
+    """services: name and title of each. current: the steps that there are, from as_form()."""
     known = {one["name"]: one["title"] for one in services}
     form = FORM.replace("SERVICES", json.dumps(known, ensure_ascii=False) if known else "(none are set up)")
-    return [{"role": "system", "content": form.replace("STORES", json.dumps([SERVER, *places], ensure_ascii=False))},
-            {"role": "user", "content": f"Description: {description}"}]
+    form = form.replace("STORES", json.dumps([SERVER, *places], ensure_ascii=False))
+    now = f"The flow now: {json.dumps({'steps': current}, ensure_ascii=False)}\nWhat to change: " if current else "Description: "
+    return [{"role": "system", "content": form + (CHANGE if current else "")}, {"role": "user", "content": now + description}]
 
 
 def described(given) -> str:
@@ -83,13 +107,13 @@ def described(given) -> str:
     return given.strip()
 
 
-async def draw(ask, description: str, places: list[str], zone: str, services: list[dict] = ()) -> dict:
+async def draw(ask, description: str, places: list[str], zone: str, services: list[dict] = (), current: list[dict] = ()) -> dict:
     """ask: gives the reply to a list of messages. Raises ValueError if the model fills in the form wrongly twice."""
-    said = question(description, places, services)
+    said = question(description, places, services, current)
     for last in (False, True):
         reply = await ask(said)
         try:
-            return read(reply, description, places, zone, services)
+            return read(reply, description, places, zone, services, current)
         except ValueError as exc:
             if last:
                 raise ValueError("The model did not manage to draw this. Say it in other words, or choose the steps yourself.") from None
@@ -97,12 +121,23 @@ async def draw(ask, description: str, places: list[str], zone: str, services: li
                     {"role": "user", "content": f"That is not right: {exc}. Reply with the whole form again, as only JSON."}]
 
 
-def read(reply: str, description: str, places: list[str], zone: str, services: list[dict] = ()) -> dict:
+def read(reply: str, description: str, places: list[str], zone: str, services: list[dict] = (), current: list[dict] = ()) -> dict:
     """The draft in a reply: {"title", "flow", "cannot"}. Raises ValueError, with words for the model.
 
     Small models forget parts of the form. What is missing gets its usual setting or is left empty, since a person looks at all of it."""
     form = _form(reply)
-    steps = [_step(one, description, places, zone, {one["name"]: one for one in services}) for one in form["steps"]]
+    before = {one["id"]: one for one in current}
+    # What was in the flow counts as said by the person, and what a model leaves out of a step stays as it was.
+    said = " ".join([description, *(str(value) for one in current for key in ("address", "folder") if (value := one.get(key))),
+                     *(str(link) for one in current for link in one.get("addresses") or ())])
+    given_steps = []
+    for one in form["steps"]:
+        old = before.get(one.get("id")) if isinstance(one, dict) and isinstance(one.get("id"), str) else None
+        if old and old["kind"] == one.get("kind"):
+            kept = {key: value for key, value in old.items() if key not in ("next", "fits", "others")}
+            one = kept | {key: value for key, value in one.items() if value not in (None, "")}
+        given_steps.append(one)
+    steps = [_step(one, said, places, zone, {one["name"]: one for one in services}) for one in given_steps]
     by_id = {one["id"]: one for one in steps}
     if len(by_id) != len(steps):
         raise ValueError("two steps have the same id")

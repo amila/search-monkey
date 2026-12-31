@@ -23,7 +23,7 @@ SAME = ("number", "pattern", "replace", "skip", "stop")  # what to do if a name 
 USUAL = "{site}/{folder}/{name}"
 PARTS = ("year", "month", "day", "site", "folder", "title", "name", "number")
 CHANGES = {"upper": str.upper, "lower": str.lower, "short": lambda text: text if len(text) <= 40 else text[:41].rpartition(" ")[0] or text[:40]}
-DOCUMENTS = {"pdf": (".pdf",), "word": (".docx",), "slides": (".pptx",), "pages": (".html", ".htm"), "text": (".md", ".markdown", ".txt")}
+DOCUMENTS = {"pdf": (".pdf",), "word": (".docx", ".doc"), "slides": (".pptx",), "pages": (".html", ".htm"), "text": (".md", ".markdown", ".txt")}
 ONWARD = {"start": ("source",), "source": ("middle", "storage"), "middle": ("middle", "storage"), "storage": ()}
 CALLED = {"timed": "On a schedule", "called": "When another system calls", "asked": "When I ask", "website": "Website", "links": "List of links",
           "service": "Service",

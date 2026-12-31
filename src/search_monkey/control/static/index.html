@@ -125,7 +125,7 @@
           <p id="welcome-files-title">What should it read?</p>
           <div id="welcome-drop" class="drop"><span>Drop files here: PDF, Word, PowerPoint, web pages, Markdown or text</span>
             <button id="welcome-choose" type="button">Choose files</button>
-            <input id="welcome-files" type="file" multiple hidden accept=".pdf,.docx,.pptx,.html,.htm,.md,.markdown,.txt" aria-labelledby="welcome-files-title"></div>
+            <input id="welcome-files" type="file" multiple hidden accept=".pdf,.docx,.doc,.pptx,.html,.htm,.md,.markdown,.txt" aria-labelledby="welcome-files-title"></div>
           <ul id="welcome-chosen"></ul>
           <p>Or point it at a folder. It reads the files where they are, and picks up new and changed ones by itself.</p>
           <div class="adding"><input id="welcome-folder-path" aria-label="Full path of the folder" placeholder="Full path of the folder" autocomplete="off" spellcheck="false"><button id="welcome-folder-choose" type="button">Use a folder</button></div>
@@ -254,7 +254,7 @@
             <section id="part-sources" class="panel"><div class="head"><h2>Datasources</h2><div class="actions"><button id="add-source" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add</span></button></div></div>
               <p class="note what">The sets of documents that the monkey answers from. One is enough for most. Access is given for each datasource. To keep some documents to some people, put them in one of their own.</p>
               <ol id="f-sources"></ol>
-              <div id="f-source-folder" hidden><p class="note">To read another folder on this computer, choose it here, then pick it for a datasource above.</p>
+              <div id="f-source-folder" hidden><p class="note">To read another folder on this computer, choose it here. With more than one datasource, then pick it for one above. A running monkey restarts when you save.</p>
                 <div class="adding"><input id="f-source-folder-path" aria-label="Full path of the folder" placeholder="Full path of the folder" autocomplete="off" spellcheck="false"><button id="f-source-folder-choose" type="button">Choose a folder</button></div>
                 <p id="f-source-folder-chosen" class="note" role="status"></p></div>
               <p class="note">Removing a datasource leaves its uploaded files on the server. Delete them first if they should go.</p>
@@ -412,42 +412,40 @@
       <main id="connector-view" hidden>
         <p class="crumb"><a href="#connectors">Connectors</a> <span id="connector-crumb" class="note"></span></p>
         <form id="connector-form" novalidate>
-          <div class="head"><h1 id="connector-title" tabindex="-1"></h1><span id="connector-state"></span><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="connector-save" class="primary">Save</button><a class="button cancel" href="#connectors">Cancel</a></div></div>
+          <div class="head"><h1 id="connector-title" class="unseen" tabindex="-1"></h1><input id="connector-name" class="title-name" aria-label="Name of the connector" maxlength="100" autocomplete="off"><span id="connector-state"></span><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="connector-save" class="primary">Save</button><a class="button cancel" href="#connectors">Cancel</a></div></div>
           <p id="connector-what" class="note what"></p>
+          <p id="connector-draft" class="note" hidden>Your new monkey is kept. Once this connector is set up, you go back to it. <a href="#new">Go back without a connector</a></p>
           <p id="connector-problem" class="alert bad" role="alert" hidden></p>
-          <section class="panel form" aria-labelledby="connector-name-title"><div class="head"><h2 id="connector-name-title">Name</h2></div>
-            <p class="note what">What you and others see when choosing it for a monkey. Leave it empty to use the address.</p>
-            <label>Name (optional)<input id="connector-name" maxlength="100" autocomplete="off"></label></section>
           <section id="connector-now" class="panel" aria-labelledby="connector-now-title"><div class="head"><h2 id="connector-now-title"></h2></div><p class="note what">How the last run went, and what it has collected for monkeys to answer from.</p><div id="connector-about"></div></section>
           <section id="connector-address" class="panel" aria-labelledby="address-title" hidden><div class="head"><h2 id="address-title">Address that starts it</h2><div class="actions"><button id="address-copy" type="button" class="primary" hidden>Copy</button><button id="address-new" type="button"></button></div></div>
             <p class="note what">For another system, such as a script or an automation tool, to call when there is something new. Whoever knows the address can start this connector, but cannot see or change anything. So give it only to that system.</p>
             <p id="address-now" role="status"></p>
             <div id="address-made" hidden><pre id="address-text" class="kept"></pre>
               <p class="note">The system sends it a POST request, with nothing in it. To try it in a terminal:</p><pre id="address-try" class="kept"></pre></div></section>
-          <section id="connector-describe" class="panel form" aria-labelledby="describe-title" hidden><div class="head"><h2 id="describe-title">Describe it</h2></div>
-            <p id="describe-what" class="note what"></p>
-            <label>What should it do? (optional)<textarea id="describe-text" rows="3" maxlength="4000" placeholder="Every night, get the PDFs from www.example.com/planning. Leave out web pages."></textarea></label>
-            <div class="actions"><button id="describe-draw" type="button">Draw it for me</button><button id="describe-back" type="button" hidden>Put back what was there</button></div>
-            <div id="describe-said" role="status"></div></section>
-          <div class="workbench">
-            <section id="connector-library" class="panel" aria-labelledby="library-title"><div class="head"><h2 id="library-title">Steps</h2></div>
-              <p class="note what">Drag a step onto the canvas, or click it.</p><div id="library"></div></section>
-            <div>
-              <section class="panel" aria-labelledby="canvas-title"><div class="head"><h2 id="canvas-title">Flow</h2><div class="actions"><button id="canvas-tidy" type="button">Tidy up</button></div></div>
-                <p class="note what">Documents travel along the lines, from left to right. Click a step to set it up. Pull a line from the dot of one step to the next.</p>
-                <div id="canvas" class="canvas" role="group" aria-label="The steps of this flow"></div>
-                <p id="connector-hint" class="note" aria-live="polite"></p></section>
+          <div class="studio">
+            <section class="panel studio-main" aria-labelledby="canvas-title"><div class="head"><h2 id="canvas-title">Flow</h2><div class="actions"><button id="canvas-tidy" type="button">Tidy up</button></div></div>
+              <p class="note what">Documents travel along the lines, from left to right. Click a box to change it. Add a step with the buttons here.</p>
+              <div id="library" class="addbar" role="group" aria-label="Steps that can be added"></div>
+              <div id="canvas" class="canvas" role="group" aria-label="The steps of this flow"></div>
+              <p id="connector-hint" class="note" aria-live="polite"></p>
+              <div id="connector-describe" class="chatbar" hidden><h3 id="describe-title">Say what you want</h3>
+                <p id="describe-what" class="note"></p>
+                <div id="describe-said" role="log" aria-labelledby="describe-title"></div>
+                <textarea id="describe-text" rows="2" maxlength="4000" aria-labelledby="describe-title"></textarea>
+                <div class="actions"><button id="describe-draw" type="button">Send</button><button id="describe-back" type="button" hidden>Undo</button></div></div></section>
+            <div class="studio-side">
+              <section id="connector-pick" class="panel" aria-labelledby="pick-title"><h2 id="pick-title">Change a box</h2><p class="note what">Click a box in the flow, and its settings show here.</p></section>
               <section id="connector-part" class="panel form" aria-labelledby="part-title" hidden><div class="head"><h2 id="part-title" tabindex="-1"></h2><div class="actions"><button id="part-remove" type="button">Remove this step</button></div></div>
                 <p id="part-what" class="note what"></p><div id="part-fields"></div>
                 <div id="part-look"><button id="look" type="button">See what is there</button><div id="look-found" role="status"></div></div></section>
+            </div>
+          </div>
               <div id="connector-begin">
                 <label class="tick"><input id="connector-may" type="checkbox"> Make sure you're allowed to use these documents. Tick to confirm.</label>
                 <p id="connector-where" class="note"></p>
                 <div class="actions"><button id="connector-start" class="primary">Start collecting</button></div>
               </div>
-              <input id="connector-held" type="hidden">
-            </div>
-          </div>
+          <input id="connector-held" type="hidden">
           <section id="connector-share" class="panel" aria-labelledby="connector-share-title"><div class="head"><h2 id="connector-share-title">Who else can use it</h2><div class="actions"><button id="connector-add" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Share with a group or person</span></button></div></div>
             <p class="note what">They can change it, and build monkeys on its documents. They need the role Operator for that. Everyone else sees nothing of it, but an administrator can stop it.</p>
             <p id="connector-owner" class="note"></p>

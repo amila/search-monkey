@@ -484,6 +484,7 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
       return false;
     },
     next: () => goTo(beside(1)),
+    to: goTo,
     /** Saves, once at a time. If work goes on after that, such as with a test, it calls saved() in between: from then on people can leave
         without being asked, and change and save more. about is what the small window says, and tell() changes it: see waitFor(). saved(true) is for a form that was just filled in with what was saved. here() says whether what was saved is still what is shown. */
     async run(work, about) {
@@ -979,7 +980,7 @@ function drawSource(agent, source, about, all) {
   }
   const chooser = element("input");
   chooser.type = "file";
-  chooser.accept = ".pdf,.docx,.pptx,.html,.htm,.md,.markdown,.txt";
+  chooser.accept = ".pdf,.docx,.doc,.pptx,.html,.htm,.md,.markdown,.txt";
   chooser.multiple = true;
   chooser.hidden = true;
   chooser.onchange = () => send(agent, source, [...chooser.files]);
@@ -2156,6 +2157,40 @@ const placeName = (one) => (one.service ? `${one.title}: ${one.name}` : `${KINDS
 /** The store or connector that is chosen for a new monkey, or "" for uploads. */
 const wherefrom = () => ({ folder: chosenFolders.f?.name, store: $("f-store").value, connector: $("f-connector").value })[chosenKind("f-where")] ?? "";
 
+let draft = null; // a new monkey that was left to set up a connector: what was filled in
+
+const draftFields = () => [...$("agent-form").querySelectorAll("input[id]:not([type=radio], [type=file]), textarea[id], select[id]")];
+$("f-connector-note").querySelector("a").addEventListener("click", () => {
+  if (editing) return; // a change is asked about, as always
+  draft = { kinds: Object.fromEntries(["f-where", "f-search", "f-chunks"].map((id) => [id, chosenKind(id)])), folder: chosenFolders.f,
+    values: Object.fromEntries(draftFields().map((field) => [field.id, field.type === "checkbox" ? field.checked : field.value])) };
+  watched = null; // it is kept, so there is nothing to ask about
+});
+
+/** Fills in again what was there. connector: the one that was set up meanwhile, if any. */
+function fillDraft(connector) {
+  const { kinds, values, folder } = draft;
+  draft = null;
+  const put = () => {
+    for (const field of draftFields()) {
+      if (!(field.id in values)) continue;
+      if (field.type === "checkbox") field.checked = values[field.id];
+      else field.value = values[field.id];
+    }
+  };
+  put(); // the providers first, since they say which models there are
+  drawFinders("embedding", values["f-embedding_model"]);
+  drawFinders("rerank", values["f-rerank_model"]);
+  drawAnswerers(values["f-model"]);
+  put();
+  if (folder) chosenFolders.f = folder;
+  for (const [id, kind] of Object.entries(kinds)) $(id).querySelector(`[value="${id === "f-where" && connector ? "connector" : kind}"]`).checked = true;
+  if (connector) $("f-connector").value = connector;
+  suitSearch();
+  suitWhere();
+  agentFlow.to("where");
+}
+
 async function openForm({ id, start }) {
   $("f-folder-path").hidden = $("f-source-folder-path").hidden = Boolean(me.picks_folders);
   delete chosenFolders.f;
@@ -2207,6 +2242,7 @@ async function openForm({ id, start }) {
   drawAnswerers(d.model);
   agentFlow.start(!editing);
   watch($("agent-form"));
+  if (draft && !editing) return void fillDraft(collected.some((one) => one.name === start) ? start : "");
   return editing ? undefined : $("f-name");
 }
 
@@ -2259,7 +2295,11 @@ wireFolder("f", (found) => {
   knowFolder(found);
   suitWhere();
 });
-wireFolder("f-source", knowFolder); // when a monkey is changed
+wireFolder("f-source", (found) => { // when a monkey is changed
+  knowFolder(found);
+  const places = $("f-sources").querySelectorAll("select");
+  if (places.length === 1) places[0].value = found.name; // with more, only the person knows which
+});
 wireFolder("welcome", () => {});
 
 /** The answering models of the chosen provider, and the one that the monkey has, if its list has it no more. */
@@ -2349,14 +2389,19 @@ function formData() {
   return data;
 }
 
+/** Whether it reads other places than before. A monkey that runs is then restarted, or it would go on reading the old ones. */
+const movesDocuments = (before, after) => !same(before.datasources, after.datasources)
+  || !same(...[before, after].map(({ folders: from }) => Object.entries(from).map((one) => one.join("=")).sort()));
+
 async function save(restart) {
   const warning = editing && embedsAgain(editing.definition, formData(), restart ? "This begins at once." : beginsLater(editing));
   if (warning && !await confirmed(...warning, restart ? "Delete, save and restart" : "Delete and save")) return;
   const name = $("f-name").value.trim();
   await agentFlow.run(async ({ tell }) => {
     if (editing) {
-      await api(`/api/agents/${editing.id}`, "PUT", { ...formData(), version: editing.version });
-      if (restart) await api(`/api/agents/${editing.id}/restart`, "POST");
+      const data = formData();
+      await api(`/api/agents/${editing.id}`, "PUT", { ...data, version: editing.version });
+      if (restart || (editing.wanted === "running" && movesDocuments(editing.definition, data))) await api(`/api/agents/${editing.id}/restart`, "POST");
       go(`#agent/${editing.id}/settings`);
     } else {
       const made = await api("/api/agents", "POST", formData());
@@ -3070,7 +3115,7 @@ const NAME_PARTS = { year: "Year", month: "Month", day: "Day", site: "Site", fol
 const NAME_CHANGES = { upper: (text) => text.toUpperCase(), lower: (text) => text.toLowerCase(), short: (text) => (text.length > 40 ? text.slice(0, 41).replace(/ [^ ]*$/, "").slice(0, 40) : text) };
 const SAME = { number: "Add a number, and keep both", pattern: "Use another pattern for the second one", replace: "Keep only the newer one", skip: "Keep only the first one", stop: "Stop, and save nothing" };
 const CONNECTOR_STATE = { good: ["good", "Up to date"], look: ["bad", "Needs a look"], collecting: ["warn", "Collecting"], waiting: ["warn", "Waiting its turn"], stopped: ["off", "Stopped"], new: ["", "New"] };
-const FILE_KINDS = { ".html": "web page", ".pdf": "PDF", ".docx": "Word document", ".pptx": "PowerPoint file", ".md": "Markdown file", ".txt": "text file" };
+const FILE_KINDS = { ".html": "web page", ".pdf": "PDF", ".docx": "Word document", ".doc": "Word document", ".pptx": "PowerPoint file", ".md": "Markdown file", ".txt": "text file" };
 let connectors = []; // those that this person can open
 let othersConnectors = []; // of which an administrator only knows that they are there
 let canConvert = false; // whether this server has what turns documents into Markdown
@@ -3181,6 +3226,7 @@ async function openConnector({ id }) {
   $("connector-form").querySelector(".cancel").hidden = !one;
   $("connector-name").value = one?.title ?? "";
   $("connector-may").checked = false;
+  $("connector-draft").hidden = !(draft && !one);
   const buckets = (one?.stores ?? []).filter(Boolean).map(storeTitle);
   $("connector-goes").textContent = buckets.length ? `The documents that it put in ${inARow(buckets)} stay there. Everyone who may build a monkey on a whole bucket can then use them.` : "The documents that it collected are deleted too. This cannot be done while monkeys use it.";
   say($("connector-problem"), "");
@@ -3188,6 +3234,8 @@ async function openConnector({ id }) {
   offerDrawing();
   canvas.show(one ? one.flow : { steps: [{ id: "start", kind: "timed", ...STEPS.timed[4](), x: 24, y: 24 }, { id: "storage", kind: "storage", ...STEPS.storage[4](), x: 24 + 2 * CARD.apart, y: 24 }], lines: [] });
   drawStep(null);
+  const [from, more] = canvas.steps.filter((step) => groupOf(step) === "source");
+  if (from && !more) canvas.choose(from.id); // the box that people most often change
   drawHint();
   $("connector-state").hidden = !one;
   if (one) drawConnectorNow();
@@ -3275,13 +3323,18 @@ function drawConnectorNow() {
   $("connector-now-title").textContent = one.state === "collecting" && one.progress?.converts ? `Converting to Markdown: ${number(done)} of ${plural(total, "document")}`
     : one.state === "collecting" ? `Collecting: ${total ? `${number(done)} of ${plural(total, "document")}` : `${plural(done, "document")} so far`}`
     : one.state === "waiting" ? "It starts in a moment" : one.state === "look" ? (one.documents ? "The last run had a problem" : "The last run did not work") : one.documents === 1 ? "1 document is here" : `${number(one.documents)} documents are here`;
-  paint($("connector-about"), [one.state, one.stopped, one.note, one.last, one.last_at, one.next_at, one.documents, done, total, one.progress?.converts], () => {
+  paint($("connector-about"), [one.state, one.stopped, one.note, one.last, one.last_at, one.next_at, one.documents, done, total, one.progress?.converts, one.progress?.now, Math.floor(Date.now() / 60000)], () => {
     const { last } = one;
     const shown = [];
-    if (busy) shown.push(element("p", "note", `You can leave this page. ${{ asked: "It collects once.", called: "It collects again whenever its address is called." }[startOf(one).kind] ?? `New and changed documents arrive by themselves, ${EVERY[startOf(one).every].toLowerCase()}.`}`));
-    if (one.state === "collecting" && total) {
+    if (busy) {
+      const { now, since } = one.progress ?? {};
+      const minutes = since ? Math.floor((Date.now() / 1000 - since) / 60) : 0;
+      if (now || since) shown.push(element("p", "note", [now && `Reading ${now.replace(/^https?:\/\//, "")}`, since && `Running for ${minutes < 1 ? "less than a minute" : plural(minutes, "minute")}`].filter(Boolean).join(" · ")));
+    }
+    if (busy) shown.push(element("p", "", element("strong", "", "You can leave this page. "), `${{ asked: "It collects once.", called: "It collects again whenever its address is called." }[startOf(one).kind] ?? `New and changed documents arrive by themselves, ${EVERY[startOf(one).every].toLowerCase()}.`}`));
+    if (busy) {
       const bar = element("progress", "far");
-      [bar.max, bar.value] = [total, done];
+      if (total) [bar.max, bar.value] = [total, done]; // else it only moves
       bar.setAttribute("aria-label", one.progress.converts ? "Documents converted" : "Documents collected");
       if (one.progress.converts) shown.push(element("p", "note", "This takes about ten seconds for each page. The documents are in the storage when all of them are done."));
       shown.push(bar);
@@ -3289,7 +3342,7 @@ function drawConnectorNow() {
     if (one.stopped) shown.push(element("p", "note", `It is stopped${one.stopped === "admin" ? " by an administrator" : ""}, and collects nothing until ${kept ? "an administrator starts it again" : "it is started again"}. Monkeys can still answer from what is here.`));
     if (!busy) {
       if (one.note) shown.push(element("p", "trouble", one.note));
-      if (one.state === "look") shown.push(element("p", "", `${one.documents ? `${plural(one.documents, "document")} ${one.documents === 1 ? "is" : "are"} here. ` : ""}To put it right, change the flow below or describe it again, then press Save.${one.stopped ? "" : " To try again as it is, press Collect now."}`));
+      if (one.state === "look") shown.push(element("p", "", `${one.documents ? `${plural(one.documents, "document")} ${one.documents === 1 ? "is" : "are"} here. ` : ""}To put it right, change the flow below, or say what to change, then press Save.${one.stopped ? "" : " To try again as it is, press Collect now."}`));
       const more = last.added === undefined ? "" : ` ${number(last.added)} new, ${number(last.changed)} changed, ${number(last.removed)} removed.`;
       if (one.last_at) shown.push(element("p", "note", `Last looked: ${ago(one.last_at)}.${more}${one.next_at && !one.stopped ? ` It looks again on ${date(one.next_at)}.` : ""}`));
       if (last.later) shown.push(element("p", "note", `There was no time to convert ${plural(last.later, "document")}. The next time does those.`));
@@ -3334,47 +3387,67 @@ async function offerDrawing() {
   const mine = drawingNow += 1;
   beforeDrawing = null;
   $("describe-text").value = "";
-  $("describe-draw").textContent = "Draw it for me";
+  $("describe-text").placeholder = connector ? "Such as: check every day, and leave out web pages" : "Such as: every night, get the PDFs from www.example.com/planning";
   $("describe-back").hidden = true;
   $("describe-said").replaceChildren();
   // Without a model, there is nothing to offer, and the steps are there anyway.
   const { provider, model } = await api("/api/drawings").catch(() => ({}));
   if (mine !== drawingNow || !provider) return;
-  $("describe-what").textContent = `Say in your own words what to collect and where to keep it. ${connector ? "A model draws the flow again, in place of this one, and nothing changes until you press Save." : "A model draws the flow, and you check it before anything starts. Or choose the steps yourself below."} ${provider} (${model}) reads your description and the names of your storage, but no documents. An administrator can choose another model under Model providers.`;
+  $("describe-what").textContent = `A model draws or changes the flow, and you check it before anything ${connector ? "is saved" : "starts"}. ${provider} (${model}) reads what you write, the flow and the names of your storage, but no documents.`;
   $("connector-describe").hidden = false;
 }
 
+const addressesOf = (flow) => flow.steps.filter((one) => one.kind === "website").map((one) => one.address);
+
 $("describe-draw").onclick = async () => {
   const description = $("describe-text").value.trim();
-  if (!description) return say($("describe-said"), "Say first what it should do.");
+  const turn = element("div", "turn");
+  const tell = (text, kind = "") => turn.append(element("p", kind, text));
+  $("describe-said").append(turn);
+  if (!description) return tell("Say first what it should do.");
   const mine = drawingNow += 1;
-  say($("describe-said"), "");
+  tell(description, "you");
   const stop = () => {
     drawingNow += 1;
-    say($("describe-said"), "Stopped. Nothing was changed.");
+    tell("Stopped. Nothing was changed.");
   };
+  const was = { flow: structuredClone(canvas.flow), title: $("connector-name").value };
+  const there = canvas.steps.some((one) => groupOf(one) === "source");
   try {
-    const { title, flow, cannot } = await waitFor({ title: "Drawing your flow", text: "A model reads your description and chooses the steps. This takes from a few seconds to a minute or two.", stop },
-      () => api("/api/drawings", "POST", { description, zone: zoneHere }));
+    const { title, flow, cannot } = await waitFor({ title: there ? "Changing your flow" : "Drawing your flow", text: "A model reads what you wrote and chooses the steps. This takes from a few seconds to a minute or two.", stop },
+      () => api("/api/drawings", "POST", { description, zone: zoneHere, ...(there && { flow: was.flow }) }));
     if (mine !== drawingNow) return;
-    beforeDrawing ??= { flow: structuredClone(canvas.flow), title: $("connector-name").value };
+    beforeDrawing = was;
     putOnCanvas(flow);
-    if (title && !connector) $("connector-name").value = title;
+    if (title && !connector && !was.title) $("connector-name").value = title;
     $("describe-back").hidden = false;
-    $("describe-said").replaceChildren(element("p", "", `Here it is. Models make mistakes, so check each step. ${connector ? "Press Save to keep it." : "Nothing has started yet."}`),
-      ...(cannot ? [element("p", "trouble", `Left out: ${cannot}`)] : []));
+    $("describe-text").value = "";
+    tell(`Done. Models make mistakes, so check each box. ${connector ? "Press Save to keep it." : "Nothing has started yet."}`);
+    if (cannot) tell(`Left out: ${cannot}`, "trouble");
   } catch (error) {
     if (error.status === 401) return signedOut();
-    if (mine === drawingNow) say($("describe-said"), error.message);
+    if (mine === drawingNow) tell(error.message, "trouble");
+    return;
   }
-  if (mine !== drawingNow) return;
-  $("describe-draw").textContent = "Draw it again";
-  if (beforeDrawing) await checkDrawn(mine);
+  await checkDrawn(mine, turn, addressesOf(was.flow));
+};
+$("describe-text").onkeydown = (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    $("describe-draw").click();
+  }
+};
+$("describe-back").onclick = () => {
+  putOnCanvas(beforeDrawing.flow, false);
+  $("connector-name").value = beforeDrawing.title;
+  beforeDrawing = null;
+  $("describe-back").hidden = true;
+  $("describe-said").append(element("div", "turn", element("p", "", "Undone. The flow is as it was before.")));
 };
 
 /** Looks at each website of a drawn flow, so that people see whether it works. Nothing is collected. */
-async function checkDrawn(mine) {
-  for (const site of canvas.steps.filter((one) => one.kind === "website" && isReady(one))) {
+async function checkDrawn(mine, turn, known) {
+  for (const site of canvas.steps.filter((one) => one.kind === "website" && isReady(one) && !known.includes(one.address))) {
     if (mine !== drawingNow) return;
     const about = element("div", "", element("p", "note", `Checking ${site.address}:`));
     const stop = () => {
@@ -3382,7 +3455,7 @@ async function checkDrawn(mine) {
       about.append(element("p", "", "Stopped. The flow is drawn, but was not checked."));
     };
     try {
-      $("describe-said").append(about);
+      turn.append(about);
       const found = await waitFor({ title: "Checking the website", text: `Search Monkey is looking at what is at ${site.address}. Nothing is collected. This can take a minute.`, stop },
         () => seek(site.id, () => mine === drawingNow));
       if (mine === drawingNow) about.append(...drawFound(found));
@@ -3403,14 +3476,6 @@ async function seek(source, wanted) {
   }
   return found;
 }
-$("describe-back").onclick = () => {
-  putOnCanvas(beforeDrawing.flow, false);
-  $("connector-name").value = beforeDrawing.title;
-  beforeDrawing = null;
-  $("describe-back").hidden = true;
-  $("describe-said").replaceChildren();
-};
-
 function putOnCanvas(flow, tidy = true) {
   canvas.show(flow);
   if (tidy) canvas.tidy();
@@ -3549,6 +3614,7 @@ function typed(tag, value, placeholder, changed) {
 function drawStep(step) {
   lookingAt += 1;
   $("connector-part").hidden = !step;
+  $("connector-pick").hidden = Boolean(step);
   $("part-look").hidden = !step || groupOf(step) !== "source";
   forgetLook();
   if (!step) return $("part-fields").replaceChildren();
@@ -3708,7 +3774,7 @@ function drawHint() {
   const places = [...new Set(canvas.steps.filter((one) => groupOf(one) === "storage").map(({ store }) => (store ? `to the bucket “${store}”` : `to this ${me.desktop ? "computer" : "server"}`)))];
   $("connector-where").textContent = places.length ? `The documents will be copied ${inARow(places)}. Then you can make a monkey from them.` : "";
   const [source] = canvas.steps.filter((one) => groupOf(one) === "source");
-  $("connector-name").placeholder = source && isReady(source) ? (source.kind === "service" ? serviceText(source) : source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Town planning";
+  $("connector-name").placeholder = source && isReady(source) ? (source.kind === "service" ? serviceText(source) : source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Such as Town planning";
 }
 $("connector-may").onchange = drawHint;
 
@@ -3768,6 +3834,7 @@ $("connector-form").onsubmit = async (event) => {
       const now = await api(`/api/connectors/${encodeURIComponent(connector.name)}/access`, "PUT", shared);
       if (!now.open) return go("#connectors", { text: `${one.title} is saved, and no longer shared with you.` });
     }
+    if (!connector && draft) return go(`#new/${encodeURIComponent(one.name)}`, { text: `${one.title} is set up, and collects its first documents now. Your monkey is as you left it.` });
     go(`#connectors/${one.name}`, { text: connector ? `${one.title} is saved.` : `${one.title} is set up, and collects its first documents now.`, key: one.name }, !connector);
   });
   go_.disabled = false;
@@ -4147,6 +4214,7 @@ function showView() {
   started = true;
   shownAs = location.hash;
   shownPlace = placeOf(now);
+  if (!["connector-view", "form-view"].includes(now.name)) draft = null; // gone somewhere else
   letGo();
   if (waited && waited.place !== shownPlace) uncover(waited); // it told about the page before
   $("plane").classList.toggle("welcoming", now.name === "welcome");

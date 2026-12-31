@@ -70,8 +70,8 @@ It takes only POST requests, reads nothing that is sent along, says nothing abou
 [Converting to Markdown](../use/connectors.md#convert-to-markdown) opens documents that anyone may have written with a large library. That container has no network at all, may only read what was fetched,
 and is locked down like the rest. The control plane checks what it leaves in the same way. On Kubernetes the policy `converters` cuts it off.
 
-A model can [draw a connector](../use/connectors.md#describe-it-instead) from a description. The control plane asks it, with the provider's key, and sends only the description and the names of
-storage and services that the person may use. Its reply is checked like anything that people send, starts nothing, and cannot bring in an address that the person did not write. The audit log has who asked,
+A model can [draw a connector](../use/connectors.md#say-what-you-want) from a description. The control plane asks it, with the provider's key, and sends only the description, the flow that is being changed (its steps and what they are set to, such as web addresses) and the names of
+storage and services that the person may use. Its reply is checked like anything that people send, starts nothing, and cannot bring in an address that the person did not write or that was not in the flow already. The audit log has who asked,
 the model and its tokens, not the description.
 
 Operators can set up a connector for any public site. Who did is in the audit log, without the addresses: those are for the owner and [whom it is shared with](../use/connectors.md#who-can-use-a-connector).
