@@ -2297,9 +2297,21 @@ wireFolder("f", (found) => {
 });
 wireFolder("f-source", (found) => { // when a monkey is changed
   knowFolder(found);
-  const places = $("f-sources").querySelectorAll("select");
-  if (places.length === 1) places[0].value = found.name; // with more, only the person knows which
+  addSource(found);
 });
+/** A folder is read beside what the monkey reads already, never instead of it: in the row just added for it, or in one of its own. */
+function addSource({ name: place, path }) {
+  const rows = [...$("f-sources").children];
+  if (rows.some((row) => row.querySelector("select").value === place)) return;
+  const taken = new Set([...rows.map((row) => row.querySelector("input").value.trim()), ...editing.definition.datasources]);
+  const base = path.split(/[\\/]/).filter(Boolean).at(-1)?.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 44).replace(/^-+|-+$/g, "") || "folder";
+  let name = base;
+  for (let number = 2; taken.has(name); number++) name = `${base}-${number}`;
+  const added = rows.find((row) => !row.querySelector("input").dataset.before && !row.querySelector("select").value);
+  if (!added) return void $("f-sources").append(drawSourceRow(name, place));
+  added.querySelector("input").value ||= name;
+  added.querySelector("select").value = place;
+}
 wireFolder("welcome", () => {});
 
 /** The answering models of the chosen provider, and the one that the monkey has, if its list has it no more. */
