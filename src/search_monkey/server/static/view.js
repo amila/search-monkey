@@ -7,6 +7,7 @@ const wanted = new URLSearchParams(location.search);
 const path = wanted.get("path") || "";
 const q = wanted.get("q") || ""; // the question whose answer led here
 let page = Number(wanted.get("page")) || 1;
+if (wanted.get("panel")) document.body.classList.add("beside"); // beside an answer, which says what it is
 
 const show = (id, on) => { $(id).hidden = !on; };
 const say = (id, text) => { $(id).textContent = text; show(id, Boolean(text)); };

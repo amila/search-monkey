@@ -42,6 +42,7 @@ function citationLink(text, { path, page }, q) {
   const link = element("a", "", text);
   // With its opener, so that the new tab has the token that was typed in this one.
   Object.assign(link, { href: `${BASE}/view?${new URLSearchParams({ path, page, q })}`, target: "_blank", rel: "opener" });
+  link.dataset.cite = `${path}|${page}`;
   return link;
 }
 
@@ -195,8 +196,9 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
 
   const body = element("div", "body");
   if (question.follows && !talk) body.append(element("p", "note", `A follow-up question, asked after “${question.follows.question}”`));
+  let answer = null;
   if (question.answer) {
-    const answer = element("p", "answer");
+    answer = element("p", "answer");
     answer.append(...answerText(question.answer, question.citations, question.id));
     body.append(answer);
   }
@@ -211,7 +213,8 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
   };
   const cited = new Map(question.citations.map((c) =>
     [`${c.path || c.label}, ${(c.place || "").replace(/^p\. /, "page ") || `page ${c.page}`}${c.verified ? "" : " (not read by the agent)"}`, c]));
-  list("Where the answer is from", [...cited].map(([text, citation]) => {
+  if (talk && cited.size) body.insertBefore(sourceCards([...cited.values()], question.id, answer), answer);
+  else list("Where the answer is from", [...cited].map(([text, citation]) => {
     const { address } = citation;
     const line = element("span");
     line.append(citationLink(text, citation, question.id));
@@ -235,6 +238,64 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
   item.append(details);
   return item;
 }
+
+// Above an answer in a conversation: a card for each page it cites. The text then names each by its number.
+function sourceCards(citations, q, answer) {
+  const box = element("div", "sources");
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "Where the answer is from");
+  const numbers = new Map();
+  for (const citation of citations) {
+    const { path, label, place, page, verified, address } = citation;
+    const number = numbers.size + 1;
+    if (path) numbers.set(`${path}|${page}`, number);
+    const card = element("div", "source");
+    const what = element("span");
+    const where = (place || "").replace(/^p\. /, "page ") || `page ${page}`;
+    what.append(citationLink((path || label).split("/").at(-1), citation, q), element("span", "note", verified ? where : `${where}, not read by the agent`));
+    if (/^https?:\/\//.test(address || "")) {
+      const link = element("a", "note", address);
+      Object.assign(link, { href: address, target: "_blank", rel: "noopener noreferrer" });
+      what.append(link);
+    }
+    card.append(element("span", "number-of", String(number)), what);
+    box.append(card);
+  }
+  for (const link of answer?.querySelectorAll("a[data-cite]") || []) {
+    const number = numbers.get(link.dataset.cite);
+    if (!number) continue;
+    link.title = link.textContent.slice(1, -1);
+    link.setAttribute("aria-label", `Source ${number}: ${link.title}`);
+    link.textContent = number;
+    link.className = "number-of";
+  }
+  return box;
+}
+
+// A cited page opens beside the answer where there is room, and in a tab of its own where there is not.
+function showPage(address, name) {
+  $("doc-frame").src = `${address}&panel=1`;
+  $("doc-tab").href = address;
+  $("doc-title").textContent = name;
+  $("doc-panel").hidden = false;
+  $("agent").classList.add("reading");
+}
+
+function closePage() {
+  if ($("doc-panel").hidden) return;
+  $("doc-panel").hidden = true;
+  $("agent").classList.remove("reading");
+  $("doc-frame").removeAttribute("src");
+}
+
+$("test").addEventListener("click", (event) => {
+  const link = event.target.closest("a[data-cite]");
+  if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey || innerWidth < 1100) return;
+  event.preventDefault();
+  showPage(link.href, link.dataset.cite.split("|")[0].split("/").at(-1));
+});
+$("doc-close").addEventListener("click", closePage);
+addEventListener("keydown", (event) => { if (event.key === "Escape") closePage(); });
 
 // Under an answer of one's own: was it right, and if not, what should it have said.
 function drawRating({ id, feedback }) {
@@ -279,7 +340,7 @@ function drawTurn({ first, ...question }, old) {
       $("prompt").focus();
       $("prompt").scrollIntoView({ block: "center" });
     });
-    item.querySelector(".body").prepend(bar(again));
+    item.querySelector(".body").append(bar(again));
   }
   return item;
 }
@@ -450,6 +511,7 @@ function showView() {
   if (now.name === "questions" && $("question-search").value.trim() !== now.q) $("question-search").value = now.q;
   if (now.name === "learned" && !now.doc && $("learned-search").value.trim() !== now.q) $("learned-search").value = now.q;
   if (!arrived) return;
+  closePage();
   lastTurn = null; // until that of this conversation is known
   scrollTo(0, 0);
   setText("saved", now.name === "checks" ? news.text : "");
@@ -852,13 +914,26 @@ async function refreshTests(now) {
   drawList($("talks"), [...talks].slice(0, PAGE).map(([id, asked]) =>
     ({ id, question: asked[0].question, count: asked.length, at: asked.at(-1).asked_at })), (talk) => talk.id, drawTalk);
   $("past").hidden = !talks.size;
-  $("no-tests").hidden = turns.length + talks.size > 0;
   problem("talk-gone", now.talk && !turns.length && "This conversation is not here any more. A question that you ask now starts a new one.");
 
   lastTurn = about.follow_ups && turns.at(-1) || null;
   const waiting = Boolean(lastTurn && !lastTurn.finished_at);
   $("send").disabled = sending || waiting;
   $("new-talk").hidden = !lastTurn;
+  $("test").classList.toggle("talking", turns.length > 0);
+  setText("ask-title", turns.length ? "Ask a question" : `Ask ${about.name}`);
+  setText("past-title", turns.length ? "Earlier conversations" : "Carry on where you left off");
+  $("prompt").placeholder = turns.length ? "Ask a follow-up question…" : "Ask your question…";
+  const examples = turns.length ? [] : about.examples || [];
+  $("examples").hidden = !examples.length;
+  if ($("examples").dataset.of !== JSON.stringify(examples)) {
+    $("examples").dataset.of = JSON.stringify(examples);
+    $("examples").replaceChildren(...examples.map((text) => button(text, () => {
+      if ($("send").disabled) return;
+      $("prompt").value = text;
+      $("prompt-form").requestSubmit();
+    })));
+  }
   setText("prompt-label", lastTurn ? "Follow-up question" : "Question");
   setText("prompt-help", !about.follow_ups ? "Enter sends it, Shift+Enter starts a new line. This monkey runs an earlier version of Search Monkey, so it answers each question on its own, without the ones before it."
     : waiting ? "The monkey is answering. You can ask a follow-up question after that."

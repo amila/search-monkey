@@ -785,3 +785,15 @@ def test_what_was_learned_is_shown_only_within_ones_datasources(tmp_path, model,
     assert "/api/learned/search" in log.read_text() and "leave" not in log.read_text()
     reply = client_of(words).get("/api/learned", **mine)
     assert reply.status_code == 404 and "searches by words" in reply.json()["error"]
+
+
+def test_questions_to_try_come_from_the_test_questions(model, serve, tmp_path):
+    path = make_agent(tmp_path, model)
+    (tmp_path / "monkey.checks.yaml").write_text(
+        "every: off\nquestions:\n"
+        "- {question: How long is leave, expected: '23'}\n"
+        "- {question: Asked by somebody, expected: x, origin: user}\n"
+        "- {question: Not in there, not_in_documents: true}\n"
+    )
+    _, url = serve(path)
+    assert call(url + "/api/agent")[1]["examples"] == ["How long is leave"]

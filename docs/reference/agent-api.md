@@ -25,7 +25,7 @@ set, pictures are read last, when the text can already be searched.
   ingestion log.
 - **Monkey's Notes** has what the agent [knows about its subject](../agents/notes.md), to read, change and test.
 - **What it learned**, for an agent that searches by meaning, shows the [pieces of text](../use/search.md#see-what-it-learned) in its vector database, and which come closest to a question.
-- **Ask a question**, at the top of every view, holds a conversation with the agent and shows each search and page read. People can say whether an answer was right. Earlier conversations are below it, and can go on.
+- **Ask a question**, at the top of every view, holds a conversation with the agent and shows each search and page read. People can say whether an answer was right. Before the first question it offers up to four of the test questions to try, but not ones somebody asked, and not to people who may read only some of the datasources. A cited page opens beside the answer on a wide screen, and in a new tab otherwise. Earlier conversations are below it, and can go on.
 
 With roles, people who do not `manage` the agent get only Ask a question, their own questions,
 the names of their datasources, and what the agent learned from those.

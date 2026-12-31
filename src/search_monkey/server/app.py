@@ -64,14 +64,14 @@ PAGE_HEADERS = {
     # Even if document text slipped into the page as markup, it could not run or load anything.
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
     "img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; "
-    "frame-ancestors 'none'",
+    "frame-src 'self'; frame-ancestors 'none'",
 }
 # The page that shows a document. A Word file is drawn with styles and pictures of its own, which come from
-# inside it. It still can run nothing and load nothing from elsewhere.
+# inside it. It still can run nothing and load nothing from elsewhere. Our own pages show it beside an answer.
 VIEW_HEADERS = PAGE_HEADERS | {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
-    "frame-ancestors 'none'",
+    "frame-ancestors 'self'",
 }
 CLOSED = (
     "Changes from here are turned off. Edit the checks file, or set "
@@ -159,6 +159,16 @@ def create_app(
     async def health(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok"})
 
+    def examples(principal: Principal) -> list[str]:
+        """Questions to try, from the test questions. Not for someone who may read only some of the
+        documents, and never a question that somebody asked."""
+        if principal.datasources is not None and any(name not in principal.datasources for name, _ in settings.sources):
+            return []
+        return [
+            q["question"] for q in checks.file.refresh().questions
+            if q["origin"] != "user" and not q["not_in_documents"] and len(q["question"]) <= 90
+        ][:4]
+
     def about(request: Request) -> JSONResponse:
         principal = who(request)
         sources = [
@@ -181,6 +191,7 @@ def create_app(
                 "follow_ups": True,  # the control plane's page also serves agents of versions without them
                 "open_documents": True,  # likewise
                 "datasources": sources,
+                "examples": examples(principal),
                 "user": principal.identity.display_name if principal.identity else None,
                 "roles": list(principal.roles),
                 "manage": principal.manage,

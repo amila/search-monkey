@@ -91,7 +91,6 @@ input:not([type=checkbox]), select, textarea {
   background: var(--ground); color: var(--ink); font: inherit; font-size: 16px;
 }
 textarea { resize: vertical; }
-#prompt-form { margin: 12px 0; }
 .form { display: grid; gap: 8px; max-width: 820px; }
 .form .tick { display: block; color: var(--ink); }
 #pair-answer { display: grid; gap: 8px; }
@@ -389,3 +388,48 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 #job-said { max-height: 260px; overflow-y: auto; }
 #job-said p { margin: 6px 0; }
 #job-said p.you { margin-left: auto; width: fit-content; max-width: 90%; padding: 8px 12px; border-radius: 10px; background: var(--ground); white-space: pre-wrap; }
+
+/* Ask: a calm page to begin with, and the conversation once there is one. */
+#test:not([hidden]) { display: flex; flex-direction: column; gap: 14px; max-width: 760px; min-height: calc(100vh - 78px); margin: 0 auto; }
+.hero { display: grid; justify-items: center; gap: 8px; padding-top: 7vh; text-align: center; }
+.hero .mark { width: 96px; height: 96px; }
+.hero h1 { font-size: 32px; }
+#test.talking .hero { justify-items: start; padding-top: 0; text-align: left; }
+#test.talking .hero .mark, #test.talking .hero #who { display: none; }
+#test.talking .hero h1 { font-size: 22px; }
+#new-line { display: flex; justify-content: flex-end; }
+#new-line:has(> [hidden]) { display: none; }
+.composer { display: flex; align-items: flex-end; gap: 10px; padding: 8px 8px 8px 20px; border: 1px solid var(--edge); border-radius: 28px; background: var(--panel); box-shadow: 0 8px 30px rgb(0 0 0 / 10%); }
+.composer:focus-within { border-color: var(--accent); outline: 2px solid var(--accent); }
+.composer textarea:not([type=checkbox]) { flex: 1; min-width: 0; max-height: 40vh; padding: 9px 0; border: 0; outline: 0; background: transparent; resize: none; field-sizing: content; }
+.composer button.primary { justify-content: center; width: 44px; height: 44px; flex: none; padding: 0; border-radius: 50%; }
+#prompt-help { margin-top: 8px; font-size: 13px; text-align: center; }
+#examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+#examples button { border-color: var(--line); border-radius: 20px; background: var(--panel); color: var(--ink); text-align: left; }
+#past { margin-top: 26px; }
+#past h2 { font-size: 15px; }
+#talks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; margin-top: 10px; }
+#talks li, #talks li:first-child { padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+#tests { margin: 0; }
+#tests > li + li { margin-top: 26px; }
+#tests > li > details { margin: 0; border: 0; background: transparent; }
+#tests > li > details > summary { padding: 0 0 10px; }
+#tests > li > details > summary:hover { background: transparent; }
+#tests > li > details > summary .asked { font-size: 22px; font-weight: 600; line-height: 1.3; }
+#tests > li > details > summary .meta { font-size: 12px; }
+#tests .body { padding: 0; }
+#tests .did, #tests .did > summary:hover { background: transparent; }
+#tests .answer { max-width: none; margin-top: 12px; padding: 20px 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); box-shadow: 0 8px 30px rgb(0 0 0 / 8%); font-size: 16px; line-height: 1.7; }
+.sources { display: flex; flex-wrap: wrap; gap: 10px; }
+.source { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow-wrap: anywhere; }
+.source > span:last-child { display: grid; min-width: 0; font-size: 13px; }
+.number-of { display: inline-block; min-width: 20px; padding: 0 5px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; text-decoration: none; }
+#test.talking #prompt-form { position: sticky; bottom: 0; margin-top: auto; padding: 8px 0 10px; background: var(--ground); }
+
+#agent.reading { grid-template-columns: 236px minmax(0, 1fr) minmax(360px, 40%); }
+#doc-panel { position: sticky; top: 0; display: flex; flex-direction: column; align-self: start; gap: 8px; height: 100vh; padding: 16px; border-left: 1px solid var(--line); background: var(--panel); }
+#doc-panel h2 { font-size: 15px; overflow-wrap: anywhere; }
+#doc-frame { flex: 1; width: 100%; border: 1px solid var(--line); background: var(--ground); }
+body.viewing.beside main { padding: 10px 12px 30px; }
+body.viewing.beside h1, body.viewing.beside .view-head > .what { display: none; }
+@media (max-width: 1099px) { #agent.reading { grid-template-columns: 236px minmax(0, 1fr); } #doc-panel { display: none; } }
