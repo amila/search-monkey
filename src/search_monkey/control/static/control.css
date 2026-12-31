@@ -342,3 +342,14 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 /* A connector that someone may use and not change: what it does, without the means to change it. */
 #connector-studio[inert] :is(#library, #connector-describe, #part-remove, #part-look, .studio-main > .note.what) { display: none; }
 #connector-studio[inert] { opacity: 0.75; }
+
+/* Deleting a monkey looks as dangerous as it is. */
+.danger-heading { margin: 22px 0 8px; color: var(--bad); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
+#delete-panel .panel { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border: 2px solid var(--bad); }
+#delete-panel h2 { color: var(--bad); }
+button.danger.solid { background: var(--bad); color: var(--panel); }
+button.danger.solid:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 85%, black); }
+#doom { border-top: 8px solid var(--bad); }
+#doom h2 { color: var(--bad); }
+#doom p { white-space: pre-line; }
+#doom input { width: 100%; margin: 6px 0 16px; }

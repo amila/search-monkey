@@ -538,6 +538,13 @@
       <section id="job-make" hidden>
         <h2 id="make-title" tabindex="-1">Make a job</h2>
         <p class="note what">Drag blocks onto the canvas, and pull a line from a box to each step that reads it. The step with no line going on is what people see. Pick a box to change it.</p>
+        <div id="job-describe" class="form panel">
+          <h3 id="job-describe-title">Say what you want</h3>
+          <p class="note what">The monkey's model writes the job for you, or changes it, and you check it before it is saved. It reads what you write here, and no documents.</p>
+          <div id="job-said" role="log" aria-labelledby="job-describe-title"></div>
+          <textarea id="job-say" rows="2" maxlength="4000" aria-labelledby="job-describe-title"></textarea>
+          <div class="actions"><button type="button" id="job-draw" class="primary">Send</button><button type="button" id="job-stop" hidden>Stop</button><button type="button" id="job-undo" hidden>Undo</button></div>
+        </div>
         <div class="builder">
           <div id="job-shelf"></div>
           <div id="job-canvas" class="canvas" role="group" aria-label="The job, as boxes and lines"></div>

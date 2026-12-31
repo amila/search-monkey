@@ -34,6 +34,7 @@ from .history import History
 from .ingestion import Ingestion
 from .jobs import Job, NotReady, Questions, QueueFull
 from .mcp_server import build_mcp
+from .job_drawer import draw as draw_job
 from .recipe_runs import Busy, RecipeRuns
 from .recipe_shelf import Shelf, draft_of, make
 from .notes import Notes
@@ -598,6 +599,16 @@ def create_app(
         except (ValueError, TypeError) as exc:
             return _error(400, str(exc))
 
+    async def write_recipe(request: Request) -> JSONResponse:
+        """A draft from what someone says the job should do. Nothing is saved."""
+        try:
+            data = await _read_json(request, MAX_CHECKS_BODY)
+            return JSONResponse(await asyncio.to_thread(draw_job, questions.llm, data.get("description"), data.get("draft")))
+        except ValueError as exc:
+            return _error(400, str(exc))
+        except LLMError as exc:
+            return _error(502, f"The model did not answer: {exc}")
+
     async def try_recipe(request: Request) -> JSONResponse:
         """Runs a draft without saving it."""
         try:
@@ -684,6 +695,7 @@ def create_app(
         route("/api/agent", about, everyone=True),
         route("/api/recipes", list_recipes, methods=["GET"], everyone=True),
         route("/api/recipes", add_recipe, methods=["POST"]),
+        route("/api/recipe-drafts", write_recipe, methods=["POST"]),
         route("/api/recipe-drafts/runs", try_recipe, methods=["POST"]),
         route("/api/recipes/{id}", recipe_file, methods=["GET"]),
         route("/api/recipes/{id}", remove_recipe, methods=["DELETE"]),

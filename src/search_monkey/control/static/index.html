@@ -168,6 +168,14 @@
           </form>
           <div id="ask-not"></div>
           <div id="home-cards"></div>
+          <div id="delete-panel" data-role="admin">
+            <p class="danger-heading">Danger zone</p>
+            <section class="panel" aria-labelledby="delete-title">
+              <div><h2 id="delete-title">Delete this monkey</h2>
+                <p class="note what">Its documents, questions, history and notes are deleted for good. This cannot be undone.</p></div>
+              <button id="delete-agent" type="button" class="danger solid">Delete monkey…</button>
+            </section>
+          </div>
         </div>
 
         <div id="tab-documents" class="drawer"><div class="head drawer-head"><h2 class="drawer-title">What it reads</h2><div class="actions"><a class="button close">Close</a></div></div>
@@ -237,10 +245,6 @@
           <p id="logs-problem" class="bad" role="alert"></p>
           <pre id="logs" class="kept" tabindex="0" aria-label="The last 300 lines"></pre>
         </section>
-          <section id="delete-panel" class="panel" aria-labelledby="delete-title" data-role="admin">
-            <div class="head"><h2 id="delete-title">Delete this monkey</h2><div id="delete-actions" class="actions"></div></div>
-            <p id="delete-what" class="note what"></p>
-          </section>
         </div>
       </main>
 
@@ -781,6 +785,9 @@
 
   <dialog id="confirm" aria-labelledby="confirm-title"><h2 id="confirm-title"></h2><p id="confirm-text"></p>
     <div class="actions"><button id="confirm-yes" type="button" class="primary"></button><button id="confirm-no" type="button">Cancel</button></div></dialog>
+  <dialog id="doom" aria-labelledby="doom-title"><form id="doom-form" method="dialog"><h2 id="doom-title"></h2><p id="doom-text"></p>
+    <label><span id="doom-ask"></span><input id="doom-name" autocomplete="off"></label>
+    <div class="actions"><button id="doom-no" type="button" class="primary">Keep it</button><button id="doom-yes" class="danger solid" disabled>Delete forever</button></div></form></dialog>
   <dialog id="busy" aria-labelledby="busy-title" aria-describedby="busy-text"><h2 id="busy-title" tabindex="-1" autofocus></h2>
     <ol id="busy-steps"></ol><p id="busy-text" role="status"></p><progress id="busy-far" class="far" aria-label="How far it is" hidden></progress>
     <div class="foot"><span id="busy-seconds" class="note"></span><button id="busy-end" type="button"></button></div></dialog>

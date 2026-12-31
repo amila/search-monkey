@@ -6,6 +6,7 @@ import pytest
 
 from search_monkey import expressions, recipes, store
 from search_monkey.llm import Reply
+from search_monkey.server.job_drawer import draw
 from search_monkey.server.recipe_shelf import Shelf, draft_of, make
 
 EXAMPLE = Path(recipes.__file__).parent / "recipe_library" / "check-a-contract"
@@ -178,3 +179,38 @@ def test_an_added_recipe_stays_in_its_own_folder(tmp_path, name):
     file["recipe"] = file["recipe"].replace("name: due-dates", f"name: {name}")
     with pytest.raises(recipes.RecipeError):
         Shelf(tmp_path).add(file)
+
+
+# --- a job written from a description
+
+FILLED = {"cannot": "", "title": "Check a lease", "summary": "Checks a lease.", "limits": "No legal advice.",
+          "inputs": [{"label": "Lease", "kind": "document"}],
+          "steps": [{"does": "List", "todo": "List the terms.", "uses": ["i0"], "each": "", "gives": "list", "fields": ["x"]},
+                    {"does": "Judge", "todo": "Judge each.", "uses": ["i0"], "each": "s0", "gives": "verdict", "fields": []}]}
+
+
+class Writer:
+    def __init__(self, *replies):
+        self.replies, self.asked = list(replies), []
+
+    def chat(self, messages, tools=None, schema=None):
+        self.asked.append(messages)
+        return Reply(json.dumps(self.replies.pop(0)), [], 1, 1)
+
+
+def test_a_model_writes_a_job_that_the_shelf_accepts():
+    model = Writer(FILLED)
+    found = draw(model, "Check our leases")
+    assert found["draft"]["steps"][1]["uses"] == ["i0", "s0"] and found["draft"]["steps"][0]["fields"] == []
+    assert make(found["draft"]) and "Description: Check our leases" in model.asked[0][1]["content"]
+
+
+def test_a_wrong_reply_is_told_to_the_model_once():
+    loose = FILLED | {"steps": [FILLED["steps"][0], FILLED["steps"][1] | {"each": ""}]}  # nothing reads the first step
+    model = Writer(loose, FILLED)
+    assert draw(model, "Check", {"title": "Old"})["draft"]["title"] == "Check a lease"
+    assert "read by a later step" in model.asked[1][-1]["content"] and "The job now" in model.asked[1][1]["content"]
+    with pytest.raises(ValueError, match="did not manage"):
+        draw(Writer({}, {}), "Check")
+    with pytest.raises(ValueError, match="Say in up to"):
+        draw(Writer(), " ")
