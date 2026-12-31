@@ -538,14 +538,18 @@
 
       <section id="job-make" hidden>
         <h2 id="make-title" tabindex="-1">Make a job</h2>
-        <p class="note what">One question at a time. You can try the job before you save it.</p>
-        <p id="make-step" class="note"></p>
-        <form id="make-form" class="form panel" novalidate>
-          <h3 id="make-question"></h3>
-          <p id="make-hint" class="note what"></p>
-          <div id="make-input" class="form"></div>
-          <p><button type="button" id="make-back">Back</button> <button class="primary" id="make-next">Next</button></p>
-        </form>
+        <p class="note what">Drag blocks onto the canvas, and pull a line from a box to each step that reads it. The step with no line going on is what people see. Pick a box to change it.</p>
+        <div class="builder">
+          <div id="job-shelf"></div>
+          <div id="job-canvas" class="canvas" role="group" aria-label="The job, as boxes and lines"></div>
+          <form id="make-panel" class="form panel"></form>
+        </div>
+        <div class="form panel">
+          <h3>Try it and save</h3>
+          <p class="note what">Choose documents and try the job. Nothing is saved until you press Save the job.</p>
+          <div id="make-try" class="form"></div>
+          <p><button type="button" id="make-run">Try it</button> <button type="button" id="make-save" class="primary">Save the job</button></p>
+        </div>
         <p id="make-state" class="note" aria-live="polite"></p>
         <ol id="make-results" class="entries" aria-label="Results of the try"></ol>
         <p><button type="button" class="job-back">Cancel</button></p>
@@ -576,6 +580,7 @@
     </div>
   </div>
   <p id="tip" class="tip" hidden></p>
+  <script src="/static/flow.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

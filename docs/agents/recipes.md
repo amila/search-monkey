@@ -9,9 +9,9 @@ The web page calls a recipe a **job**. On a monkey's page, choose **Jobs**.
 
 - **Use** a job: choose the documents it asks for, then **Run**. Keep the page open while it works. You see only documents that you may use.
   The result is kept until you run another job or the monkey restarts.
-- **Make a job** (those who manage the monkey): answer one question at a time. Say what people give it, then its steps. Each step says what
-  to do, what it reads, whether it is repeated for each document or point, and what it gives back. Start from nothing or from one of three
-  common shapes. **Try it** runs the job before it is saved.
+- **Make a job** (those who manage the monkey): drag blocks onto a canvas, and pull a line from a box to each step that reads it. Boxes are what
+  people give, and steps: **Read**, **List**, **Check** and **Summarise**. Pick a box to say what it does, what it gives back and whether it is
+  repeated for each document or point. The one step with no line going on is what people see. **Try it** runs the job before it is saved.
 - **Change** edits a job that was made this way. One written by hand is changed in its file.
 - **Save as a file** and **Add from a file** pass a job to another monkey or another Search Monkey. The file holds the recipe and its skills,
   no documents.

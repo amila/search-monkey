@@ -50,7 +50,7 @@ there reaches every flow. For a new one:
 3. Call `start(true)` when the form opens for something new, and `start(false)` for a change. When the form is sent, go on only if `done()` says so, and
    save inside `run()`.
 
-### The one exception: the canvas of a connector
+### The exceptions: the canvases of a connector and of a job
 
 A connector is drawn on a canvas: steps from a library, and lines between them. Amila chose it over a guided flow in December 2026, since people must be able to
 draw flows of many steps and see how documents travel. Do not take it as a pattern for other forms. It stays simple because:
@@ -64,6 +64,8 @@ draw flows of many steps and see how documents travel. Do not take it as a patte
 
 `flow.js` draws and moves steps and knows nothing of what they do. `STEPS` in `control.js` says that. It is our own, since a library (JointJS was looked at) would add
 half a megabyte, draw steps that are not real buttons, and still leave the arranging to us.
+
+A job is drawn on the same canvas (`control/static/flow.js`, used by both pages): what people give and the steps, joined to what each step reads. Amila chose it in December 2026.
 
 ## While people wait
 
