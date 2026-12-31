@@ -287,7 +287,7 @@ These were not planned here, and were built in December 2026:
 | What people get | Still to do |
 |---|---|
 | [Follow-up questions](docs/how/methodology.md#follow-up-questions), as in a conversation | Measure how well models understand them |
-| [Notes on its subject](docs/agents/notes.md), which an agent writes and people correct, also suggested from questions | See whether they help with real documents and models |
+| [Monkey's Notes](docs/agents/notes.md), which an agent writes and people correct, also suggested from questions | See whether they help with real documents and models |
 | [Right or wrong](docs/agents/feedback.md) below each answer, for those who run the agent to act on | – |
 | [On one's own computer](docs/get-started/this-computer.md), without Docker or accounts, with a guided first start | An app to download and open, first for the Mac, then for Windows |
 | [Company sign-in](docs/deploy/sign-in.md#groups-from-microsoft), with the groups of a company from Microsoft | Try it with a real company. Active Directory without Entra |

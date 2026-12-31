@@ -251,7 +251,7 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 1
 #activity li { padding: 9px 0; border-bottom: 1px solid var(--line); }
 .why { overflow-wrap: anywhere; }
 
-/* Subject notes */
+/* Monkey's Notes */
 #notes-parts:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 12px; }
 ol.notes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
 ol.notes li:first-child { border: 0; }

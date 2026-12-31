@@ -37,6 +37,6 @@ enough for asking. If you [set that up](../deploy/sign-in.md#sign-in-from-tools-
 
 ## Change it later
 
-While it learns, the monkey writes [notes on its subject](../agents/notes.md). Read them under **Subject notes** on its own page, fix what is wrong and add what only people know.
+While it learns, the monkey writes down what it understands about the subject, as its memory. Read them under [**Monkey's Notes**](../agents/notes.md) on its own page, fix what is wrong and add what only people know.
 
 **Open** the monkey from the list. Its page has everything about it: **Change** beside what it reads, how it answers or who can ask opens a panel at the side. Operators and administrators see these. Settings that you change apply when the monkey is restarted; the page says so. Access applies at once.

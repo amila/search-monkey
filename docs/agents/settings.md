@@ -203,7 +203,7 @@ answers only from the datasources of their roles. See [Who may use what](access.
 | Setting | Default | What it connects to |
 |---|---|---|
 | `watch_minutes` | 5 | How often the `datasources` are checked for new, changed and deleted files. 0 leaves only startup and the Re-scan button. |
-| `summaries` | `true` | One `llm` call per new document, for its title, type, date and summary. These go in the catalogue that helps the model pick a document. Then one call for each datasource, for the [notes on its subject](notes.md). |
+| `summaries` | `true` | One `llm` call per new document, for its title, type, date and summary. These go in the catalogue that helps the model pick a document. Then one call for each datasource, for the [Monkey's Notes](notes.md). |
 | `vision_model` | none | An Ollama model, such as `qwen3.5:9b`, that reads scanned pages, charts and diagrams once the text is indexed. It runs in Ollama on this machine, or at `llm.base_url` when the provider is Ollama. A model busy with a picture makes questions to the same Ollama wait. See [File formats](formats.md). |
 
 Two settings of earlier versions are gone. `pause_questions` is accepted and ignored. `ocr: true`

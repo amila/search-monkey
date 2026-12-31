@@ -77,7 +77,7 @@ OpenAI, Anthropic or another service. [Install](docs/get-started/install.md) goe
 | [With Docker](docs/deploy/docker.md), [on Kubernetes](docs/deploy/kubernetes.md), [accounts and sign-in](docs/deploy/sign-in.md), [upgrades and backups](docs/deploy/maintenance.md) | Running it |
 | [Access](docs/use/access.md), [models](docs/use/models.md), [how it searches](docs/use/search.md), [connectors](docs/use/connectors.md), [document stores](docs/use/documents.md) | Using it |
 | [Agent settings](docs/agents/settings.md), [who may use what](docs/agents/access.md) | Agents that run by themselves |
-| [Checks](docs/agents/checks.md), [notes on its subject](docs/agents/notes.md), [right or wrong answers](docs/agents/feedback.md) | Keeping an agent good |
+| [Checks](docs/agents/checks.md), [Monkey's Notes](docs/agents/notes.md), [right or wrong answers](docs/agents/feedback.md) | Keeping an agent good |
 | [monkey](docs/reference/monkey.md), [search-monkey](docs/reference/cli.md), [control plane API](docs/reference/control-api.md), [agent API](docs/reference/agent-api.md) | Reference |
 | [Architecture](docs/how/architecture.md), [methodology](docs/how/methodology.md), [results](docs/how/results.md) | How it works |
 | [For coding agents](docs/contributing/index.md), and [AGENTS.md](AGENTS.md) | Changing the code |
