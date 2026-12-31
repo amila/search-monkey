@@ -2,9 +2,28 @@
 #plane { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
 #new-link { justify-content: center; margin: 14px 0 0; padding: 10px 12px; font-size: 15px; }
 #plane #nav { margin-top: 10px; }
-#nav [role=group] + [role=group] { margin-top: 12px; }
-#nav p { padding: 0 10px 2px; font-size: 13px; font-weight: 600; }
-#nav [role=group] a { padding: 7px 10px; }
+#nav [role=group] + [role=group] { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+#nav p { padding: 0 10px 4px; font-size: 16px; font-weight: 700; }
+#nav [role=group] a { margin-left: 8px; padding: 6px 10px; font-size: 14px; }
+/* The menu of one monkey */
+#monkey-nav { flex-direction: column; flex-wrap: nowrap; }
+#monkey-nav p { padding: 0 10px; }
+#monkey-nav .monkey-name { margin-top: 8px; font-size: 21px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+#monkey-nav .back { padding: 0 10px; color: var(--accent); }
+#monkey-nav .monkey-name + p { margin-bottom: 10px; }
+#monkey-nav a:not(.back), #monkey-nav .off { display: block; padding: 8px 10px; border-left: 3px solid transparent; }
+#monkey-nav .off { color: var(--soft); opacity: .6; }
+#monkey-nav a:not(.back):hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+#monkey-nav a[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+/* A panel at the side of a monkey's home, which stays in sight behind it */
+.drawer { position: fixed; z-index: 5; top: 0; right: 0; bottom: 0; width: min(580px, 100%); overflow: auto; padding: 18px 20px 40px; background: var(--ground); border-left: 1px solid var(--edge); box-shadow: 0 0 0 100vmax rgb(13 31 51 / .28); }
+.drawer-title { font-size: 21px; }
+.about { display: flex; align-items: center; gap: 14px; }
+.about > div:first-child { flex: 1; min-width: 0; }
+.about h2 { font-size: 13px; font-weight: 400; color: var(--soft); }
+.about .value { font-size: 16px; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+#ask-box .adding { grid-template-columns: minmax(0, 1fr) auto; }
+#home-cards > .panel, #ask-not > .panel { margin-top: 12px; }
 /* So that the whole menu fits on a laptop */
 @media (max-height: 860px) and (min-width: 901px) {
   #plane .brand { display: flex; align-items: center; font-size: 18px; }
@@ -255,6 +274,9 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   #plane { display: block; }
   #plane #nav { margin-top: 0; }
+  #monkey-nav { flex-flow: row wrap; width: 100%; gap: 2px; }
+  #monkey-nav .back, #monkey-nav .monkey-name { width: 100%; margin: 0; }
+  #monkey-nav .monkey-name + p { margin: 0; width: 100%; }
   /* A line for each heading, with its pages beside it */
   #nav [role=group] { display: flex; flex-wrap: wrap; width: 100%; padding-left: 98px; }
   #nav [role=group] + [role=group] { margin: 0; }

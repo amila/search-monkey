@@ -2852,13 +2852,38 @@ $("sort").addEventListener("change", () => {
   poll();
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("sign-in").hidden) poll(); });
-if (BASE) {
+/** Under a control plane, this page and the one where the monkey is set up are one to the person: both have this menu. */
+function useMonkeyMenu() {
+  const home = `/#agent/${BASE.split("/").pop()}`;
+  const item = (text, href) => {
+    const node = element("a");
+    const words = element("span");
+    words.textContent = text;
+    node.append(words);
+    node.href = href;
+    return node;
+  };
+  const view = (name) => document.querySelector(`#nav [data-view=${name}]`);
+  const below = ["overview", "runs", "try", "learned", "notes"].map(view); // they are parts of Monitor and improve
+  for (const node of below) node.classList.add("under");
+  setLabel(view("overview"), "Health");
+  for (const [id, text] of [["ask", "Ask"], ["job-link", "Jobs"]]) {
+    $(id).className = "";
+    setLabel($(id), text);
+  }
+  $("nav").replaceChildren(item("Home", home), $("ask"), $("job-link"), view("checks"), ...below, view("questions"), view("files"));
   $("all-agents").hidden = false;
+  $("all-agents").textContent = "‹ All monkeys";
+  document.querySelector(".brand .mark").hidden = true;
+  $("agent").classList.add("plane");
   fetch("/api/me").then((response) => (response.ok ? response.json() : null)).then((me) => { // the control plane knows the role
-    $("edit-agent").href = `/#edit/${BASE.split("/").pop()}`;
-    $("edit-agent").hidden = !["operator", "admin"].includes(me?.role);
+    if (["operator", "admin"].includes(me?.role)) $("nav").append(item("History and logs", `${home}/history`));
   }).catch(() => {}); // the page works without it
-  $("nav").hidden = $("ask").hidden = true; // until it is known what this person may see
+}
+
+if (BASE) {
+  useMonkeyMenu();
+  $("nav").hidden = true; // until it is known what this person may see
   $("no-files").textContent = "Nothing ingested yet. Upload documents on this monkey's page in the control plane.";
   $("keep-how").textContent = "Put these in the monkey's settings in the control plane, and restart the monkey.";
 }

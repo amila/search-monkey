@@ -53,7 +53,13 @@ header {
 .brand { display: grid; gap: 10px; padding: 0 8px; color: var(--ink); font-size: 21px; font-weight: 600; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
 .mark { display: block; width: 72px; height: 72px; flex: none; border-radius: 50%; }
 #state { padding: 0 8px; color: var(--good); }
-#all-agents, #edit-agent { padding: 0 8px; }
+#all-agents { padding: 0 8px; }
+/* Under a control plane the menu is that of the monkey's home: see control.js */
+#agent.plane #all-agents { order: -1; }
+#agent.plane #nav { margin-top: 10px; }
+#agent.plane #nav .icon { display: none; }
+#agent.plane #ask, #agent.plane #job-link { justify-content: flex-start; margin: 0; font-size: inherit; }
+#agent.plane #nav a.under { margin-left: 14px; padding-block: 5px; font-size: 13px; }
 #ask { justify-content: center; margin: 14px 0; padding: 10px 12px; font-size: 15px; }
 #ask[aria-current] { outline: 2px solid var(--accent); outline-offset: 2px; }
 nav { display: flex; flex-wrap: wrap; gap: 2px 20px; }
@@ -272,7 +278,7 @@ ol.notes form { grid-column: 1 / -1; }
   header { position: static; flex-flow: row wrap; align-items: center; gap: 8px 14px; height: auto; padding: 14px 16px 8px; border: 0; border-bottom: 1px solid var(--line); }
   .brand { display: flex; align-items: center; padding: 0; }
   .brand .mark { width: 44px; height: 44px; }
-  #state, #all-agents, #edit-agent { padding: 0; }
+  #state, #all-agents { padding: 0; }
   #ask { margin: 0 0 0 auto; padding: 7px 14px; }
   #nav { flex-flow: row wrap; width: 100%; gap: 2px; }
   #nav a { gap: 7px; padding: 6px 9px; border-left: 0; border-bottom: 2px solid transparent; }
