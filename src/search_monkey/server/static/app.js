@@ -2372,24 +2372,9 @@ addEventListener("beforeunload", (event) => { if (unsaved()) event.preventDefaul
 // Jobs: the recipes of this agent. One view at a time: the list, one job being used, or one being made.
 let checking = false;
 let documentsOfJobs = [];
-let answers = {};
-let asked = 0;
-
-const SHAPES = [
-  ["one", "Answer about one document"],
-  ["each", "Get the same facts from several documents, as a list"],
-  ["against", "Check a document against the points in another, such as a contract against your rules"],
-];
-const QUESTIONS = [
-  { key: "title", question: "What is the job called?", hint: "A few words, such as Due dates." },
-  { key: "shape", question: "What kind of job is it?", hint: "This decides what people choose when they use it." },
-  { key: "summary", question: "What is it for?", hint: "One sentence that others read before they use it." },
-  { key: "todo", question: "What should the monkey do?", hint: "Say it as you would to a new colleague.", long: true },
-  { key: "fields", question: "What should it give back?", hint: "One thing on each line, such as Due date.", long: true,
-    unless: () => answers.shape === "against" },
-  { key: "limits", question: "What can it not do?", hint: "So that people know when to check for themselves.", long: true },
-];
-
+let draft = null; // the job that is being made or edited
+let edited = ""; // its id, if it was saved before
+let screen = null;
 function showPart(part) {
   for (const id of ["job-home", "job-run", "job-make"]) $(id).hidden = id !== part;
   setText("job-problem");
@@ -2427,7 +2412,7 @@ function drawJob(job) {
   actions.append(jobButton("Use", () => openJob(job)));
   if (about.manage) actions.append(" ", jobButton("Save as a file", () => saveJob(job)));
   if (about.manage && !job.builtin) {
-    actions.append(" ", jobButton("Remove", async () => {
+    actions.append(" ", jobButton("Change", () => build(job)), " ", jobButton("Remove", async () => {
       if (!confirm(`Remove the job "${job.title}"? Save it as a file first to keep it.`)) return;
       await api(`/api/recipes/${job.id}`, { method: "DELETE" });
       await showJobs();
@@ -2455,22 +2440,7 @@ async function openJob(job) {
   setText("job-about", `${job.summary} Steps: ${job.steps.join(", ")}. It cannot: ${job.limits}`);
   setText("job-state", documentsOfJobs.length ? "" : "The monkey has not read any documents yet. Open this job again when it has.");
   $("job-findings").replaceChildren();
-  const fields = job.inputs.flatMap(({ name, title, kind }) => {
-    const label = element("label", "", kind === "documents" ? `${title} (choose one or more)` : title);
-    label.htmlFor = `job-input-${name}`;
-    let input;
-    if (kind === "text") input = element("input", "");
-    else {
-      input = element("select", "");
-      input.multiple = kind === "documents";
-      const none = input.multiple ? [] : [new Option("Choose a document", "")];
-      input.append(...none, ...documentsOfJobs.map((path) => new Option(path, path)));
-    }
-    input.id = `job-input-${name}`;
-    input.name = name;
-    input.required = true;
-    return [label, input];
-  });
+  const fields = inputFields(job.inputs, "job-input");
   const run = element("button", "primary", "Run");
   $("job-form").replaceChildren(...fields, run);
   $("job-form").dataset.job = job.id;
@@ -2504,34 +2474,60 @@ function drawFinding(found) {
   return item;
 }
 
-$("job-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (checking) return;
-  checking = true;
-  const form = $("job-form");
+// What a job asks for, as form fields.
+function inputFields(inputs, prefix) {
+  return inputs.flatMap(({ name, title, kind }) => {
+    let input;
+    if (kind === "text") input = element("input", "");
+    else {
+      input = element("select", "");
+      input.multiple = kind === "documents";
+      const none = input.multiple ? [] : [new Option("Choose a document", "")];
+      input.append(...none, ...documentsOfJobs.map((path) => new Option(path, path)));
+    }
+    input.name = name;
+    input.required = true;
+    return labelled(kind === "documents" ? `${title} (choose one or more)` : title, input, `${prefix}-${name}`);
+  });
+}
+
+function givenBy(form) {
   const given = {};
   for (const input of form.querySelectorAll("[name]")) {
     given[input.name] = input.multiple ? [...input.selectedOptions].map((one) => one.value) : input.value;
   }
-  form.querySelector("button").disabled = true;
-  $("job-findings").replaceChildren();
-  setText("job-state", "Starting");
+  return given;
+}
+
+// Starts a run and shows how it goes, for as long as the same view is open.
+async function follow(path, body, shown, state, list) {
+  checking = true;
+  $(list).replaceChildren();
+  setText(state, "Starting");
   try {
-    let run = await api(`/api/recipes/${form.dataset.job}/runs`, { method: "POST", body: JSON.stringify(given) });
-    const shown = form.dataset.job;
+    let run = await api(path, { method: "POST", body: JSON.stringify(body) });
     while (run.status === "running") {
-      if (form.dataset.job === shown) setText("job-state", `Working. ${run.progress}. Keep this page open.`);
+      if (shown()) setText(state, `Working. ${run.progress}. Keep this page open.`);
       await new Promise((resume) => setTimeout(resume, POLL_MS));
       run = await api(`/api/recipe-runs/${run.id}`);
     }
-    if (form.dataset.job === shown) {
-      setText("job-state", run.error || `Done. ${plural(run.results.length, "result")}. Check them yourself.`);
-      $("job-findings").replaceChildren(...run.results.map(drawFinding));
+    if (shown()) {
+      setText(state, run.error || `Done. ${plural(run.results.length, "result")}. Check them yourself.`);
+      $(list).replaceChildren(...run.results.map(drawFinding));
     }
   } catch (error) {
-    setText("job-state", error.message);
+    if (shown()) setText(state, error.message);
   }
   checking = false;
+}
+
+$("job-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (checking) return;
+  const form = $("job-form");
+  const shown = form.dataset.job;
+  form.querySelector("button").disabled = true;
+  await follow(`/api/recipes/${shown}/runs`, givenBy(form), () => form.dataset.job === shown, "job-state", "job-findings");
   const run = form.querySelector("button");
   if (run) run.disabled = false;
 });
@@ -2553,56 +2549,297 @@ $("job-file").addEventListener("change", async () => {
   $("job-file").disabled = false;
 });
 
-function askQuestion(step) {
-  const steps = QUESTIONS.filter((one) => !one.unless?.());
-  asked = step;
-  const { key, question, hint, long } = steps[asked];
-  setText("make-step", `Question ${asked + 1} of ${steps.length}`);
-  setText("make-question", question);
-  setText("make-hint", hint);
-  const input = element(key === "shape" ? "select" : long ? "textarea" : "input", "");
-  if (key === "shape") input.append(...SHAPES.map(([value, text]) => new Option(text, value)));
-  input.id = "make-answer";
-  input.required = true;
-  if (long) input.rows = 4;
-  if (answers[key]) input.value = Array.isArray(answers[key]) ? answers[key].join("\n") : answers[key];
-  $("make-input").replaceChildren(input);
-  setText("make-next", asked === steps.length - 1 ? "Make the job" : "Next");
-  input.focus();
+// The builder. Each screen asks one thing: a question, a hint, and what to fill in; keep() takes the answer and
+// returns what is missing, if anything.
+const KINDS = [["document", "One document"], ["documents", "Several documents"], ["text", "Some text"]];
+const GIVES = [
+  ["fields", "A few facts that I name"],
+  ["list", "A list of points"],
+  ["verdict", "Whether something is met, and why"],
+];
+const STARTS = [
+  ["blank", "Start from nothing"],
+  ["one", "Answer about one document"],
+  ["each", "Get the same facts from several documents"],
+  ["against", "Check a document against the points in another, such as a contract against your rules"],
+];
+
+const newStep = (more) => ({ does: "", todo: "", uses: [], each: null, gives: "fields", fields: [], ...more });
+
+function startingFrom(kind) {
+  const inputs = {
+    blank: [["", "document"]], one: [["The document", "document"]], each: [["The documents", "documents"]],
+    against: [["The document to check", "document"], ["What to check it against", "document"]],
+  }[kind].map(([label, kind]) => ({ label, kind }));
+  const steps = {
+    blank: [],
+    one: [newStep({ does: "Read the document", uses: ["i0"] })],
+    each: [newStep({ does: "Read each document", uses: ["i0"], each: "i0" })],
+    against: [
+      newStep({ does: "List the points", uses: ["i1"], gives: "list",
+        todo: "List every point that the document has to keep, one item for each, said so that it can be understood alone." }),
+      newStep({ does: "Check each point", uses: ["i0", "s0"], each: "s0", gives: "verdict",
+        todo: "Judge whether the document keeps the point. Say \"cannot tell\" if it does not show it." }),
+    ],
+  }[kind];
+  return { title: "", summary: "", limits: "", inputs, steps };
 }
 
-function keepAnswer() {
-  const { key } = QUESTIONS.filter((one) => !one.unless?.())[asked];
-  const value = $("make-input").firstChild.value.trim();
-  answers[key] = key === "fields" ? value.split("\n").map((one) => one.trim()).filter(Boolean) : value;
+// What a step can read: what people give, and what the steps before it gave.
+function before(number) {
+  return [
+    ...draft.inputs.map(({ label, kind }, index) => ({ key: `i${index}`, label, many: kind === "documents" })),
+    ...draft.steps.slice(0, number).map((step, index) => (
+      { key: `s${index}`, label: `What "${step.does}" gave`, many: Boolean(step.each) || step.gives === "list" })),
+  ];
 }
 
-$("job-new").addEventListener("click", () => {
-  answers = {};
-  showPart("job-make");
-  askQuestion(0);
-});
-
-$("make-back").addEventListener("click", () => {
-  keepAnswer();
-  if (asked) askQuestion(asked - 1);
-  else showJobs();
-});
-
-$("make-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  keepAnswer();
-  setText("job-problem");
-  if (asked < QUESTIONS.filter((one) => !one.unless?.()).length - 1) return askQuestion(asked + 1);
-  $("make-next").disabled = true;
-  try {
-    await api("/api/recipes", { method: "POST", body: JSON.stringify({ answers }) });
-    await showJobs();
-  } catch (error) {
-    setText("job-problem", error.message);
+// Steps name what they read by its place, so the names move along when something is removed or moved.
+function renamed(to) {
+  for (const step of draft.steps) {
+    step.uses = step.uses.map(to).filter(Boolean);
+    step.each = step.each && to(step.each);
   }
-  $("make-next").disabled = false;
-});
+}
+
+function removeAt(letter, list, index) {
+  list.splice(index, 1);
+  renamed((key) => {
+    const at = Number(key.slice(1));
+    return key[0] !== letter || at < index ? key : at === index ? null : letter + (at - 1);
+  });
+}
+
+function labelled(text, input, id) {
+  const label = element("label", "", text);
+  input.id = id;
+  label.htmlFor = id;
+  return [label, input];
+}
+
+function choice(options, value) {
+  const select = element("select", "");
+  select.append(...options.map(([key, text]) => new Option(text, key)));
+  select.value = value;
+  return select;
+}
+
+function textBox(value, rows) {
+  const box = element(rows ? "textarea" : "input", "");
+  if (rows) box.rows = rows;
+  box.value = value;
+  return box;
+}
+
+function words(target, key, { question, hint, rows, then, back }) {
+  const box = textBox(target[key], rows);
+  return {
+    question, hint, then, back,
+    parts: () => labelled("Your answer", box, "make-answer"),
+    keep: () => {
+      target[key] = box.value.trim();
+      return target[key] ? "" : "Answer this to go on.";
+    },
+  };
+}
+
+const SCREENS = {
+  start: () => {
+    const select = choice(STARTS, "blank");
+    return {
+      step: "Start", question: "What should it start from?", hint: "You can change everything afterwards.",
+      parts: () => labelled("Start from", select, "make-answer"),
+      keep: () => { draft = startingFrom(select.value); return ""; },
+      then: "title",
+    };
+  },
+  title: () => ({ step: "Name", ...words(draft, "title", {
+    question: "What is the job called?", hint: "A few words, such as Due dates.", then: "summary" }) }),
+  summary: () => ({ step: "Purpose", ...words(draft, "summary", {
+    question: "What is it for?", hint: "One sentence that others read before they use it.", then: "inputs", back: "title" }) }),
+  inputs: () => {
+    const rows = draft.inputs.map((one, index) => {
+      const label = textBox(one.label);
+      const kind = choice(KINDS, one.kind);
+      label.addEventListener("input", () => { one.label = label.value; });
+      kind.addEventListener("change", () => { one.kind = kind.value; });
+      const row = element("div", "panel form");
+      row.append(...labelled("What it is called", label, `make-label-${index}`), ...labelled("What it is", kind, `make-kind-${index}`));
+      if (draft.inputs.length > 1) {
+        row.append(jobButton("Remove", async () => { removeAt("i", draft.inputs, index); show("inputs"); }));
+      }
+      return row;
+    });
+    return {
+      step: "What people give", question: "What do people give it each time?",
+      hint: "Such as the contract to check. They choose these when they use the job.",
+      parts: () => [...rows, jobButton("Add another", async () => { draft.inputs.push({ label: "", kind: "document" }); show("inputs"); })],
+      keep: () => (draft.inputs.every((one) => one.label.trim()) ? "" : "Give each of them a name."),
+      then: "steps", back: "summary",
+    };
+  },
+  steps: () => {
+    const list = element("ol", "");
+    list.append(...draft.steps.map((step, index) => {
+      const item = element("li", "");
+      item.append(element("span", "", `${step.does} `), jobButton("Change", async () => editStep(index)), " ");
+      if (index) {
+        item.append(jobButton("Move up", async () => {
+          [draft.steps[index - 1], draft.steps[index]] = [draft.steps[index], draft.steps[index - 1]];
+          const swapped = { [`s${index}`]: `s${index - 1}`, [`s${index - 1}`]: `s${index}` };
+          renamed((key) => swapped[key] || key);
+          show("steps");
+        }), " ");
+      }
+      item.append(jobButton("Remove", async () => { removeAt("s", draft.steps, index); show("steps"); }));
+      return item;
+    }));
+    return {
+      step: "Steps", question: "What are the steps?",
+      hint: "The monkey does them from top to bottom. The last one is what people see.",
+      parts: () => [list, jobButton("Add a step", async () => { draft.steps.push(newStep()); editStep(draft.steps.length - 1); })],
+      keep: () => {
+        if (!draft.steps.length) return "Add at least one step.";
+        const unfinished = draft.steps.find((step, index) => !step.does || !step.todo
+          || !step.uses.length || step.uses.some((key) => !before(index).some((one) => one.key === key))
+          || (step.gives === "fields" && !step.fields.length));
+        return unfinished ? `Finish the step "${unfinished.does}" with Change.` : "";
+      },
+      then: "limits", back: "inputs",
+    };
+  },
+  does: (at) => words(draft.steps[at], "does", {
+    question: "What is this step called?", hint: "Such as Read the contract. People see it while the job runs.", then: "todo", back: "steps" }),
+  todo: (at) => words(draft.steps[at], "todo", {
+    question: "What should the monkey do in this step?", hint: "Say it as you would to a new colleague.", rows: 5, then: "uses", back: "does" }),
+  uses: (at) => {
+    const step = draft.steps[at];
+    const boxes = before(at).map(({ key, label }) => {
+      const box = element("input", "");
+      box.type = "checkbox";
+      box.value = key;
+      box.checked = step.uses.includes(key);
+      const line = element("label", "tick");
+      line.append(box, ` ${label}`);
+      return line;
+    });
+    return {
+      question: "What does this step read?", hint: "Tick everything it needs.",
+      parts: () => boxes,
+      keep: () => {
+        step.uses = boxes.map((line) => line.firstChild).filter((box) => box.checked).map((box) => box.value);
+        return step.uses.length ? "" : "Tick at least one.";
+      },
+      then: "each", back: "todo",
+    };
+  },
+  each: (at) => {
+    const step = draft.steps[at];
+    const many = before(at).filter((one) => one.many && step.uses.includes(one.key));
+    const select = choice([["", "Once"], ...many.map(({ key, label }) => [key, `Once for each one in: ${label}`])], step.each || "");
+    return {
+      question: "How often is it done?", hint: "Choose once for each to go through several documents or a list, one at a time.",
+      parts: () => labelled("How often", select, "make-answer"),
+      keep: () => { step.each = select.value || null; return ""; },
+      then: "gives", back: "uses", skip: !many.length && (step.each = null, true),
+    };
+  },
+  gives: (at) => {
+    const step = draft.steps[at];
+    const select = choice(GIVES, step.gives);
+    const fields = textBox(step.fields.join("\n"), 4);
+    const named = element("div", "form");
+    named.append(...labelled("The facts, one on each line", fields, "make-fields"));
+    named.hidden = step.gives !== "fields";
+    select.addEventListener("change", () => { named.hidden = select.value !== "fields"; });
+    return {
+      question: "What does this step give back?", hint: "Each answer also quotes the page it came from, where it can.",
+      parts: () => [...labelled("It gives back", select, "make-answer"), named],
+      keep: () => {
+        step.gives = select.value;
+        step.fields = select.value === "fields" ? fields.value.split("\n").map((one) => one.trim()).filter(Boolean) : [];
+        return step.gives !== "fields" || step.fields.length ? "" : "Name at least one fact.";
+      },
+      then: "steps", back: "each",
+    };
+  },
+  limits: () => ({ step: "Limits", ...words(draft, "limits", {
+    question: "What can it not do?", hint: "So that people know when to check for themselves.", rows: 3, then: "try", back: "steps" }) }),
+  try: () => {
+    const fields = inputFields(draft.inputs.map((one, index) => ({ name: `i${index}`, title: one.label, kind: one.kind })), "make-try");
+    const run = jobButton("Try it", async () => {
+      if (checking) return setText("make-state", "Another job is running. Try again when it has ended.");
+      await follow("/api/recipe-drafts/runs", { draft, given: givenBy($("make-input")) }, () => screen === "try", "make-state", "make-results");
+    });
+    return {
+      step: "Try and save", question: "Try it before you save it",
+      hint: "Choose some documents and see what it gives. Trying is not needed, and nothing is saved until you press Save the job.",
+      parts: () => [...fields, run],
+      keep: () => "",
+      then: "save", back: "limits",
+    };
+  },
+};
+
+let stepAt = 0;
+
+async function show(name, at = stepAt) {
+  stepAt = at;
+  const made = SCREENS[name](at);
+  if (made.skip) return show(screen === "gives" ? made.back : made.then, at);
+  screen = name;
+  setText("job-problem");
+  setText("make-state");
+  $("make-results").replaceChildren();
+  setText("make-title", edited ? `Change "${draft.title}"` : "Make a job");
+  setText("make-step", made.step || `Step ${at + 1}: ${draft.steps[at].does || "new"}`);
+  setText("make-question", made.question);
+  setText("make-hint", made.hint);
+  $("make-input").replaceChildren(...made.parts());
+  setText("make-next", made.then === "save" ? "Save the job" : "Next");
+  $("make-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const missing = made.keep();
+    if (missing) return setText("job-problem", missing);
+    if (made.then !== "save") return show(made.then);
+    $("make-next").disabled = true;
+    try {
+      await api("/api/recipes", { method: "POST", body: JSON.stringify({ draft, replaces: edited }) });
+      await showJobs();
+    } catch (error) {
+      setText("job-problem", error.message);
+    }
+    $("make-next").disabled = false;
+  };
+  $("make-back").onclick = () => {
+    made.keep();
+    if (made.back) show(made.back);
+    else if (name === "title" && !edited) show("start");
+    else showJobs();
+  };
+  $("make-input").querySelector("input, textarea, select")?.focus();
+}
+
+function editStep(index) {
+  show("does", index);
+}
+
+async function build(job) {
+  edited = "";
+  draft = startingFrom("blank");
+  if (job) {
+    const file = await api(`/api/recipes/${job.id}`);
+    if (!file.draft) throw new Error("This job was written by hand, so it can only be changed in its file.");
+    edited = job.id;
+    draft = file.draft;
+  }
+  const { documents } = await api("/api/documents");
+  documentsOfJobs = documents.map(({ path }) => path);
+  showPart("job-make");
+  await show(job ? "title" : "start");
+}
+
+$("job-new").addEventListener("click", () => build().catch((error) => setText("job-problem", error.message)));
 
 addEventListener("hashchange", () => {
   if (history.state?.at === undefined) history.replaceState({ at: historyAt + 1 }, "");

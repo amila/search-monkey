@@ -6,7 +6,7 @@ import pytest
 
 from search_monkey import expressions, recipes, store
 from search_monkey.llm import Reply
-from search_monkey.server.recipe_shelf import Shelf, make
+from search_monkey.server.recipe_shelf import Shelf, draft_of, make
 
 EXAMPLE = Path(recipes.__file__).parent / "recipe_library" / "check-a-contract"
 
@@ -122,30 +122,59 @@ def test_a_recipe_cannot_mark_its_own_quote_as_found(docs):
     assert found[0]["proven"] is False
 
 
-ANSWERS = {"title": "Due dates", "summary": "When things are due.", "limits": "Only dates.", "todo": "Find the date."}
+def draft(inputs, *steps):
+    return {"title": "Due dates", "summary": "When things are due.", "limits": "Only dates.",
+            "inputs": [{"label": label, "kind": kind} for label, kind in inputs], "steps": list(steps)}
 
 
-@pytest.mark.parametrize("shape", ["one", "each", "against"])
-def test_a_recipe_made_step_by_step_runs_and_can_be_shared(docs, tmp_path, shape):
+def step(does, uses, gives="fields", each=None):
+    return {"does": does, "todo": "Find it.", "uses": uses, "each": each, "gives": gives, "fields": ["due"]}
+
+
+ONE = draft([("Contract", "document")], step("Read", ["i0"]))
+
+
+def test_a_job_with_its_own_steps_runs_can_be_edited_and_shared(docs, tmp_path):
+    made = draft([("Contracts to include", "documents"), ("Rules", "document")],
+                 step("List the rules", ["i1"], "list"),
+                 step("Judge each contract", ["i0", "s0"], "verdict", each="i0"),
+                 step("Sum up", ["s1"]))
     shelf = Shelf(tmp_path / "mine")
-    added = shelf.add(make(ANSWERS | {"shape": shape, "fields": [] if shape == "against" else ["due"]}))
-    given = {"one": {"document": "new.md"}, "each": {"documents": ["new.md"]},
-             "against": {"document": "new.md", "points": "rules.md"}}[shape]
-    answer = {"due": "90 days", "quote": "due in 90 days", "page": 1}
-    model = Model(*[{"items": [rule("Pay", "Pay within 30 days")]}, verdict("meets", "due in 90 days", 1)]
-                  if shape == "against" else [answer])
+    added = shelf.add(make(made))
+    model = Model({"items": [rule("Pay", "Pay within 30 days")]}, verdict("does not", "due in 90 days", 1),
+                  {"due": "90 days", "quote": "due in 90 days", "page": 1})
+    seen = []
+    chat = model.chat
+    model.chat = lambda messages, tools=None, schema=None: seen.append(messages[1]["content"]) or chat(messages)
 
-    found = recipes.run(shelf.load(added["id"]), docs, model, given, 8192)
+    found = recipes.run(shelf.load(added["id"]), docs, model, {"i0": ["new.md"], "i1": "rules.md"}, 8192)
 
-    assert len(found) == 1 and found[0]["proven"]
+    assert found[0]["due"] == "90 days" and found[0]["proven"]
+    assert "document (new.md)" in seen[1] and "Pay within 30 days" in seen[1] and "does not" in seen[2]
+    assert draft_of(shelf.file(added["id"])) == made
+    assert shelf.add(make(made | {"title": "Renamed"}, added["id"]))["id"] == added["id"]
     other = Shelf(tmp_path / "theirs")
-    assert other.add(shelf.file(added["id"]))["title"] == "Due dates"
+    assert other.add(shelf.file(added["id"]))["title"] == "Renamed"
     assert other.remove(added["id"]) and not other.remove("check-a-contract")
+
+
+def test_a_draft_that_does_not_match_what_runs_is_not_offered_for_editing():
+    file = make(ONE)
+    file["skills"]["step-1"] += "Also something else."
+    assert draft_of(file) is None
+
+
+@pytest.mark.parametrize("changed", [
+    step("Read", []), step("Read", ["s0"]), step("Read", ["i0"], each="i0"), step("Read", ["i0"], "other"),
+])
+def test_a_step_that_cannot_run_is_said_when_saving(changed):
+    with pytest.raises(recipes.RecipeError):
+        make(draft([("Contract", "document")], changed))
 
 
 @pytest.mark.parametrize("name", ["../../etc", "check-a-contract"])
 def test_an_added_recipe_stays_in_its_own_folder(tmp_path, name):
-    file = make(ANSWERS | {"shape": "one", "fields": ["due"]})
+    file = make(ONE)
     file["recipe"] = file["recipe"].replace("name: due-dates", f"name: {name}")
     with pytest.raises(recipes.RecipeError):
         Shelf(tmp_path).add(file)

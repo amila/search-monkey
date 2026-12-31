@@ -248,7 +248,8 @@ def _call(step: dict, given: dict, recipe: Recipe, llm: LLM, documents: dict, ro
         found = None
     if not _fits(found, step["returns"]):
         raise LLMError("The model did not reply in the form that was asked for")
-    return _prove(found, read)
+    # A step that reads only what earlier steps gave can quote any of the documents.
+    return _prove(found, read or documents)
 
 
 def _records(found) -> list:

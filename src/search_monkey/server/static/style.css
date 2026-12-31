@@ -345,3 +345,5 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 /* Jobs */
 #job-list { display: grid; gap: 12px; margin-bottom: 12px; padding: 0; list-style: none; }
 #job-add p { margin: 10px 0; }
+#make-input li { margin-bottom: 8px; }
+#make-input > button { justify-self: start; }

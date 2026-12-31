@@ -9,8 +9,10 @@ The web page calls a recipe a **job**. On a monkey's page, choose **Jobs**.
 
 - **Use** a job: choose the documents it asks for, then **Run**. Keep the page open while it works. You see only documents that you may use.
   The result is kept until you run another job or the monkey restarts.
-- **Make a job** (those who manage the monkey): answer one question at a time. There are three kinds: an answer about one document, the same
-  facts from several documents, and checking a document against the points in another.
+- **Make a job** (those who manage the monkey): answer one question at a time. Say what people give it, then its steps. Each step says what
+  to do, what it reads, whether it is repeated for each document or point, and what it gives back. Start from nothing or from one of three
+  common shapes. **Try it** runs the job before it is saved.
+- **Change** edits a job that was made this way. One written by hand is changed in its file.
 - **Save as a file** and **Add from a file** pass a job to another monkey or another Search Monkey. The file holds the recipe and its skills,
   no documents.
 
@@ -64,5 +66,5 @@ with `output`, as the example does.
 
 - Each document must be short enough for the model to read at once: about twice `num_ctx` characters. A longer one is refused, never cut short.
 - A monkey runs one job at a time, and holds at most 30 added jobs.
-- A job made step by step has one of three shapes. Write `recipe.yaml` by hand for anything else.
+- A job made on the web page has up to 20 steps and 6 inputs, without conditions or expressions of its own. Write `recipe.yaml` for those.
 - A job is added to one monkey. Added jobs are kept beside its history.
