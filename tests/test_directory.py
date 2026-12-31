@@ -367,7 +367,7 @@ def test_a_database_from_before_directories(tmp_path):
     path = tmp_path / "control.db"
     Database(path).close()
     with closing(sqlite3.connect(path)) as old:
-        old.executescript("DROP TABLE directory_groups; DROP TABLE directories; INSERT INTO services (name, kind, settings) VALUES ('s', 'k', '{}'); PRAGMA user_version = 20;")
+        old.executescript("ALTER TABLE connectors DROP COLUMN editor_groups; ALTER TABLE connectors DROP COLUMN editor_people; DROP TABLE directory_groups; DROP TABLE directories; INSERT INTO services (name, kind, settings) VALUES ('s', 'k', '{}'); PRAGMA user_version = 20;")
     db = Database(path)
     assert db.rows("SELECT * FROM directories") == [] and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
     assert db.row("SELECT name FROM services")["name"] == "s"

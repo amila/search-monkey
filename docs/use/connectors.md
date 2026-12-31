@@ -171,17 +171,20 @@ If you change names, storage or the steps on the way, the connector collects eve
 ## Who can use a connector
 
 A connector belongs to whoever made it. Nobody else sees what it collects or can build an agent on its documents, until the owner shares it with groups or people
-under **Who else can use it** on its page.
+under **Who else can use it** on its page. For each, the owner chooses whether they only use it, or also change it.
 
 | Who | Can do |
 |---|---|
 | Owner | Everything |
-| Those it is shared with, if they are operators | Change it, start and stop it, and build agents on its documents. Not share or delete it |
+| Those shared with to **Use and change it**, if they are operators | Change it, start and stop it, collect now, and build agents on its documents. Not share or delete it |
+| Those shared with to **Use it**, if they are operators | See it, and build agents on its documents |
 | Administrators | See its name, owner and state, and stop it. **Give me access** opens it for them. This is logged, and the other administrators are told |
 
+- The list and the page of a connector say which monkeys use it, to those who can change it.
 - Only an administrator can start a connector again that an administrator stopped. While it is stopped, agents can still answer from what it has collected.
 - An agent that uses a connector keeps it if someone else changes the agent. Who may ask that agent is a matter of [its own access](access.md).
 - If the owner's account is removed, the connector goes on. An administrator can give themselves access and then share it or delete it.
+- After an update from a version where everyone it was shared with could change it, they can only use it, until the owner says otherwise.
 - After an update from a version without owners, each connector belongs to whoever made it.
 - Without accounts there is nobody to keep out, and everyone who can sign in can use every connector.
 

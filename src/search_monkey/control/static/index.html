@@ -431,6 +431,7 @@
         <form id="connector-form" novalidate>
           <div class="head"><h1 id="connector-title" class="unseen" tabindex="-1"></h1><input id="connector-name" class="title-name" aria-label="Name of the connector" maxlength="100" autocomplete="off"><span id="connector-state"></span><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="connector-save" class="primary">Save</button><a class="button cancel" href="#connectors">Cancel</a></div></div>
           <p id="connector-what" class="note what"></p>
+          <p id="connector-used" class="note" hidden></p>
           <p id="connector-draft" class="note" hidden>Your new monkey is kept. Once this connector is set up, you go back to it. <a href="#new">Go back without a connector</a></p>
           <p id="connector-problem" class="alert bad" role="alert" hidden></p>
           <section id="connector-now" class="panel" aria-labelledby="connector-now-title"><div class="head"><h2 id="connector-now-title"></h2></div><p class="note what">How the last run went, and what it has collected for monkeys to answer from.</p><div id="connector-about"></div></section>
@@ -439,7 +440,7 @@
             <p id="address-now" role="status"></p>
             <div id="address-made" hidden><pre id="address-text" class="kept"></pre>
               <p class="note">The system sends it a POST request, with nothing in it. To try it in a terminal:</p><pre id="address-try" class="kept"></pre></div></section>
-          <div class="studio">
+          <div id="connector-studio" class="studio">
             <section class="panel studio-main" aria-labelledby="canvas-title"><div class="head"><h2 id="canvas-title">Flow</h2><div class="actions"><button id="canvas-tidy" type="button">Tidy up</button></div></div>
               <p class="note what">Documents travel along the lines, from left to right. Click a box to change it. Add a step with the buttons here.</p>
               <div id="library" class="addbar" role="group" aria-label="Steps that can be added"></div>
@@ -464,7 +465,7 @@
               </div>
           <input id="connector-held" type="hidden">
           <section id="connector-share" class="panel" aria-labelledby="connector-share-title"><div class="head"><h2 id="connector-share-title">Who else can use it</h2><div class="actions"><button id="connector-add" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Share with a group or person</span></button></div></div>
-            <p class="note what">They can change it, and build monkeys on its documents. They need the role Operator for that. Everyone else sees nothing of it, but an administrator can stop it.</p>
+            <p class="note what">They can build monkeys on its documents, and change it too if you say so. They need the role Operator for that. Everyone else sees nothing of it, but an administrator can stop it.</p>
             <p id="connector-owner" class="note"></p>
             <ol id="connector-shared"></ol>
             <p id="connector-alone" class="empty">It is not shared with anyone yet.</p>

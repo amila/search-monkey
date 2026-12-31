@@ -28,7 +28,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET`, `POST /api/connectors`, `PUT` and `DELETE /api/connectors/{name}` | [Connectors](../use/connectors.md) and how they are doing. Send `flow`, [as below](#a-flow), and `title` if you like. Use its `name` in an agent's `folders`. With accounts you get those that are [yours or shared with you](../use/connectors.md#who-can-use-a-connector). Administrators also get the others, with `"open": false` and only their name, title, owner and state |
 | `POST /api/connectors/{name}/address` | Makes the `address` that [starts the connector](../use/connectors.md#let-another-system-start-it), if its start is `called`. It is shown only here, and the one before no longer works |
 | `POST /start/{secret}` | That address. It needs no token and no body, and answers 202, or 404 if there is no such address, or 409 if the connector is stopped |
-| `PUT /api/connectors/{name}/access` | `groups` and `people` that it is shared with. For its owner, and administrators who can open it |
+| `PUT /api/connectors/{name}/access` | `groups` and `people` that may use it, `editor_groups` and `editor_people` that may also change it. For its owner, and administrators who can open it |
 | `POST /api/connectors/{name}/open` | An administrator gives themselves access. The other administrators are told |
 | `PUT /api/connectors/{name}/stopped` | `"stopped": true` or `false`. If an administrator stopped it, only an administrator can start it again |
 | `POST /api/connectors/{name}/collect` | Collect now. With `"remove": true`, also remove documents if most of them are gone from the site |

@@ -90,6 +90,8 @@ CREATE TABLE IF NOT EXISTS connectors (  -- no name is also one of folders or st
     owner TEXT NOT NULL DEFAULT '',      -- whose it is; empty: that person is gone
     groups TEXT NOT NULL DEFAULT '[]',   -- JSON, those that it is shared with
     people TEXT NOT NULL DEFAULT '[]',
+    editor_groups TEXT NOT NULL DEFAULT '[]', -- JSON, those that may also change it
+    editor_people TEXT NOT NULL DEFAULT '[]',
     call_hash TEXT NOT NULL DEFAULT '',  -- of what is secret in the address that starts it; empty: it has none
     stopped TEXT NOT NULL DEFAULT ''     -- user, or admin: then only an administrator starts it again
 );
@@ -184,7 +186,7 @@ CREATE TABLE IF NOT EXISTS loose (       -- names in the vault that may be unuse
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 21
+SCHEMA_VERSION = 22
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -249,6 +251,11 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
     ),
     20: (),  # services, a new table
     21: (),  # directories and their groups, new tables
+    # Those a connector was shared with could also change it. From here on they only use it, until its owner says otherwise.
+    22: (
+        "ALTER TABLE connectors ADD COLUMN editor_groups TEXT NOT NULL DEFAULT '[]'",
+        "ALTER TABLE connectors ADD COLUMN editor_people TEXT NOT NULL DEFAULT '[]'",
+    ),
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},

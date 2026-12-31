@@ -82,9 +82,17 @@ def test_sharing(plane, ana, ben, root):
     path = make(ana)
     assert ana.put(f"{path}/access", json={"groups": ["staff"]}).json()["groups"] == ["staff"]
     [shared] = seen(ben)
-    assert shared["open"] and not shared["decides"]
+    assert shared["open"] and not shared["decides"] and not shared["changes"] and "used_by" not in shared
+    for method, end, body in (("PUT", "", NEW), ("POST", "/collect", {}), ("POST", "/address", None), ("PUT", "/stopped", {"stopped": True}),
+                              ("PUT", "/access", {"editor_people": ["ben"]}), ("DELETE", "", None)):
+        assert ben.request(method, path + end, json=body).status_code == 403, end
+    # Who is let change it can, and still does not decide who else may.
+    assert ana.put(f"{path}/access", json={"editor_groups": ["staff"]}).json()["editor_groups"] == ["staff"]
+    [shared] = seen(ben)
+    assert shared["changes"] and not shared["decides"] and shared["used_by"] == []
     assert ben.put(path, json=NEW | {"title": "Town"}).json()["title"] == "Town"
     assert ben.put(f"{path}/access", json={"people": ["ben"]}).status_code == ben.delete(path).status_code == 403
+    ana.put(f"{path}/access", json={"editor_groups": []})
     for bad in ({}, {"groups": ["none"]}, {"people": ["nobody"]}, {"groups": "staff"}, {"people": [5]}, {"owner": "ben"}):
         assert ana.put(f"{path}/access", json=bad).status_code == 400, bad
     assert ana.put(f"{path}/access", json={"groups": [], "people": ["carl"]}).json()["people"] == ["carl"]
@@ -119,8 +127,8 @@ def test_stopping(plane, ana, ben, root):
     plane.connectors.tick()
     finish(plane, name, {"a.pdf": b"%PDF a"})  # what was broken off is done now
     assert seen(ana)[0]["documents"] == 1
-    # Those who use it can stop it too, and start it again.
-    ana.put(f"{path}/access", json={"people": ["ben"]})
+    # Those who may change it can stop it too, and start it again.
+    ana.put(f"{path}/access", json={"editor_people": ["ben"]})
     assert ben.put(f"{path}/stopped", json={"stopped": True}).json()["stopped"] == "user"
     plane.clock.now += 30 * 86400
     plane.connectors.tick()
@@ -136,6 +144,7 @@ def test_monkeys_are_built_on_ones_own(plane, ana, ben):
     refused = ben.post("/api/agents", json=new)
     assert refused.status_code == 400 and "There is no" in refused.text
     agent = ana.post("/api/agents", json=new).json()["id"]
+    assert seen(ana)[0]["used_by"] == ["HR"]
     # Another operator can change that monkey, which keeps its documents, but cannot give them to another one.
     changed = ben.put(f"/api/agents/{agent}", json={"version": 1, "description": "x"})
     assert changed.status_code == 200 and changed.json()["definition"]["folders"] == {"documents": name}
@@ -188,14 +197,15 @@ def test_a_bucket_does_not_show_what_connectors_put_in_it(plane, s3, ana, ben, r
 def test_groups_and_people_that_change(plane, ana, root):
     root.put("/api/stores/docs", json=WRITES | {"connector_groups": ["staff"]})
     path = make(ana)
-    ana.put(f"{path}/access", json={"groups": ["staff", "law"], "people": ["ben"]})
+    ana.put(f"{path}/access", json={"groups": ["staff", "law"], "people": ["ben"], "editor_groups": ["staff"], "editor_people": ["ben"]})
     plane.connectors.groups_changed(lambda name: {"staff": "team"}.get(name))
     [mine] = seen(ana)
-    assert mine["groups"] == ["team"]
+    assert mine["groups"] == mine["editor_groups"] == ["team"]
     assert json.loads(plane.db.row("SELECT groups FROM write_keys")["groups"]) == ["team"]
     plane.connectors.groups_changed(lambda name: None)
     assert root.get("/api/stores").json()["stores"][0]["connector_groups"] == []  # nobody, and not everyone
     plane.connectors.person_gone("ben")
+    assert json.loads(plane.db.row("SELECT editor_people FROM connectors")["editor_people"]) == []
     plane.connectors.person_gone("ana")
     assert seen(ana) == [] and seen(client(plane, "ben")) == []  # someone new of that name
     assert seen(root)[0]["owner"] == "" and root.post(f"{path}/open").status_code == 200
