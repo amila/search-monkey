@@ -55,7 +55,10 @@ def test_a_long_document_is_refused_and_not_cut(docs):
 @pytest.mark.parametrize(("old", "new"), [
     ("call: use-skill:1.0.0@default\n      with", "run: {shell: {command: ls}}\n      with"),
     ("skill: list-the-rules", "skill: ../../secret"),
-    ("answers: [meets, does not, cannot tell]", "answers: [meets]\n              also: this"),
+    ("why: {type: string}", "why: {$ref: 'https://example.com/x'}"),
+    ("limits:", "other:"),
+    ("says: Judging one rule", "said: nothing"),
+    ("dsl: '1.1.0'", "dsl: 1"),
 ])
 def test_only_what_search_monkey_runs_is_loaded(tmp_path, old, new):
     folder = shutil.copytree(EXAMPLE, tmp_path / "recipe")
@@ -63,3 +66,34 @@ def test_only_what_search_monkey_runs_is_loaded(tmp_path, old, new):
     (folder / "recipe.yaml").write_text(text.replace(old, new, 1))
     with pytest.raises(recipes.RecipeError):
         recipes.load(folder)
+
+
+def test_a_table_is_one_step_over_many_documents(docs, tmp_path):
+    (tmp_path / "skills" / "read").mkdir(parents=True)
+    (tmp_path / "skills" / "read" / "SKILL.md").write_text("Say when payment is due.")
+    (tmp_path / "recipe.yaml").write_text("""
+document: {dsl: '1.1.0', namespace: t, name: table, version: '1.0.0', title: Due dates,
+  summary: Lists when each contract is due., metadata: {limits: Only due dates.}}
+input:
+  schema:
+    document: {type: object, properties: {contracts: {type: array, title: Contracts, x-kind: documents}}}
+do:
+  - each:
+      metadata: {says: Reading each contract}
+      for: {each: contract, in: '${ .contracts }'}
+      do:
+        - read:
+            metadata: {says: Reading}
+            call: use-skill:1.0.0@default
+            with:
+              skill: read
+              contract: '${ $contract }'
+              returns: {type: object, properties: {due: {type: string}, quote: {type: string}, page: {type: integer}}}
+""")
+    model = Model({"due": "90 days", "quote": "due in 90 days", "page": 1},
+                  {"due": "30 days", "quote": "Pay within 30 days", "page": 1})
+
+    found = recipes.run(recipes.load(tmp_path), docs, model, {"contracts": ["new.md", "rules.md"]}, 8192)
+
+    assert [(one["contract"], one["due"], one["proven"]) for one in found] == [
+        ("new.md", "90 days", True), ("rules.md", "30 days", True)]

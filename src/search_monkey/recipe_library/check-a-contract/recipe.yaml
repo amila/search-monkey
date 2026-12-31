@@ -6,6 +6,7 @@ document:
   title: Check a contract
   summary: Shows where a contract breaks your rules.
   metadata:
+    limits: It does not give legal advice and can miss things. A person decides.
     show: {as: list, first: does not}
 input:
   schema:
@@ -13,19 +14,41 @@ input:
       type: object
       required: [contract, rules]
       properties:
-        contract: {type: string, title: The contract to check}
-        rules: {type: string, title: Your firm's rules}
+        contract: {type: string, title: The contract to check, x-kind: document}
+        rules: {type: string, title: Your firm's rules, x-kind: document}
 do:
   - listRules:
+      metadata: {says: Reading your rules}
       call: use-skill:1.0.0@default
-      with: {skill: list-the-rules, from: '${ .rules }'}
+      with:
+        skill: list-the-rules
+        rules: '${ .rules }'
+        returns:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  text: {type: string}
+                  quote: {type: string}
+                  page: {type: integer}
   - checkEachRule:
-      for: {each: rule, in: '${ .rules }'}
+      metadata: {says: Checking the contract against each rule}
+      for: {each: rule, in: '${ .items }'}
       do:
         - checkClause:
+            metadata: {says: Judging one rule}
             call: use-skill:1.0.0@default
             with:
               skill: check-clause
               rule: '${ $rule }'
               contract: '${ $workflow.input.contract }'
-              answers: [meets, does not, cannot tell]
+              returns:
+                type: object
+                properties:
+                  verdict: {type: string, enum: [meets, does not, cannot tell]}
+                  why: {type: string}
+                  quote: {type: string}
+                  page: {type: integer}

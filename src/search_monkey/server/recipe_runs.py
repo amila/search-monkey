@@ -31,7 +31,7 @@ class RecipeRuns:
 
     def start(self, given: dict[str, str], principal: Principal) -> dict:
         recipe = recipes.load(LIBRARY / CHECK)
-        if not set(given.values()) <= self._visible(principal):
+        if not self._documents(recipe, given) <= self._visible(principal):
             raise recipes.RecipeError("There is no such document. Choose it from the list.")
         with self._lock:
             if any(run["status"] == "running" for run in self._runs.values()):
@@ -40,10 +40,11 @@ class RecipeRuns:
             for old in [key for key, name in self._owners.items() if name == owner]:
                 del self._runs[old], self._owners[old]
             run = {"id": uuid.uuid4().hex, "status": "running", "progress": "Reading the documents",
-                   "given": given, "findings": [], "error": None}
+                   "given": given, "documents": sorted(self._documents(recipe, given)), "findings": [],
+                   "error": None}
             self._runs[run["id"]], self._owners[run["id"]] = run, owner
         if self._access:
-            self._access.audit.write(f"check {' against '.join(given.values())}"[:300], principal)
+            self._access.audit.write(f"run {recipe.title}: {', '.join(sorted(self._documents(recipe, given)))}"[:300], principal)
         threading.Thread(target=self._work, args=(recipe, run, principal.datasources), daemon=True).start()
         return dict(run)
 
@@ -70,7 +71,16 @@ class RecipeRuns:
         run = self._runs.get(run_id)
         if run is None or self._owners.get(run_id) != _whose(principal):
             return None
-        return dict(run) if set(run["given"].values()) <= self._visible(principal) else None
+        return dict(run) if set(run["documents"]) <= self._visible(principal) else None
+
+    @staticmethod
+    def _documents(recipe: recipes.Recipe, given: dict) -> set[str]:
+        """The paths among what was given."""
+        return {
+            str(path) for name, value in given.items()
+            if recipe.inputs.get(name, {}).get("kind", "text") != "text"
+            for path in (value if isinstance(value, list) else [value])
+        }
 
     def _visible(self, principal: Principal) -> set[str]:
         conn = store.snapshot(self._settings.index_path, principal.datasources)

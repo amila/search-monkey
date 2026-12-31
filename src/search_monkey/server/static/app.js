@@ -2384,15 +2384,28 @@ async function listDocuments() {
   }
 }
 
+// Draws any result of a recipe: its fields, and under each quote whether it is on the page.
+function drawFields(found, into) {
+  for (const [name, value] of Object.entries(found)) {
+    if (["quote", "page", "path", "proven"].includes(name)) continue;
+    for (const one of Array.isArray(value) ? value : [value]) {
+      if (one && typeof one === "object") {
+        const inner = element("div", "");
+        drawFields(one, inner);
+        into.append(element("h3", "", name), inner);
+      } else into.append(element("p", "", `${name}: ${one}`));
+    }
+  }
+  if ("proven" in found) {
+    into.append(element("p", "note", found.proven
+      ? `"${found.quote}" (${found.path}, ${unit(found.path)} ${found.page})`
+      : "No quote was found on the page. Check this one yourself."));
+  }
+}
+
 function drawFinding(found) {
   const item = element("li", "panel");
-  item.append(element("h2", found.verdict === "meets" ? "good" : "bad", `${found.verdict}: ${found.rule}`));
-  item.append(element("p", "", found.why));
-  item.append(element("p", "note", found.proven
-    ? `"${found.quote}" (${found.path}, ${unit(found.path)} ${found.page})`
-    : "No quote was found on the page. Check this one yourself."));
-  item.append(element("p", "note", `Rule from ${found.rule_path}, ${unit(found.rule_path)} ${found.rule_page}`
-    + (found.rule_proven ? "" : ". Its words were not found there, so check it.")));
+  drawFields(found, item);
   return item;
 }
 
@@ -2415,7 +2428,7 @@ $("job-form").addEventListener("submit", async (event) => {
       await new Promise((resume) => setTimeout(resume, POLL_MS));
       run = await api(`/api/recipes/check/${run.id}`);
     }
-    setText("job-state", run.error || `Done. ${plural(run.findings.length, "rule")} checked.`);
+    setText("job-state", run.error || `Done. ${plural(run.findings.length, "result")}.`);
     $("job-findings").replaceChildren(...run.findings.map(drawFinding));
   } catch (error) {
     setText("job-state", error.message);

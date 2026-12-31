@@ -103,4 +103,4 @@ without it the token crosses the network unencrypted.
 ## Checking a contract
 
 `POST /api/recipes/check` with `{"contract": "...", "rules": "..."}`, two paths of documents, starts a check and returns its `id`.
-`GET /api/recipes/check/{id}` gives its `status`, `progress` and `findings` to whoever started it.
+`GET /api/recipes/check/{id}` gives its `status`, `progress` and `findings` (the results, in the form the recipe gives them) to whoever started it.

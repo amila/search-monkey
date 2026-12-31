@@ -15,20 +15,37 @@ needs an upgrade to have the button.
 search-monkey recipe src/search_monkey/recipe_library/check-a-contract --agent my-agent -i contract=contracts/new.pdf -i rules=contracts/rules.docx
 ```
 
-Give each input a document that the agent has read, named as `search-monkey docs --agent my-agent` lists it. The result lists each
-rule with its verdict, those that are broken first, and the words of the contract it was judged from. **Check the results.** A quote
+Give each input a document that the agent has read, named as `search-monkey docs --agent my-agent` lists it. Repeat `-i` for an input that takes several documents.
+The result of a contract check lists those that are broken first, with the words of the contract they were judged from. **Check the results.** A quote
 is checked to be on its page, but a model can still read it wrongly.
 
 ## What is in a recipe
 
-A folder with `recipe.yaml`, written in the [Open Workflow Specification](https://github.com/open-workflow-specification/specification),
+A folder with `recipe.yaml`, written in the [Open Workflow Specification](https://github.com/open-workflow-specification/specification) 1.1,
 and a `SKILL.md` for each skill under `skills/`. See [the example](https://github.com/amila/search-monkey/blob/main/src/search_monkey/recipe_library/check-a-contract/recipe.yaml).
+The file is checked against the specification's own schema.
+
+A recipe must describe itself, or it is refused:
+
+| Field | Says |
+|---|---|
+| `document.title`, `document.summary` | What it is for |
+| `document.metadata.limits` | What it cannot do |
+| `title` of each input | What people give it |
+| `metadata.says` on each step | What the step does |
+
+Each input has an `x-kind`: `document` (one), `documents` (several) or `text`, which is the default.
+
+A step calls `use-skill:1.0.0@default`. In `with`, `skill` names the skill, `returns` is the form of the answer (types, `properties`,
+`items` and `enum`, from JSON Schema), and everything else is what the skill is given. A document is given as its pages. Wherever the
+answer has `quote` and `page`, the quote is checked to be on that page.
 
 Only a small part of the specification runs:
 
-- `call: use-skill:1.0.0@default`, which gives the model one skill's instructions.
-- `for`, to repeat a step for each thing in a list.
-- `${ .name }`, `${ $name }` and `${ $workflow.input.name }`.
+- `call: use-skill:1.0.0@default`.
+- `for`, to repeat steps for each thing in a list.
+- `${ .name }`, `${ $name }` and `${ $workflow.input.name }`. The full expression language of the specification is not run, and a loop
+  gives one result for each thing, so another tool would not give the same results.
 
 Anything else, such as scripts and web calls, is refused. Nothing in a skill is run.
 
