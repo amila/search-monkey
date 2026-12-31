@@ -281,6 +281,8 @@ class GeminiLLM(_HostedLLM):
 
 def _closed(schema: dict) -> dict:
     """Structured output needs every object to forbid extra properties."""
+    if schema.get("type") == "array":
+        return schema | {"items": _closed(schema.get("items", {}))}
     if schema.get("type") != "object":
         return schema
     properties = {name: _closed(value) for name, value in schema.get("properties", {}).items()}

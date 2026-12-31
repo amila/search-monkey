@@ -23,6 +23,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `remote.py` | Documents that the control plane fetches | `test_stores.py`, `test_managed_agent.py` |
 | `evaluate.py`, `tracking.py` | Scoring, and MLflow | `test_evaluate.py` |
 | `cli.py` | The `search-monkey` command | in most of them |
+| `recipes.py` | Loads, checks and runs recipes | `test_recipes.py` |
 
 ## One agent as a service: `server/`
 

@@ -9,7 +9,7 @@ from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 
-from . import agent, evaluate, meaning, store, tools, tracking
+from . import agent, evaluate, meaning, recipes, store, tools, tracking
 from .config import CHUNKS, EMBEDDING_MODELS, KEY_VARIABLES, PROVIDERS, SEARCHES, Settings, load_settings
 from .extract import extract
 from .ingest import format_report, ingest, read_pictures, summarise
@@ -92,6 +92,12 @@ def main(argv: list[str] | None = None) -> int:
     eval_parser.add_argument("--name", help="what this experiment tries, for MLflow")
     eval_parser.add_argument("--resume", type=Path, help="continue the run in this folder")
     eval_parser.add_argument("--no-mlflow", action="store_true", help="do not track the run")
+    recipe_parser = commands.add_parser("recipe", help="run a recipe over indexed documents")
+    recipe_parser.add_argument("folder", type=Path, help="folder with recipe.yaml and its skills")
+    recipe_parser.add_argument(
+        "-i", "--input", action="append", default=[], metavar="NAME=DOCUMENT",
+        help="a document for one of the recipe's inputs, as listed by docs"
+    )
     search_parser = commands.add_parser("search", help="show the best matching pages")
     search_parser.add_argument("query")
     search_parser.add_argument("--doc", type=int, help="only search the document with this id")
@@ -125,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     import_parser.add_argument("--start", action="store_true", help="start it when all is there")
     docs_parser = commands.add_parser("docs", help="list indexed documents and their ids")
-    for command in (ingest_parser, ask_parser, search_parser, docs_parser):
+    for command in (ingest_parser, ask_parser, recipe_parser, search_parser, docs_parser):
         command.add_argument(
             "--agent", type=Path, metavar="FOLDER",
             help="use the agent in this folder instead of the .env settings"
@@ -170,6 +176,8 @@ def main(argv: list[str] | None = None) -> int:
                 return _ingest(conn, settings, args.force, summaries, not args.no_figures)
         if args.command == "ask":
             return _ask(conn, settings, args.question)
+        if args.command == "recipe":
+            return _recipe(conn, settings, args)
         if args.command == "eval":
             return _eval(conn, settings, args)
         if args.command == "docs":
@@ -273,6 +281,18 @@ def _ask(conn: store.Store, settings: Settings, question: str) -> int:
         f"{answer.prompt_tokens + answer.completion_tokens} tokens, {answer.seconds:.0f} s)",
         file=sys.stderr,
     )
+    return 0
+
+
+def _recipe(conn: store.Store, settings: Settings, args: argparse.Namespace) -> int:
+    try:
+        recipe = recipes.load(args.folder)
+        given = dict(one.partition("=")[::2] for one in args.input)
+        findings = recipes.run(recipe, conn, build_llm(settings), given, settings.num_ctx, _progress)
+    except recipes.RecipeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(recipes.report(recipe, findings))
     return 0
 
 

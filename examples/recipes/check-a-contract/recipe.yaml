@@ -1,0 +1,31 @@
+document:
+  dsl: '1.1.0'
+  namespace: examples
+  name: check-a-contract
+  version: '1.0.0'
+  title: Check a contract
+  summary: Shows where a contract breaks your rules.
+  metadata:
+    show: {as: list, first: does not}
+input:
+  schema:
+    document:
+      type: object
+      required: [contract, rules]
+      properties:
+        contract: {type: string, title: The contract to check}
+        rules: {type: string, title: Your firm's rules}
+do:
+  - listRules:
+      call: use-skill:1.0.0@default
+      with: {skill: list-the-rules, from: '${ .rules }'}
+  - checkEachRule:
+      for: {each: rule, in: '${ .rules }'}
+      do:
+        - checkClause:
+            call: use-skill:1.0.0@default
+            with:
+              skill: check-clause
+              rule: '${ $rule }'
+              contract: '${ $workflow.input.contract }'
+              answers: [meets, does not, cannot tell]
