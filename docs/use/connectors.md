@@ -6,7 +6,7 @@ administrators set them up under **Connectors**, without writing code.
 1. Choose **New connector**. The canvas has a start, *every Monday at 03:00*, and a storage, *Search Monkey*, already.
 2. Click **Website** or **List of links**, or drag it onto the canvas, and enter the address. The lines to and from it draw themselves.
 3. **See what is there** shows what it would collect and how it would name it, and collects nothing yet.
-4. Tick that you may use the documents, and choose **Start collecting**. You can leave the page.
+4. Make sure you're allowed to use the documents, tick the box to confirm, and choose **Start collecting**. You can leave the page.
 5. **Create a monkey from these** opens the form for a new monkey with the connector chosen.
 
 An agent that exists can use one too: choose it as a datasource under **Settings → Edit → Documents**.
@@ -26,7 +26,7 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 | **Keep only some** | Lets only documents of some kinds through, or with some words in their name, title or folder |
 | **Choose a path** | Sends the documents that fit one way, and all others another way, such as each to its own bucket |
 | **Convert to Markdown** | [Turns documents into Markdown](#convert-to-markdown), a simple kind of text, also scanned ones |
-| **Search Monkey** | Keeps the documents on the server |
+| **Search Monkey** | Keeps the documents on the server. On the canvas it reads **Saved here** |
 | **Bucket** | Puts them in an S3 bucket, in a folder of their own. An administrator [opens a bucket for this](documents.md#let-connectors-put-documents-in-a-bucket) first, and chooses who may use it |
 
 - **Set up a step**: click it. Its settings open below the canvas.
@@ -112,11 +112,13 @@ For a cluster, `./monkey up kubernetes --with-converter`. `--no-converter` remov
 
 ## Describe it instead
 
-On the page of a new connector, **Describe it** draws the flow for you. Say what to collect, when, and where to keep it:
+On the page of a connector, **Describe it** draws the flow for you. Say what to collect, when, and where to keep it:
 
 > Every night, get the PDFs from www.example.com/planning. Put those about housing in the bucket Homes, and the rest here.
 
-- It is a draft. Check each step, since models make mistakes, small ones more often. Nothing is saved or collected until you start it.
+- It is a draft. Check each step, since models make mistakes, small ones more often. Nothing is saved or collected until you start it, or press **Save** for a connector that exists.
+  There it draws a new flow in place of the old one.
+- Each website in the drawing is then checked, as with **See what is there**, so you see whether it works.
 - An address that you did not write is left empty for you to enter, and never guessed.
 - If you ask for something that connectors cannot do yet, it usually says so and draws the rest.
 - **Put back what was there** undoes it.
