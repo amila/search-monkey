@@ -11,9 +11,8 @@ To share monkeys with other people, [install it on a server](install.md) instead
 
 For a Mac with an Apple processor and macOS 13 or later. It needs no terminal.
 
-1. Open the latest run of [Mac app](https://github.com/amila/search-monkey/actions/workflows/mac-app.yml) on `main`, and download **Search-Monkey-for-Mac** at the bottom.
-   You need to be signed in to GitHub.
-2. Open the download, then `Search-Monkey.dmg`, and drag Search Monkey into **Applications**.
+1. Download [Search-Monkey.dmg](https://github.com/amila/search-monkey/releases/download/mac-latest/Search-Monkey.dmg). It is the newest build from `main`.
+2. Open it, and drag Search Monkey into **Applications**.
 3. Open it. macOS says that it cannot check the app. Choose **Done**, then open **System Settings, Privacy & Security**, scroll down and choose **Open Anyway**.
    This is asked once for each new version.
 
