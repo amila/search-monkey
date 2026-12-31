@@ -13,11 +13,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import store
+from .expressions import ExpressionError, evaluate
 from .llm import LLM, LLMError
 
 USE_SKILL = "use-skill:1.0.0@default"
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
-EXPRESSION = re.compile(r"\$\{ *(\.|\$workflow\.input\.|\$)([A-Za-z_]\w*) *\}")
+EXPRESSION = re.compile(r"\$\{(.*)\}", re.DOTALL)
+FLOW = ("if", "input", "output", "export")  # of the specification, on any step
 MAX_ITEMS = 200  # rounds of one loop
 CHARS_PER_TOKEN = 2  # low, so that a document that is let through also fits
 MAX_DEPTH = 4  # of the form of an answer
@@ -39,6 +41,7 @@ class Recipe:
     steps: list[dict]
     skills: dict[str, str]  # name: instructions
     first: str = ""  # results with this value are shown first
+    output: dict | None = None  # the specification's output.as for the whole recipe
 
 
 def _only(given, allowed: set[str], what: str) -> dict:
@@ -85,13 +88,17 @@ def _steps(given, folder: Path, skills: dict[str, str], inside: bool = False) ->
             raise RecipeError("Each step is one name with what it does")
         name, task = next(iter(entry.items()))
         loop = isinstance(task, dict) and "for" in task
-        _only(task, {"for", "do", "metadata"} if loop else {"call", "with", "metadata"}, name)
+        _only(task, {*FLOW, "metadata"} | ({"for", "do"} if loop else {"call", "with"}), name)
+        flow = {"if": task.get("if")}
+        for key, part in (("input", "from"), ("output", "as"), ("export", "as")):
+            flow[key] = _only(task.get(key) or {}, {part}, f"{name}: {key}").get(part)
         says = _said((task.get("metadata") or {}).get("says"), f"what {name} does, in metadata.says")
         if loop:
             if inside:
                 raise RecipeError(f"{name}: a loop cannot be inside a loop")
-            over = _only(task["for"], {"each", "in"}, name)
-            steps.append({"name": name, "says": says, "each": str(over.get("each", "item")),
+            over = _only(task["for"], {"each", "in", "at"}, name)
+            steps.append({"name": name, "says": says, **flow, "each": str(over.get("each", "item")),
+                          "at": str(over.get("at", "index")),
                           "in": str(over.get("in", "")), "do": _steps(task.get("do"), folder, skills, True)})
             continue
         if task.get("call") != USE_SKILL:
@@ -108,7 +115,7 @@ def _steps(given, folder: Path, skills: dict[str, str], inside: bool = False) ->
         returns = _shape(told.pop("returns", None), f"{name}: returns")
         if returns["type"] != "object":
             raise RecipeError(f"{name}: returns must be an object")
-        steps.append({"name": name, "says": says, "skill": skill, "returns": returns, "with": told})
+        steps.append({"name": name, "says": says, **flow, "skill": skill, "returns": returns, "with": told})
     return steps
 
 
@@ -152,21 +159,23 @@ def load(folder: Path) -> Recipe:
         _said(document.get("title"), "its title"), _said(document.get("summary"), "what it is for, in summary"),
         _said(metadata.get("limits"), "what it cannot do, in metadata.limits"), inputs,
         _steps(given["do"], folder, skills), skills, first,
+        _only(given.get("output") or {}, {"as"}, "output").get("as"),
     )
 
 
-def _value(text, scope: dict):
-    """What a value stands for: itself, or what an expression such as ${ $rule } points at."""
-    if not isinstance(text, str) or not text.startswith("${"):
-        return text
-    match = EXPRESSION.fullmatch(text)
+def _value(given, data, scope: dict):
+    """What given stands for: itself, with each ${ } in it replaced by what the expression gives for data."""
+    if isinstance(given, dict):
+        return {name: _value(one, data, scope) for name, one in given.items()}
+    if isinstance(given, list):
+        return [_value(one, data, scope) for one in given]
+    match = EXPRESSION.fullmatch(given.strip()) if isinstance(given, str) else None
     if not match:
-        raise RecipeError(f"Cannot work out {text!r}")
-    kind, name = match.groups()
-    found = scope["input" if kind == "$workflow.input." else "last" if kind == "." else "vars"]
-    if not isinstance(found, dict) or name not in found:
-        raise RecipeError(f"There is no {name!r} for {text!r}")
-    return found[name]
+        return given
+    try:
+        return evaluate(match.group(1), data, scope)
+    except ExpressionError as exc:
+        raise RecipeError(str(exc)) from None
 
 
 def _pages(conn: store.Store, document: dict) -> dict[int, str]:
@@ -181,18 +190,25 @@ def _on_page(quote: str, page: str) -> bool:
     return bool(plain(quote)) and plain(quote) in plain(page)
 
 
-def _prove(found, read: dict[str, dict[int, str]]):
-    """Marks everything that quotes a page with whether the quote is there, and in which document."""
+def _prove(found, read: dict[str, dict[int, str]], again: bool = False):
+    """Marks everything that quotes a page with whether the quote is there, and in which document.
+
+    again: after the recipe's expressions, which could have written a mark of their own, each mark is checked once more.
+    """
     if isinstance(found, list):
-        return [_prove(one, read) for one in found]
+        return [_prove(one, read, again) for one in found]
     if not isinstance(found, dict):
         return found
-    marked = {name: _prove(one, read) for name, one in found.items()}
+    marked = {name: _prove(one, read, again) for name, one in found.items()}
     if "quote" in marked and "page" in marked:
         quote, page = str(marked["quote"]), marked["page"]
-        path = next((path for path, pages in read.items()
-                     if isinstance(page, int) and _on_page(quote, pages.get(page, ""))), None)
-        marked |= {"proven": path is not None, "path": path or next(iter(read), None)}
+        claimed = again and "proven" in marked
+        among = [marked.get("path")] if claimed else list(read)
+        path = next((path for path in among if isinstance(path, str) and path in read
+                     and isinstance(page, int) and _on_page(quote, read[path].get(page, ""))), None)
+        proven = path is not None and (not claimed or marked["proven"] is True)
+        kept = marked.get("path") if claimed else next(iter(read), None)
+        marked |= {"proven": proven, "path": path or (kept if isinstance(kept, str) and kept in read else None)}
     return marked
 
 
@@ -203,13 +219,12 @@ def _fits(found, shape: dict) -> bool:
     return jsonschema.Draft202012Validator(shape).is_valid(found)
 
 
-def _call(step: dict, recipe: Recipe, llm: LLM, scope: dict, documents: dict, chosen: set[str], room: int) -> dict:
+def _call(step: dict, given: dict, recipe: Recipe, llm: LLM, documents: dict, room: int) -> dict:
     read: dict[str, dict[int, str]] = {}
     parts = []
-    for name, expression in step["with"].items():
-        value = _value(expression, scope)
+    for name, value in given.items():
         paths = value if isinstance(value, list) else [value]
-        if paths and all(isinstance(one, str) and one in chosen for one in paths):
+        if paths and all(isinstance(one, str) and one in documents for one in paths):
             for path in paths:
                 read[path] = documents[path]
                 pages = "\n\n".join(f"[page {number}]\n{text}" for number, text in documents[path].items())
@@ -233,17 +248,58 @@ def _call(step: dict, recipe: Recipe, llm: LLM, scope: dict, documents: dict, ch
     return _prove(found, read)
 
 
-def _records(found: dict) -> list:
-    """An answer that is one list is shown as that list."""
-    lists = [value for value in found.values() if isinstance(value, list)]
-    return lists[0] if len(found) == 1 and lists else [found]
+def _records(found) -> list:
+    """What the recipe gives, as the list of records that is shown."""
+    if isinstance(found, list):
+        return found
+    if isinstance(found, dict):
+        lists = [value for value in found.values() if isinstance(value, list)]
+        return lists[0] if len(found) == 1 and lists else [found]
+    return [] if found is None else [{"result": found}]
+
+
+class _Run:
+    """The data flow of the specification: each step gets what the one before gave, and may add to $context."""
+
+    def __init__(self, recipe: Recipe, llm: LLM, given: dict, documents: dict, room: int, progress):
+        self.recipe, self.llm, self.documents, self.room, self.progress = recipe, llm, documents, room, progress
+        self.names = {"context": {}, "workflow": {"input": given}}
+
+    def steps(self, steps: list[dict], data, counted: str = ""):
+        for step in steps:
+            data = self.step(step, data, counted)
+        return data
+
+    def step(self, step: dict, data, counted: str):
+        if step["if"] is not None and _value(step["if"], data, self.names) in (False, None):
+            return data
+        given = data if step["input"] is None else _value(step["input"], data, self.names)
+        names = self.names | {"input": given}
+        if "each" in step:
+            items = _value(step["in"], given, names)
+            if not isinstance(items, list) or not items or len(items) > MAX_ITEMS:
+                raise RecipeError(f"{step['name']}: needs a list of 1 to {MAX_ITEMS}")
+            raw, outer = given, self.names
+            for number, item in enumerate(items):
+                self.names = outer | {step["each"]: item, step["at"]: number}
+                raw = self.steps(step["do"], raw, f": {number + 1} of {len(items)}")
+                outer = outer | {"context": self.names["context"]}
+            self.names = outer
+        else:
+            self.progress(step["says"] + counted)
+            raw = _call(step, _value(step["with"], given, names), self.recipe, self.llm, self.documents, self.room)
+        names = self.names | {"input": given}
+        out = raw if step["output"] is None else _value(step["output"], raw, names)
+        if step["export"] is not None:
+            self.names = self.names | {"context": _value(step["export"], out, names)}
+        return out
 
 
 def run(
     recipe: Recipe, conn: store.Store, llm: LLM, given: dict, num_ctx: int,
     progress: Callable[[str], None] = lambda text: None,
 ) -> list[dict]:
-    """The results of the last step. given: for each input, text, the path of a document, or a list of paths."""
+    """The recipe's results. given: for each input, text, the path of a document, or a list of paths."""
     listed = {one["path"]: one for one in store.list_documents(conn)}
     if missing := [one["title"] for name, one in recipe.inputs.items() if not given.get(name)]:
         raise RecipeError(f"Missing: {', '.join(missing)}")
@@ -264,26 +320,11 @@ def run(
     if unknown := sorted(chosen - set(listed)):
         raise RecipeError(f"There is no document {', '.join(unknown)}")
     documents = {path: _pages(conn, listed[path]) for path in chosen}
-    scope = {"input": values, "last": values, "vars": {}}
-    call = lambda step: _call(step, recipe, llm, scope, documents, chosen, num_ctx * CHARS_PER_TOKEN)
-    results: list = []
-    for step in recipe.steps:
-        if "each" not in step:
-            progress(step["says"])
-            scope["last"] = call(step)
-            results = _records(scope["last"])
-            continue
-        items = _value(step["in"], scope)
-        if not isinstance(items, list) or not items or len(items) > MAX_ITEMS:
-            raise RecipeError(f"{step['name']}: needs a list of 1 to {MAX_ITEMS}")
-        before, results = scope["last"], []
-        for number, item in enumerate(items, 1):
-            progress(f"{step['says']}: {number} of {len(items)}")
-            scope["vars"], scope["last"] = {step["each"]: item}, before
-            for inner in step["do"]:
-                scope["last"] = call(inner)
-            results.append({step["each"]: item, **scope["last"]})
-        scope["last"], scope["vars"] = {"items": results}, {}
+    flow = _Run(recipe, llm, values, documents, num_ctx * CHARS_PER_TOKEN, progress)
+    found = flow.steps(recipe.steps, values)
+    if recipe.output is not None:
+        found = _value(recipe.output, found, flow.names | {"input": values})
+    results = _records(_prove(found, documents, again=True))
     return sorted(results, key=lambda one: not (recipe.first and isinstance(one, dict) and recipe.first in one.values()))
 
 

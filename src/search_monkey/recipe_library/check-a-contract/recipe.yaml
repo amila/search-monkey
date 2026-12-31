@@ -37,6 +37,7 @@ do:
   - checkEachRule:
       metadata: {says: Checking the contract against each rule}
       for: {each: rule, in: '${ .items }'}
+      output: {as: '${ $context.findings }'}
       do:
         - checkClause:
             metadata: {says: Judging one rule}
@@ -52,3 +53,5 @@ do:
                   why: {type: string}
                   quote: {type: string}
                   page: {type: integer}
+            export:
+              as: '${ $context + {findings: ($context.findings + [{rule: $rule} + .])} }'

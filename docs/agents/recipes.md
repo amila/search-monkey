@@ -40,14 +40,18 @@ A step calls `use-skill:1.0.0@default`. In `with`, `skill` names the skill, `ret
 `items` and `enum`, from JSON Schema), and everything else is what the skill is given. A document is given as its pages. Wherever the
 answer has `quote` and `page`, the quote is checked to be on that page.
 
-Only a small part of the specification runs:
+Only part of the specification runs:
 
 - `call: use-skill:1.0.0@default`.
 - `for`, to repeat steps for each thing in a list.
-- `${ .name }`, `${ $name }` and `${ $workflow.input.name }`. The full expression language of the specification is not run, and a loop
-  gives one result for each thing, so another tool would not give the same results.
+- `if`, `input.from`, `output.as` and `export.as`, with the data passing between steps as the specification says.
+- Expressions in [jq](https://jqlang.org/manual/), such as `${ $context.rows }`. Each runs apart, without environment variables, with
+  five seconds at most, and may not load modules.
 
-Anything else, such as scripts and web calls, is refused. Nothing in a skill is run.
+Anything else, such as `switch`, `fork`, scripts and web calls, is refused. Nothing in a skill is run.
+
+What a loop gives is what its last round gives. To keep one result for each thing, add to `$context` with `export` and give it back
+with `output`, as the example does.
 
 ## Limits
 

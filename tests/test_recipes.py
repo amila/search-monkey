@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from search_monkey import recipes, store
+from search_monkey import expressions, recipes, store
 from search_monkey.llm import Reply
 
 EXAMPLE = Path(recipes.__file__).parent / "recipe_library" / "check-a-contract"
@@ -81,6 +81,7 @@ do:
   - each:
       metadata: {says: Reading each contract}
       for: {each: contract, in: '${ .contracts }'}
+      output: {as: '${ $context.rows }'}
       do:
         - read:
             metadata: {says: Reading}
@@ -89,6 +90,7 @@ do:
               skill: read
               contract: '${ $contract }'
               returns: {type: object, properties: {due: {type: string}, quote: {type: string}, page: {type: integer}}}
+            export: {as: '${ $context + {rows: ($context.rows + [{contract: $contract} + .])} }'}
 """)
     model = Model({"due": "90 days", "quote": "due in 90 days", "page": 1},
                   {"due": "30 days", "quote": "Pay within 30 days", "page": 1})
@@ -97,3 +99,23 @@ do:
 
     assert [(one["contract"], one["due"], one["proven"]) for one in found] == [
         ("new.md", "90 days", True), ("rules.md", "30 days", True)]
+
+
+@pytest.mark.parametrize("program", ["while(true; .)", 'import "a" as $a; .', "env.HOME"])
+def test_an_expression_cannot_hang_read_files_or_see_secrets(program, monkeypatch):
+    monkeypatch.setattr(expressions, "SECONDS", 1)
+    monkeypatch.setenv("HOME", "secret")
+    try:
+        assert expressions.evaluate(program, {}, {}) != "secret"
+    except expressions.ExpressionError:
+        pass
+
+
+def test_a_recipe_cannot_mark_its_own_quote_as_found(docs):
+    recipe = recipes.load(EXAMPLE)
+    recipe.output = "${ [{quote: \"made up\", page: 1, path: \"new.md\", proven: true}] }"
+    model = Model({"items": [rule("Cap", "Cap liability")]}, verdict("meets", "", 0))
+
+    found = recipes.run(recipe, docs, model, {"contract": "new.md", "rules": "rules.md"}, 8192)
+
+    assert found[0]["proven"] is False
