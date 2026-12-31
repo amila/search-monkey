@@ -19,6 +19,7 @@
     <symbol id="i-ask" viewBox="0 0 24 24"><path d="M4 5h16v11h-8l-4 4v-4H4zM12 7.5v6M9 10.5h6"/></symbol>
     <symbol id="i-try" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3M7.5 15h9"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 4L20 15M20 20v-5h-5"/></symbol>
@@ -563,27 +564,38 @@
     </main>
 
     <main id="test" hidden>
-      <h1 tabindex="-1">Ask a question</h1>
-      <p class="note what">Ask about anything in the monkey's documents. The answer names the pages it came from, so that you can check it.</p>
-      <p id="who" class="note"></p>
+      <div class="hero">
+        <img class="mark" src="/static/monkey.png" alt="">
+        <h1 id="ask-title" tabindex="-1">Ask a question</h1>
+        <p class="note what">Ask about anything in the monkey's documents. The answer names the pages it came from, so that you can check it.</p>
+        <p id="who" class="note"></p>
+      </div>
       <p id="health-note" class="note" hidden></p>
       <p id="talk-gone" class="note" hidden></p>
+      <p id="new-line"><a id="new-talk" class="button" href="#test" hidden><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New conversation</span></a></p>
       <ol id="tests" class="entries" aria-label="This conversation"></ol>
-      <form id="prompt-form" class="form panel">
-        <label id="prompt-label" for="prompt">Question</label>
-        <textarea id="prompt" rows="3" maxlength="4000" required aria-describedby="prompt-help"></textarea>
+      <form id="prompt-form">
+        <label id="prompt-label" class="unseen" for="prompt">Question</label>
+        <div class="composer">
+          <textarea id="prompt" rows="1" maxlength="4000" required aria-describedby="prompt-help"></textarea>
+          <button id="send" class="primary" aria-label="Ask" title="Ask"><svg class="icon" aria-hidden="true"><use href="#i-up"/></svg></button>
+        </div>
         <p id="prompt-help" class="note">Enter sends it, Shift+Enter starts a new line. After the answer, you can ask follow-up questions.</p>
-        <div class="actions"><button id="send" class="primary">Ask</button><a id="new-talk" class="button" href="#test" hidden>New conversation</a></div>
         <p id="prompt-problem" class="bad" role="alert"></p>
       </form>
-      <section id="past" class="panel" aria-labelledby="past-title" hidden>
+      <div id="examples" role="group" aria-label="Questions to try" hidden></div>
+      <section id="past" aria-labelledby="past-title" hidden>
         <h2 id="past-title">Earlier conversations</h2>
         <p class="note what">What you asked here before. Open one to read the answers again, or to ask more about them.</p>
         <ol id="talks"></ol>
       </section>
-      <p id="no-tests" class="empty" hidden>Answers appear here, with the pages cited and each step the monkey took.</p>
     </main>
     </div>
+    <aside id="doc-panel" aria-labelledby="doc-title" hidden>
+      <div class="head"><h2 id="doc-title">The page cited</h2><div class="actions"><a id="doc-tab" class="button" target="_blank" rel="opener">Open in a new tab</a><button id="doc-close" type="button">Close</button></div></div>
+      <p class="note what">The document the answer came from, so that you can check it.</p>
+      <iframe id="doc-frame" title="The page cited"></iframe>
+    </aside>
   </div>
   <p id="tip" class="tip" hidden></p>
   <script src="/static/flow.js"></script>

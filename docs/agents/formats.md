@@ -17,7 +17,7 @@ anything else, save a copy as one of these kinds.
 
 ## Opening a cited document
 
-Each citation is a link, in the answer and in the list below it. It opens the document in the browser, where the answer was found. There is nothing to set.
+Each citation is a link, in the answer and in the list below it. It opens the document where the answer was found: beside the answer on a wide screen, and in a new tab otherwise. There is nothing to set.
 
 | Kind | What opens |
 |---|---|
