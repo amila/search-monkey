@@ -2,6 +2,7 @@
 # Run from the project folder:  python -m pip install -r requirements.txt
 # pyproject.toml lists what the package needs; keep the two in step.
 
+olefile==0.47
 pypdfium2==5.16.0
 pillow==13.0.0
 tantivy==0.27.0

@@ -835,9 +835,10 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     async def draw_flow(request: Request, person: Person) -> Response:
         """A draft of a flow, from a description. Nothing is saved or started."""
         data = json.loads(await read_body(request, MAX_BODY))
-        if not isinstance(data, dict) or "description" not in data or set(data) - {"description", "zone", "provider"} or not all(
-                isinstance(one, str) for one in data.values()):
-            raise ValueError("Send description and, if you like, zone and provider, as text.")
+        if not isinstance(data, dict) or "description" not in data or set(data) - {"description", "zone", "provider", "flow"} or not all(
+                isinstance(value, str) for key, value in data.items() if key != "flow"):
+            raise ValueError("Send description and, if you like, zone and provider, as text, and flow.")
+        current = draw.as_form(data["flow"]) if "flow" in data else []
         description, zone = draw.described(data["description"]), flow.check_zone(data.get("zone", "UTC"))
         provider, model = await run_in_threadpool(_drawer, data.get("provider", ""))
         if person.user in drawing:
@@ -856,7 +857,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         try:
             key = await run_in_threadpool(passwords.open, provider["key"])
             places = await run_in_threadpool(connectors.places, _groups_that_count(person))
-            drawn = await draw.draw(ask, description, places, zone, await run_in_threadpool(_usable, person))
+            drawn = await draw.draw(ask, description, places, zone, await run_in_threadpool(_usable, person), current)
         except NoReply as exc:
             raise Problem(502, f"{provider['name']} did not help. {exc}") from None
         finally:

@@ -9,6 +9,8 @@ administrators set them up under **Connectors**, without writing code.
 4. Make sure you're allowed to use the documents, tick the box to confirm, and choose **Start collecting**. You can leave the page.
 5. **Create a monkey from these** opens the form for a new monkey with the connector chosen.
 
+**Set up a new connector** in the form for a new monkey keeps what you filled in, and brings you back to it.
+
 An agent that exists can use one too: choose it as a datasource under **Settings → Edit → Documents**.
 
 ## The steps
@@ -110,21 +112,22 @@ the last `up` left as they were:
 
 For a cluster, `./monkey up kubernetes --with-converter`. `--no-converter` removes it again.
 
-## Describe it instead
+## Say what you want
 
-On the page of a connector, **Describe it** draws the flow for you. Say what to collect, when, and where to keep it:
+Under the flow of a connector, say what to collect, when, and where to keep it, and press **Send**:
 
 > Every night, get the PDFs from www.example.com/planning. Put those about housing in the bucket Homes, and the rest here.
 
-- It is a draft. Check each step, since models make mistakes, small ones more often. Nothing is saved or collected until you start it, or press **Save** for a connector that exists.
-  There it draws a new flow in place of the old one.
-- Each website in the drawing is then checked, as with **See what is there**, so you see whether it works.
-- An address that you did not write is left empty for you to enter, and never guessed.
-- If you ask for something that connectors cannot do yet, it usually says so and draws the rest.
-- **Put back what was there** undoes it.
+Then say what to change, such as *Check every day instead*. The model changes the flow that is there.
 
-The model is the one for [Search Monkey's own work](models.md#the-model-for-search-monkeys-own-work), which an administrator can change. It gets your description and the names of the storage you may use, and nothing else. With a hosted
-model, that leaves your server. The box is not there if no provider has a model that answers.
+- It is a draft. Check each box, since models make mistakes, small ones more often. Nothing is saved or collected until you start it, or press **Save**.
+- An address that you did not write, and that is not in the flow already, is left empty for you to enter.
+- If you ask for something that connectors cannot do yet, it usually says so and draws the rest.
+- A new website in the drawing is then checked, as with **See what is there**, so you see whether it works.
+- **Undo** takes back the last change.
+
+The model is the one for [Search Monkey's own work](models.md#the-model-for-search-monkeys-own-work), which an administrator can change. It gets what you write, the flow that is there and the names of the storage you may use, and nothing else. With a hosted
+model, that leaves your server. The box for it is not there if no provider has a model that answers.
 
 ## How files are named
 

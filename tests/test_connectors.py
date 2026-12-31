@@ -312,7 +312,7 @@ def test_only_some_at_once_and_strays_are_removed(plane, operator):
     first = next(iter(plane.driver.at_work))
     (folder(plane, first) / "out" / "progress.json").write_text('{"done": 18, "total": 43}')
     plane.connectors.tick()
-    assert connector(plane, first)["progress"] == {"done": 18, "total": 43}
+    assert connector(plane, first)["progress"] == {"done": 18, "total": 43, "now": "", "since": plane.clock.now}
     plane.clock.now += 8 * 3600  # it hangs
     plane.connectors.tick()
     assert connector(plane, first)["state"] == "look"

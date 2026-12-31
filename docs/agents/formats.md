@@ -7,11 +7,12 @@ Agents that search by words and those that search by meaning read the same kinds
 | PDF | `.pdf` | The page: "p. 3" is the third page of the file, whatever number is printed on it |
 | PowerPoint | `.pptx` | The slide, by its place in the file |
 | Word | `.docx` | The part of the document, with the headings it is under |
+| Word, older kind | `.doc` | The part of the document |
 | Web page | `.html`, `.htm` | The same, and the address it was saved from, if the file says so |
 | Markdown | `.md`, `.markdown` | The part, with its headings |
 | Text | `.txt` | The part, with how it begins |
 
-Other files are left alone and listed by `ingest` and on the web page. For Excel, older Word and PowerPoint files (`.doc`, `.ppt`) and
+Other files are left alone and listed by `ingest` and on the web page. For Excel, older PowerPoint files (`.ppt`) and
 anything else, save a copy as one of these kinds.
 
 ## Opening a cited document
@@ -38,6 +39,8 @@ heading where there is one, and short sections share a part. A citation is then 
 named by page, such as in [check questions](checks.md), the number of the part goes in `pages`.
 
 - **Word:** tables, footnotes and the numbers of clauses and lists are read too. Headers, footers, comments and removed text are not.
+- **Older Word (`.doc`):** text, tables and footnotes are read. Headings are not told apart from other text, and the numbers of lists are left out.
+  Files with a password, or from before Word 97, are not read. Save the file as `.docx` for a better result. It opens as text when cited.
 - **PowerPoint:** tables and the speaker's notes are read too. Charts are not.
 - Pictures in these files are not read. Save the file as a PDF for that, and see [below](#pictures-in-pdfs).
 

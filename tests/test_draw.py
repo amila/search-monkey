@@ -220,3 +220,20 @@ def test_a_step_that_converts():
 def test_a_start_by_another_system():
     found = read({"steps": [{"id": "s", "kind": "called"}, {"id": "a", "kind": "website", "address": "", "next": "z"}, {"id": "z", "kind": "storage"}]})
     assert found["flow"]["steps"][0]["kind"] == "called"
+
+
+def test_a_change_keeps_what_the_person_had_and_did_not_mention():
+    now = draw.as_form({"steps": [{"id": "s", "kind": "asked", "x": 1, "y": 2},
+                                  {"id": "a", "kind": "website", "address": "https://town.example/plans", "x": 1, "y": 2},
+                                  {"id": "z", "kind": "storage", "store": "", "pattern": "{name}", "same": "replace"}],
+                        "lines": [{"from": "s", "to": "a", "way": ""}, {"from": "a", "to": "z", "way": ""}]})
+    assert now[1]["next"] == "z" and now[2]["store"] == "Search Monkey"
+    assert "The flow now" in draw.question("every day", [], (), now)[1]["content"]
+    said = {"steps": [{"id": "s", "kind": "timed", "every": "day"}, {"id": "a", "kind": "website", "next": "z"}, {"id": "z", "kind": "storage"}]}
+    drawn = draw.read(json.dumps(said), "every day", [], "UTC", (), now)["flow"]["steps"]
+    assert drawn[1]["address"] == "https://town.example/plans" and (drawn[2]["pattern"], drawn[2]["same"]) == ("{name}", "replace")
+
+
+def test_what_is_no_flow_is_refused():
+    with pytest.raises(ValueError):
+        draw.as_form({"steps": 3})

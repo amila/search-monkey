@@ -180,6 +180,27 @@ code { overflow-wrap: anywhere; }
 .part { display: flex; align-items: center; gap: 9px; min-height: 44px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .part[draggable=true] { cursor: grab; }
 #connector-hint { margin: 10px 0 0; color: var(--ink); font-weight: 600; }
+.title-name { flex: 1 1 260px; max-width: 460px; font-size: 22px; font-weight: 600; }
+.studio { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: flex-start; }
+.studio-main { flex: 999 1 480px; min-width: 0; }
+.studio-side { flex: 1 1 280px; min-width: 0; }
+.studio-side > .panel { margin-top: 12px; }
+#connector-draft { color: var(--ink); font-weight: 600; }
+.canvas .step > .open + .note { -webkit-line-clamp: 1; word-break: break-all; }
+.addbar { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 12px; }
+.addbar .shelf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.addbar .shelf h3 { font-size: 13px; color: var(--soft); }
+.addbar .part { min-height: 36px; padding-block: 4px; width: auto; }
+.chatbar { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.chatbar textarea { width: 100%; }
+#describe-said { max-height: 340px; overflow-y: auto; }
+#describe-said .turn p { margin: 6px 0; }
+#describe-said p.you { margin-left: auto; width: fit-content; max-width: 90%; padding: 8px 12px; border-radius: 10px; background: var(--ground); white-space: pre-wrap; }
+progress.far:indeterminate { background: linear-gradient(90deg, var(--ring) 30%, var(--accent) 50%, var(--ring) 70%) 0 0 / 200% 100%; animation: slide 1.6s linear infinite; }
+progress.far:indeterminate::-webkit-progress-bar { background: transparent; }
+progress.far:indeterminate::-moz-progress-bar { background: transparent; }
+@keyframes slide { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { progress.far:indeterminate { animation: none; } }
 @media (max-width: 900px) { .shelf { display: flex; flex-wrap: wrap; gap: 8px; } .shelf h3 { flex-basis: 100%; } .shelf .part { width: auto; } }
 .pieces { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .pieces button { min-height: 34px; padding: 4px 10px; font-size: 13px; }

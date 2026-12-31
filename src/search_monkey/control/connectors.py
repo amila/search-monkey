@@ -648,7 +648,7 @@ class Connectors:
             self._burn(name)
             self._ended(row, f"It could not begin: {exc}", failed=True)
             return False
-        self._progress[name] = {"done": 0, "total": None}
+        self._progress[name] = {"done": 0, "total": None, "since": self._clock()}
         return True
 
     def _watch(self, row: dict, container: dict | None) -> bool:
@@ -661,7 +661,8 @@ class Connectors:
             if self._clock() - row["run_at"] <= RUN_SECONDS:
                 if found := _json(self._folder(name) / "out" / "progress.json", 10**5) or {}:
                     self._burn(name)
-                self._progress[name] = {"done": _count(found.get("done")), "total": _count(found.get("total")) or None}
+                self._progress[name] = {"done": _count(found.get("done")), "total": _count(found.get("total")) or None,
+                                        "now": _text(found.get("now")), "since": row["run_at"]}
                 return True
         self._driver.drop_collector(name)  # before anything is read, so that it cannot change meanwhile
         self._burn(name)

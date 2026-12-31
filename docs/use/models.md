@@ -28,7 +28,7 @@ Only administrators see this page. Operators choose among its models when they s
 ## The model for Search Monkey's own work
 
 Below the list, **Model for Search Monkey's own work** says which model Search Monkey uses when it builds something for you. Today that is [drawing a connector from a
-description](connectors.md#describe-it-instead). It happens rarely, so a stronger model than your monkeys have is worth it.
+description](connectors.md#say-what-you-want). It happens rarely, so a stronger model than your monkeys have is worth it.
 
 - If nobody chooses, it is the default model of the provider that was added first, and Ollama's only if no other provider has a model that answers.
 - **Save and test** saves your choice and asks that model a short question. A model that is chosen here cannot be removed, nor its provider, until you choose another.
