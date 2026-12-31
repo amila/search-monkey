@@ -26,7 +26,7 @@ def anchors(path):
 
 
 @pytest.mark.parametrize("page", [*PAGES, *(ROOT / name for name in (
-    "README.md", "AGENTS.md", "deploy/README.md", "deploy/kubernetes/README.md"))], ids=lambda p: str(p.relative_to(ROOT)))
+    "README.md", "CONTRIBUTING.md", "AGENTS.md", "deploy/README.md", "deploy/kubernetes/README.md"))], ids=lambda p: str(p.relative_to(ROOT)))
 def test_links_lead_somewhere(page):
     here = "https://github.com/amila/search-monkey/blob/main/"
     for link in LINK.findall(without_code(page.read_text(encoding="utf-8"))):

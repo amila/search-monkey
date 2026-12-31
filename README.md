@@ -80,7 +80,7 @@ OpenAI, Anthropic or another service. [Install](docs/get-started/install.md) goe
 | [Checks](docs/agents/checks.md), [Monkey's Notes](docs/agents/notes.md), [right or wrong answers](docs/agents/feedback.md) | Keeping an agent good |
 | [monkey](docs/reference/monkey.md), [search-monkey](docs/reference/cli.md), [control plane API](docs/reference/control-api.md), [agent API](docs/reference/agent-api.md) | Reference |
 | [Architecture](docs/how/architecture.md), [methodology](docs/how/methodology.md), [results](docs/how/results.md) | How it works |
-| [For coding agents](docs/contributing/index.md), and [AGENTS.md](AGENTS.md) | Changing the code |
+| [Contributing](CONTRIBUTING.md), [the code](docs/contributing/index.md), and [AGENTS.md](AGENTS.md) for coding agents | Reporting a problem, or changing something |
 
 The same pages make up a site with a menu and search. [How to build it](docs/contributing/docs.md#see-the-site).
 
