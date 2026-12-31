@@ -341,3 +341,7 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 /* A Word file looks as it was written, on paper of its own, also in the dark. */
 #word { overflow-x: auto; color: #000; }
 #word .cited { background: #fff0a8; }
+
+/* Jobs */
+#job-list { display: grid; gap: 12px; margin-bottom: 12px; padding: 0; list-style: none; }
+#job-add p { margin: 10px 0; }

@@ -287,7 +287,12 @@ def _ask(conn: store.Store, settings: Settings, question: str) -> int:
 def _recipe(conn: store.Store, settings: Settings, args: argparse.Namespace) -> int:
     try:
         recipe = recipes.load(args.folder)
-        given = dict(one.partition("=")[::2] for one in args.input)
+        given: dict = {}
+        for name, _, value in (one.partition("=") for one in args.input):
+            if recipe.inputs.get(name, {}).get("kind") == "documents":
+                given.setdefault(name, []).append(value)
+            else:
+                given[name] = value
         findings = recipes.run(recipe, conn, build_llm(settings), given, settings.num_ctx, _progress)
     except recipes.RecipeError as exc:
         print(f"error: {exc}", file=sys.stderr)

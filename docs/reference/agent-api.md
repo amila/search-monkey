@@ -99,3 +99,14 @@ By default only this machine can connect. Any other `server.host` needs an acces
 (`auth_token_env`), sent as `Authorization: Bearer <token>`, or
 [roles](../agents/access.md), which limit each person to certain datasources. Add `server.tls` for HTTPS;
 without it the token crosses the network unencrypted.
+
+## Checking a contract
+
+| Request | Who | Does |
+|---|---|---|
+| `GET /api/recipes` | anyone | Lists the recipes: `id`, `title`, `summary`, `limits`, `inputs`, `steps` |
+| `POST /api/recipes/{id}/runs` | anyone | Runs one. The body gives each input: text, a document's path, or a list of paths |
+| `GET /api/recipe-runs/{id}` | who started it | `status`, `progress`, `results` |
+| `POST /api/recipes` | managers | Adds a recipe file, `{"recipe": "...", "skills": {"name": "..."}}`, or one made from `{"answers": {...}}` |
+| `GET /api/recipes/{id}` | managers | The recipe file |
+| `DELETE /api/recipes/{id}` | managers | Removes an added recipe |

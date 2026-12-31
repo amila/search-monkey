@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
-from .. import meaning, store
+from .. import meaning, recipes, store
 from ..extract import place
 from ..llm import LLM, LLMError, build_llm
 from . import locks
@@ -34,6 +34,8 @@ from .history import History
 from .ingestion import Ingestion
 from .jobs import Job, NotReady, Questions, QueueFull
 from .mcp_server import build_mcp
+from .recipe_runs import Busy, RecipeRuns
+from .recipe_shelf import Shelf, make
 from .notes import Notes
 from .security import Guard
 from . import viewing
@@ -171,6 +173,7 @@ def create_app(
                 "concurrent_questions": config.concurrent_questions,
                 "queue_size": config.queue_size,
                 "feedback": True,
+                "recipes": True,
                 "follow_ups": True,  # the control plane's page also serves agents of versions without them
                 "open_documents": True,  # likewise
                 "datasources": sources,
@@ -564,6 +567,56 @@ def create_app(
             return _error(400, str(exc))
         return JSONResponse({"saved": True}) if found else _error(404, "No such check.")
 
+    recipe_runs = RecipeRuns(settings, lambda: questions.llm, access)
+    shelf = Shelf(config.recipes_path)
+
+    def list_recipes(request: Request) -> JSONResponse:
+        return JSONResponse({"recipes": shelf.list()})
+
+    async def add_recipe(request: Request) -> JSONResponse:
+        """From a recipe file, or from the answers of someone who made one step by step."""
+        try:
+            data = await _read_json(request, MAX_CHECKS_BODY)
+            if isinstance(data.get("answers"), dict):
+                data = make(data["answers"])
+                import yaml
+
+                named = yaml.safe_load(data["recipe"])["document"]["name"]
+                if shelf.file(named):
+                    raise ValueError("There is already a recipe with this name. Give yours another.")
+            return JSONResponse(await asyncio.to_thread(shelf.add, data), 201)
+        except (ValueError, TypeError) as exc:
+            return _error(400, str(exc))
+
+    def recipe_file(request: Request) -> JSONResponse:
+        found = shelf.file(request.path_params["id"])
+        return JSONResponse(found) if found else _error(404, "No such recipe.")
+
+    def remove_recipe(request: Request) -> JSONResponse:
+        found = shelf.remove(request.path_params["id"])
+        return JSONResponse({"removed": True}) if found else _error(404, "No such recipe.")
+
+    async def start_recipe(request: Request) -> JSONResponse:
+        try:
+            given = await _read_json(request)
+            recipe = shelf.load(request.path_params["id"])
+            if recipe is None:
+                return _error(404, "No such recipe.")
+            # Text, or for several documents a list of texts.
+            if not all(isinstance(one, str) for value in given.values()
+                       for one in (value if isinstance(value, list) else [value])):
+                raise ValueError("Send each input as text.")
+            run = await asyncio.to_thread(recipe_runs.start, recipe, given, who(request))
+        except (ValueError, recipes.RecipeError) as exc:
+            return _error(400, str(exc))
+        except Busy as exc:
+            return _error(429, str(exc))
+        return JSONResponse(run, 202)
+
+    def recipe_run(request: Request) -> JSONResponse:
+        run = recipe_runs.get(request.path_params["id"], who(request))
+        return JSONResponse(run) if run else _error(404, "That result is no longer here. Run the recipe again.")
+
     routes = [
         *(Route(path, _page(name)) for path, name in PAGES.items()),
         route("/health", health, everyone=True),
@@ -609,6 +662,12 @@ def create_app(
         route("/api/checks/runs/{id}", check_run, methods=["GET"]),
         route("/api/checks/runs/{id}", describe_run, methods=["PUT"]),
         route("/api/agent", about, everyone=True),
+        route("/api/recipes", list_recipes, methods=["GET"], everyone=True),
+        route("/api/recipes", add_recipe, methods=["POST"]),
+        route("/api/recipes/{id}", recipe_file, methods=["GET"]),
+        route("/api/recipes/{id}", remove_recipe, methods=["DELETE"]),
+        route("/api/recipes/{id}/runs", start_recipe, methods=["POST"], everyone=True),
+        route("/api/recipe-runs/{id}", recipe_run, everyone=True),
         route("/api/documents", documents, everyone=True),
         route("/api/view", view, methods=["GET"], everyone=True),
         route("/api/learned", learned, methods=["GET"], everyone=True),
