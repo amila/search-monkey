@@ -3185,7 +3185,7 @@ async function openConnector({ id }) {
   $("connector-goes").textContent = buckets.length ? `The documents that it put in ${inARow(buckets)} stay there. Everyone who may build a monkey on a whole bucket can then use them.` : "The documents that it collected are deleted too. This cannot be done while monkeys use it.";
   say($("connector-problem"), "");
   drawLibrary();
-  if (!one) offerDrawing();
+  offerDrawing();
   canvas.show(one ? one.flow : { steps: [{ id: "start", kind: "timed", ...STEPS.timed[4](), x: 24, y: 24 }, { id: "storage", kind: "storage", ...STEPS.storage[4](), x: 24 + 2 * CARD.apart, y: 24 }], lines: [] });
   drawStep(null);
   drawHint();
@@ -3274,7 +3274,7 @@ function drawConnectorNow() {
   const { done = 0, total } = one.progress ?? {};
   $("connector-now-title").textContent = one.state === "collecting" && one.progress?.converts ? `Converting to Markdown: ${number(done)} of ${plural(total, "document")}`
     : one.state === "collecting" ? `Collecting: ${total ? `${number(done)} of ${plural(total, "document")}` : `${plural(done, "document")} so far`}`
-    : one.state === "waiting" ? "It starts in a moment" : one.documents === 1 ? "1 document is here" : `${number(one.documents)} documents are here`;
+    : one.state === "waiting" ? "It starts in a moment" : one.state === "look" ? (one.documents ? "The last run had a problem" : "The last run did not work") : one.documents === 1 ? "1 document is here" : `${number(one.documents)} documents are here`;
   paint($("connector-about"), [one.state, one.stopped, one.note, one.last, one.last_at, one.next_at, one.documents, done, total, one.progress?.converts], () => {
     const { last } = one;
     const shown = [];
@@ -3289,6 +3289,7 @@ function drawConnectorNow() {
     if (one.stopped) shown.push(element("p", "note", `It is stopped${one.stopped === "admin" ? " by an administrator" : ""}, and collects nothing until ${kept ? "an administrator starts it again" : "it is started again"}. Monkeys can still answer from what is here.`));
     if (!busy) {
       if (one.note) shown.push(element("p", "trouble", one.note));
+      if (one.state === "look") shown.push(element("p", "", `${one.documents ? `${plural(one.documents, "document")} ${one.documents === 1 ? "is" : "are"} here. ` : ""}To put it right, change the flow below or describe it again, then press Save.${one.stopped ? "" : " To try again as it is, press Collect now."}`));
       const more = last.added === undefined ? "" : ` ${number(last.added)} new, ${number(last.changed)} changed, ${number(last.removed)} removed.`;
       if (one.last_at) shown.push(element("p", "note", `Last looked: ${ago(one.last_at)}.${more}${one.next_at && !one.stopped ? ` It looks again on ${date(one.next_at)}.` : ""}`));
       if (last.later) shown.push(element("p", "note", `There was no time to convert ${plural(last.later, "document")}. The next time does those.`));
@@ -3339,7 +3340,7 @@ async function offerDrawing() {
   // Without a model, there is nothing to offer, and the steps are there anyway.
   const { provider, model } = await api("/api/drawings").catch(() => ({}));
   if (mine !== drawingNow || !provider) return;
-  $("describe-what").textContent = `Say in your own words what to collect and where to keep it. A model draws the flow, and you check it before anything starts. Or choose the steps yourself below. ${provider} (${model}) reads your description and the names of your storage, but no documents. An administrator can choose another model under Model providers.`;
+  $("describe-what").textContent = `Say in your own words what to collect and where to keep it. ${connector ? "A model draws the flow again, in place of this one, and nothing changes until you press Save." : "A model draws the flow, and you check it before anything starts. Or choose the steps yourself below."} ${provider} (${model}) reads your description and the names of your storage, but no documents. An administrator can choose another model under Model providers.`;
   $("connector-describe").hidden = false;
 }
 
@@ -3358,9 +3359,9 @@ $("describe-draw").onclick = async () => {
     if (mine !== drawingNow) return;
     beforeDrawing ??= { flow: structuredClone(canvas.flow), title: $("connector-name").value };
     putOnCanvas(flow);
-    if (title) $("connector-name").value = title;
+    if (title && !connector) $("connector-name").value = title;
     $("describe-back").hidden = false;
-    $("describe-said").replaceChildren(element("p", "", "Here it is. Models make mistakes, so check each step. Nothing has started yet."),
+    $("describe-said").replaceChildren(element("p", "", `Here it is. Models make mistakes, so check each step. ${connector ? "Press Save to keep it." : "Nothing has started yet."}`),
       ...(cannot ? [element("p", "trouble", `Left out: ${cannot}`)] : []));
   } catch (error) {
     if (error.status === 401) return signedOut();
@@ -3368,7 +3369,40 @@ $("describe-draw").onclick = async () => {
   }
   if (mine !== drawingNow) return;
   $("describe-draw").textContent = "Draw it again";
+  if (beforeDrawing) await checkDrawn(mine);
 };
+
+/** Looks at each website of a drawn flow, so that people see whether it works. Nothing is collected. */
+async function checkDrawn(mine) {
+  for (const site of canvas.steps.filter((one) => one.kind === "website" && isReady(one))) {
+    if (mine !== drawingNow) return;
+    const about = element("div", "", element("p", "note", `Checking ${site.address}:`));
+    const stop = () => {
+      drawingNow += 1;
+      about.append(element("p", "", "Stopped. The flow is drawn, but was not checked."));
+    };
+    try {
+      $("describe-said").append(about);
+      const found = await waitFor({ title: "Checking the website", text: `Search Monkey is looking at what is at ${site.address}. Nothing is collected. This can take a minute.`, stop },
+        () => seek(site.id, () => mine === drawingNow));
+      if (mine === drawingNow) about.append(...drawFound(found));
+    } catch (error) {
+      if (error.status === 401) return signedOut();
+      if (mine === drawingNow) about.append(element("p", "trouble", error.message));
+    }
+  }
+}
+
+/** What a source of the flow on the canvas has. null if wanted() says that nobody waits for it any more. */
+async function seek(source, wanted) {
+  const { id } = await api("/api/looks", "POST", { flow: canvas.flow, source });
+  let found = null;
+  while (!found && wanted() && me) {
+    await new Promise((done) => { setTimeout(done, 1500); });
+    if (wanted()) ({ found } = await api(`/api/looks/${id}`));
+  }
+  return found;
+}
 $("describe-back").onclick = () => {
   putOnCanvas(beforeDrawing.flow, false);
   $("connector-name").value = beforeDrawing.title;
@@ -3400,11 +3434,11 @@ function troubleOf({ kind, ...step }) {
   return kind === "storage" ? wrongName(step.pattern) || (step.same === "pattern" ? wrongName(step.second) : "") : "";
 }
 const serviceTitle = (name) => { const one = connectorServices.find((some) => some.name === name); return one ? `${one.title} “${name}”` : name ? `Service “${name}”` : STEPS.service[1]; };
-const stepTitle = (step) => (groupOf(step) === "storage" ? storeTitle(step.store) : step.kind === "service" ? serviceTitle(step.service) : STEPS[step.kind][1]);
+const stepTitle = (step) => (groupOf(step) === "storage" ? (step.store ? "Saved in a bucket" : "Saved here") : step.kind === "service" ? serviceTitle(step.service) : STEPS[step.kind][1]);
 function stepNote(step) {
   if (!isReady(step)) return groupOf(step) === "storage" ? "Look at the name of the files" : step.kind === "markdown" ? "Not on this server yet" : "Not set up yet";
   if (groupOf(step) === "start") return startText(step);
-  if (groupOf(step) === "storage") return step.pattern;
+  if (groupOf(step) === "storage") return step.store ? `“${step.store}”` : `On this ${me.desktop ? "computer" : "server"}`;
   if (step.kind === "website") return step.address.trim().replace(/^https?:\/\//, "");
   if (step.kind === "markdown") return "Also scanned documents";
   if (step.kind === "service") return step.folder.trim() || connectorServices.find((one) => one.name === step.service)?.where || "All of it";
@@ -3522,7 +3556,7 @@ function drawStep(step) {
   $("part-title").textContent = stepTitle(step);
   $("part-what").textContent = !storage ? STEPS[step.kind][3] : step.store
     ? "A bucket that an administrator opened for connectors. The documents get a folder of their own in it, and monkeys read them from there."
-    : "Keeps the documents on this server. It works as it is; change the names of the files if you like.";
+    : `Keeps a copy of the documents on this ${me.desktop ? "computer" : "server"}. To use them, make a monkey from this connector. It works as it is; change the names of the files if you like.`;
   // The card says what the settings are, so it is drawn again while someone types.
   const set = (more, again = false) => {
     Object.assign(step, more);
@@ -3663,7 +3697,7 @@ function missingPart() {
   if (loose) return `Next: draw a line from “${stepTitle(loose[0])}”${loose[1] ? `, for those that ${loose[1] === "fits" ? "fit" : "do not fit"},` : ""} to the next step.`;
   const alone = steps.find((one) => groupOf(one) !== "start" && !canvas.into(one.id).length);
   if (alone) return `Next: draw a line to “${stepTitle(alone)}”, or remove it.`;
-  return !connector && !$("connector-may").checked ? "Next: tick the box to say that you may use the documents." : "";
+  return !connector && !$("connector-may").checked ? "Next: at the bottom, confirm that you're allowed to use these documents." : "";
 }
 
 function drawHint() {
@@ -3671,6 +3705,8 @@ function drawHint() {
   $("connector-held").value = JSON.stringify(canvas.flow);
   $("connector-hint").textContent = missing || (connector ? "" : "Ready.");
   $("connector-start").disabled = Boolean(missing);
+  const places = [...new Set(canvas.steps.filter((one) => groupOf(one) === "storage").map(({ store }) => (store ? `to the bucket “${store}”` : `to this ${me.desktop ? "computer" : "server"}`)))];
+  $("connector-where").textContent = places.length ? `The documents will be copied ${inARow(places)}. Then you can make a monkey from them.` : "";
   const [source] = canvas.steps.filter((one) => groupOf(one) === "source");
   $("connector-name").placeholder = source && isReady(source) ? (source.kind === "service" ? serviceText(source) : source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Town planning";
 }
@@ -3691,14 +3727,8 @@ $("look").onclick = async () => {
     say($("look-found"), "Stopped. Nothing was collected.");
   };
   try {
-    let found = null;
-    await waitFor({ title: "Looking for documents", text: "Search Monkey is looking at what is there. Nothing is collected yet. This can take a minute.", stop }, async () => {
-      const { id } = await api("/api/looks", "POST", { flow: canvas.flow, source: source.id });
-      while (!found && mine === lookingAt && me) {
-        await new Promise((done) => { setTimeout(done, 1500); });
-        if (mine === lookingAt) ({ found } = await api(`/api/looks/${id}`));
-      }
-    });
+    const found = await waitFor({ title: "Looking for documents", text: "Search Monkey is looking at what is there. Nothing is collected yet. This can take a minute.", stop },
+      () => seek(source.id, () => mine === lookingAt));
     if (mine === lookingAt) $("look-found").replaceChildren(...drawFound(found));
   } catch (error) {
     if (error.status === 401) return signedOut();

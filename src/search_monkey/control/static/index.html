@@ -415,7 +415,10 @@
           <div class="head"><h1 id="connector-title" tabindex="-1"></h1><span id="connector-state"></span><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="connector-save" class="primary">Save</button><a class="button cancel" href="#connectors">Cancel</a></div></div>
           <p id="connector-what" class="note what"></p>
           <p id="connector-problem" class="alert bad" role="alert" hidden></p>
-          <section id="connector-now" class="panel" aria-labelledby="connector-now-title"><div class="head"><h2 id="connector-now-title"></h2></div><p class="note what">What it has collected so far, for monkeys to answer from.</p><div id="connector-about"></div></section>
+          <section class="panel form" aria-labelledby="connector-name-title"><div class="head"><h2 id="connector-name-title">Name</h2></div>
+            <p class="note what">What you and others see when choosing it for a monkey. Leave it empty to use the address.</p>
+            <label>Name (optional)<input id="connector-name" maxlength="100" autocomplete="off"></label></section>
+          <section id="connector-now" class="panel" aria-labelledby="connector-now-title"><div class="head"><h2 id="connector-now-title"></h2></div><p class="note what">How the last run went, and what it has collected for monkeys to answer from.</p><div id="connector-about"></div></section>
           <section id="connector-address" class="panel" aria-labelledby="address-title" hidden><div class="head"><h2 id="address-title">Address that starts it</h2><div class="actions"><button id="address-copy" type="button" class="primary" hidden>Copy</button><button id="address-new" type="button"></button></div></div>
             <p class="note what">For another system, such as a script or an automation tool, to call when there is something new. Whoever knows the address can start this connector, but cannot see or change anything. So give it only to that system.</p>
             <p id="address-now" role="status"></p>
@@ -437,11 +440,9 @@
               <section id="connector-part" class="panel form" aria-labelledby="part-title" hidden><div class="head"><h2 id="part-title" tabindex="-1"></h2><div class="actions"><button id="part-remove" type="button">Remove this step</button></div></div>
                 <p id="part-what" class="note what"></p><div id="part-fields"></div>
                 <div id="part-look"><button id="look" type="button">See what is there</button><div id="look-found" role="status"></div></div></section>
-              <section class="panel form" aria-labelledby="connector-name-title"><div class="head"><h2 id="connector-name-title">Name</h2></div>
-                <p class="note what">What you and others see when choosing it for a monkey. Leave it empty to use the address.</p>
-                <label>Name (optional)<input id="connector-name" maxlength="100" autocomplete="off"></label></section>
               <div id="connector-begin">
-                <label class="tick"><input id="connector-may" type="checkbox"> I may use these documents for this.</label>
+                <label class="tick"><input id="connector-may" type="checkbox"> Make sure you're allowed to use these documents. Tick to confirm.</label>
+                <p id="connector-where" class="note"></p>
                 <div class="actions"><button id="connector-start" class="primary">Start collecting</button></div>
               </div>
               <input id="connector-held" type="hidden">
