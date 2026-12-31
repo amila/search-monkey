@@ -324,7 +324,7 @@ def test_a_small_gain_is_said_to_be_perhaps_chance(make):
 
 
 @pytest.mark.parametrize("text, problem", [
-    (questions_for(TOWNS[:19]), "at least 20 check questions, and there are 19"),
+    (questions_for(TOWNS[:19]), "at least 20 test questions, and there are 19"),
     (questions_for(TOWNS, known=False), "which pages hold the answer, and 0 do"),
 ])
 def test_what_it_needs_first(make, text, problem):

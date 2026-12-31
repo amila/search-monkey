@@ -491,7 +491,7 @@ def test_tuning_over_http(tmp_path, model, serve):
     status, state = call(url + "/api/tuner")
     assert status == 200 and state["tuned"] and "20 pages" in state["now"] and state["report"] is None
     status, refused = call(url + "/api/tuner", {})
-    assert status == 409 and "at least 20 check questions" in refused["error"]
+    assert status == 409 and "at least 20 test questions" in refused["error"]
     assert call(url + "/api/tuner/apply", {})[0] == 409
     assert call(url + "/api/tuner/log")[1] == {"started_at": None, "entries": [], "total": 0}
     status, state = call(url + "/api/tuner/undo", {})

@@ -176,7 +176,7 @@ environment, which takes priority. Changing the model keeps the existing summari
 | `port` | a random free port from 8001 | Set it when clients need a fixed address. A fixed port that is in use is an error. A random one moves up until it finds a free port, and `server.json` holds the result. |
 | `protocols` | `[mcp, rest]` | Which of `/mcp` and `/api/ask` exist. The web page, where questions can be asked too, is there either way. |
 | `auth_token_env`, `auth_token` | none | The access token, by variable name or directly. Once set, every REST and MCP request must send `Authorization: Bearer <token>`. The web page itself opens without it, then asks for it before showing anything. `/health` never needs it. |
-| `page_edits` | `true`, or `false` when `host` is not this machine and there are no `roles` | Whether the web page may change the [check questions](checks.md). Everyone shares one token, so on a network anyone who can use the agent could change them. The file can always be edited. |
+| `page_edits` | `true`, or `false` when `host` is not this machine and there are no `roles` | Whether the web page may change the [test questions](checks.md). Everyone shares one token, so on a network anyone who can use the agent could change them. The file can always be edited. |
 | `public_url` | none | The address browsers use when a proxy stands in front of the agent, such as `https://agent.example.com`. Without it, the agent refuses requests that name another host than its own. |
 | `tls.cert`, `tls.key` | none | Certificate and key files. Together they switch every address to HTTPS. Without them, a token sent over a network is not encrypted. |
 

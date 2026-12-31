@@ -48,7 +48,7 @@ def news(told: dict, status: dict) -> tuple[dict, list[tuple[str, str]]]:
     found = status["report"].get("health", {}) if state == "running" else {}
     if found.get("status") in WORSE:
         level = found["status"]
-        score = f" ({found['score']}% of its check questions are right)" if found.get("score") is not None else ""
+        score = f" ({found['score']}% of its test questions are right)" if found.get("score") is not None else ""
         if WORSE[level] > WORSE.get(health, 0):
             said.append(("health_dropped", f"is in {level} health{score}"))
         elif level == "healthy" and WORSE.get(health, 0):

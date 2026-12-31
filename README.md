@@ -61,7 +61,7 @@ OpenAI, Anthropic or another service. [Install](docs/get-started/install.md) goe
 - **Accounts built in**, with a page to manage people, and sign-in with Microsoft, Google and others. Agents can be given to the [groups of your company](docs/deploy/sign-in.md#groups-from-microsoft) at Microsoft.
 - **Documents from where they are**: uploads, S3 buckets, [SharePoint, Google Drive, Slack and other services](docs/use/documents.md#services), and with Docker also SMB and NFS shares and folders of the server. Most services have not been tried with a real account yet.
 - **Connectors** that [collect documents from websites and services](docs/use/connectors.md) and keep them up to date. Draw one, or describe it in words.
-- **Check questions**, which an agent can draft from its own documents for you to approve, that show whether it still answers well. With enough of them, it can [look for a better way of searching](docs/agents/checks.md#tuning) by itself.
+- **Monitor and improve**, with test questions that an agent can draft from its own documents for you to approve, to show whether it still answers well. With enough of them, it can [look for a better way of searching](docs/agents/checks.md#tuning) by itself.
 - **Daily token limits, and alerts** to a webhook.
 
 | | |

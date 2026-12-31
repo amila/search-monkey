@@ -187,7 +187,7 @@ year before?" means. They are left out from the oldest on once they would take m
 - **An earlier answer is not a source.** The citation check starts afresh, so the model must read a page again to cite it.
 - **Access is checked again.** Someone can go on only from their own questions, and the agent looks up what was said when the question's turn comes. If an earlier answer came from documents
   that they may no longer use, it is not told again.
-- **Questions that stand alone are not affected.** The prompt gets its part about conversations only when there is one, so check questions and results are as before.
+- **Questions that stand alone are not affected.** The prompt gets its part about conversations only when there is one, so test questions and results are as before.
 
 How well models understand follow-up questions has not been measured yet.
 
@@ -200,7 +200,7 @@ The prompt also has what the agent is for, and short [notes](../agents/notes.md)
 - **One datasource at a time.** The model sees nothing of the others, and a question goes only with the notes of the datasources that its asker may use. So access is still decided before the
   model runs.
 - **They are not a source.** The prompt says so, and the citation check asks for a page that was read.
-- **They have to help.** A test asks the check questions without and with them, and turns them off unless more answers are right with them. A run records the notes it had, so two runs
+- **They have to help.** A test asks the test questions without and with them, and turns them off unless more answers are right with them. A run records the notes it had, so two runs
   can be compared.
 - **Questions only lead to suggestions.** The model gets up to 10 answered questions that took a detour, with the searches and the cited page, and may suggest a note on each. Code keeps it
   out of the prompt until a person approves it.

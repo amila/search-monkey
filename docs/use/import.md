@@ -1,6 +1,6 @@
 # Move an agent in
 
-An agent that runs on its own can move in, with its documents, check questions and history. What a model wrote
+An agent that runs on its own can move in, with its documents, test questions and history. What a model wrote
 about its documents comes along too, so no model has to read them again. Its folder is only read, and its API key stays there: an
 administrator adds the provider first, under **Model providers**. Make an API token with the role operator, then:
 

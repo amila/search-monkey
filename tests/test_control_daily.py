@@ -105,7 +105,7 @@ def test_what_is_told(plane):
     assert plane.told() == ["health_dropped"]
     url, message = plane.posted[0]
     assert url == "https://chat.example/secret-part"
-    assert message["text"] == f"HR is in poor health (40% of its check questions are right). http://localhost:8400/#agent/{agent}"
+    assert message["text"] == f"HR is in poor health (40% of its test questions are right). http://localhost:8400/#agent/{agent}"
     plane.driver.end(agent, 1)
     tick(plane)
     tick(plane)

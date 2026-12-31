@@ -36,7 +36,7 @@ Each citation is a link, in the answer and in the list below it. It opens the do
 
 Word, web pages, Markdown and text have no fixed pages, so they are divided into parts of up to about 4,000 characters. A part begins at a
 heading where there is one, and short sections share a part. A citation is then like "[Handbook, part 3: Leave > Holidays]". Where a file has to be
-named by page, such as in [check questions](checks.md), the number of the part goes in `pages`.
+named by page, such as in [test questions](checks.md), the number of the part goes in `pages`.
 
 - **Word:** tables, footnotes and the numbers of clauses and lists are read too. Headers, footers, comments and removed text are not.
 - **Older Word (`.doc`):** text, tables and footnotes are read. Headings are not told apart from other text, and the numbers of lists are left out.

@@ -234,7 +234,7 @@ class History:
         return [_result(row) for row in rows]
 
     def question_results(self, question_id: str, limit: int, offset: int = 0) -> tuple[list[dict], int, int]:
-        """How a check question went in each finished run but trials, newest first; of how many, and how many right."""
+        """How a test question went in each finished run but trials, newest first; of how many, and how many right."""
         joined = "FROM results JOIN runs ON runs.id = run WHERE question_id = ? AND outcome = 'finished' AND NOT trial"
         with self._lock:
             counts = self._rows(
@@ -259,7 +259,7 @@ class History:
                 "UNION SELECT instructions FROM setups UNION SELECT documents FROM setups)"
             )
 
-    # --- drafts of check questions. Those decided on are kept, so that they are not offered again.
+    # --- drafts of test questions. Those decided on are kept, so that they are not offered again.
 
     def add_draft(self, draft: dict) -> None:
         self._write("INSERT INTO drafts (id, question, draft) VALUES (?, ?, ?)",

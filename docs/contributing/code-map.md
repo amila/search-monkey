@@ -42,10 +42,10 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `jobs.py` | The queue of questions | `test_serve.py` |
 | `viewing.py` | Shows a cited document: what of it is sent, and the link to it | `test_view.py` |
 | `ingestion.py`, `ingest_worker.py` | When files are read, and the process that does it | `test_ingestion.py` |
-| `checks.py` | Check questions, schedule, health, trials | `test_checks.py` |
-| `drafts.py` | Drafts of check questions: the prompts, what is let through, what a person decides | `test_drafts.py` |
+| `checks.py` | Test questions, schedule, health, trials | `test_checks.py` |
+| `drafts.py` | Drafts of test questions: the prompts, what is let through, what a person decides | `test_drafts.py` |
 | `search_score.py` | How high the page with the answer came in the searches of a check | `test_drafts.py` |
-| `tuner.py` | Tries other ways of searching on the check questions, proves the best on those held back, applies it and goes back | `test_tuner.py` |
+| `tuner.py` | Tries other ways of searching on the test questions, proves the best on those held back, applies it and goes back | `test_tuner.py` |
 | `suggestions.py` | Notes that the model suggests from questions that took a detour or were answered wrongly, for a person to approve | `test_suggestions.py`, `test_feedback.py` |
 | `steps.py` | The log of a tuning, or of a test of the notes, that people can follow | `test_tuner.py`, `test_notes.py` |
 | `notes.py` | What the agent knows about its subject: has a model write notes, keeps what people change, and tests whether they help | `test_notes.py` |

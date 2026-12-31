@@ -1,4 +1,4 @@
-# Checks and health
+# Monitor and improve
 
 Give the agent questions whose answers you know, and it asks them on a schedule, scores itself and
 shows its health.
@@ -11,7 +11,7 @@ right one. What it depends on keeps changing:
 - **Settings.** A change that helps one question can spoil others.
 
 A falling score warns you before somebody relies on a wrong answer, and shows which questions went wrong. Once an agent
-has check questions, it is tested at 02:00 on nights after something changed. Its page can change that to every night, every week or off. Choose
+has test questions, it is tested at 02:00 on nights after something changed. Its page can change that to every night, every week or off. Choose
 *Run now* when you cannot wait. An agent whose `checks.yaml` says `every: off` stays off.
 
 The questions and the schedule are in `checks.yaml`, beside `agent.yaml`. (An agent file with another name,
@@ -37,7 +37,7 @@ questions:
 |---|---|---|
 | `every` | `day` | `day`, a weekday such as `monday`, an interval such as `30m`, `6h` or `2d`, or `off`. "Run now" on the page works with any of them. |
 | `at` | `"02:00"` | The time of day on this machine. Not used with an interval. |
-| `only_after_changes` | `true` without `every`, else `false` | `true` leaves out a check at its time if the documents, model, prompt, settings, check questions and Search Monkey itself are as in the last finished check. It cannot notice when a provider changes a model without giving it a new name. |
+| `only_after_changes` | `true` without `every`, else `false` | `true` leaves out a check at its time if the documents, model, prompt, settings, test questions and Search Monkey itself are as in the last finished check. It cannot notice when a provider changes a model without giving it a new name. |
 | `healthy` | 80 | This percentage of correct answers or more is healthy. |
 | `deteriorating` | 60 | This percentage or more, up to `healthy`, is deteriorating. Below it, the health is poor. |
 | `tell_users` | `when_not_healthy` | `never`, `when_not_healthy` or `always`. REST answers get a `health` object, and MCP answers also a line of text. The answer itself stays the same. |
@@ -48,7 +48,7 @@ Put an answer such as `Yes`, `No` or `4.20` in quotes, or YAML changes it.
 
 **On the web page**
 
-- **Overview** shows the health, a square for each check question, the score over time, and the
+- **Overview** shows the health, a square for each test question, the score over time, and the
   wrong answers first.
 - **Runs** lists every check with its score, speed and tokens. Open one for each answer and the
   reason it was marked right or wrong, what changed since the check before, and its setup: the model,
@@ -56,14 +56,14 @@ Put an answer such as `Yes`, `No` or `4.20` in quotes, or YAML changes it.
 - **Compare runs**, on the Runs view, puts two beside each other: which answers went from right to
   wrong or back, what was different, down to the words of the prompt, and the speed and tokens. Only
   questions in both, with the same expected answer, count.
-- **Check questions** lists them. Click one to edit or delete it. *When and how* changes the schedule and `tell_users`.
+- **Monitor and improve** lists them. Click one to edit or delete it. *When and how* changes the schedule and `tell_users`.
 - **A question's own page** has two tabs: *How it went* in every check, and *Edit*. An answer or its result leads there too.
-- **Draft questions**, from *Check questions*, has the model write them for you; see below.
-- **Try a change** asks the check questions with another model or prompt; see below.
-- **Tune this monkey**, from *Overview* and *Check questions*, looks for a better way of searching; see [below](#tuning).
-- **Users' questions** has every question asked, with a search, and those whose answer someone [marked as wrong](feedback.md). "Add to check questions" copies one
+- **Draft questions**, from *Monitor and improve*, has the model write them for you; see below.
+- **Try a change** asks the test questions with another model or prompt; see below.
+- **Tune this monkey**, from *Overview* and *Monitor and improve*, looks for a better way of searching; see [below](#tuning).
+- **Users' questions** has every question asked, with a search, and those whose answer someone [marked as wrong](feedback.md). "Add to test questions" copies one
   over; you write the expected answer, since the agent's own may be wrong. Follow-up
-  questions have no such button, because check questions are asked alone.
+  questions have no such button, because test questions are asked alone.
 
 Each answer lists what the agent did: every search with the pages it found, every page read, and when.
 If the question has `sources`, it also says whether the page that holds the answer was found and
@@ -80,10 +80,10 @@ in `checks.yaml.bak`.
 
 **Drafting questions**
 
-Writing check questions is the slow part, so the agent's model can draft them. Open **Check questions**, then **Draft questions**, and
+Writing test questions is the slow part, so the agent's model can draft them. Open **Monitor and improve**, then **Draft questions**, and
 choose how many. Each draft is shown beside its page, with the words that prove the answer marked:
 
-- **Good** makes it a check question.
+- **Good** makes it a test question.
 - **Fix** lets you correct the question, the answer or the pages first.
 - **Drop** throws it away. It is not offered again.
 
@@ -100,7 +100,7 @@ You can decide while more are being written. Drafts stay until you decide, also 
 - An agent that searches by meaning looks for related pages by meaning here too, which costs a few calls to its embedding model.
 - Users' questions, new files and checks go first. With a hosted model, a draft costs about four calls from its quota.
 - Drafted questions tend to use the words of the documents, which makes them easier to search for than what people really ask. The page shows how
-  many of your check questions are from users, so prefer those when you have them.
+  many of your test questions are from users, so prefer those when you have them.
 
 **How a check runs**
 
@@ -109,11 +109,11 @@ You can decide while more are being written. Drafts stay until you decide, also 
 - A check missed because the agent was off runs once after the next start.
 - A question that fails, such as when the model does not respond, is asked once more, then counts as
   wrong. If three in a row fail, or all of them, the check did not finish and the health stays as it was.
-- Check questions do not appear among the users' questions.
+- Test questions do not appear among the users' questions.
 
 **Trying a change**
 
-A trial asks the check questions with another model, another `meta_prompt`, or both, and leaves the live
+A trial asks the test questions with another model, another `meta_prompt`, or both, and leaves the live
 agent as it is. Trials are marked as such under Runs, and do not count in the health, the score chart, a
 question's own page or the schedule. Open a finished one to compare it with the last check of the live
 agent and to copy the lines for `agent.yaml`. The page never edits that file.
@@ -123,15 +123,15 @@ agent and to copy the lines for `agent.yaml`. The page never edits that file.
 - Users' questions go first, as with any check. A trial can be stopped; the question being asked is finished.
 - A trial costs what a check costs. With Ollama the model must be installed already, and two models taking
   turns on one machine slow down answers to users.
-- Anyone who may edit the check questions (`page_edits`) may start one.
+- Anyone who may edit the test questions (`page_edits`) may start one.
 
 ## Tuning
 
-The agent can look for a better way of searching its documents by itself. Open **Check questions**, then **Tune this monkey**, and choose
+The agent can look for a better way of searching its documents by itself. Open **Monitor and improve**, then **Tune this monkey**, and choose
 *Start tuning*. At the end it says what it found, such as "14 → 18 of 20 right", and **nothing changes until you choose *Apply***. *Go back*
 undoes it. Both count from the next question on, without a restart.
 
-It needs at least 20 check questions, of which 10 say which pages hold the answer. Drafted questions do.
+It needs at least 20 test questions, of which 10 say which pages hold the answer. Drafted questions do.
 
 1. **It starts from the last check**, or does one if something changed since. The wrong answers are sorted by cause: page never found, found but not
    opened, or read but misunderstood.
@@ -150,11 +150,11 @@ It needs at least 20 check questions, of which 10 say which pages hold the answe
   whether the answer was right and was right before, and why something was chosen or left. It stays until the next tuning.
 - **"No improvement found" is a normal result.** The page then says what most of the wrong answers have in common, and what may help with that.
 - **"May be better" means that it could be chance**, by the same test as for two runs. With 10 questions held back, at least 6 must go
-  from wrong to right, and none the other way, to rule that out. So 40 check questions or more make the result surer.
+  from wrong to right, and none the other way, to rule that out. So 40 test questions or more make the result surer.
 - **What it costs is said before you start**, going by the last check. It stops by itself once it has used twice the tokens that it should have, and *Stop* ends it after the
   question being asked. Users' questions and new files go first.
-- **It is not a lasting proof.** Tuning again and again uses the same held-back questions, so each time they prove a little less. Add new check questions now and then.
-- It does not change the model, the prompt, the embedding model or how pages are cut up, and never the check questions.
+- **It is not a lasting proof.** Tuning again and again uses the same held-back questions, so each time they prove a little less. Add new test questions now and then.
+- It does not change the model, the prompt, the embedding model or how pages are cut up, and never the test questions.
 - If files change while it runs, the results cannot be compared, and it ends without one.
 - The answers are under **Runs**, as trials named *Tuning*. They do not count in the health.
 - What was applied is in `history.db`, not in `agent.yaml`. It does not apply if you change `search.by`.
