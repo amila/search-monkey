@@ -5,9 +5,16 @@ steps are followed by code, so none is skipped. A model judges inside each step.
 
 ## On the web page
 
-On a monkey's page, choose **Check a contract**, then the contract and your rules among its documents, and **Check**. Keep the page open while it
-works. You see only documents that you may use. The result is kept until you start another check or the monkey restarts. A monkey made before this
-needs an upgrade to have the button.
+The web page calls a recipe a **job**. On a monkey's page, choose **Jobs**.
+
+- **Use** a job: choose the documents it asks for, then **Run**. Keep the page open while it works. You see only documents that you may use.
+  The result is kept until you run another job or the monkey restarts.
+- **Make a job** (those who manage the monkey): answer one question at a time. There are three kinds: an answer about one document, the same
+  facts from several documents, and checking a document against the points in another.
+- **Save as a file** and **Add from a file** pass a job to another monkey or another Search Monkey. The file holds the recipe and its skills,
+  no documents.
+
+**Check a contract** is built in. A monkey made before this needs an upgrade to have **Jobs**.
 
 ## On the command line
 
@@ -56,4 +63,6 @@ with `output`, as the example does.
 ## Limits
 
 - Each document must be short enough for the model to read at once: about twice `num_ctx` characters. A longer one is refused, never cut short.
-- The web page runs only the built-in contract check, one at a time for each monkey.
+- A monkey runs one job at a time, and holds at most 30 added jobs.
+- A job made step by step has one of three shapes. Write `recipe.yaml` by hand for anything else.
+- A job is added to one monkey. Added jobs are kept beside its history.

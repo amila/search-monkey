@@ -87,6 +87,11 @@ class AgentConfig:
         return self._written("history.db")
 
     @property
+    def recipes_path(self) -> Path:
+        """The recipes that were added to this agent, one folder each."""
+        return self._written("recipes")
+
+    @property
     def access_path(self) -> Path:
         """Who has which role. Needed only with roles."""
         return self._beside("access.yaml")

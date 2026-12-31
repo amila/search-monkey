@@ -439,7 +439,7 @@ function showView() {
   $("learned-all").hidden = Boolean(now.doc);
   $("learned-one").hidden = !now.doc;
   $("tip").hidden = true;
-  if (now.name === "job" && (arrived || !$("job-contract").length)) listDocuments();
+  if (now.name === "job" && (arrived || !$("job-list").children.length)) showJobs();
   if (about) document.title = (now.name === "overview" ? "" : `${links.find((link) => link.dataset.view === tab).textContent}, `) + about.name;
   if (now.name === "files") {
     $("browser").hidden = now.status === "activity";
@@ -2368,20 +2368,114 @@ $("prompt").addEventListener("keydown", (event) => {
 let historyAt = history.state?.at ?? 0;
 if (history.state?.at === undefined) history.replaceState({ at: historyAt }, "");
 addEventListener("beforeunload", (event) => { if (unsaved()) event.preventDefault(); });
-let checking = false;
 
-async function listDocuments() {
-  try {
-    const { documents } = await api("/api/documents");
-    for (const id of ["job-contract", "job-rules"]) {
-      const chosen = $(id).value;
-      $(id).replaceChildren(new Option("Choose a document", ""), ...documents.map(({ path }) => new Option(path, path)));
-      $(id).value = chosen;
+// Jobs: the recipes of this agent. One view at a time: the list, one job being used, or one being made.
+let checking = false;
+let documentsOfJobs = [];
+let answers = {};
+let asked = 0;
+
+const SHAPES = [
+  ["one", "Answer about one document"],
+  ["each", "Get the same facts from several documents, as a list"],
+  ["against", "Check a document against the points in another, such as a contract against your rules"],
+];
+const QUESTIONS = [
+  { key: "title", question: "What is the job called?", hint: "A few words, such as Due dates." },
+  { key: "shape", question: "What kind of job is it?", hint: "This decides what people choose when they use it." },
+  { key: "summary", question: "What is it for?", hint: "One sentence that others read before they use it." },
+  { key: "todo", question: "What should the monkey do?", hint: "Say it as you would to a new colleague.", long: true },
+  { key: "fields", question: "What should it give back?", hint: "One thing on each line, such as Due date.", long: true,
+    unless: () => answers.shape === "against" },
+  { key: "limits", question: "What can it not do?", hint: "So that people know when to check for themselves.", long: true },
+];
+
+function showPart(part) {
+  for (const id of ["job-home", "job-run", "job-make"]) $(id).hidden = id !== part;
+  setText("job-problem");
+}
+
+function jobButton(text, press) {
+  const made = element("button", "", text);
+  made.type = "button";
+  made.addEventListener("click", async () => {
+    made.disabled = true;
+    try {
+      await press();
+    } catch (error) {
+      setText("job-problem", error.message);
     }
-    if (!documents.length) setText("job-state", "The monkey has not read any documents yet. Open this page again when it has.");
+    made.disabled = false;
+  });
+  return made;
+}
+
+async function showJobs() {
+  showPart("job-home");
+  $("job-add").hidden = !about.manage;
+  try {
+    const { recipes } = await api("/api/recipes");
+    $("job-list").replaceChildren(...recipes.map(drawJob));
   } catch (error) {
-    setText("job-state", error.message);
+    setText("job-problem", error.message);
   }
+}
+
+function drawJob(job) {
+  const item = element("li", "panel");
+  const actions = element("p", "");
+  actions.append(jobButton("Use", () => openJob(job)));
+  if (about.manage) actions.append(" ", jobButton("Save as a file", () => saveJob(job)));
+  if (about.manage && !job.builtin) {
+    actions.append(" ", jobButton("Remove", async () => {
+      if (!confirm(`Remove the job "${job.title}"? Save it as a file first to keep it.`)) return;
+      await api(`/api/recipes/${job.id}`, { method: "DELETE" });
+      await showJobs();
+    }));
+  }
+  item.append(element("h2", "", job.title), element("p", "what", job.summary),
+    element("p", "note", `It cannot: ${job.limits}`), actions);
+  return item;
+}
+
+async function saveJob(job) {
+  const file = await api(`/api/recipes/${job.id}`);
+  const link = element("a", "");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 1)], { type: "application/json" }));
+  link.download = `${job.id}.recipe.json`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+async function openJob(job) {
+  const { documents } = await api("/api/documents");
+  documentsOfJobs = documents.map(({ path }) => path);
+  showPart("job-run");
+  setText("job-title", job.title);
+  setText("job-about", `${job.summary} Steps: ${job.steps.join(", ")}. It cannot: ${job.limits}`);
+  setText("job-state", documentsOfJobs.length ? "" : "The monkey has not read any documents yet. Open this job again when it has.");
+  $("job-findings").replaceChildren();
+  const fields = job.inputs.flatMap(({ name, title, kind }) => {
+    const label = element("label", "", kind === "documents" ? `${title} (choose one or more)` : title);
+    label.htmlFor = `job-input-${name}`;
+    let input;
+    if (kind === "text") input = element("input", "");
+    else {
+      input = element("select", "");
+      input.multiple = kind === "documents";
+      const none = input.multiple ? [] : [new Option("Choose a document", "")];
+      input.append(...none, ...documentsOfJobs.map((path) => new Option(path, path)));
+    }
+    input.id = `job-input-${name}`;
+    input.name = name;
+    input.required = true;
+    return [label, input];
+  });
+  const run = element("button", "primary", "Run");
+  $("job-form").replaceChildren(...fields, run);
+  $("job-form").dataset.job = job.id;
+  run.disabled = checking;
+  $("job-title").focus();
 }
 
 // Draws any result of a recipe: its fields, and under each quote whether it is on the page.
@@ -2405,7 +2499,8 @@ function drawFields(found, into) {
 
 function drawFinding(found) {
   const item = element("li", "panel");
-  drawFields(found, item);
+  if (found && typeof found === "object") drawFields(found, item);
+  else item.append(element("p", "", String(found)));
   return item;
 }
 
@@ -2413,28 +2508,100 @@ $("job-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (checking) return;
   checking = true;
-  const button = $("job-form").querySelector("button");
-  button.disabled = true;
+  const form = $("job-form");
+  const given = {};
+  for (const input of form.querySelectorAll("[name]")) {
+    given[input.name] = input.multiple ? [...input.selectedOptions].map((one) => one.value) : input.value;
+  }
+  form.querySelector("button").disabled = true;
   $("job-findings").replaceChildren();
   setText("job-state", "Starting");
   try {
-    let run = await api("/api/recipes/check", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ contract: $("job-contract").value, rules: $("job-rules").value }),
-    });
+    let run = await api(`/api/recipes/${form.dataset.job}/runs`, { method: "POST", body: JSON.stringify(given) });
+    const shown = form.dataset.job;
     while (run.status === "running") {
-      setText("job-state", `Working. ${run.progress}. Keep this page open.`);
+      if (form.dataset.job === shown) setText("job-state", `Working. ${run.progress}. Keep this page open.`);
       await new Promise((resume) => setTimeout(resume, POLL_MS));
-      run = await api(`/api/recipes/check/${run.id}`);
+      run = await api(`/api/recipe-runs/${run.id}`);
     }
-    setText("job-state", run.error || `Done. ${plural(run.findings.length, "result")}.`);
-    $("job-findings").replaceChildren(...run.findings.map(drawFinding));
+    if (form.dataset.job === shown) {
+      setText("job-state", run.error || `Done. ${plural(run.results.length, "result")}. Check them yourself.`);
+      $("job-findings").replaceChildren(...run.results.map(drawFinding));
+    }
   } catch (error) {
     setText("job-state", error.message);
   }
   checking = false;
-  button.disabled = false;
+  const run = form.querySelector("button");
+  if (run) run.disabled = false;
+});
+
+for (const back of document.querySelectorAll(".job-back")) back.addEventListener("click", showJobs);
+
+$("job-file").addEventListener("change", async () => {
+  const file = $("job-file").files[0];
+  if (!file) return;
+  setText("job-problem");
+  $("job-file").disabled = true;
+  try {
+    await api("/api/recipes", { method: "POST", body: await file.text() });
+    await showJobs();
+  } catch (error) {
+    setText("job-problem", error.message);
+  }
+  $("job-file").value = "";
+  $("job-file").disabled = false;
+});
+
+function askQuestion(step) {
+  const steps = QUESTIONS.filter((one) => !one.unless?.());
+  asked = step;
+  const { key, question, hint, long } = steps[asked];
+  setText("make-step", `Question ${asked + 1} of ${steps.length}`);
+  setText("make-question", question);
+  setText("make-hint", hint);
+  const input = element(key === "shape" ? "select" : long ? "textarea" : "input", "");
+  if (key === "shape") input.append(...SHAPES.map(([value, text]) => new Option(text, value)));
+  input.id = "make-answer";
+  input.required = true;
+  if (long) input.rows = 4;
+  if (answers[key]) input.value = Array.isArray(answers[key]) ? answers[key].join("\n") : answers[key];
+  $("make-input").replaceChildren(input);
+  setText("make-next", asked === steps.length - 1 ? "Make the job" : "Next");
+  input.focus();
+}
+
+function keepAnswer() {
+  const { key } = QUESTIONS.filter((one) => !one.unless?.())[asked];
+  const value = $("make-input").firstChild.value.trim();
+  answers[key] = key === "fields" ? value.split("\n").map((one) => one.trim()).filter(Boolean) : value;
+}
+
+$("job-new").addEventListener("click", () => {
+  answers = {};
+  showPart("job-make");
+  askQuestion(0);
+});
+
+$("make-back").addEventListener("click", () => {
+  keepAnswer();
+  if (asked) askQuestion(asked - 1);
+  else showJobs();
+});
+
+$("make-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  keepAnswer();
+  setText("job-problem");
+  if (asked < QUESTIONS.filter((one) => !one.unless?.()).length - 1) return askQuestion(asked + 1);
+  $("make-next").disabled = true;
+  try {
+    await api("/api/recipes", { method: "POST", body: JSON.stringify({ answers }) });
+    await showJobs();
+  } catch (error) {
+    setText("job-problem", error.message);
+  }
+  $("make-next").disabled = false;
 });
 
 addEventListener("hashchange", () => {

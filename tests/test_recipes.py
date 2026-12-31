@@ -6,6 +6,7 @@ import pytest
 
 from search_monkey import expressions, recipes, store
 from search_monkey.llm import Reply
+from search_monkey.server.recipe_shelf import Shelf, make
 
 EXAMPLE = Path(recipes.__file__).parent / "recipe_library" / "check-a-contract"
 
@@ -119,3 +120,32 @@ def test_a_recipe_cannot_mark_its_own_quote_as_found(docs):
     found = recipes.run(recipe, docs, model, {"contract": "new.md", "rules": "rules.md"}, 8192)
 
     assert found[0]["proven"] is False
+
+
+ANSWERS = {"title": "Due dates", "summary": "When things are due.", "limits": "Only dates.", "todo": "Find the date."}
+
+
+@pytest.mark.parametrize("shape", ["one", "each", "against"])
+def test_a_recipe_made_step_by_step_runs_and_can_be_shared(docs, tmp_path, shape):
+    shelf = Shelf(tmp_path / "mine")
+    added = shelf.add(make(ANSWERS | {"shape": shape, "fields": [] if shape == "against" else ["due"]}))
+    given = {"one": {"document": "new.md"}, "each": {"documents": ["new.md"]},
+             "against": {"document": "new.md", "points": "rules.md"}}[shape]
+    answer = {"due": "90 days", "quote": "due in 90 days", "page": 1}
+    model = Model(*[{"items": [rule("Pay", "Pay within 30 days")]}, verdict("meets", "due in 90 days", 1)]
+                  if shape == "against" else [answer])
+
+    found = recipes.run(shelf.load(added["id"]), docs, model, given, 8192)
+
+    assert len(found) == 1 and found[0]["proven"]
+    other = Shelf(tmp_path / "theirs")
+    assert other.add(shelf.file(added["id"]))["title"] == "Due dates"
+    assert other.remove(added["id"]) and not other.remove("check-a-contract")
+
+
+@pytest.mark.parametrize("name", ["../../etc", "check-a-contract"])
+def test_an_added_recipe_stays_in_its_own_folder(tmp_path, name):
+    file = make(ANSWERS | {"shape": "one", "fields": ["due"]})
+    file["recipe"] = file["recipe"].replace("name: due-dates", f"name: {name}")
+    with pytest.raises(recipes.RecipeError):
+        Shelf(tmp_path).add(file)

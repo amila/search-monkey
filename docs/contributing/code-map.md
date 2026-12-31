@@ -25,7 +25,8 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `cli.py` | The `search-monkey` command | in most of them |
 | `recipes.py` | Loads, checks and runs recipes | `test_recipes.py` |
 | `expressions.py` | Runs a recipe's jq expressions, in a process of their own | `test_recipes.py` |
-| `server/recipe_runs.py` | Runs a recipe for the web page | `test_recipes.py` |
+| `server/recipe_runs.py` | Runs an agent's recipes for the web page | `test_recipes.py` |
+| `server/recipe_shelf.py` | The recipes an agent has: adding, removing, and making one step by step | `test_recipes.py` |
 
 ## One agent as a service: `server/`
 

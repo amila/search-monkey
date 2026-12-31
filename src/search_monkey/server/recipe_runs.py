@@ -1,18 +1,13 @@
-"""Runs a built-in recipe for the web page, one at a time, and keeps the latest result of each person in memory."""
+"""Runs an agent's recipes for the web page, one at a time, and keeps the latest result of each person in memory."""
 
 import threading
 import uuid
 from collections.abc import Callable
-from pathlib import Path
 
 from .. import recipes, store
 from ..config import Settings
 from ..llm import LLM, LLMError
 from .access import Access, Principal
-
-LIBRARY = Path(__file__).resolve().parent.parent / "recipe_library"
-CHECK = "check-a-contract"
-
 
 class Busy(RuntimeError):
     pass
@@ -29,18 +24,17 @@ class RecipeRuns:
         self._runs: dict[str, dict] = {}  # by id
         self._owners: dict[str, str] = {}
 
-    def start(self, given: dict[str, str], principal: Principal) -> dict:
-        recipe = recipes.load(LIBRARY / CHECK)
+    def start(self, recipe: recipes.Recipe, given: dict, principal: Principal) -> dict:
         if not self._documents(recipe, given) <= self._visible(principal):
             raise recipes.RecipeError("There is no such document. Choose it from the list.")
         with self._lock:
             if any(run["status"] == "running" for run in self._runs.values()):
-                raise Busy("Another check is running. Try again when it has ended.")
+                raise Busy("Another recipe is running. Try again when it has ended.")
             owner = _whose(principal)
             for old in [key for key, name in self._owners.items() if name == owner]:
                 del self._runs[old], self._owners[old]
             run = {"id": uuid.uuid4().hex, "status": "running", "progress": "Reading the documents",
-                   "given": given, "documents": sorted(self._documents(recipe, given)), "findings": [],
+                   "given": given, "documents": sorted(self._documents(recipe, given)), "results": [],
                    "error": None}
             self._runs[run["id"]], self._owners[run["id"]] = run, owner
         if self._access:
@@ -53,7 +47,7 @@ class RecipeRuns:
             # Only what this person may use, so another path is not found.
             conn = store.snapshot(self._settings.index_path, datasources)
             try:
-                run["findings"] = recipes.run(
+                run["results"] = recipes.run(
                     recipe, conn, self._llm(), run["given"], self._settings.num_ctx,
                     lambda text: run.update(progress=text),
                 )
@@ -63,7 +57,7 @@ class RecipeRuns:
         except (recipes.RecipeError, LLMError, store.IndexUnusable) as exc:
             run.update(status="failed", error=str(exc))
         except Exception:
-            run.update(status="failed", error="The check stopped unexpectedly.")
+            run.update(status="failed", error="The recipe stopped unexpectedly.")
             raise
 
     def get(self, run_id: str, principal: Principal) -> dict | None:

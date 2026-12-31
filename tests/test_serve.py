@@ -661,9 +661,9 @@ def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, s
                    ("/api/questions/{id}/feedback", "POST"),
                    ("/api/learned", "GET"), ("/api/learned/{id}", "GET"), ("/api/learned/search", "POST"),
                    ("/api/view", "GET"),
-                   ("/api/recipes/check", "POST"), ("/api/recipes/check/{id}", "GET")}
+                   ("/api/recipes", "GET"), ("/api/recipes/{id}/runs", "POST"), ("/api/recipe-runs/{id}", "GET")}
     closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
-    assert len(closed) == 38 and open_to_all <= routes
+    assert len(closed) == 41 and open_to_all <= routes
 
     _, url = serve(path)
     for place, method in closed:
@@ -696,18 +696,18 @@ def test_a_check_reads_only_what_the_person_may(tmp_path, model):
     client = TestClient(app, base_url="https://agent.example")
 
     def check(token, contract):
-        run = client.post("/api/recipes/check", headers=bearer(token),
+        run = client.post("/api/recipes/check-a-contract/runs", headers=bearer(token),
                           json={"contract": contract, "rules": "legal/lease.pdf"}).json()
         while run["status"] == "running":
-            run = client.get(f"/api/recipes/check/{run['id']}", headers=bearer(token)).json()
+            run = client.get(f"/api/recipe-runs/{run['id']}", headers=bearer(token)).json()
         return run
 
     body = {"contract": "docs/leave.pdf", "rules": "legal/lease.pdf"}
-    refused = client.post("/api/recipes/check", headers=bearer(SAM), json=body)
+    refused = client.post("/api/recipes/check-a-contract/runs", headers=bearer(SAM), json=body)
     assert refused.status_code == 400 and "no such document" in refused.json()["error"]
     done = check(SAM, "legal/lease.pdf")
-    assert [(one["verdict"], one["proven"]) for one in done["findings"]] == [("meets", True)]
-    assert client.get(f"/api/recipes/check/{done['id']}", headers=bearer(ANA)).status_code == 404
+    assert [(one["verdict"], one["proven"]) for one in done["results"]] == [("meets", True)]
+    assert client.get(f"/api/recipe-runs/{done['id']}", headers=bearer(ANA)).status_code == 404
 
 
 def test_roles_without_an_access_file_stop_the_start(tmp_path, model):

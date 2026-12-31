@@ -102,5 +102,11 @@ without it the token crosses the network unencrypted.
 
 ## Checking a contract
 
-`POST /api/recipes/check` with `{"contract": "...", "rules": "..."}`, two paths of documents, starts a check and returns its `id`.
-`GET /api/recipes/check/{id}` gives its `status`, `progress` and `findings` (the results, in the form the recipe gives them) to whoever started it.
+| Request | Who | Does |
+|---|---|---|
+| `GET /api/recipes` | anyone | Lists the recipes: `id`, `title`, `summary`, `limits`, `inputs`, `steps` |
+| `POST /api/recipes/{id}/runs` | anyone | Runs one. The body gives each input: text, a document's path, or a list of paths |
+| `GET /api/recipe-runs/{id}` | who started it | `status`, `progress`, `results` |
+| `POST /api/recipes` | managers | Adds a recipe file, `{"recipe": "...", "skills": {"name": "..."}}`, or one made from `{"answers": {...}}` |
+| `GET /api/recipes/{id}` | managers | The recipe file |
+| `DELETE /api/recipes/{id}` | managers | Removes an added recipe |

@@ -40,7 +40,7 @@
       <a id="edit-agent" hidden>Edit this monkey</a>
       <p id="state" aria-live="polite"></p>
       <a id="ask" class="button primary" href="#test" data-view="test"><svg class="icon" aria-hidden="true"><use href="#i-ask"/></svg><span>Ask a question</span></a>
-      <a id="job-link" class="button" href="#job" data-view="job" hidden><svg class="icon" aria-hidden="true"><use href="#i-checks"/></svg><span>Check a contract</span></a>
+      <a id="job-link" class="button" href="#job" data-view="job" hidden><svg class="icon" aria-hidden="true"><use href="#i-checks"/></svg><span>Jobs</span></a>
       <nav id="nav" aria-label="Views">
         <a href="#" data-view="overview"><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg><span>Overview</span></a>
         <a href="#runs" data-view="runs"><svg class="icon" aria-hidden="true"><use href="#i-runs"/></svg><span>Runs</span></a>
@@ -512,17 +512,42 @@
     </main>
 
     <main id="job" hidden>
-      <h1 tabindex="-1">Check a contract</h1>
-      <p class="note what">Shows where a contract breaks your rules. Choose two of the monkey's documents. A model judges each rule, so check the results yourself.</p>
-      <form id="job-form" class="form panel">
-        <label for="job-contract">The contract to check</label>
-        <select id="job-contract" required></select>
-        <label for="job-rules">Your rules</label>
-        <select id="job-rules" required></select>
-        <button class="primary">Check</button>
-      </form>
-      <p id="job-state" class="note" aria-live="polite"></p>
-      <ol id="job-findings" class="entries" aria-label="One result for each rule"></ol>
+      <h1 tabindex="-1">Jobs</h1>
+      <p class="note what">A job is something the monkey does with its documents, step by step, such as checking a contract.</p>
+      <p id="job-problem" class="bad" role="alert"></p>
+
+      <div id="job-home">
+        <ul id="job-list" class="entries" aria-label="Jobs of this monkey"></ul>
+        <section id="job-add" class="panel" hidden>
+          <h2>Add a job</h2>
+          <p class="note what">Make one by answering a few questions, or add a job file that someone gave you.</p>
+          <p><button type="button" id="job-new" class="primary">Make a job</button></p>
+          <label for="job-file">Add from a file</label>
+          <input type="file" id="job-file" accept=".json">
+        </section>
+      </div>
+
+      <section id="job-run" hidden>
+        <h2 id="job-title" tabindex="-1"></h2>
+        <p id="job-about" class="note what"></p>
+        <form id="job-form" class="form panel"></form>
+        <p id="job-state" class="note" aria-live="polite"></p>
+        <ol id="job-findings" class="entries" aria-label="Results"></ol>
+        <p><button type="button" class="job-back">All jobs</button></p>
+      </section>
+
+      <section id="job-make" hidden>
+        <h2>Make a job</h2>
+        <p class="note what">One question at a time. Nothing is saved until the last one.</p>
+        <p id="make-step" class="note"></p>
+        <form id="make-form" class="form panel">
+          <label id="make-question" for="make-answer"></label>
+          <p id="make-hint" class="note what"></p>
+          <div id="make-input"></div>
+          <p><button type="button" id="make-back">Back</button> <button class="primary" id="make-next">Next</button></p>
+        </form>
+        <p><button type="button" class="job-back">Cancel</button></p>
+      </section>
     </main>
 
     <main id="test" hidden>

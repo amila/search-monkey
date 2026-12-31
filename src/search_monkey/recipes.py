@@ -136,7 +136,10 @@ def load(folder: Path) -> Recipe:
     import yaml
 
     try:
-        given = yaml.safe_load((folder / "recipe.yaml").read_text(encoding="utf-8"))
+        text = (folder / "recipe.yaml").read_text(encoding="utf-8")
+        if any(isinstance(event, yaml.AliasEvent) for event in yaml.parse(text)):
+            raise RecipeError("A recipe may not use YAML aliases")
+        given = yaml.safe_load(text)
     except (OSError, yaml.YAMLError) as exc:
         raise RecipeError(f"Cannot read {folder / 'recipe.yaml'}: {exc}") from None
     _only(given, {"document", "input", "output", "do"}, "The recipe")
