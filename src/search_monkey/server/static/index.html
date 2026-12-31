@@ -537,15 +537,17 @@
       </section>
 
       <section id="job-make" hidden>
-        <h2>Make a job</h2>
-        <p class="note what">One question at a time. Nothing is saved until the last one.</p>
+        <h2 id="make-title" tabindex="-1">Make a job</h2>
+        <p class="note what">One question at a time. You can try the job before you save it.</p>
         <p id="make-step" class="note"></p>
-        <form id="make-form" class="form panel">
-          <label id="make-question" for="make-answer"></label>
+        <form id="make-form" class="form panel" novalidate>
+          <h3 id="make-question"></h3>
           <p id="make-hint" class="note what"></p>
-          <div id="make-input"></div>
+          <div id="make-input" class="form"></div>
           <p><button type="button" id="make-back">Back</button> <button class="primary" id="make-next">Next</button></p>
         </form>
+        <p id="make-state" class="note" aria-live="polite"></p>
+        <ol id="make-results" class="entries" aria-label="Results of the try"></ol>
         <p><button type="button" class="job-back">Cancel</button></p>
       </section>
     </main>

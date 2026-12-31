@@ -12,6 +12,7 @@ import sys
 SECONDS = 5
 MEMORY = 512 * 1024 * 1024
 LARGEST = 4 * 1024 * 1024  # of a result
+TEXTS = re.compile(r'"(?:\\.|[^"\\])*"')
 FILES = re.compile(r"\b(import|include|modulemeta)\b")
 
 WORKER = """
@@ -38,7 +39,9 @@ class ExpressionError(ValueError):
 
 def evaluate(program: str, data, names: dict):
     """The first result of program for data. names: the variables, such as context for $context."""
-    if FILES.search(program):
+    # Words inside quotes are only words, unless the quotes work something out.
+    code = program if "\\(" in program else TEXTS.sub('""', program)
+    if FILES.search(code):
         raise ExpressionError("An expression may not load modules")
     try:
         done = subprocess.run(

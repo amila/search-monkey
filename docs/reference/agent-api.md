@@ -107,6 +107,7 @@ without it the token crosses the network unencrypted.
 | `GET /api/recipes` | anyone | Lists the recipes: `id`, `title`, `summary`, `limits`, `inputs`, `steps` |
 | `POST /api/recipes/{id}/runs` | anyone | Runs one. The body gives each input: text, a document's path, or a list of paths |
 | `GET /api/recipe-runs/{id}` | who started it | `status`, `progress`, `results` |
-| `POST /api/recipes` | managers | Adds a recipe file, `{"recipe": "...", "skills": {"name": "..."}}`, or one made from `{"answers": {...}}` |
-| `GET /api/recipes/{id}` | managers | The recipe file |
+| `POST /api/recipes` | managers | Adds a recipe file, `{"recipe": "...", "skills": {"name": "..."}}`, or a draft, `{"draft": {...}, "replaces": "id"}` |
+| `POST /api/recipe-drafts/runs` | managers | Runs a draft without saving it: `{"draft": {...}, "given": {...}}` |
+| `GET /api/recipes/{id}` | managers | The recipe file, and `draft` if it can be edited on the page |
 | `DELETE /api/recipes/{id}` | managers | Removes an added recipe |

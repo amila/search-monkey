@@ -35,7 +35,7 @@ from .ingestion import Ingestion
 from .jobs import Job, NotReady, Questions, QueueFull
 from .mcp_server import build_mcp
 from .recipe_runs import Busy, RecipeRuns
-from .recipe_shelf import Shelf, make
+from .recipe_shelf import Shelf, draft_of, make
 from .notes import Notes
 from .security import Guard
 from . import viewing
@@ -567,6 +567,13 @@ def create_app(
             return _error(400, str(exc))
         return JSONResponse({"saved": True}) if found else _error(404, "No such check.")
 
+    def _texts(given) -> dict:
+        """What was given for a job: text, or for several documents a list of texts."""
+        if not isinstance(given, dict) or not all(
+                isinstance(one, str) for value in given.values() for one in (value if isinstance(value, list) else [value])):
+            raise ValueError("Send each input as text.")
+        return given
+
     recipe_runs = RecipeRuns(settings, lambda: questions.llm, access)
     shelf = Shelf(config.recipes_path)
 
@@ -574,23 +581,37 @@ def create_app(
         return JSONResponse({"recipes": shelf.list()})
 
     async def add_recipe(request: Request) -> JSONResponse:
-        """From a recipe file, or from the answers of someone who made one step by step."""
+        """From a recipe file, or from a draft made on the page. replaces: the job that the draft was edited from."""
         try:
             data = await _read_json(request, MAX_CHECKS_BODY)
-            if isinstance(data.get("answers"), dict):
-                data = make(data["answers"])
-                import yaml
-
-                named = yaml.safe_load(data["recipe"])["document"]["name"]
-                if shelf.file(named):
-                    raise ValueError("There is already a recipe with this name. Give yours another.")
+            if "draft" in data:
+                replaces = str(data.get("replaces") or "")
+                if replaces and not (shelf.file(replaces) and shelf.added(replaces)):
+                    return _error(404, "No such job.")
+                data = make(data["draft"], replaces)
+                if not replaces and shelf.file(shelf.name_of(data)):
+                    raise ValueError("There is already a job with this name. Give yours another.")
             return JSONResponse(await asyncio.to_thread(shelf.add, data), 201)
         except (ValueError, TypeError) as exc:
             return _error(400, str(exc))
 
+    async def try_recipe(request: Request) -> JSONResponse:
+        """Runs a draft without saving it."""
+        try:
+            data = await _read_json(request, MAX_CHECKS_BODY)
+            recipe = await asyncio.to_thread(shelf.tried, make(data.get("draft")))
+            run = await asyncio.to_thread(recipe_runs.start, recipe, _texts(data.get("given")), who(request))
+        except (ValueError, TypeError, recipes.RecipeError) as exc:
+            return _error(400, str(exc))
+        except Busy as exc:
+            return _error(429, str(exc))
+        return JSONResponse(run, 202)
+
     def recipe_file(request: Request) -> JSONResponse:
         found = shelf.file(request.path_params["id"])
-        return JSONResponse(found) if found else _error(404, "No such recipe.")
+        if not found:
+            return _error(404, "No such recipe.")
+        return JSONResponse(found | {"draft": draft_of(found)})
 
     def remove_recipe(request: Request) -> JSONResponse:
         found = shelf.remove(request.path_params["id"])
@@ -602,11 +623,7 @@ def create_app(
             recipe = shelf.load(request.path_params["id"])
             if recipe is None:
                 return _error(404, "No such recipe.")
-            # Text, or for several documents a list of texts.
-            if not all(isinstance(one, str) for value in given.values()
-                       for one in (value if isinstance(value, list) else [value])):
-                raise ValueError("Send each input as text.")
-            run = await asyncio.to_thread(recipe_runs.start, recipe, given, who(request))
+            run = await asyncio.to_thread(recipe_runs.start, recipe, _texts(given), who(request))
         except (ValueError, recipes.RecipeError) as exc:
             return _error(400, str(exc))
         except Busy as exc:
@@ -664,6 +681,7 @@ def create_app(
         route("/api/agent", about, everyone=True),
         route("/api/recipes", list_recipes, methods=["GET"], everyone=True),
         route("/api/recipes", add_recipe, methods=["POST"]),
+        route("/api/recipe-drafts/runs", try_recipe, methods=["POST"]),
         route("/api/recipes/{id}", recipe_file, methods=["GET"]),
         route("/api/recipes/{id}", remove_recipe, methods=["DELETE"]),
         route("/api/recipes/{id}/runs", start_recipe, methods=["POST"], everyone=True),
