@@ -2374,7 +2374,6 @@ let checking = false;
 let documentsOfJobs = [];
 let draft = null; // the job that is being made or edited
 let edited = ""; // its id, if it was saved before
-let screen = null;
 function showPart(part) {
   for (const id of ["job-home", "job-run", "job-make"]) $(id).hidden = id !== part;
   setText("job-problem");
@@ -2549,66 +2548,28 @@ $("job-file").addEventListener("change", async () => {
   $("job-file").disabled = false;
 });
 
-// The builder. Each screen asks one thing: a question, a hint, and what to fill in; keep() takes the answer and
-// returns what is missing, if anything.
+// The builder: a canvas of boxes, those people give and the steps, joined by lines to what each step reads.
 const KINDS = [["document", "One document"], ["documents", "Several documents"], ["text", "Some text"]];
 const GIVES = [
   ["fields", "A few facts that I name"],
   ["list", "A list of points"],
   ["verdict", "Whether something is met, and why"],
 ];
-const STARTS = [
-  ["blank", "Start from nothing"],
-  ["one", "Answer about one document"],
-  ["each", "Get the same facts from several documents"],
-  ["against", "Check a document against the points in another, such as a contract against your rules"],
+const BLOCKS = [
+  { name: "A document", box: { kind: "input", label: "Document", holds: "document" } },
+  { name: "Several documents", box: { kind: "input", label: "Documents", holds: "documents" } },
+  { name: "Some text", box: { kind: "input", label: "Text", holds: "text" } },
+  { name: "Read", box: { kind: "step", does: "Read", todo: "Pull these facts from the document.", gives: "fields", fields: ["Answer"] } },
+  { name: "List", box: { kind: "step", does: "List the points", gives: "list", fields: [],
+    todo: "List every point, one item for each, said so that it can be understood alone." } },
+  { name: "Check", box: { kind: "step", does: "Check", gives: "verdict", fields: [],
+    todo: "Judge whether the document keeps the point. Say \"cannot tell\" if it does not show it." } },
+  { name: "Summarise", box: { kind: "step", does: "Summarise", todo: "Say what matters most.", gives: "fields", fields: ["Summary"] } },
 ];
-
-const newStep = (more) => ({ does: "", todo: "", uses: [], each: null, gives: "fields", fields: [], ...more });
-
-function startingFrom(kind) {
-  const inputs = {
-    blank: [["", "document"]], one: [["The document", "document"]], each: [["The documents", "documents"]],
-    against: [["The document to check", "document"], ["What to check it against", "document"]],
-  }[kind].map(([label, kind]) => ({ label, kind }));
-  const steps = {
-    blank: [],
-    one: [newStep({ does: "Read the document", uses: ["i0"] })],
-    each: [newStep({ does: "Read each document", uses: ["i0"], each: "i0" })],
-    against: [
-      newStep({ does: "List the points", uses: ["i1"], gives: "list",
-        todo: "List every point that the document has to keep, one item for each, said so that it can be understood alone." }),
-      newStep({ does: "Check each point", uses: ["i0", "s0"], each: "s0", gives: "verdict",
-        todo: "Judge whether the document keeps the point. Say \"cannot tell\" if it does not show it." }),
-    ],
-  }[kind];
-  return { title: "", summary: "", limits: "", inputs, steps };
-}
-
-// What a step can read: what people give, and what the steps before it gave.
-function before(number) {
-  return [
-    ...draft.inputs.map(({ label, kind }, index) => ({ key: `i${index}`, label, many: kind === "documents" })),
-    ...draft.steps.slice(0, number).map((step, index) => (
-      { key: `s${index}`, label: `What "${step.does}" gave`, many: Boolean(step.each) || step.gives === "list" })),
-  ];
-}
-
-// Steps name what they read by its place, so the names move along when something is removed or moved.
-function renamed(to) {
-  for (const step of draft.steps) {
-    step.uses = step.uses.map(to).filter(Boolean);
-    step.each = step.each && to(step.each);
-  }
-}
-
-function removeAt(letter, list, index) {
-  list.splice(index, 1);
-  renamed((key) => {
-    const at = Number(key.slice(1));
-    return key[0] !== letter || at < index ? key : at === index ? null : letter + (at - 1);
-  });
-}
+const NEW_JOB = {
+  title: "", summary: "", limits: "", inputs: [{ label: "Document", kind: "document" }],
+  steps: [{ does: "Read", todo: "Pull these facts from the document.", uses: ["i0"], each: null, gives: "fields", fields: ["Answer"] }],
+};
 
 function labelled(text, input, id) {
   const label = element("label", "", text);
@@ -2631,202 +2592,167 @@ function textBox(value, rows) {
   return box;
 }
 
-function words(target, key, { question, hint, rows, then, back }) {
-  const box = textBox(target[key], rows);
+// Several steps can read one box, so every box may have several lines out of it.
+class JobCanvas extends Canvas {
+  many() { return true; }
+}
+
+const reads = (box) => jobCanvas.into(box.id).map((line) => jobCanvas.step(line.from));
+// Whether a box holds several things, so that a step can be repeated for each.
+const several = (box) => (box.kind === "input" ? box.holds === "documents" : box.gives === "list" || Boolean(box.each));
+
+// What a box still needs, in words, or nothing.
+function missing(box) {
+  if (box.kind === "input") return box.label.trim() ? "" : "Give it a name";
+  if (!box.does.trim()) return "Give it a name";
+  if (!box.todo.trim()) return "Say what to do";
+  if (!reads(box).length) return "Pull a line to it";
+  return box.gives === "fields" && !box.fields.length ? "Name what it gives back" : "";
+}
+
+const jobCanvas = new JobCanvas($("job-canvas"), {
+  about: (box) => {
+    const wrong = missing(box);
+    const over = box.kind === "step" && jobCanvas.step(box.each);
+    const what = box.kind === "input" ? KINDS.find(([key]) => key === box.holds)[1]
+      : over ? `Once for each in ${over.kind === "input" ? over.label : over.does}`
+        : jobCanvas.out(box.id).length ? "" : "People see this";
+    return {
+      title: (box.kind === "input" ? box.label : box.does) || "No name", picture: "",
+      group: box.kind === "input" ? "start" : "source", words: box.kind === "input" ? "People give" : "Step",
+      ways: [["", ""]], note: wrong || what, wrong: Boolean(wrong),
+    };
+  },
+  fits: (from, to) => to.kind === "step",
+  changed: () => drawPanel(),
+  picked: () => drawPanel(),
+});
+
+function redraw() {
+  jobCanvas.draw();
+  drawTry();
+}
+
+function addBox(box, at) {
+  const count = jobCanvas.steps.length;
+  const place = at ? { x: Math.max(0, Math.round(at.x - CARD.width / 2)), y: Math.max(0, Math.round(at.y - CARD.height / 2)) }
+    : { x: 24 + (box.kind === "step" ? CARD.apart : 0), y: 24 + count * 40 };
+  const made = jobCanvas.add({ ...structuredClone(box), ...place });
+  jobCanvas.choose(made.id);
+  drawTry();
+}
+
+// The settings of the box that is picked, or of the job when none is.
+function drawPanel() {
+  const panel = $("make-panel");
+  const box = jobCanvas.step(jobCanvas.chosen);
+  const field = (title, input, id, save) => {
+    input.addEventListener("input", () => { save(input.value); redraw(); });
+    return labelled(title, input, id);
+  };
+  const about = (text) => element("p", "note what", text);
+  if (!box) {
+    panel.replaceChildren(element("h3", "", "The job"), about("What others read before they use it."),
+      ...field("What is it called?", textBox(draft.title), "make-name", (value) => { draft.title = value; }),
+      ...field("What is it for?", textBox(draft.summary, 2), "make-summary", (value) => { draft.summary = value; }),
+      ...field("What can it not do?", textBox(draft.limits, 2), "make-limits", (value) => { draft.limits = value; }));
+    return;
+  }
+  const parts = [];
+  if (box.kind === "input") {
+    const holds = choice(KINDS, box.holds);
+    holds.addEventListener("change", () => { box.holds = holds.value; redraw(); });
+    parts.push(element("h3", "", "What people give"), about("They choose it each time they use the job."),
+      ...field("What it is called", textBox(box.label), "make-label", (value) => { box.label = value; }),
+      ...labelled("What it is", holds, "make-holds"));
+  } else {
+    const gives = choice(GIVES, box.gives);
+    const facts = element("div", "form");
+    facts.append(...field("The facts, one on each line", textBox(box.fields.join("\n"), 3), "make-fields",
+      (value) => { box.fields = value.split("\n").map((one) => one.trim()).filter(Boolean); }));
+    facts.hidden = box.gives !== "fields";
+    gives.addEventListener("change", () => { box.gives = gives.value; facts.hidden = box.gives !== "fields"; redraw(); });
+    const many = reads(box).filter(several);
+    if (!many.some((one) => one.id === box.each)) box.each = null;
+    const often = choice([["", "Once"], ...many.map((one) => [one.id, `Once for each in: ${one.kind === "input" ? one.label : one.does}`])], box.each || "");
+    often.addEventListener("change", () => { box.each = often.value || null; redraw(); });
+    parts.push(element("h3", "", "Step"), about("It reads the boxes that have a line to it."),
+      ...field("What is it called?", textBox(box.does), "make-does", (value) => { box.does = value; }),
+      ...field("What should the monkey do?", textBox(box.todo, 4), "make-todo", (value) => { box.todo = value; }),
+      ...labelled("What it gives back", gives, "make-gives"), facts, ...labelled("How often", often, "make-often"));
+  }
+  parts.push(jobButton("Remove this box", async () => { jobCanvas.remove(box.id); redraw(); }));
+  panel.replaceChildren(...parts);
+}
+
+// Inputs from the top down, and steps so that each comes after what it reads.
+function inOrder() {
+  const place = (a, b) => a.y - b.y || a.x - b.x;
+  const inputs = jobCanvas.steps.filter((box) => box.kind === "input").sort(place);
+  const steps = [];
+  const waiting = jobCanvas.steps.filter((box) => box.kind === "step").sort((a, b) => a.x - b.x || a.y - b.y);
+  while (waiting.length) {
+    const next = waiting.findIndex((box) => reads(box).every((one) => one.kind === "input" || steps.includes(one)));
+    steps.push(...waiting.splice(next, 1));
+  }
+  return [inputs, steps];
+}
+
+// The canvas as the draft that is saved. Throws what is still missing, in words.
+function asDraft() {
+  const [inputs, steps] = inOrder();
+  for (const [key, what] of [["title", "a name"], ["summary", "what it is for"], ["limits", "what it cannot do"]]) {
+    if (!draft[key].trim()) throw new Error(`Give the job ${what}. Click an empty part of the canvas to see the job.`);
+  }
+  if (!inputs.length || !steps.length) throw new Error("A job needs something that people give, and a step.");
+  const unfinished = [...inputs, ...steps].find(missing);
+  if (unfinished) throw new Error(`${unfinished.label ?? unfinished.does}: ${missing(unfinished)}.`);
+  if (steps.filter((box) => !jobCanvas.out(box.id).length).length > 1) {
+    throw new Error("Only one step can have no line going on: that one is what people see.");
+  }
+  const keys = new Map([...inputs.map((box, i) => [box.id, `i${i}`]), ...steps.map((box, i) => [box.id, `s${i}`])]);
   return {
-    question, hint, then, back,
-    parts: () => labelled("Your answer", box, "make-answer"),
-    keep: () => {
-      target[key] = box.value.trim();
-      return target[key] ? "" : "Answer this to go on.";
-    },
+    title: draft.title, summary: draft.summary, limits: draft.limits,
+    inputs: inputs.map((box) => ({ label: box.label, kind: box.holds })),
+    steps: steps.map((box) => ({
+      does: box.does, todo: box.todo, uses: reads(box).map((one) => keys.get(one.id)), each: keys.get(box.each) ?? null,
+      gives: box.gives, fields: box.gives === "fields" ? box.fields : [],
+    })),
+    layout: Object.fromEntries([...inputs, ...steps].map((box) => [keys.get(box.id), [box.x, box.y]])),
   };
 }
 
-const SCREENS = {
-  start: () => {
-    const select = choice(STARTS, "blank");
-    return {
-      step: "Start", question: "What should it start from?", hint: "You can change everything afterwards.",
-      parts: () => labelled("Start from", select, "make-answer"),
-      keep: () => { draft = startingFrom(select.value); return ""; },
-      then: "title",
-    };
-  },
-  title: () => ({ step: "Name", ...words(draft, "title", {
-    question: "What is the job called?", hint: "A few words, such as Due dates.", then: "summary" }) }),
-  summary: () => ({ step: "Purpose", ...words(draft, "summary", {
-    question: "What is it for?", hint: "One sentence that others read before they use it.", then: "inputs", back: "title" }) }),
-  inputs: () => {
-    const rows = draft.inputs.map((one, index) => {
-      const label = textBox(one.label);
-      const kind = choice(KINDS, one.kind);
-      label.addEventListener("input", () => { one.label = label.value; });
-      kind.addEventListener("change", () => { one.kind = kind.value; });
-      const row = element("div", "panel form");
-      row.append(...labelled("What it is called", label, `make-label-${index}`), ...labelled("What it is", kind, `make-kind-${index}`));
-      if (draft.inputs.length > 1) {
-        row.append(jobButton("Remove", async () => { removeAt("i", draft.inputs, index); show("inputs"); }));
-      }
-      return row;
-    });
-    return {
-      step: "What people give", question: "What do people give it each time?",
-      hint: "Such as the contract to check. They choose these when they use the job.",
-      parts: () => [...rows, jobButton("Add another", async () => { draft.inputs.push({ label: "", kind: "document" }); show("inputs"); })],
-      keep: () => (draft.inputs.every((one) => one.label.trim()) ? "" : "Give each of them a name."),
-      then: "steps", back: "summary",
-    };
-  },
-  steps: () => {
-    const list = element("ol", "");
-    list.append(...draft.steps.map((step, index) => {
-      const item = element("li", "");
-      item.append(element("span", "", `${step.does} `), jobButton("Change", async () => editStep(index)), " ");
-      if (index) {
-        item.append(jobButton("Move up", async () => {
-          [draft.steps[index - 1], draft.steps[index]] = [draft.steps[index], draft.steps[index - 1]];
-          const swapped = { [`s${index}`]: `s${index - 1}`, [`s${index - 1}`]: `s${index}` };
-          renamed((key) => swapped[key] || key);
-          show("steps");
-        }), " ");
-      }
-      item.append(jobButton("Remove", async () => { removeAt("s", draft.steps, index); show("steps"); }));
-      return item;
-    }));
-    return {
-      step: "Steps", question: "What are the steps?",
-      hint: "The monkey does them from top to bottom. The last one is what people see.",
-      parts: () => [list, jobButton("Add a step", async () => { draft.steps.push(newStep()); editStep(draft.steps.length - 1); })],
-      keep: () => {
-        if (!draft.steps.length) return "Add at least one step.";
-        const unfinished = draft.steps.find((step, index) => !step.does || !step.todo
-          || !step.uses.length || step.uses.some((key) => !before(index).some((one) => one.key === key))
-          || (step.gives === "fields" && !step.fields.length));
-        return unfinished ? `Finish the step "${unfinished.does}" with Change.` : "";
-      },
-      then: "limits", back: "inputs",
-    };
-  },
-  does: (at) => words(draft.steps[at], "does", {
-    question: "What is this step called?", hint: "Such as Read the contract. People see it while the job runs.", then: "todo", back: "steps" }),
-  todo: (at) => words(draft.steps[at], "todo", {
-    question: "What should the monkey do in this step?", hint: "Say it as you would to a new colleague.", rows: 5, then: "uses", back: "does" }),
-  uses: (at) => {
-    const step = draft.steps[at];
-    const boxes = before(at).map(({ key, label }) => {
-      const box = element("input", "");
-      box.type = "checkbox";
-      box.value = key;
-      box.checked = step.uses.includes(key);
-      const line = element("label", "tick");
-      line.append(box, ` ${label}`);
-      return line;
-    });
-    return {
-      question: "What does this step read?", hint: "Tick everything it needs.",
-      parts: () => boxes,
-      keep: () => {
-        step.uses = boxes.map((line) => line.firstChild).filter((box) => box.checked).map((box) => box.value);
-        return step.uses.length ? "" : "Tick at least one.";
-      },
-      then: "each", back: "todo",
-    };
-  },
-  each: (at) => {
-    const step = draft.steps[at];
-    const many = before(at).filter((one) => one.many && step.uses.includes(one.key));
-    const select = choice([["", "Once"], ...many.map(({ key, label }) => [key, `Once for each one in: ${label}`])], step.each || "");
-    return {
-      question: "How often is it done?", hint: "Choose once for each to go through several documents or a list, one at a time.",
-      parts: () => labelled("How often", select, "make-answer"),
-      keep: () => { step.each = select.value || null; return ""; },
-      then: "gives", back: "uses", skip: !many.length && (step.each = null, true),
-    };
-  },
-  gives: (at) => {
-    const step = draft.steps[at];
-    const select = choice(GIVES, step.gives);
-    const fields = textBox(step.fields.join("\n"), 4);
-    const named = element("div", "form");
-    named.append(...labelled("The facts, one on each line", fields, "make-fields"));
-    named.hidden = step.gives !== "fields";
-    select.addEventListener("change", () => { named.hidden = select.value !== "fields"; });
-    return {
-      question: "What does this step give back?", hint: "Each answer also quotes the page it came from, where it can.",
-      parts: () => [...labelled("It gives back", select, "make-answer"), named],
-      keep: () => {
-        step.gives = select.value;
-        step.fields = select.value === "fields" ? fields.value.split("\n").map((one) => one.trim()).filter(Boolean) : [];
-        return step.gives !== "fields" || step.fields.length ? "" : "Name at least one fact.";
-      },
-      then: "steps", back: "each",
-    };
-  },
-  limits: () => ({ step: "Limits", ...words(draft, "limits", {
-    question: "What can it not do?", hint: "So that people know when to check for themselves.", rows: 3, then: "try", back: "steps" }) }),
-  try: () => {
-    const fields = inputFields(draft.inputs.map((one, index) => ({ name: `i${index}`, title: one.label, kind: one.kind })), "make-try");
-    const run = jobButton("Try it", async () => {
-      if (checking) return setText("make-state", "Another job is running. Try again when it has ended.");
-      await follow("/api/recipe-drafts/runs", { draft, given: givenBy($("make-input")) }, () => screen === "try", "make-state", "make-results");
-    });
-    return {
-      step: "Try and save", question: "Try it before you save it",
-      hint: "Choose some documents and see what it gives. Trying is not needed, and nothing is saved until you press Save the job.",
-      parts: () => [...fields, run],
-      keep: () => "",
-      then: "save", back: "limits",
-    };
-  },
-};
-
-let stepAt = 0;
-
-async function show(name, at = stepAt) {
-  stepAt = at;
-  const made = SCREENS[name](at);
-  if (made.skip) return show(screen === "gives" ? made.back : made.then, at);
-  screen = name;
-  setText("job-problem");
-  setText("make-state");
-  $("make-results").replaceChildren();
-  setText("make-title", edited ? `Change "${draft.title}"` : "Make a job");
-  setText("make-step", made.step || `Step ${at + 1}: ${draft.steps[at].does || "new"}`);
-  setText("make-question", made.question);
-  setText("make-hint", made.hint);
-  $("make-input").replaceChildren(...made.parts());
-  setText("make-next", made.then === "save" ? "Save the job" : "Next");
-  $("make-form").onsubmit = async (event) => {
-    event.preventDefault();
-    const missing = made.keep();
-    if (missing) return setText("job-problem", missing);
-    if (made.then !== "save") return show(made.then);
-    $("make-next").disabled = true;
-    try {
-      await api("/api/recipes", { method: "POST", body: JSON.stringify({ draft, replaces: edited }) });
-      await showJobs();
-    } catch (error) {
-      setText("job-problem", error.message);
-    }
-    $("make-next").disabled = false;
-  };
-  $("make-back").onclick = () => {
-    made.keep();
-    if (made.back) show(made.back);
-    else if (name === "title" && !edited) show("start");
-    else showJobs();
-  };
-  $("make-input").querySelector("input, textarea, select")?.focus();
+function putOnJobCanvas(from) {
+  const boxes = [
+    ...from.inputs.map((one, i) => ({ id: `i${i}`, kind: "input", label: one.label, holds: one.kind })),
+    ...from.steps.map((one, i) => ({ id: `s${i}`, kind: "step", does: one.does, todo: one.todo, gives: one.gives, fields: one.fields, each: one.each })),
+  ];
+  for (const box of boxes) [box.x, box.y] = from.layout?.[box.id] ?? [24, 24];
+  const lines = from.steps.flatMap((one, i) => one.uses.map((use) => ({ from: use, to: `s${i}`, way: "" })));
+  jobCanvas.show({ steps: boxes, lines });
+  if (!from.layout) {
+    jobCanvas.tidy();
+    jobCanvas.draw();
+  }
+  drawPanel();
+  drawTry();
 }
 
-function editStep(index) {
-  show("does", index);
+// The fields to try the job with follow the boxes that people give. What was chosen stays.
+function drawTry() {
+  const chosen = givenBy($("make-try"));
+  const inputs = inOrder()[0].map((box) => ({ name: box.id, title: box.label, kind: box.holds }));
+  $("make-try").replaceChildren(...inputFields(inputs, "make-try"));
+  for (const input of $("make-try").querySelectorAll("[name]")) {
+    const was = [chosen[input.name] ?? []].flat();
+    if (input.multiple) for (const option of input.options) option.selected = was.includes(option.value);
+    else if (was.length) input.value = was[0];
+  }
 }
 
 async function build(job) {
   edited = "";
-  draft = startingFrom("blank");
+  draft = structuredClone(NEW_JOB);
   if (job) {
     const file = await api(`/api/recipes/${job.id}`);
     if (!file.draft) throw new Error("This job was written by hand, so it can only be changed in its file.");
@@ -2836,8 +2762,58 @@ async function build(job) {
   const { documents } = await api("/api/documents");
   documentsOfJobs = documents.map(({ path }) => path);
   showPart("job-make");
-  await show(job ? "title" : "start");
+  setText("make-title", edited ? `Change "${draft.title}"` : "Make a job");
+  setText("make-state");
+  $("make-results").replaceChildren();
+  $("make-try").replaceChildren();
+  putOnJobCanvas(draft);
 }
+
+$("job-shelf").append(...BLOCKS.map(({ name, box }) => {
+  const made = element("button", "", name);
+  made.type = "button";
+  made.draggable = true;
+  made.ondragstart = (event) => event.dataTransfer.setData("text/plain", name);
+  made.onclick = () => addBox(box);
+  return made;
+}));
+$("job-canvas").ondragover = (event) => event.preventDefault();
+$("job-canvas").ondrop = (event) => {
+  event.preventDefault();
+  const block = BLOCKS.find(({ name }) => name === event.dataTransfer.getData("text/plain"));
+  if (block) addBox(block.box, jobCanvas.point(event));
+};
+$("make-panel").onsubmit = (event) => event.preventDefault();
+
+$("make-run").onclick = async () => {
+  if (checking) return setText("make-state", "Another job is running. Try again when it has ended.");
+  let tried;
+  try {
+    tried = asDraft();
+  } catch (error) {
+    return setText("job-problem", error.message);
+  }
+  setText("job-problem");
+  // The draft names what people give by its place.
+  const chosen = givenBy($("make-try"));
+  const given = Object.fromEntries(inOrder()[0].map((box, i) => [`i${i}`, chosen[box.id]]));
+  $("make-run").disabled = true;
+  await follow("/api/recipe-drafts/runs", { draft: tried, given }, () => !$("job-make").hidden, "make-state", "make-results");
+  $("make-run").disabled = false;
+};
+
+$("make-save").onclick = async () => {
+  setText("job-problem");
+  $("make-save").disabled = true;
+  try {
+    await api("/api/recipes", { method: "POST", body: JSON.stringify({ draft: asDraft(), replaces: edited }) });
+    await showJobs();
+  } catch (error) {
+    setText("job-problem", error.message);
+    $("job-problem").scrollIntoView({ block: "nearest" });
+  }
+  $("make-save").disabled = false;
+};
 
 $("job-new").addEventListener("click", () => build().catch((error) => setText("job-problem", error.message)));
 

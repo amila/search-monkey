@@ -345,5 +345,35 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 /* Jobs */
 #job-list { display: grid; gap: 12px; margin-bottom: 12px; padding: 0; list-style: none; }
 #job-add p { margin: 10px 0; }
-#make-input li { margin-bottom: 8px; }
-#make-input > button { justify-self: start; }
+
+/* A canvas of boxes and lines, drawn by flow.js. */
+.canvas { min-height: 320px; margin-top: 12px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; background: radial-gradient(circle, color-mix(in srgb, var(--edge) 45%, transparent) 1px, transparent 1.5px) 0 0 / 22px 22px; }
+.canvas.over { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.ground { position: relative; height: 100%; }
+.ground > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ground path { fill: none; }
+.ground marker path { fill: var(--accent); }
+.ground .line { stroke: var(--accent); stroke-width: 2; }
+.ground .line.chosen { stroke-width: 4; }
+.ground .pulled { stroke-dasharray: 7 5; }
+.ground .wide { stroke: transparent; stroke-width: 18; cursor: pointer; pointer-events: stroke; }
+.cut { position: absolute; width: 32px; min-height: 32px; padding: 0; border-radius: 50%; font-size: 18px; line-height: 1; }
+.step { position: absolute; box-sizing: border-box; width: 196px; height: 96px; display: flex; flex-direction: column; padding: 8px 12px; border: 1px solid var(--edge); border-radius: 6px; background: var(--panel); cursor: grab; touch-action: none; user-select: none; scroll-margin: 24px; }
+.step.at-storage { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+.step.chosen { box-shadow: 0 0 0 2px var(--accent); }
+.step.held { cursor: grabbing; z-index: 1; opacity: .9; }
+.step.target { box-shadow: 0 0 0 4px var(--accent); }
+.step > .note { flex: none; margin: 0; font-size: 12.5px; line-height: 1.35; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.step > .note:first-child { font-size: 11.5px; }
+.step > .wrong { color: var(--warn); }
+.step:has(.dot + .dot) > .note, .step:has(.dot + .dot) > .open { margin-right: 38px; }
+.step .open { min-height: 0; flex: none; display: flex; gap: 6px; align-items: center; padding: 1px 0; border: 0; background: none; color: var(--ink); font-size: 14px; font-weight: 600; text-align: left; cursor: inherit; }
+.step .open span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot { position: absolute; right: -10px; width: 20px; height: 20px; margin-top: -10px; box-sizing: border-box; border: 3px solid var(--panel); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); cursor: crosshair; touch-action: none; z-index: 2; }
+.dot::after { content: ""; position: absolute; inset: -12px; } /* for fingers */
+.dot .note { position: absolute; white-space: nowrap; right: 20px; top: -2px; font-size: 11.5px; line-height: 1.4; }
+.builder { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; margin: 12px 0; }
+#job-shelf { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
+#job-shelf button { cursor: grab; }
+#job-canvas { flex: 999 1 420px; min-width: 0; height: 460px; margin-top: 0; background-color: var(--panel); }
+#make-panel { flex: 1 1 260px; }

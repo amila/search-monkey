@@ -49,6 +49,7 @@ STATIC = Path(__file__).parent / "static"
 PAGES = {
     "/": "index.html",
     "/static/app.js": "app.js",
+    "/static/flow.js": "flow.js",
     "/static/style.css": "style.css",
     "/static/monkey.png": "monkey.png",
     "/view": "view.html",
@@ -107,7 +108,9 @@ async def _read_json(request: Request, limit: int = MAX_BODY) -> dict:
 
 def _page(name: str):
     async def send(request: Request) -> FileResponse:
-        return FileResponse(STATIC / name, headers=VIEW_HEADERS if name == "view.html" else PAGE_HEADERS)
+        # The canvas is the control plane's as well.
+        folder = STATIC.parents[1] / "control" / "static" if name == "flow.js" else STATIC
+        return FileResponse(folder / name, headers=VIEW_HEADERS if name == "view.html" else PAGE_HEADERS)
 
     return send
 

@@ -18,6 +18,26 @@ class Canvas {
     node.addEventListener("click", (event) => { if (!this.moved && (event.target === node || event.target === this.ground)) this.choose(null); });
   }
 
+  make(tag, className, ...content) {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.append(...content);
+    return node;
+  }
+
+  press(title, picture, work, kind) {
+    const node = this.make("button", kind);
+    node.type = "button";
+    if (picture) {
+      const [svg, use] = [this.shape("svg", { class: "icon" }), this.shape("use", { href: `#${picture}` })];
+      svg.append(use);
+      node.append(svg);
+    }
+    node.append(this.make("span", "", title));
+    node.onclick = work;
+    return node;
+  }
+
   shape(name, more = {}) {
     const node = document.createElementNS("http://www.w3.org/2000/svg", name);
     for (const [key, value] of Object.entries(more)) node.setAttribute(key, value);
@@ -153,15 +173,15 @@ class Canvas {
 
   card(step) {
     const { title, note, picture, group, words, ways, wrong } = this.about(step);
-    const node = element("div", `step at-${group}${step.id === this.chosen ? " chosen" : ""}`, element("span", "note", words));
-    const open = button(title, picture, () => this.moved || this.choose(step.id), "open");
+    const node = this.make("div", `step at-${group}${step.id === this.chosen ? " chosen" : ""}`, this.make("span", "note", words));
+    const open = this.press(title, picture, () => this.moved || this.choose(step.id), "open");
     open.setAttribute("aria-pressed", String(step.id === this.chosen));
     node.dataset.id = step.id;
-    node.append(open, element("span", wrong ? "note wrong" : "note", note));
+    node.append(open, this.make("span", wrong ? "note wrong" : "note", note));
     [node.style.left, node.style.top] = [`${step.x}px`, `${step.y}px`];
     node.onpointerdown = (event) => this.grab(event, step, node);
     for (const [way, text] of ways) {
-      const dot = element("span", "dot", ...(text ? [element("span", "note", text)] : []));
+      const dot = this.make("span", "dot", ...(text ? [this.make("span", "note", text)] : []));
       dot.style.top = `${this.spot({ from: step.id, way })}px`;
       dot.title = "Pull a line from here to the next step";
       dot.onpointerdown = (event) => this.pull(event, step, way);
@@ -184,7 +204,7 @@ class Canvas {
       wide.onclick = () => { this.line = line; this.chosen = null; this.draw(); this.picked(null); };
       this.svg.append(this.shape("path", { d, class: line === this.line ? "line chosen" : "line", "marker-end": "url(#flow-arrow)" }), wide);
       if (line !== this.line) continue;
-      const cut = button("×", "", () => { this.lines = this.lines.filter((one) => one !== line); this.line = null; this.draw(); this.changed(); }, "cut");
+      const cut = this.press("×", "", () => { this.lines = this.lines.filter((one) => one !== line); this.line = null; this.draw(); this.changed(); }, "cut");
       cut.setAttribute("aria-label", "Remove this line");
       [cut.style.left, cut.style.top] = [`${(a.x + b.x) / 2 - 16}px`, `${(a.y + b.y) / 2 - 16}px`];
       this.ground.append(cut);
