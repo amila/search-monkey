@@ -795,7 +795,7 @@ function drawNotes(state) {
   const done = !testing && test?.status === "done";
   $("notes-compare").hidden = !done;
   if (done) $("notes-compare").href = compareLink(test.before, test.after);
-  setText("notes-verdict", testing ? `Asking the check questions ${testing.step} the notes. This can take a while, and you can close this page.`
+  setText("notes-verdict", testing ? `Asking the test questions ${testing.step} the notes. This can take a while, and you can close this page.`
     : done ? `${test.with > test.without ? "They help" : test.with < test.without ? "They got in the way" : "They made no difference"}: ${test.without} of ${test.questions} right without them, ${test.with} with them.`
       + (test.better + test.worse && test.could_be_chance ? " This could be chance." : "")
       : test?.error ? `No result. ${test.error}` : "Not tested yet.");
@@ -966,8 +966,8 @@ function drawKept(question, old) {
       button("Done with this", async () => { await api(`/api/questions/${question.id}/done`, { method: "POST" }); await poll(); }));
     item.querySelector(".body").append(actions);
   }
-  if (question.editable && question.finished_at && !question.follows) { // check questions are asked alone
-    const button = element("button", "", "Add to check questions");
+  if (question.editable && question.finished_at && !question.follows) { // test questions are asked alone
+    const button = element("button", "", "Add to test questions");
     button.type = "button";
     button.addEventListener("click", () => {
       answered = { question: question.question, answer: question.answer, correction: question.feedback?.right === false ? question.feedback.text : "" };
@@ -978,14 +978,14 @@ function drawKept(question, old) {
   return item;
 }
 
-// How the check questions went.
+// How the test questions went.
 const HEALTH = {
   healthy: ["good", "Healthy"], deteriorating: ["warn", "Deteriorating"],
   poor: ["bad", "Poor"], unknown: ["", "Not checked yet"],
 };
 const runDetails = new Map(); // a finished check never changes
 let checks = null;
-let answered = null; // the user's question that a check question is made from, with the monkey's answer
+let answered = null; // the user's question that a test question is made from, with the monkey's answer
 let editing = null; // { at, version, questions, index, origin, was } from when the form was opened
 let news = {}; // { text, question }: what was just done, to say in the list
 let just = null; // the question that was just saved
@@ -1131,7 +1131,7 @@ async function refreshOverview() {
     none && `${none} not checked yet`].filter(Boolean).join(", ") : "");
   drawList($("cells"), pairs, (p) => p.question, drawCell);
   $("no-cells").hidden = pairs.length > 0;
-  setText("no-cells", "One square for each check question will show here.");
+  setText("no-cells", "One square for each test question will show here.");
   setText("next-check", progress(state));
   $("no-trend").hidden = drawChart($("trend"), state, "", 170);
 
@@ -1240,7 +1240,7 @@ async function refreshRuns(now) {
   drawList($("all-runs"), runs, (r) => r.id, drawRun);
   $("no-runs").hidden = total > 0;
   setText("no-runs", state.questions.length ? "No checks yet. Run one now, or wait for the schedule."
-    : "Nothing to check yet. Add check questions first.");
+    : "Nothing to check yet. Add test questions first.");
   drawPager("runs-pager", total, now, (page) => address("runs", { page }));
 }
 
@@ -1504,7 +1504,7 @@ function drawComparison(found) {
         : `Both got the same number right, of the ${plural(questions.length, "question")} they share.`);
   $("compare-verdict").className = `verdict ${more > 0 ? "good" : more < 0 ? "bad" : ""}`;
   setText("compare-chance", !more ? ""
-    : found.could_be_chance ? "This could be chance: the same monkey asked twice can differ this much. More check questions, or running both again, would tell."
+    : found.could_be_chance ? "This could be chance: the same monkey asked twice can differ this much. More test questions, or running both again, would tell."
       : "This is more than chance would usually give.");
   const number = (value, unit) => (value === null ? "–" : `${Math.round(value * 10) / 10}${unit}`);
   const share = (n) => (questions.length ? `${Math.floor((100 * n) / questions.length)}%, ${n} of ${questions.length}` : "–");
@@ -1616,7 +1616,7 @@ async function refreshTry(now) {
   const count = state.questions.length;
   if (tryingFrom !== JSON.stringify(live)) fillTrial(live);
   problem("try-closed", !state.editable ? "Changes from this page are turned off, trials too. Set server.page_edits in the monkey's file to allow them."
-    : count ? "" : "Add check questions first: a trial asks those.");
+    : count ? "" : "Add test questions first: a trial asks those.");
   const busy = Boolean(running || state.requested);
   $("try-form").hidden = !state.editable || !count;
   $("start-trial").disabled = busy;
@@ -1670,7 +1670,7 @@ for (const id of ["compare-before", "compare-after"]) {
 }
 $("compare-swap").addEventListener("click", () => chooseRuns($("compare-after").value, $("compare-before").value));
 
-// One check question in every run it was part of.
+// One test question in every run it was part of.
 async function refreshQuestion(now) {
   const page = $("question");
   let found = null;
@@ -1949,7 +1949,7 @@ const ADVICE = {
   not_opened: "Most often the right page was found but not opened. A stronger AI model may choose better: see Try a change.",
   misread: "Most often it read the right page and still answered wrongly. A stronger AI model may help: see Try a change. Or the expected answer is wrong.",
   invented: "Most often it answered although the documents do not say. A clearer prompt or a stronger AI model may help: see Try a change.",
-  other: "Say which pages hold the answers of your check questions, and tuning can tell you more.",
+  other: "Say which pages hold the answers of your test questions, and tuning can tell you more.",
 };
 
 async function refreshTune() {
@@ -2058,7 +2058,7 @@ function drawTuned({ report, can_apply: canApply, editable, now, tuned }) {
     add(`These ${proof.questions} questions were held back until the end, so the result is not just made to fit. ${plural(proof.better, "answer")} got better and ${proof.worse || "none"} got worse.`);
     const costs = [report.cost.avg_tokens && `${percent(report.cost.avg_tokens)} tokens`, report.cost.avg_seconds && `${percent(report.cost.avg_seconds)} time`].filter(Boolean);
     add(costs.length ? `Each question takes ${costs.join(" and ")}.` : "Each question costs about the same.");
-    if (verdict === "maybe") add("This could be chance: the same monkey asked twice can differ this much. You can try it and go back later. More check questions would make it surer.", "warn");
+    if (verdict === "maybe") add("This could be chance: the same monkey asked twice can differ this much. You can try it and go back later. More test questions would make it surer.", "warn");
   } else if (verdict === "none" && report.status === "done") {
     add(proof ? "One way looked better at first, but not on the questions held back until the end. So the monkey stays as it is."
       : "The monkey already searches as well as the other ways that were tried. This is a normal result, and nothing was changed.");
@@ -2114,20 +2114,20 @@ async function saveChecks(version, changes) {
   drawChecking(checks);
 }
 
-/** The page of one check question, or of a new one. What is typed stays while the rest is fetched again. */
+/** The page of one test question, or of a new one. What is typed stays while the rest is fetched again. */
 async function refreshPair(now) {
   if (editing?.at === location.hash || view().name !== "pair") return;
   editing = null;
   const state = checks;
   const index = now.of ? state.questions.findIndex((pair) => pair.question === now.of) : -1;
   const closed = !state.editable ? "Changes from this page are turned off. Edit the checks file, or set server.page_edits in the monkey's file."
-    : now.of && index < 0 ? "There is no such check question. It may have been changed or deleted." : "";
+    : now.of && index < 0 ? "There is no such test question. It may have been changed or deleted." : "";
   problem("pair-closed", closed);
   $("pair-form").hidden = Boolean(closed);
   setText("pair-crumb", now.of ? "› Edit" : "› Add");
   if (closed) return;
   const pair = state.questions[index] || { question: now.start, expected: "", not_in_documents: false, sources: [] };
-  setText("pair-title", index < 0 ? "Add a check question" : "Edit the check question");
+  setText("pair-title", index < 0 ? "Add a test question" : "Edit the test question");
   $("pair-question").value = pair.question;
   $("pair-expected").value = pair.expected;
   $("pair-missing").checked = pair.not_in_documents;
@@ -2179,7 +2179,7 @@ function readSources(text) {
 
 $("delete-pair").addEventListener("click", async () => {
   const { version, questions, index } = editing;
-  if (!confirm(`Delete this check question?\n\n${questions[index].question}`)) return;
+  if (!confirm(`Delete this test question?\n\n${questions[index].question}`)) return;
   try {
     await saveChecks(version, { questions: questions.filter((_, i) => i !== index) });
     closePair("The question is deleted.");

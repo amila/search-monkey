@@ -1,4 +1,4 @@
-"""Check questions: when they are asked, how the agent did, and what that says about its health."""
+"""Test questions: when they are asked, how the agent did, and what that says about its health."""
 
 import difflib
 import hashlib
@@ -333,7 +333,7 @@ def health(config: CheckConfig, run: dict | None) -> dict:
         "correct": correct,
         "total": total,
         "checked_at": run["finished_at"],
-        "message": f"This agent's health is {status}: {correct} of {total} check questions "
+        "message": f"This agent's health is {status}: {correct} of {total} test questions "
         f"correct on {when.day} {when:%b %Y}.",
     }
 
@@ -494,7 +494,7 @@ def _never(spent: int) -> bool:
 
 
 class Checks:
-    """One background thread that asks the check questions when they are due."""
+    """One background thread that asks the test questions when they are due."""
 
     def __init__(self, config: AgentConfig, llm: LLM, file: ChecksFile, history: History,
                  busy: Callable[[], bool]):
@@ -657,7 +657,7 @@ class Checks:
         }
 
     def question_details(self, question_id: str, limit: int, offset: int = 0) -> dict | None:
-        """How one check question went in each finished run. None if it was in none."""
+        """How one test question went in each finished run. None if it was in none."""
         results, total, correct = self._history.question_results(question_id, limit, offset)
         if not total:
             return None
@@ -684,7 +684,7 @@ class Checks:
         self._request(None)
 
     def try_change(self, model: str, instructions: str) -> None:
-        """Ask the check questions with another model or prompt. The live agent stays as it is.
+        """Ask the test questions with another model or prompt. The live agent stays as it is.
 
         Raises ValueError, or CheckConflict as request does.
         """
@@ -765,7 +765,7 @@ class Checks:
             if self._current or self._requested:
                 raise CheckConflict("A check is already running.")
             if not config.questions:
-                raise CheckConflict("There are no check questions yet.")
+                raise CheckConflict("There are no test questions yet.")
             self._requested, self._trial = True, trial
         self._wake.set()
 

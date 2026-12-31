@@ -1,4 +1,4 @@
-"""Drafts of check questions, written by the agent's model from its documents. A person decides on each.
+"""Drafts of test questions, written by the agent's model from its documents. A person decides on each.
 
 Nothing here is trusted because a model wrote it: every draft with an answer has to quote its pages, and
 the quote must really be there.
@@ -391,7 +391,7 @@ class Drafts:
                 raise CheckConflict("Somebody has already decided on this draft.")
 
     def approve(self, draft_id: str, changes: dict) -> None:
-        """Makes it a check question, with what the person corrected. Raises ConfigError if that is not possible."""
+        """Makes it a test question, with what the person corrected. Raises ConfigError if that is not possible."""
         with self._lock:  # so that two people do not add it twice
             draft = self._history.draft(draft_id)
             if draft is None or draft["status"] != "open":
@@ -481,7 +481,7 @@ class Drafts:
         for asked in self._history.find_questions(limit=200)[0]:
             if offered >= count // 2 or tried >= count * TRIES:
                 break
-            # A follow-up question means little alone, and check questions are asked alone.
+            # A follow-up question means little alone, and test questions are asked alone.
             if asked["status"] != "done" or asked.get("follows") or same_question(asked["question"]) in known:
                 continue
             tried += 1

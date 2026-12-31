@@ -233,7 +233,7 @@ class Notes:
                 "testing": self._testing and self._testing | {"stopping": self._stopping.is_set()},
                 "test": self._kept["test"],
                 "missing": "" if asked >= FEWEST else
-                    f"The test needs at least {FEWEST} check questions, and there are {asked}. With fewer, the result would mostly be luck.",
+                    f"The test needs at least {FEWEST} test questions, and there are {asked}. With fewer, the result would mostly be luck.",
             }
 
     @staticmethod
@@ -306,7 +306,7 @@ class Notes:
     # --- whether they help
 
     def test(self) -> None:
-        """Asks the check questions with and without the notes. Raises CheckConflict if it cannot."""
+        """Asks the test questions with and without the notes. Raises CheckConflict if it cannot."""
         with self._lock:
             if self._testing:
                 raise CheckConflict("The notes are being tested already.")
@@ -368,7 +368,7 @@ class Notes:
         for used in (False, True):
             with self._lock:
                 self._testing = {"step": "with" if used else "without"}
-            self.steps.say(f"Asking the check questions {'with' if used else 'without'} the notes", "step")
+            self.steps.say(f"Asking the test questions {'with' if used else 'without'} the notes", "step")
             live = used is on  # an ordinary check, which may be there already
             run = self._checks.baseline() if live else None
             if run:
@@ -390,7 +390,7 @@ class Notes:
             raise LLMError("Documents were added, changed or deleted meanwhile, so the results cannot be compared. Test the notes again.")
         found = side_by_side(self._checks.results(runs[False]["id"]), self._checks.results(runs[True]["id"]))
         if not found["questions"]:
-            raise LLMError("The check questions were changed meanwhile. Test the notes again.")
+            raise LLMError("The test questions were changed meanwhile. Test the notes again.")
         totals = found["totals"]
         self.steps.sum_up(totals["before"]["correct"], totals["after"]["correct"], len(found["questions"]), found["better"], found["worse"])
         return {

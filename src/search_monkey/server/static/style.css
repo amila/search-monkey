@@ -220,7 +220,7 @@ th { color: var(--soft); }
 button.danger { border-color: var(--bad); color: var(--bad); }
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 14%, transparent); }
 
-/* Check questions */
+/* Test questions */
 #checks .panel, #pair .panel { margin-top: 12px; }
 #checks #saved { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--good); border-left-width: 4px; background: var(--panel); color: var(--good); }
 #pair .form { max-width: none; }

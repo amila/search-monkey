@@ -16,11 +16,11 @@ set, pictures are read last, when the text can already be searched.
 **The web page** at the printed address follows your computer's light or dark theme.
 
 - **Overview** has the agent's addresses, model and folders, its health, the latest questions and files, and ingestion progress.
-- **Runs** and **Check questions** show how well the agent does on questions whose answers you know,
+- **Runs** and **Monitor and improve** show how well the agent does on questions whose answers you know,
   asked on a schedule you set, with the model, prompt and documents behind every score. Compare two runs to see what a change did, or use **Try a change** to run them with another model or prompt while the live agent stays as it is, or **Tune this monkey** to have the agent look for a better way of searching. You decide
   what counts as healthy, deteriorating or poor, and whether the agent tells its users. See
-  [Checks and health](../agents/checks.md).
-- **Users' questions** keeps every question asked, with its answer and whether the person who asked [marked it as wrong](../agents/feedback.md), and can turn one into a check question.
+  [Monitor and improve](../agents/checks.md).
+- **Users' questions** keeps every question asked, with its answer and whether the person who asked [marked it as wrong](../agents/feedback.md), and can turn one into a test question.
 - **Files** lists every file, including duplicates and failures, with its summary, and has the
   ingestion log.
 - **Subject notes** has what the agent [knows about its subject](../agents/notes.md), to read, change and test.
@@ -48,8 +48,8 @@ in the `agent_workspace`.
 | `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |
 | `GET /api/learned`, `/api/learned/{id}` | For search by meaning: how many pieces each document has in the vector database, and the pieces of one, by its `doc_id`, with `limit` and `offset`. An agent that searches by words answers with status 404. |
 | `POST /api/learned/search` | `{"query": "..."}` returns the closest pieces, 10 at most and one for each page. It calls the embedding model. |
-| `GET /api/checks` | The agent's health and check questions. `PUT /api/checks` changes `questions`, `every`, `only_after_changes` or `tell_users`, `POST /api/checks/run` runs them now. |
-| `GET /api/checks/drafts`, `/api/checks/drafts/{id}` | Drafts of check questions to decide on, and one with the text of its pages. |
+| `GET /api/checks` | The agent's health and test questions. `PUT /api/checks` changes `questions`, `every`, `only_after_changes` or `tell_users`, `POST /api/checks/run` runs them now. |
+| `GET /api/checks/drafts`, `/api/checks/drafts/{id}` | Drafts of test questions to decide on, and one with the text of its pages. |
 | `POST /api/checks/drafts` | `{"count": 40}` has the model write drafts, 100 at most. `POST /api/checks/drafts/stop` ends it. |
 | `POST /api/checks/drafts/{id}` | `{"decision": "good"}` or `"drop"`. With `good`, also what to change: `question`, `expected`, `not_in_documents`, `sources`. |
 | `GET /api/checks/runs`, `/api/checks/runs/{id}` | Past checks, with `limit` and `offset`, and one with its answers and setup. `PUT /api/checks/runs/{id}` changes its `name` and `note`. |
@@ -63,7 +63,7 @@ in the `agent_workspace`.
 | `POST /api/questions/{id}/feedback` | `{"right": false, "text": "..."}` says of an answer of your own that it was [wrong](../agents/feedback.md), with what it should have said. |
 | `POST /api/questions/{id}/done` | For those who manage the agent: an answer marked wrong is dealt with. `GET /api/questions?wrong=true` lists those marked wrong. |
 | `POST /api/notes/suggestions/{id}` | Approves a note [suggested from questions](../agents/notes.md#suggestions-from-questions), as it is or with another `{"text": "..."}`. `DELETE` turns it down for good. `GET /api/notes` lists them. |
-| `POST /api/notes/test` | Asks the check questions with and without the notes. `POST /api/notes/test/stop` ends it. `GET /api/notes/test/log` has what it did, step by step, with `after` as for the tuner. |
+| `POST /api/notes/test` | Asks the test questions with and without the notes. `POST /api/notes/test/stop` ends it. `GET /api/notes/test/log` has what it did, step by step, with `after` as for the tuner. |
 | `GET /api/view?path=&page=&q=` | One cited page: a picture of a PDF page, a Word file, or else the text, as JSON. `/view?path=&page=&q=` is the page that shows it. `q`, the id of a question, has the passage of its answer marked. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
 | `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |

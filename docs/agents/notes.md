@@ -37,7 +37,7 @@ they are in every backup.
 
 ## See whether they help
 
-**Test the notes** asks all [check questions](checks.md) without the notes and with them, and shows how many were right. It needs 20 check questions or more. An answer from
+**Test the notes** asks all [test questions](checks.md) without the notes and with them, and shows how many were right. It needs 20 test questions or more. An answer from
 the last check is used again if nothing changed since. If the notes do not give more right answers, the agent stops using them. **Use the notes when answering** turns them on or off yourself.
 
 The log below it shows each question as it is asked, with whether the answer was right, and was right without the notes. It stays until the next test.

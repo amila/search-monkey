@@ -44,7 +44,7 @@
       <nav id="nav" aria-label="Views">
         <a href="#" data-view="overview"><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg><span>Overview</span></a>
         <a href="#runs" data-view="runs"><svg class="icon" aria-hidden="true"><use href="#i-runs"/></svg><span>Runs</span></a>
-        <a href="#checks" data-view="checks"><svg class="icon" aria-hidden="true"><use href="#i-checks"/></svg><span>Check questions</span></a>
+        <a href="#checks" data-view="checks"><svg class="icon" aria-hidden="true"><use href="#i-checks"/></svg><span>Monitor and improve</span></a>
         <a href="#try" data-view="try"><svg class="icon" aria-hidden="true"><use href="#i-try"/></svg><span>Try a change</span></a>
         <a href="#questions" data-view="questions"><svg class="icon" aria-hidden="true"><use href="#i-questions"/></svg><span>Users' questions</span></a>
         <a href="#files" data-view="files"><svg class="icon" aria-hidden="true"><use href="#i-files"/></svg><span>Files</span></a>
@@ -88,7 +88,7 @@
         </div>
       </section>
       <section class="panel" aria-labelledby="pairs-title">
-        <div class="head"><h2 id="pairs-title">Check questions</h2>
+        <div class="head"><h2 id="pairs-title">Monitor and improve</h2>
           <div class="actions">
             <a id="first-drafts" class="button primary" href="#drafts">Draft questions</a><a id="first-pair" class="button" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a>
             <a id="all-pairs" class="button" href="#checks"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span></span></a>
@@ -97,7 +97,7 @@
         <p class="note what">Questions with known answers. Asking them again and again shows whether the monkey still answers well when documents or the AI model change.</p>
         <div id="pair-heads" class="row heads" aria-hidden="true"><span>Question</span><span>Expected</span><span>Answered</span><span>Result</span></div>
         <ol id="top-pairs"></ol>
-        <p id="no-top-pairs" class="empty" hidden>No check questions yet, so nobody would notice if the answers got worse. The monkey can write some for you to approve, or add your own.</p>
+        <p id="no-top-pairs" class="empty" hidden>No test questions yet, so nobody would notice if the answers got worse. The monkey can write some for you to approve, or add your own.</p>
       </section>
       <section class="panel" aria-labelledby="recent-questions-title">
         <div class="head"><h2 id="recent-questions-title">Users' questions</h2><p id="load" class="note"></p>
@@ -122,7 +122,7 @@
     <main id="runs" hidden>
       <div id="run-list">
         <div class="head"><h1 tabindex="-1">Runs</h1><div class="actions"><a id="compare-link" class="button" href="#compare" hidden><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg><span>Compare runs</span></a><button type="button" class="run-now primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button></div></div>
-        <p class="note what">A run asks the monkey all its check questions once and scores the answers. Compare runs to see whether a change helped.</p>
+        <p class="note what">A run asks the monkey all its test questions once and scores the answers. Compare runs to see whether a change helped.</p>
         <p class="run-problem bad" role="alert"></p>
         <p id="run-progress" class="note" aria-live="polite"></p>
         <section class="panel" id="history" aria-label="Score by check" hidden><div id="chart" class="chart"></div></section>
@@ -170,7 +170,7 @@
 
     <main id="try" hidden>
       <h1 tabindex="-1">Try a change</h1>
-      <p class="note what">See whether another model or prompt would answer better, before you change the real monkey. Asks your check questions with another model or prompt. The live monkey, its health and its schedule stay as they are.</p>
+      <p class="note what">See whether another model or prompt would answer better, before you change the real monkey. Asks your test questions with another model or prompt. The live monkey, its health and its schedule stay as they are.</p>
       <p id="try-closed" class="empty" hidden></p>
       <form id="try-form" class="panel">
         <div class="head"><h2>New trial</h2>
@@ -189,7 +189,7 @@
       </form>
       <section id="try-running" class="panel" aria-labelledby="try-running-title" hidden>
         <div class="head"><h2 id="try-running-title">Trial running</h2><div class="actions"><button id="stop-trial" type="button"><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg><span>Stop trial</span></button></div></div>
-        <p class="note what">The check questions are being asked with your change.</p>
+        <p class="note what">The test questions are being asked with your change.</p>
         <p id="try-progress" aria-live="polite"></p>
         <progress id="try-bar" max="1" aria-label="Questions asked"></progress>
       </section>
@@ -235,7 +235,7 @@
     </main>
 
     <main id="checks" hidden>
-      <div class="head"><h1 tabindex="-1">Check questions</h1>
+      <div class="head"><h1 tabindex="-1">Monitor and improve</h1>
         <div class="actions"><button type="button" class="run-now"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button><a class="button" href="#tune">Tune this monkey</a><a id="to-drafts" class="button" href="#drafts">Draft questions</a><a id="add-pair" class="button primary" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a></div>
       </div>
       <p class="note what">Questions whose right answers you know. Testing the monkey with them, again and again, tells you whether it can still be trusted.</p>
@@ -247,25 +247,25 @@
           <li><b>The AI model.</b> Another model, or a new version from its maker, can read the same page differently.</li>
           <li><b>Settings.</b> A change that helps one question can spoil others.</li>
         </ul>
-        <p>Check questions are its regular exam. You know the right answers, so a falling score warns you before somebody relies on a wrong one, and shows which questions went wrong.</p>
+        <p>Test questions are its regular exam. You know the right answers, so a falling score warns you before somebody relies on a wrong one, and shows which questions went wrong.</p>
         <p><b>What to do:</b> have 20 or more questions. The monkey is then tested at night whenever something changed, unless you choose otherwise under <b>When and how</b>. Choose <b>Run now</b> when you cannot wait.</p>
       </details>
       <p class="run-problem bad" role="alert"></p>
-      <nav id="checks-tabs" class="tabs" aria-label="Parts of check questions"></nav>
+      <nav id="checks-tabs" class="tabs" aria-label="Parts of Monitor and improve"></nav>
       <p id="saved" role="status" hidden></p>
-      <section id="checks-list" class="panel" aria-label="All check questions">
+      <section id="checks-list" class="panel" aria-label="All test questions">
         <p id="pairs-note" class="note"></p>
         <div id="not-testing" class="line" hidden><span>The monkey is only tested when you choose Run now. Let it be tested at night, so that you notice when its answers get worse.</span><span class="actions"><button id="test-daily" type="button" class="primary">Test every night</button><button id="test-changes" type="button">Only after changes</button></span></div>
         <p id="daily-problem" class="bad" role="alert"></p>
         <ol id="pair-list"></ol>
-        <p id="no-pairs" class="empty" hidden>No check questions yet. Choose <b>Draft questions</b> to have the monkey write some from its documents, or add your own.</p>
+        <p id="no-pairs" class="empty" hidden>No test questions yet. Choose <b>Draft questions</b> to have the monkey write some from its documents, or add your own.</p>
       </section>
       <section id="checks-schedule" class="panel" aria-label="When and how" hidden>
         <p class="note what">When the monkey is tested, and whether people who ask it from other programs are told how it did.</p>
         <label for="test-every">Test the monkey
           <select id="test-every" aria-describedby="every-help"></select>
         </label>
-        <p id="every-help" class="note">Each test asks all check questions, which uses the model as much as people asking them would. With <b>only if something changed</b>, a night is left out while the documents, AI model, settings and check questions stay the same. That uses less, but it cannot notice when a provider changes a model without giving it a new name.</p>
+        <p id="every-help" class="note">Each test asks all test questions, which uses the model as much as people asking them would. With <b>only if something changed</b>, a night is left out while the documents, AI model, settings and test questions stay the same. That uses less, but it cannot notice when a provider changes a model without giving it a new name.</p>
         <dl id="check-facts" class="facts"></dl>
         <label for="tell-users">Tell users of REST and MCP
           <select id="tell-users">
@@ -280,7 +280,7 @@
     </main>
 
     <main id="pair" hidden>
-      <p class="crumb"><a href="#checks">Check questions</a> <span id="pair-crumb" class="note"></span></p>
+      <p class="crumb"><a href="#checks">Monitor and improve</a> <span id="pair-crumb" class="note"></span></p>
       <p id="pair-closed" class="empty" hidden></p>
       <form id="pair-form" hidden>
         <div class="head"><h1 id="pair-title" tabindex="-1"></h1><div class="actions"><span id="pair-unsaved" class="unsaved" hidden>Not saved yet</span><button id="save-pair" class="primary">Save</button><a id="cancel-pair" class="button" href="#checks">Cancel</a></div></div>
@@ -305,19 +305,19 @@
     </main>
 
     <main id="drafts" hidden>
-      <p class="crumb"><a href="#checks">Check questions</a> <span class="note">› Draft questions</span></p>
+      <p class="crumb"><a href="#checks">Monitor and improve</a> <span class="note">› Draft questions</span></p>
       <div class="head"><h1 tabindex="-1">Draft questions</h1>
         <form id="draft-form" class="actions"><label for="draft-count">How many</label>
           <select id="draft-count"><option>10</option><option>20</option><option selected>40</option></select>
           <button id="write-drafts" class="primary">Write drafts</button><button id="stop-drafts" type="button" hidden>Stop</button></form>
       </div>
-      <p class="note what">Get check questions without writing them. The monkey reads some of its documents and suggests questions with their answers, starting with what people really asked. You decide on each, and only the good ones are used. You can start deciding while it is still writing.</p>
+      <p class="note what">Get test questions without writing them. The monkey reads some of its documents and suggests questions with their answers, starting with what people really asked. You decide on each, and only the good ones are used. You can start deciding while it is still writing.</p>
       <p id="drafts-problem" class="bad" role="alert"></p>
       <p id="drafts-state" aria-live="polite"></p>
       <section id="draft" class="panel" aria-labelledby="draft-title" hidden>
         <div class="head"><h2 id="draft-title"></h2>
           <div class="actions"><button id="draft-good" type="button" class="primary">Good</button><button id="draft-fix" type="button">Fix</button><button id="draft-drop" type="button">Drop</button></div></div>
-        <p id="draft-help" class="note what">Is the question clear, and is the answer right? The words that prove it are marked in the page. <b>Good</b> makes it a check question, <b>Fix</b> lets you correct it first, and <b>Drop</b> throws it away.</p>
+        <p id="draft-help" class="note what">Is the question clear, and is the answer right? The words that prove it are marked in the page. <b>Good</b> makes it a test question, <b>Fix</b> lets you correct it first, and <b>Drop</b> throws it away.</p>
         <p id="draft-problem" class="bad" role="alert"></p>
         <div class="review">
           <div id="draft-words"></div>
@@ -340,11 +340,11 @@
     </main>
 
     <main id="tune" hidden>
-      <p class="crumb"><a href="#checks">Check questions</a> <span class="note">› Tune</span></p>
+      <p class="crumb"><a href="#checks">Monitor and improve</a> <span class="note">› Tune</span></p>
       <div class="head"><h1 tabindex="-1">Tune this monkey</h1>
         <div class="actions"><button id="tune-start" type="button" class="primary">Start tuning</button><button id="tune-stop" type="button" hidden>Stop</button></div>
       </div>
-      <p class="note what">Get more right answers without knowing how search works. The monkey tries other ways of searching its documents, and your check questions show whether one of them is really better. Nothing changes until you choose <b>Apply</b>.</p>
+      <p class="note what">Get more right answers without knowing how search works. The monkey tries other ways of searching its documents, and your test questions show whether one of them is really better. Nothing changes until you choose <b>Apply</b>.</p>
       <p id="tune-problem" class="bad" role="alert"></p>
       <div id="tune-missing" class="panel" hidden><p id="tune-missing-text"></p><p><a class="button primary" href="#drafts">Draft questions</a></p></div>
       <p id="tune-cost" class="note"></p>
@@ -375,9 +375,9 @@
     </main>
 
     <main id="question" hidden>
-      <p class="crumb"><a href="#checks">Check questions</a> <span class="note">› How it went</span></p>
+      <p class="crumb"><a href="#checks">Monitor and improve</a> <span class="note">› How it went</span></p>
       <h1 id="question-title" tabindex="-1"></h1>
-      <p class="note what">How the monkey answered this check question each time it was asked.</p>
+      <p class="note what">How the monkey answered this test question each time it was asked.</p>
       <nav id="question-tabs" class="tabs" aria-label="Parts of this question"></nav>
       <p id="question-verdict" class="verdict"></p>
       <ol id="question-cells" class="cells" aria-label="Each check, oldest first"></ol>
@@ -452,7 +452,7 @@
         <section class="panel" aria-labelledby="notes-test-title">
           <div class="head"><h2 id="notes-test-title">Do they help?</h2>
             <div class="actions"><button id="notes-test" type="button">Test the notes</button><button id="notes-stop" type="button" hidden>Stop</button><a id="notes-compare" class="button" hidden>See the answers</a></div></div>
-          <p class="note what">The test asks your check questions without the notes and with them. If the notes do not give more right answers, the monkey stops using them.</p>
+          <p class="note what">The test asks your test questions without the notes and with them. If the notes do not give more right answers, the monkey stops using them.</p>
           <p id="notes-verdict" class="verdict" aria-live="polite"></p>
           <p id="notes-missing" class="note"></p>
           <label class="tick"><input id="notes-on" type="checkbox"> Use the notes when answering</label>

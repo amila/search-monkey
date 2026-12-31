@@ -1,4 +1,4 @@
-"""Check questions: the file, the schedule, the runs and the health they give."""
+"""Test questions: the file, the schedule, the runs and the health they give."""
 
 import json
 import threading
@@ -409,7 +409,7 @@ def test_gives_way_to_other_work(make):
 def test_nothing_to_ask(make):
     checks = make("every: 5m\n")
     assert checks.state()["next_run_at"] is None
-    with pytest.raises(CheckConflict, match="no check questions"):
+    with pytest.raises(CheckConflict, match="no test questions"):
         checks.request()
 
 

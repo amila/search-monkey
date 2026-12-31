@@ -43,7 +43,7 @@ server:
 **Run several agents.** Give each its own folder, `agent_workspace` and, if set, `port`. To run many in one
 place, isolated from each other and with one sign-in, use the [control plane](../get-started/install.md).
 
-**Move it to a control plane.** `search-monkey import` brings its settings, documents, check questions and history.
+**Move it to a control plane.** `search-monkey import` brings its settings, documents, test questions and history.
 See [Agents that you have already](../use/import.md).
 
 **Try it without the service.** `ask`, `search` and `docs` also take `--agent my-agent`.

@@ -1,6 +1,6 @@
 """Moves an agent that ran on its own, from its folder, to a control plane.
 
-It brings the settings, documents, check questions, history, and what a model wrote about the
+It brings the settings, documents, test questions, history, and what a model wrote about the
 documents, so that no model has to read them again. The folder is only read. Keys stay where they
 are: a provider must be set up in the control plane first.
 """

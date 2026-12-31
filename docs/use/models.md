@@ -32,7 +32,7 @@ description](connectors.md#say-what-you-want). It happens rarely, so a stronger 
 
 - If nobody chooses, it is the default model of the provider that was added first, and Ollama's only if no other provider has a model that answers.
 - **Save and test** saves your choice and asks that model a short question. A model that is chosen here cannot be removed, nor its provider, until you choose another.
-- It never reads an agent's documents. Answers, [check questions](../agents/checks.md), their drafts, tuning and finding the best way to cut pages all use the agent's own model. So this
+- It never reads an agent's documents. Answers, [test questions](../agents/checks.md), their drafts, tuning and finding the best way to cut pages all use the agent's own model. So this
   choice sends no documents to another provider, and the scores are of the agent that people use.
 
 ## On Kubernetes

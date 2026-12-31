@@ -1,4 +1,4 @@
-"""Drafts of check questions: what is let through, what a person decides, and how searches are scored."""
+"""Drafts of test questions: what is let through, what a person decides, and how searches are scored."""
 
 import json
 import random

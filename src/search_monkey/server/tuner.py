@@ -1,7 +1,7 @@
-"""Looks for search settings with which the agent answers its check questions better, and proves that they do.
+"""Looks for search settings with which the agent answers its test questions better, and proves that they do.
 
 Nobody has to know these settings. The tuner tries each on the searches of the last check, which takes no answers from
-a model, and has the agent answer in full only with the best of them. Half of the check questions are held back: they
+a model, and has the agent answer in full only with the best of them. Half of the test questions are held back: they
 play no part until the end, and then decide whether the winner is better. Code decides that, not a model. A person applies
 it, and can go back.
 
@@ -25,7 +25,7 @@ from .history import History
 from .jobs import Questions
 from .steps import Steps
 
-FEWEST = 20  # check questions; with fewer, chance decides
+FEWEST = 20  # test questions; with fewer, chance decides
 FEWEST_KNOWN = 10  # of them with the pages that hold the answer, without which a search cannot be judged
 CONFIRMED = 2  # ways that are answered in full
 SPARE = 2  # it ends after so many times the tokens that it should take
@@ -151,10 +151,10 @@ class Tuner:
         """What tuning needs first. Empty if nothing."""
         known = sum(bool(q["sources"]) for q in questions)
         if len(questions) < FEWEST:
-            return (f"Tuning needs at least {FEWEST} check questions, and there are {len(questions)}. "
+            return (f"Tuning needs at least {FEWEST} test questions, and there are {len(questions)}. "
                     "With fewer, a better score would mostly be luck.")
         if known < FEWEST_KNOWN:
-            return (f"Tuning needs at least {FEWEST_KNOWN} check questions that say which pages hold the answer, and "
+            return (f"Tuning needs at least {FEWEST_KNOWN} test questions that say which pages hold the answer, and "
                     f"{known} do. Drafted questions always say it.")
         return ""
 
@@ -318,7 +318,7 @@ class Tuner:
             before = self._checks.results(base["id"])
             self.steps.reused(base)
         else:
-            self.steps.say("There is no check of the monkey as it is now, so all check questions are asked first")
+            self.steps.say("There is no check of the monkey as it is now, so all test questions are asked first")
             base, before = self._ask(questions)
         tokens = [r["tokens"] for r in before if r["tokens"]]
         if tokens:  # else the first run would say too little
@@ -327,7 +327,7 @@ class Tuner:
         by_id = {r["id"]: r for r in before}
         practised, unseen = ([by_id[q["id"]] for q in side if q["id"] in by_id] for side in (practice, held))
         if len(practised) + len(unseen) < len(questions):
-            raise _Stopped("The check questions were changed meanwhile. Start again.")
+            raise _Stopped("The test questions were changed meanwhile. Start again.")
 
         wrong = [r for r in practised if not r["correct"]]
         causes = Counter(cause(r) for r in wrong)

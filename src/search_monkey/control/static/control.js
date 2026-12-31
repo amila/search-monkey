@@ -713,7 +713,7 @@ function whatGoes({ datasources, folders: from, search }) {
     ...(datasources.some((name) => !from[name]) ? ["• The documents that were uploaded to it"] : []),
     `• What it made from its documents to search them: ${search === "meaning" ? "the text of the pages and all embeddings" : "the text of the pages and the index"}`,
     "• All questions people asked it, with the answers",
-    "• Its check questions and their results",
+    "• Its test questions and their results",
     "• Its settings, the earlier versions of them, and who may ask it",
     "",
     `This cannot be undone.${stores.length ? ` The files in ${stores.join(", ")} are not deleted.` : ""}`,
