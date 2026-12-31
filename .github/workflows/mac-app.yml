@@ -1,6 +1,7 @@
 name: Mac app
 
-# Builds the app with a window of its own, from desktop/, and keeps its disk image with the run for a while.
+# Builds the app with a window of its own, from desktop/, and starts it. On main, the disk image then replaces the one of the
+# release "mac-latest", which is where people download the app.
 on:
   pull_request:
     paths: [desktop/**, pyproject.toml, src/search_monkey/control/desktop.py, .github/workflows/mac-app.yml]
@@ -13,7 +14,8 @@ permissions:
 
 concurrency:
   group: mac-app-${{ github.ref }}
-  cancel-in-progress: true
+  # On main a run is left to finish, so that a release is never half replaced.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -59,3 +61,31 @@ jobs:
           name: Search-Monkey-for-Mac
           path: desktop/dist/Search-Monkey.dmg
           retention-days: 30
+
+  release:
+    name: Release the Mac app
+    needs: build  # so that only an app that started is released
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Search-Monkey-for-Mac
+      - name: Put it in the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          notes="The newest build of the Mac app, from commit $GITHUB_SHA. For a Mac with an Apple processor and macOS 13 or later.
+          It is not signed with Apple yet: after the first try to open it, choose Open Anyway in System Settings, Privacy & Security."
+          if gh release view mac-latest >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/mac-latest" -f sha="$GITHUB_SHA" -F force=true
+            gh release upload mac-latest Search-Monkey.dmg --clobber
+            gh release edit mac-latest --notes "$notes"
+          else
+            # A pre-release, so that the newest version stays the one that GitHub calls latest.
+            gh release create mac-latest Search-Monkey.dmg --prerelease --target "$GITHUB_SHA" --title "Search Monkey for Mac" --notes "$notes"
+          fi
