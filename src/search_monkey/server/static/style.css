@@ -383,3 +383,9 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 #job-shelf button { cursor: grab; }
 #job-canvas { flex: 999 1 420px; min-width: 0; height: 460px; margin-top: 0; background-color: var(--panel); }
 #make-panel { flex: 1 1 260px; }
+
+/* Say what you want, above the canvas of a job. */
+#job-describe textarea { width: 100%; }
+#job-said { max-height: 260px; overflow-y: auto; }
+#job-said p { margin: 6px 0; }
+#job-said p.you { margin-left: auto; width: fit-content; max-width: 90%; padding: 8px 12px; border-radius: 10px; background: var(--ground); white-space: pre-wrap; }

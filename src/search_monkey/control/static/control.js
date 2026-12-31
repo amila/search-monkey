@@ -718,13 +718,42 @@ function whatGoes({ datasources, folders: from, search }) {
   ].join("\n");
 }
 
+/** Asks for the monkey's name to be typed, since nothing brings a deleted one back. */
+function doomed(agent) {
+  const dialog = $("doom");
+  $("doom-title").textContent = `Delete ${agent.name} for good?`;
+  $("doom-text").textContent = `${whatGoes(agent.definition)}${agent.state === "stopped" ? "" : "\n\nThe monkey is stopped first."}`;
+  $("doom-ask").replaceChildren("Type ", element("strong", "", agent.name), " to confirm");
+  const typed = () => $("doom-name").value.trim().toLowerCase() === agent.name.trim().toLowerCase();
+  $("doom-name").value = "";
+  $("doom-yes").disabled = true;
+  $("doom-name").oninput = () => { $("doom-yes").disabled = !typed(); };
+  dialog.returnValue = "";
+  $("doom-form").onsubmit = (event) => {
+    event.preventDefault();
+    if (typed()) dialog.close("yes");
+  };
+  dialog.showModal();
+  $("doom-name").focus();
+  return new Promise((done) => { dialog.onclose = () => done(dialog.returnValue === "yes"); });
+}
+$("doom-no").onclick = () => $("doom").close("");
+
 async function remove(agent) {
-  if (!await confirmed(`Delete ${agent.name} and all it has?`, whatGoes(agent.definition), "Delete everything")) return;
+  if (!await doomed(agent)) return;
+  const path = `/api/agents/${agent.id}`;
   await attempt($("problem"), async () => {
-    if (agent.state === "crashed") await api(`/api/agents/${agent.id}/stop`, "POST");
-    await api(`/api/agents/${agent.id}`, "DELETE");
+    if (agent.state !== "stopped") {
+      await api(`${path}/stop`, "POST");
+      // It stops on its own time, and can only be deleted when it has.
+      for (let i = 0; (await api(path)).state !== "stopped"; i += 1) {
+        if (i === 90) throw new Error(`${agent.name} did not stop, so it was not deleted. Try again in a moment.`);
+        await new Promise((done) => { setTimeout(done, 1000); });
+      }
+    }
+    await api(path, "DELETE");
     location.hash = "";
-  });
+  }, { title: `Deleting ${agent.name}`, text: "It is stopped first, if it runs. This can take a minute." });
 }
 
 function healthText({ health }) {
@@ -954,12 +983,6 @@ $("ask-box").onsubmit = (event) => {
   location.assign(`/agents/${view().id}/#test?${new URLSearchParams({ ask: $("ask-text").value.trim() })}`);
 };
 
-function drawDelete(agent) {
-  const can = ["stopped", "crashed"].includes(agent.state);
-  $("delete-what").textContent = can ? "Its documents, questions and history are deleted too. This cannot be undone." : "Stop the monkey first. Then it can be deleted.";
-  paint($("delete-actions"), [agent.id, can, agent.version], () => (can ? [button("Delete", "delete", () => remove(agent))] : []));
-}
-
 async function refreshAgent({ id, tab }, arrived) {
   const agent = agents.find((one) => one.id === id);
   if (!agent) {
@@ -978,6 +1001,7 @@ async function refreshAgent({ id, tab }, arrived) {
   drawMonkeyNav(agent, tab);
   drawConnect(agent);
   drawHome(agent);
+  $("delete-agent").onclick = () => remove(agent);
   const operator = atLeast("operator");
   if (!operator) return;
   paint($("agent-notes"), [agent.error, agent.state, agent.report.ingest, agent.next_try_at, agent.restart_needed,
@@ -989,7 +1013,6 @@ async function refreshAgent({ id, tab }, arrived) {
   if (tab === "access" && arrived) openAccess(agent);
   if (tab !== "history") return;
   paint($("agent-facts"), [agent.report, agent.heard_at && ago(agent.heard_at), agent.tokens_today, agent.definition.daily_tokens], () => statusFacts(agent));
-  drawDelete(agent);
   await refreshUsage(agent, arrived);
   await refreshSettings(agent, arrived);
   if (arrived) await refreshLogs();

@@ -9,7 +9,9 @@ The web page calls a recipe a **job**. On a monkey's page, choose **Jobs**.
 
 - **Use** a job: choose the documents it asks for, then **Run**. Keep the page open while it works. You see only documents that you may use.
   The result is kept until you run another job or the monkey restarts.
-- **Make a job** (those who manage the monkey): drag blocks onto a canvas, and pull a line from a box to each step that reads it. Boxes are what
+- **Make a job** (those who manage the monkey): under **Say what you want**, describe the job and the monkey's model writes it on the canvas.
+  Write again to change it, or press **Undo**. The model gets what you write and the job, no documents. Check it, then try it before you save.
+  You can also drag blocks onto a canvas, and pull a line from a box to each step that reads it. Boxes are what
   people give, and steps: **Read**, **List**, **Check** and **Summarise**. Pick a box to say what it does, what it gives back and whether it is
   repeated for each document or point. The one step with no line going on is what people see. **Try it** runs the job before it is saved.
 - **Change** edits a job that was made this way. One written by hand is changed in its file.

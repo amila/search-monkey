@@ -2698,6 +2698,21 @@ function inOrder() {
   return [inputs, steps];
 }
 
+// The canvas as a draft, finished or not.
+function asIs() {
+  const [inputs, steps] = inOrder();
+  const keys = new Map([...inputs.map((box, i) => [box.id, `i${i}`]), ...steps.map((box, i) => [box.id, `s${i}`])]);
+  return {
+    title: draft.title, summary: draft.summary, limits: draft.limits,
+    inputs: inputs.map((box) => ({ label: box.label, kind: box.holds })),
+    steps: steps.map((box) => ({
+      does: box.does, todo: box.todo, uses: reads(box).map((one) => keys.get(one.id)), each: keys.get(box.each) ?? null,
+      gives: box.gives, fields: box.gives === "fields" ? box.fields : [],
+    })),
+    layout: Object.fromEntries([...inputs, ...steps].map((box) => [keys.get(box.id), [box.x, box.y]])),
+  };
+}
+
 // The canvas as the draft that is saved. Throws what is still missing, in words.
 function asDraft() {
   const [inputs, steps] = inOrder();
@@ -2710,16 +2725,7 @@ function asDraft() {
   if (steps.filter((box) => !jobCanvas.out(box.id).length).length > 1) {
     throw new Error("Only one step can have no line going on: that one is what people see.");
   }
-  const keys = new Map([...inputs.map((box, i) => [box.id, `i${i}`]), ...steps.map((box, i) => [box.id, `s${i}`])]);
-  return {
-    title: draft.title, summary: draft.summary, limits: draft.limits,
-    inputs: inputs.map((box) => ({ label: box.label, kind: box.holds })),
-    steps: steps.map((box) => ({
-      does: box.does, todo: box.todo, uses: reads(box).map((one) => keys.get(one.id)), each: keys.get(box.each) ?? null,
-      gives: box.gives, fields: box.gives === "fields" ? box.fields : [],
-    })),
-    layout: Object.fromEntries([...inputs, ...steps].map((box) => [keys.get(box.id), [box.x, box.y]])),
-  };
+  return asIs();
 }
 
 function putOnJobCanvas(from) {
@@ -2750,6 +2756,79 @@ function drawTry() {
   }
 }
 
+// Say what you want: a model writes the job, or changes the one on the canvas.
+let drawingJob = 0; // counts up, so that a reply that nobody waits for any more is dropped
+let beforeJob = null; // what was on the canvas
+let startedAs = ""; // the canvas of a new job as it opens, to tell whether there is anything of theirs on it
+
+function jobDrawingBusy(busy) {
+  for (const id of ["job-draw", "job-say", "make-run", "make-save"]) $(id).disabled = busy;
+  $("job-draw").textContent = busy ? "Writing\u2026" : "Send";
+  $("job-stop").hidden = !busy;
+  for (const node of document.querySelectorAll("#job-make .builder")) node.inert = busy;
+}
+
+function clearJobChat() {
+  drawingJob += 1;
+  beforeJob = null;
+  jobDrawingBusy(false);
+  $("job-undo").hidden = true;
+  $("job-say").value = "";
+  $("job-say").placeholder = edited ? "Such as: also say which page each point is on" : "Such as: compare a new lease with our rules, rule by rule";
+  $("job-said").replaceChildren();
+}
+
+function tellJob(text, kind = "") {
+  $("job-said").append(element("p", kind, text));
+}
+
+$("job-draw").onclick = async () => {
+  const description = $("job-say").value.trim();
+  if (!description) return tellJob("Say first what the job should do.");
+  const mine = drawingJob += 1;
+  const was = asIs();
+  tellJob(description, "you");
+  jobDrawingBusy(true);
+  tellJob("Writing your job. This can take a minute or two.", "note");
+  const waiting = $("job-said").lastElementChild;
+  try {
+    const { draft: made, cannot } = await api("/api/recipe-drafts", {
+      method: "POST", body: JSON.stringify({ description, ...((edited || JSON.stringify(was) !== startedAs) && { draft: was }) }),
+    });
+    if (mine !== drawingJob) return;
+    beforeJob = was;
+    draft = made;
+    putOnJobCanvas(made);
+    $("job-undo").hidden = false;
+    $("job-say").value = "";
+    tellJob("Done. Models make mistakes, so check each box and try the job before you save it.");
+    if (cannot) tellJob(`Left out: ${cannot}`, "bad");
+  } catch (error) {
+    if (mine === drawingJob) tellJob(error.message, "bad");
+  }
+  if (mine !== drawingJob) return;
+  waiting.remove();
+  jobDrawingBusy(false);
+};
+$("job-stop").onclick = () => {
+  drawingJob += 1;
+  jobDrawingBusy(false);
+  tellJob("Stopped. Nothing was changed.");
+};
+$("job-say").onkeydown = (event) => {
+  if (event.key === "Enter" && !event.shiftKey) {
+    event.preventDefault();
+    $("job-draw").click();
+  }
+};
+$("job-undo").onclick = () => {
+  draft = beforeJob;
+  putOnJobCanvas(beforeJob);
+  beforeJob = null;
+  $("job-undo").hidden = true;
+  tellJob("Undone. The job is as it was before.");
+};
+
 async function build(job) {
   edited = "";
   draft = structuredClone(NEW_JOB);
@@ -2767,6 +2846,8 @@ async function build(job) {
   $("make-results").replaceChildren();
   $("make-try").replaceChildren();
   putOnJobCanvas(draft);
+  startedAs = JSON.stringify(asIs());
+  clearJobChat();
 }
 
 $("job-shelf").append(...BLOCKS.map(({ name, box }) => {

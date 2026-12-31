@@ -40,3 +40,5 @@ enough for asking. If you [set that up](../deploy/sign-in.md#sign-in-from-tools-
 While it learns, the monkey writes down what it understands about the subject, as its memory. Read them under [**Monkey's Notes**](../agents/notes.md) on its own page, fix what is wrong and add what only people know.
 
 **Open** the monkey from the list. Its page has everything about it: **Change** beside what it reads, how it answers or who can ask opens a panel at the side. Operators and administrators see these. Settings that you change apply when the monkey is restarted; the page says so. Access applies at once.
+
+To delete a monkey, administrators use **Delete monkey…** under **Danger zone**, at the bottom of its page, and type its name. A running monkey is stopped first.
