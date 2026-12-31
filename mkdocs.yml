@@ -66,7 +66,7 @@ nav:
       - Settings: agents/settings.md
       - Who may use what: agents/access.md
       - Checks and health: agents/checks.md
-      - Notes on its subject: agents/notes.md
+      - "Monkey's Notes": agents/notes.md
       - Right or wrong answers: agents/feedback.md
       - File formats: agents/formats.md
       - Recipes: agents/recipes.md

@@ -1,6 +1,6 @@
-# Notes on its subject
+# Monkey's Notes
 
-An agent writes itself short notes on its subject: which words its documents use for what people say, the names and periods in them, and which document covers what.
+Monkey's Notes are the memory of an agent, and its understanding of the subject. It writes them itself, as short notes: which words its documents use for what people say, the names and periods in them, and which document covers what.
 For example: *People say "holiday"; the handbook says "annual leave".* They go with every question, so it understands questions better and searches with the right words
 sooner.
 
@@ -14,7 +14,7 @@ sooner.
 ## Suggestions from questions
 
 People often use other words than the documents. If a question took the agent a detour, such as a search that found nothing, it may suggest a note that would have helped. You see each suggestion
-under **Suggested from questions**, with the question and the page that had the answer. The number beside **Subject notes** in the menu says how many wait.
+under **Suggested from questions**, with the question and the page that had the answer. The number beside **Monkey's Notes** in the menu says how many wait.
 
 - **Nothing is used before someone approves it.** Everyone who may see this page can, and the note then says who did. Approve it as it is, or **Edit** it first.
 - **Dismiss** one that is wrong. It is not suggested again.
@@ -26,7 +26,7 @@ turned off, or with `ingest.summaries: false`.
 
 ## Read and change them
 
-**Subject notes**, on the agent's own page, has all of them, each with the page that it is from.
+**Monkey's Notes**, on the agent's own page, has all of them, each with the page that it is from.
 
 - **Edit** one that is wrong. It is yours from then on, and never overwritten.
 - **Delete** one that does not help. The agent is told not to write it again.

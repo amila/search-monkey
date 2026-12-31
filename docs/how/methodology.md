@@ -191,7 +191,7 @@ year before?" means. They are left out from the oldest on once they would take m
 
 How well models understand follow-up questions has not been measured yet.
 
-### Notes on the subject
+### Monkey's Notes
 
 The prompt also has what the agent is for, and short [notes](../agents/notes.md) on its subject.
 

@@ -680,7 +680,7 @@ async function refresh() {
 
 // --- what it knows about its subject
 
-const showSuggested = (count) => setLabel(document.querySelector("nav [data-view=notes]"), count ? `Subject notes (${count})` : "Subject notes");
+const showSuggested = (count) => setLabel(document.querySelector("nav [data-view=notes]"), count ? `Monkey's Notes (${count})` : "Monkey's Notes");
 
 let fixing = null; // the id of the note that is being changed
 
