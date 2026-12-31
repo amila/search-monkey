@@ -9,6 +9,7 @@
 | `search-monkey docs` | Lists indexed documents and their ids. |
 | `search-monkey search "query"` | Ranked pages, found the way the agent searches. `--exact`, for search by words, finds the text as written, such as a figure or a section number. `--doc ID`, `--limit N`. |
 | `search-monkey ask "question"` | Answers with page citations. |
+| `search-monkey recipe FOLDER -i NAME=DOCUMENT` | Runs a [recipe](../agents/recipes.md). |
 | `search-monkey eval` | Runs and scores the [test questions](../how/evaluation.md#the-financebench-test-set). `--sample N`, `--ids a,b`, `--name`, `--resume DIR`, `--no-mlflow`. |
 | `search-monkey import my-agent --to URL` | Moves an agent to a [control plane](../get-started/install.md), with its documents and history. `--start`, `--provider NAME`, `--embedding-provider NAME`, `--rerank-provider NAME`, `--server-folder DATASOURCE=NAME`. |
 

@@ -69,6 +69,7 @@ nav:
       - Notes on its subject: agents/notes.md
       - Right or wrong answers: agents/feedback.md
       - File formats: agents/formats.md
+      - Recipes: agents/recipes.md
       - Tasks and problems: agents/tasks.md
   - Reference:
       - monkey command: reference/monkey.md
