@@ -2,6 +2,8 @@
 
 The control plane leaves what it wants in job/asks, one file for each, and finds the reply in out: N.json, and N or N.list with what is
 large. That way this container needs no way to the control plane. It ends by itself when nobody asks any more.
+
+One of these, WEB, has no service: it fetches pages and files of websites that a connector left where they are.
 """
 
 import json
@@ -9,31 +11,42 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .collect import MAX_FILE, MAX_FILES, Refused, becomes, readable, suffix_in, write_json
+from .collect import MAX_FILE, MAX_FILES, Refused, becomes, fetch_one, readable, suffix_in, write_json
 from .names import folder_part, part
 from .services import about
 from .texts import MADE
 
 IDLE_SECONDS = 600  # the control plane usually ends it earlier
 LOOK_EVERY = 0.1
+WEB = "web--pages"  # no connector or service gets such a name from its title
 
 
 class Hand:
-    def __init__(self, root: Path, name: str, open_service, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, root: Path, name: str, open_service, clock=time.monotonic, sleep=time.sleep, fetcher=None):
+        self._fetcher = fetcher
         self._job, self._out, self._name, self._open = root / "job", root / "out", name, open_service
         self._clock, self._sleep, self._done = clock, sleep, set()
         self._last = clock()
 
     def run(self) -> None:
+        if self._name == WEB:
+            write_json(self._out / "opened.json", {"host_keys": {}})
+            return self._serve()
         try:
             self._kind, self._service = self._open(self._name, "", self._out / "room")
         except Refused as exc:
             return write_json(self._out / "result.json", {"problem": str(exc)})
         self._group = about(self._kind)["group"]
         write_json(self._out / "opened.json", {"host_keys": {self._name: self._service.host_key} if self._service.host_key else {}})
+        self._serve()
+
+    def _serve(self) -> None:
         while self._clock() - self._last < IDLE_SECONDS:
             for number, ask in self._asked():
-                self._list(number) if "list" in ask else self._file(number, ask)
+                if "url" in ask:
+                    self._page(number, ask)
+                else:
+                    self._list(number) if "list" in ask else self._file(number, ask)
             self._sleep(LOOK_EVERY)
 
     def _asked(self, files_only: bool = False):
@@ -56,10 +69,18 @@ class Hand:
 
     # --- one document
 
+    def _page(self, number: str, ask: dict) -> None:
+        try:
+            self._reply(number, title=fetch_one(self._fetcher, ask["url"], ask["when"], self._out / number))
+        except Refused as exc:
+            self._reply(number, problem=str(exc))
+        except OSError as exc:
+            self._reply(number, problem=f"It could not be saved ({type(exc).__name__})")
+
     def _file(self, number: str, ask: dict) -> None:
         try:
             entry = self._service.again(ask["written"])
-            found, file = self._fetch(entry)
+            found, file = self._fetch(entry, ask.get("part", 0))
             if found.content is None:
                 file.rename(self._out / number)
             else:
@@ -71,10 +92,14 @@ class Hand:
             self._reply(number, problem=f"It could not be saved ({type(exc).__name__})")
         self._service.clear()
 
-    def _fetch(self, entry):
+    def _fetch(self, entry, part_of_it: int = 0):
+        """part_of_it: which of the files that belong to the entry, such as an attachment of a page."""
         if entry.size > MAX_FILE:
             raise Refused(f"It is larger than {MAX_FILE // 1024**2} MB")
-        path, file = self._service.get(entry)[0]
+        files = self._service.get(entry)
+        if not 0 <= part_of_it < len(files):
+            raise Refused("There is no such document", True)
+        path, file = files[part_of_it]
         return becomes(file, suffix_in(path) or (".txt" if self._group == "pages" else ""), entry.url), file
 
     # --- all of them

@@ -24,6 +24,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from search_monkey_connectors import collect
+from search_monkey_connectors.hand import WEB
 
 from .connectors import MAX_FILES, _json, _near, _Open, _text, burn, folder_of, prepare
 from .launcher import NO_CONNECTORS, Driver, LaunchError
@@ -169,6 +170,26 @@ class Feeds:
                 raise StoreError(why)  # agents ask again at every look
         return self._ask(name, {"written": self._written(name, document, tag), "document": (name, document, tag)})
 
+    # --- one document that a connector left where it is
+
+    @asynccontextmanager
+    async def left(self, address: str, one: dict):
+        """one: as the connector knows it. Raises StoreError."""
+        ref = one["ref"]
+        name = ref.get("service", WEB)
+        ask = {"written": ref["written"], "part": ref["part"]} if "service" in ref else {"url": address, "when": one["fetched"]}
+        key = (name, address, one["digest"])
+        when, why = self._failed.get(key, (0, ""))
+        if why and self._clock() - when < TRY_AGAIN:
+            raise StoreError(why)
+        if name != WEB and not self._services.get(name):
+            raise StoreError("This service is no longer set up")
+        found = await Feed(self, name)._wait(self._ask(name, ask | {"document": key}), "The source did not give this document in time")
+        try:
+            yield found
+        finally:
+            found.close()
+
     # --- the container
 
     def _ask(self, name: str, what: dict) -> Future:
@@ -227,7 +248,7 @@ class Feeds:
     def _run(self, name: str, work: _Work) -> None:
         """Until nobody asks any more. Raises StoreError and others, with why it ended before that."""
         folder, run = folder_of(self._settings.data_dir, name), secrets.token_hex(8)
-        told, passwords = self._services.for_job([name])
+        told, passwords = ({}, {}) if name == WEB else self._services.for_job([name])
         self._driver.drop_collector(name)
         prepare(folder, {"hand": name, "services": told}, passwords)
         asks, out = folder / "job" / "asks", folder / "out"

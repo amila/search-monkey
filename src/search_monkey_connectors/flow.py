@@ -21,6 +21,7 @@ STARTS, SOURCES, MIDDLES = ("timed", "called", "asked"), ("website", "links", "s
 EVERY = ("hour", "day", "week", "month")
 SAME = ("number", "pattern", "replace", "skip", "stop")  # what to do if a name is taken
 USUAL = "{site}/{folder}/{name}"
+LEFT = "@"  # the store of a storage step that keeps no copy. No store can have this name
 PARTS = ("year", "month", "day", "site", "folder", "title", "name", "number")
 CHANGES = {"upper": str.upper, "lower": str.lower, "short": lambda text: text if len(text) <= 40 else text[:41].rpartition(" ")[0] or text[:40]}
 DOCUMENTS = {"pdf": (".pdf",), "word": (".docx", ".doc"), "slides": (".pptx",), "pages": (".html", ".htm"), "text": (".md", ".markdown", ".txt")}
@@ -126,6 +127,7 @@ def check(given) -> dict:
         taken.add(way)
         lines.append(line)
     _connected(steps, lines)
+    _nothing_new_is_left(steps, lines)
     return {"steps": steps, "lines": lines}
 
 
@@ -178,6 +180,21 @@ def _connected(steps: list[dict], lines: list[dict]) -> None:
                     reached.add(to)
         if one["id"] in seen:
             raise ValueError("A flow cannot go in a circle")
+
+
+def _nothing_new_is_left(steps: list[dict], lines: list[dict]) -> None:
+    """What is converted is a new file, which is nowhere unless it is kept."""
+    by_id = {one["id"]: one for one in steps}
+    waiting = [one["id"] for one in steps if one["kind"] == "markdown"]
+    seen = set()
+    while waiting:
+        for line in lines:
+            if line["from"] == waiting[0] and line["to"] not in seen:
+                seen.add(line["to"])
+                waiting.append(line["to"])
+        waiting.pop(0)
+    if any(by_id[one].get("store") == LEFT for one in seen):
+        raise ValueError("“Convert to Markdown” makes new files, so they need a storage. Choose one in place of “Leave where they are”")
 
 
 def _text(value, what: str, most: int) -> str:

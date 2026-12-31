@@ -36,7 +36,7 @@ from urllib.robotparser import RobotFileParser
 import httpx
 
 from .convert import source_of, write_json
-from .flow import Way, named, numbered, simple
+from .flow import LEFT, Way, named, numbered, simple
 from .names import KINDS, folder_part, part, plain
 from .reach import Guard, Refused, look_up, own, public
 from .services import about, hosts
@@ -414,8 +414,9 @@ class Collector:
 
     # --- one document
 
-    def _keep(self, address: str, was: str, facts: dict, digest: str, write, **more) -> None:
-        """was: its suffix as it is fetched, which is not that of its name if the flow converts it."""
+    def _keep(self, address: str, was: str, facts: dict, digest: str, write, ref: dict | None = None, **more) -> None:
+        """was: its suffix as it is fetched, which is not that of its name if the flow converts it. ref: how it is fetched
+        again, if the flow leaves it where it is."""
         storage, suffix = self._way.end(self._source, facts, was)
         if storage is None:
             self.filtered += 1
@@ -431,8 +432,13 @@ class Collector:
         self._number = max(self._number, number)
         when = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         more |= {"number": number, "store": store, "was": was if was != suffix else None}
+        if store == LEFT:
+            more["ref"] = ref or {"web": True}
         if stays and before["digest"] == digest and before["name"] == name:
             self.files[address] = before | more | {"file": None}
+            return
+        if store == LEFT:
+            self.files[address] = {"name": name, "digest": digest, "size": 0, "fetched": when, **more, "file": None}
             return
         self._placed += 1
         place = f"{self._placed:06d}"
@@ -570,6 +576,8 @@ class Collector:
         before = self._known.get(address)
         if before and entry.mark and before.get("etag") == entry.mark:
             self._unchanged(address, before)
+            if before["store"] == LEFT and address in self.files:  # how to fetch it can change although it has not
+                self.files[address] = self.files[address] | {"ref": self._ref(service, entry, opened, 0)}
             return
         found = opened.get(entry)
         mark = entry.mark if len(found) == 1 else ""  # what belongs to it may have changed as well
@@ -578,9 +586,16 @@ class Collector:
             if not readable(suffix, group):
                 self.left_out[suffix or "other files"] += 1
                 continue
-            self._file(address if i == 0 else f"{address}/{quote(PurePosixPath(path).name)}", service, group, path, suffix, file, mark, entry)
+            self._file(address if i == 0 else f"{address}/{quote(PurePosixPath(path).name)}", service, group, path, suffix, file, mark, entry,
+                       self._ref(service, entry, opened, i))
 
-    def _file(self, address: str, service: str, group: str, path: str, suffix: str, file: Path, mark: str, entry) -> None:
+    def _ref(self, service: str, entry, opened, number: int) -> dict | None:
+        """number: which of the files that belong to the entry. Nothing is kept of it if no step leaves files where they are."""
+        if not any(one["store"] == LEFT for one in self._way.storages):
+            return None
+        return {"service": service, "written": opened.written(entry), "part": number}
+
+    def _file(self, address: str, service: str, group: str, path: str, suffix: str, file: Path, mark: str, entry, ref: dict | None) -> None:
         size = file.stat().st_size
         found = becomes(file, suffix, entry.url)
         if found.empty:
@@ -597,7 +612,7 @@ class Collector:
 
         # What a service writes itself is often called by a number, which tells people nothing.
         facts = facts_in(service, path, found.title, entry.modified, by_title=group == "pages")
-        self._keep(address, suffix, facts, found.digest, write, etag=mark, modified=entry.modified)
+        self._keep(address, suffix, facts, found.digest, write, ref, etag=mark, modified=entry.modified)
 
     # --- a source
 
@@ -729,6 +744,34 @@ def kind_of(address: str, content_type: str, head: bytes, given: str = "") -> tu
     return None, next(filter(None, suffixes), "") or media[:60] or "other files"
 
 
+# --- one document again, of those that were left where they are
+
+
+def fetch_one(fetcher: Fetcher, address: str, when: str, target: Path) -> str:
+    """As a run would have saved it, at this time. Its title, if it is a page. Raises Refused."""
+    with fetcher.open(address) as (response, final):
+        pieces = response.iter_bytes()
+        head = next(pieces, b"")
+        suffix, _ = kind_of(final, response.headers.get("content-type", ""), head,
+                            _given_name(response.headers.get("content-disposition", "")))
+        if suffix is None or (suffix == ".html" and suffix_of(address) in KINDS - {".html", ".htm"}):
+            raise Refused("The site no longer gives this document")
+        most, got, until = MAX_PAGE if suffix == ".html" else MAX_FILE, 0, fetcher.clock() + FILE_SECONDS
+        with target.open("wb") as file:
+            for piece in chain([head], pieces):
+                got += len(piece)
+                if got > most:
+                    raise Refused(f"It is larger than {most // 1024**2} MB")
+                if fetcher.clock() > until:
+                    raise Refused("The site sends it too slowly")
+                file.write(piece)
+        if suffix != ".html":
+            return ""
+        text = decoded(target.read_bytes(), response.headers.get("content-type", ""))
+        target.write_bytes(with_source(text, final, when))
+        return Page(text, final).title
+
+
 # --- a first look
 
 
@@ -855,7 +898,10 @@ def main() -> None:
         os.environ["TMPDIR"] = tempfile.tempdir = str(out / "tmp")
         (out / "tmp").mkdir(exist_ok=True)
     if job.get("hand"):
-        from .hand import Hand
+        from .hand import WEB, Hand
+
+        if job["hand"] == WEB:
+            return Hand(root, WEB, None, fetcher=Fetcher()).run()
 
         return Hand(root, job["hand"], open_service).run()
     result = look(job, out, Fetcher(), open_service) if job.get("look") else Collector(job, out, Fetcher(), open_service).run()
