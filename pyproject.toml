@@ -33,7 +33,7 @@ search-monkey = "search_monkey.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-search_monkey = ["server/static/*", "control/static/*", "control/static/logos/*"]
+search_monkey = ["server/static/*", "control/static/*", "control/static/logos/*", "recipe_library/*/recipe.yaml", "recipe_library/*/skills/*/SKILL.md"]
 search_monkey_connectors = ["library.json"]
 
 [tool.pytest.ini_options]

@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
-from .. import meaning, store
+from .. import meaning, recipes, store
 from ..extract import place
 from ..llm import LLM, LLMError, build_llm
 from . import locks
@@ -34,6 +34,7 @@ from .history import History
 from .ingestion import Ingestion
 from .jobs import Job, NotReady, Questions, QueueFull
 from .mcp_server import build_mcp
+from .recipe_runs import Busy, RecipeRuns
 from .notes import Notes
 from .security import Guard
 from . import viewing
@@ -171,6 +172,7 @@ def create_app(
                 "concurrent_questions": config.concurrent_questions,
                 "queue_size": config.queue_size,
                 "feedback": True,
+                "recipes": True,
                 "follow_ups": True,  # the control plane's page also serves agents of versions without them
                 "open_documents": True,  # likewise
                 "datasources": sources,
@@ -564,6 +566,25 @@ def create_app(
             return _error(400, str(exc))
         return JSONResponse({"saved": True}) if found else _error(404, "No such check.")
 
+    recipe_runs = RecipeRuns(settings, lambda: questions.llm, access)
+
+    async def start_check(request: Request) -> JSONResponse:
+        try:
+            data = await _read_json(request)
+            given = {name: data.get(name) for name in ("contract", "rules")}
+            if not all(isinstance(path, str) and path for path in given.values()):
+                raise ValueError("Choose the contract and the rules.")
+            run = await asyncio.to_thread(recipe_runs.start, given, who(request))
+        except (ValueError, recipes.RecipeError) as exc:
+            return _error(400, str(exc))
+        except Busy as exc:
+            return _error(429, str(exc))
+        return JSONResponse(run, 202)
+
+    def check_run_of(request: Request) -> JSONResponse:
+        run = recipe_runs.get(request.path_params["id"], who(request))
+        return JSONResponse(run) if run else _error(404, "That check is no longer here. Start it again.")
+
     routes = [
         *(Route(path, _page(name)) for path, name in PAGES.items()),
         route("/health", health, everyone=True),
@@ -609,6 +630,8 @@ def create_app(
         route("/api/checks/runs/{id}", check_run, methods=["GET"]),
         route("/api/checks/runs/{id}", describe_run, methods=["PUT"]),
         route("/api/agent", about, everyone=True),
+        route("/api/recipes/check", start_check, methods=["POST"], everyone=True),
+        route("/api/recipes/check/{id}", check_run_of, everyone=True),
         route("/api/documents", documents, everyone=True),
         route("/api/view", view, methods=["GET"], everyone=True),
         route("/api/learned", learned, methods=["GET"], everyone=True),

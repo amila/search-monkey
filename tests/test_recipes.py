@@ -7,7 +7,7 @@ import pytest
 from search_monkey import recipes, store
 from search_monkey.llm import Reply
 
-EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "recipes" / "check-a-contract"
+EXAMPLE = Path(recipes.__file__).parent / "recipe_library" / "check-a-contract"
 
 
 class Model:

@@ -145,6 +145,10 @@ class Questions:
         for number in range(concurrent):
             threading.Thread(target=self._work, name=f"questions-{number}", daemon=True).start()
 
+    @property
+    def llm(self) -> LLM:
+        return self._llm
+
     def submit(
         self, question: str, source: str, principal: Principal = UNRESTRICTED, follows: str | None = None
     ) -> Job:

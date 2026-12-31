@@ -40,6 +40,7 @@
       <a id="edit-agent" hidden>Edit this monkey</a>
       <p id="state" aria-live="polite"></p>
       <a id="ask" class="button primary" href="#test" data-view="test"><svg class="icon" aria-hidden="true"><use href="#i-ask"/></svg><span>Ask a question</span></a>
+      <a id="job-link" class="button" href="#job" data-view="job" hidden><svg class="icon" aria-hidden="true"><use href="#i-checks"/></svg><span>Check a contract</span></a>
       <nav id="nav" aria-label="Views">
         <a href="#" data-view="overview"><svg class="icon" aria-hidden="true"><use href="#i-overview"/></svg><span>Overview</span></a>
         <a href="#runs" data-view="runs"><svg class="icon" aria-hidden="true"><use href="#i-runs"/></svg><span>Runs</span></a>
@@ -508,6 +509,20 @@
         <ol id="one-pieces" class="pieces panel"></ol>
         <div class="pager" id="one-pager" hidden><button type="button">Previous</button><p class="note"></p><button type="button">Next</button></div>
       </div>
+    </main>
+
+    <main id="job" hidden>
+      <h1 tabindex="-1">Check a contract</h1>
+      <p class="note what">Shows where a contract breaks your rules. Choose two of the monkey's documents. A model judges each rule, so check the results yourself.</p>
+      <form id="job-form" class="form panel">
+        <label for="job-contract">The contract to check</label>
+        <select id="job-contract" required></select>
+        <label for="job-rules">Your rules</label>
+        <select id="job-rules" required></select>
+        <button class="primary">Check</button>
+      </form>
+      <p id="job-state" class="note" aria-live="polite"></p>
+      <ol id="job-findings" class="entries" aria-label="One result for each rule"></ol>
     </main>
 
     <main id="test" hidden>

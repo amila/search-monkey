@@ -376,8 +376,8 @@ function drawFile(file, old) {
 
 // Each view has an address, such as #files?q=...&status=..., so links and Back work.
 const PAGE = 50;
-const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "learned", "notes", "test"];
-const FOR_ALL = ["test", "questions", "learned"]; // the rest is for those who manage the agent
+const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "learned", "notes", "test", "job"];
+const FOR_ALL = ["test", "questions", "learned", "job"]; // the rest is for those who manage the agent
 const WITHIN = { compare: "runs", question: "checks", pair: "checks", drafts: "checks", tune: "checks" }; // views without a link of their own in the header
 
 function view() {
@@ -439,6 +439,7 @@ function showView() {
   $("learned-all").hidden = Boolean(now.doc);
   $("learned-one").hidden = !now.doc;
   $("tip").hidden = true;
+  if (now.name === "job" && (arrived || !$("job-contract").length)) listDocuments();
   if (about) document.title = (now.name === "overview" ? "" : `${links.find((link) => link.dataset.view === tab).textContent}, `) + about.name;
   if (now.name === "files") {
     $("browser").hidden = now.status === "activity";
@@ -603,7 +604,7 @@ function drawAbout() {
   facts.push(["Model", `${about.model} (${about.provider})`]);
   if (about.user) facts.push(["Signed in as", BASE ? about.user : `${about.user} (${about.roles.join(", ")})`]);
   for (const link of document.querySelectorAll("[data-view]")) {
-    link.hidden = !about.manage && !FOR_ALL.includes(link.dataset.view) || link.dataset.view === "learned" && about.search !== "meaning";
+    link.hidden = !about.manage && !FOR_ALL.includes(link.dataset.view) || link.dataset.view === "learned" && about.search !== "meaning" || link.dataset.view === "job" && !about.recipes;
   }
   const asked = about.manage ? "Users' questions" : "My questions";
   setLabel(document.querySelector("nav [data-view=questions]"), asked);
@@ -2367,6 +2368,62 @@ $("prompt").addEventListener("keydown", (event) => {
 let historyAt = history.state?.at ?? 0;
 if (history.state?.at === undefined) history.replaceState({ at: historyAt }, "");
 addEventListener("beforeunload", (event) => { if (unsaved()) event.preventDefault(); });
+let checking = false;
+
+async function listDocuments() {
+  try {
+    const { documents } = await api("/api/documents");
+    for (const id of ["job-contract", "job-rules"]) {
+      const chosen = $(id).value;
+      $(id).replaceChildren(new Option("Choose a document", ""), ...documents.map(({ path }) => new Option(path, path)));
+      $(id).value = chosen;
+    }
+    if (!documents.length) setText("job-state", "The monkey has not read any documents yet. Open this page again when it has.");
+  } catch (error) {
+    setText("job-state", error.message);
+  }
+}
+
+function drawFinding(found) {
+  const item = element("li", "panel");
+  item.append(element("h2", found.verdict === "meets" ? "good" : "bad", `${found.verdict}: ${found.rule}`));
+  item.append(element("p", "", found.why));
+  item.append(element("p", "note", found.proven
+    ? `"${found.quote}" (${found.path}, ${unit(found.path)} ${found.page})`
+    : "No quote was found on the page. Check this one yourself."));
+  item.append(element("p", "note", `Rule from ${found.rule_path}, ${unit(found.rule_path)} ${found.rule_page}`
+    + (found.rule_proven ? "" : ". Its words were not found there, so check it.")));
+  return item;
+}
+
+$("job-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (checking) return;
+  checking = true;
+  const button = $("job-form").querySelector("button");
+  button.disabled = true;
+  $("job-findings").replaceChildren();
+  setText("job-state", "Starting");
+  try {
+    let run = await api("/api/recipes/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contract: $("job-contract").value, rules: $("job-rules").value }),
+    });
+    while (run.status === "running") {
+      setText("job-state", `Working. ${run.progress}. Keep this page open.`);
+      await new Promise((resume) => setTimeout(resume, POLL_MS));
+      run = await api(`/api/recipes/check/${run.id}`);
+    }
+    setText("job-state", run.error || `Done. ${plural(run.findings.length, "rule")} checked.`);
+    $("job-findings").replaceChildren(...run.findings.map(drawFinding));
+  } catch (error) {
+    setText("job-state", error.message);
+  }
+  checking = false;
+  button.disabled = false;
+});
+
 addEventListener("hashchange", () => {
   if (history.state?.at === undefined) history.replaceState({ at: historyAt + 1 }, "");
   if (leaving()) {

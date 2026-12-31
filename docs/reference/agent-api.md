@@ -99,3 +99,8 @@ By default only this machine can connect. Any other `server.host` needs an acces
 (`auth_token_env`), sent as `Authorization: Bearer <token>`, or
 [roles](../agents/access.md), which limit each person to certain datasources. Add `server.tls` for HTTPS;
 without it the token crosses the network unencrypted.
+
+## Checking a contract
+
+`POST /api/recipes/check` with `{"contract": "...", "rules": "..."}`, two paths of documents, starts a check and returns its `id`.
+`GET /api/recipes/check/{id}` gives its `status`, `progress` and `findings` to whoever started it.
