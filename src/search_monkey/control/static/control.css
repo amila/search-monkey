@@ -338,3 +338,7 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 #service-found .tick { padding: 6px 0; overflow-wrap: anywhere; }
 #service-company h3 { margin-top: 18px; color: var(--ink); }
 .with-badge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+
+/* A connector that someone may use and not change: what it does, without the means to change it. */
+#connector-studio[inert] :is(#library, #connector-describe, #part-remove, #part-look, .studio-main > .note.what) { display: none; }
+#connector-studio[inert] { opacity: 0.75; }

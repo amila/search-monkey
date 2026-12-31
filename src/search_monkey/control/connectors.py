@@ -244,7 +244,15 @@ def left_out(db: Database, stores: Stores, name: str) -> tuple[str, ...]:
 
 
 def may_open(connector: dict, user: str, groups) -> bool:
-    return user == connector["owner"] or user in connector["people"] or not set(groups).isdisjoint(connector["groups"])
+    return (may_change(connector, user, groups) or user in connector["people"]
+            or not set(groups).isdisjoint(connector["groups"]))
+
+
+def may_change(connector: dict, user: str, groups) -> bool:
+    return user == connector["owner"] or user in connector["editor_people"] or not set(groups).isdisjoint(connector["editor_groups"])
+
+
+SHARED = ("groups", "people", "editor_groups", "editor_people")
 
 
 def _text_of(found: dict) -> str:
@@ -377,7 +385,7 @@ class Connectors:
         return {
             **{key: row[key] for key in ("name", "title", "note", "last_at", "next_at", "documents",
                                          "created_at", "created_by", "owner", "stopped")},
-            **{key: json.loads(row[key]) for key in ("flow", "stores", "last", "groups", "people")},
+            **{key: json.loads(row[key]) for key in ("flow", "stores", "last", *SHARED)},
             "state": "stopped" if row["stopped"] else "collecting" if row["run"] else "waiting" if due else row["state"],
             "progress": self._progress.get(row["name"]) if row["run"] else None,
             "has_address": bool(row["call_hash"])}
@@ -498,23 +506,25 @@ class Connectors:
     # --- whose they are
 
     def share(self, name: str, given: dict) -> dict:
-        """With these groups and people, and no others. Raises ValueError."""
-        if not given or set(given) - {"groups", "people"}:
+        """With these groups and people, and no others: groups and people may use it, the editor_ ones may also change it.
+        Raises ValueError."""
+        if not given or set(given) - set(SHARED):
             raise ValueError("Send groups, people or both.")
         for what, who in given.items():
             self._set_shared(name, what, names_of(who, what))
         return self.get(name)
 
     def _set_shared(self, name: str, what: str, who: list[str]) -> None:
-        assert what in ("groups", "people")
+        assert what in SHARED
         self._db.write(f"UPDATE connectors SET {what} = ? WHERE name = ?", json.dumps(who, ensure_ascii=False), name)
 
     def person_gone(self, user: str) -> None:
         """Someone new may get the same name. What they made keeps working, and an administrator can take it over."""
         self._db.write("UPDATE connectors SET owner = '' WHERE owner = ?", user)
         for one in self.all():
-            if user in one["people"]:
-                self._set_shared(one["name"], "people", [who for who in one["people"] if who != user])
+            for what in ("people", "editor_people"):
+                if user in one[what]:
+                    self._set_shared(one["name"], what, [who for who in one[what] if who != user])
 
     def groups_changed(self, new_name) -> None:
         """new_name gives a group's name now, or None if it is gone. Also for the groups that may fill a bucket."""
@@ -522,8 +532,9 @@ class Connectors:
             return sorted({name for group in groups if (name := new_name(group))})
 
         for one in self.all():
-            if now(one["groups"]) != one["groups"]:
-                self._set_shared(one["name"], "groups", now(one["groups"]))
+            for what in ("groups", "editor_groups"):
+                if now(one[what]) != one[what]:
+                    self._set_shared(one["name"], what, now(one[what]))
         self._services.groups_changed(now)
         for one in self._stores.all():
             if one["connector_groups"] is not None and now(one["connector_groups"]) != one["connector_groups"]:

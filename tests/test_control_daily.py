@@ -531,17 +531,28 @@ def test_a_database_from_before_addresses_of_connectors(tmp_path):
     path = tmp_path / "control.db"
     Database(path).close()
     with closing(sqlite3.connect(path)) as old:
-        old.executescript("ALTER TABLE connectors DROP COLUMN call_hash; INSERT INTO connectors (name, title, created_at, created_by) "
+        old.executescript("ALTER TABLE connectors DROP COLUMN editor_groups; ALTER TABLE connectors DROP COLUMN editor_people; ALTER TABLE connectors DROP COLUMN call_hash; INSERT INTO connectors (name, title, created_at, created_by) "
                           "VALUES ('town', 'Town', 0, 'x'); PRAGMA user_version = 17;")
     db = Database(path)
     assert db.row("SELECT call_hash FROM connectors")["call_hash"] == "" and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
+
+
+def test_a_database_from_before_editors_of_connectors(tmp_path):
+    path = tmp_path / "control.db"
+    Database(path).close()
+    with closing(sqlite3.connect(path)) as old:
+        old.executescript("ALTER TABLE connectors DROP COLUMN editor_groups; ALTER TABLE connectors DROP COLUMN editor_people; "
+                          "INSERT INTO connectors (name, title, created_at, created_by, people) VALUES ('town', 'Town', 0, 'x', '[\"ben\"]'); "
+                          "PRAGMA user_version = 21;")
+    found = Database(path).row("SELECT people, editor_people, editor_groups FROM connectors")
+    assert dict(found) == {"people": '["ben"]', "editor_people": "[]", "editor_groups": "[]"}  # who used it still does, and no more
 
 
 def test_a_database_from_before_services(tmp_path):
     path = tmp_path / "control.db"
     Database(path).close()
     with closing(sqlite3.connect(path)) as old:
-        old.executescript("DROP TABLE services; INSERT INTO connectors (name, title, created_at, created_by) VALUES ('town', 'Town', 0, 'x'); "
+        old.executescript("ALTER TABLE connectors DROP COLUMN editor_groups; ALTER TABLE connectors DROP COLUMN editor_people; DROP TABLE services; INSERT INTO connectors (name, title, created_at, created_by) VALUES ('town', 'Town', 0, 'x'); "
                           "PRAGMA user_version = 19;")
     db = Database(path)
     assert db.rows("SELECT * FROM services") == [] and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
@@ -552,7 +563,7 @@ def test_a_database_from_before_choices(tmp_path):
     path = tmp_path / "control.db"
     Database(path).close()
     with closing(sqlite3.connect(path)) as old:
-        old.executescript("DROP TABLE choices; ALTER TABLE connectors DROP COLUMN call_hash; "
+        old.executescript("ALTER TABLE connectors DROP COLUMN editor_groups; ALTER TABLE connectors DROP COLUMN editor_people; DROP TABLE choices; ALTER TABLE connectors DROP COLUMN call_hash; "
                           "INSERT INTO providers (name, kind) VALUES ('gemini', 'gemini'); PRAGMA user_version = 15;")
     db = Database(path)
     assert db.rows("SELECT * FROM choices") == [] and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
@@ -583,6 +594,7 @@ def test_a_database_that_had_sources_with_a_password(tmp_path):
     drawn = json.dumps({"steps": steps, "lines": []})
     plain = json.dumps({"steps": [{"id": "start", "kind": "asked", "x": 0, "y": 0}, steps[2]], "lines": []})
     with closing(sqlite3.connect(path)) as old:
+        old.executescript("ALTER TABLE connectors DROP COLUMN editor_groups; ALTER TABLE connectors DROP COLUMN editor_people; ")
         old.execute("CREATE TABLE sign_ins (connector TEXT, step TEXT, server TEXT, secret BLOB, host_key TEXT)")
         old.executemany("INSERT INTO connectors (name, title, created_at, created_by, documents, next_at, flow) VALUES (?, 'x', 0, 'x', 7, 5, ?)", [("files", drawn), ("town", plain)])
         old.execute("INSERT INTO sign_ins VALUES ('files', 'files', 'ana@files.example', ?, '')", (b"kept:one",))

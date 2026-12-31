@@ -3221,6 +3221,8 @@ const startOf = ({ flow }) => flow.steps.find((one) => STEPS[one.kind][0] === "s
 /** When it starts, in short. */
 const startText = ({ kind, every, at, day }) => ({ asked: "Only when asked", called: "When its address is called" }[kind]
   ?? `${every === "week" && at ? `Every ${DAYS[day]}` : EVERY[every]}${every === "month" && at ? ` on day ${day}` : ""}${at && every !== "hour" ? ` at ${at}` : ""}`);
+/** The monkeys that answer from it, which only those who look after it are told. */
+const usedByText = ({ used_by }) => (!used_by ? "" : used_by.length ? inARow(used_by) : "No monkey yet");
 const serviceText = ({ service, folder }) => `${service}${folder ? `/${folder}` : ""}`;
 const cameFrom = (one) => sourcesOf(one).map((source) => (source.kind === "service" ? serviceText(source) : source.kind === "website" ? source.address.replace(/^https?:\/\//, "") : plural(source.addresses.length, "link"))).join(", ");
 
@@ -3256,12 +3258,12 @@ function drawOthers() {
 }
 
 function drawConnectors() {
-  paint($("connector-list"), connectors.map((one) => [one.name, one.title, cameFrom(one), one.documents, startOf(one), one.state, one.last_at]), () => {
+  paint($("connector-list"), connectors.map((one) => [one.name, one.title, cameFrom(one), one.documents, startOf(one), one.state, one.last_at, one.used_by, one.changes]), () => {
     const list = element("table");
-    drawRows(list, ["Name", "From", "Documents", "Looks for changes", "State", ""], connectors.map((one) => ({
+    drawRows(list, ["Name", "From", "Documents", "Looks for changes", "Used by", "State", ""], connectors.map((one) => ({
       key: one.name, href: `#connectors/${encodeURIComponent(one.name)}`,
-      cells: [one.title, cameFrom(one), number(one.documents), startText(startOf(one)), connectorState(one),
-        actions(link("Edit", `#connectors/${encodeURIComponent(one.name)}`, "edit"))] })));
+      cells: [one.title, cameFrom(one), number(one.documents), startText(startOf(one)), usedByText(one), connectorState(one),
+        actions(link(one.changes ? "Edit" : "Open", `#connectors/${encodeURIComponent(one.name)}`, one.changes ? "edit" : ""))] })));
     return [...list.children];
   });
   $("connector-list").hidden = !connectors.length;
@@ -3307,11 +3309,15 @@ async function openConnector({ id }) {
   lookingAt += 1;
   $("connector-title").textContent = one ? one.title : "New connector";
   $("connector-crumb").textContent = `› ${one ? one.title : "New"}`;
-  $("connector-what").textContent = one ? "What this connector collects, and how it is doing. Change its flow, then press Save."
+  const may = !one || one.changes;
+  $("connector-what").textContent = one ? `What this connector collects, and how it is doing. ${may ? "Change its flow, then press Save." : "You can build monkeys on it. Only its owner, and those they let change it, can change it."}`
     : `A connector brings documents in from somewhere else and keeps them up to date. Click where they come from, such as a website. The rest is already there, and you can add as many steps as you need.${me.accounts ? " Only you can use it until you share it." : ""}`;
-  for (const [node, shown] of [["connector-now", one], ["connector-save", one], ["connector-away", one?.decides], ["connector-share", one && me.accounts], ["connector-begin", !one], ["connector-describe", false]]) $(node).hidden = !shown;
-  $("connector-form").querySelector(".cancel").hidden = !one;
+  for (const [node, shown] of [["connector-now", one], ["connector-save", one && may], ["connector-away", one?.decides], ["connector-share", one && me.accounts], ["connector-begin", !one], ["connector-describe", false]]) $(node).hidden = !shown;
+  $("connector-form").querySelector(".cancel").hidden = !one || !one.changes;
   $("connector-name").value = one?.title ?? "";
+  $("connector-name").readOnly = !may;
+  $("connector-studio").inert = !may;
+  $("canvas-tidy").hidden = !may;
   $("connector-may").checked = false;
   $("connector-draft").hidden = !(draft && !one);
   const buckets = (one?.stores ?? []).filter((store) => store && store !== LEFT).map(storeTitle);
@@ -3327,13 +3333,15 @@ async function openConnector({ id }) {
   $("connector-state").hidden = !one;
   if (one) drawConnectorNow();
   if (one && me.accounts) drawShared();
+  $("connector-used").hidden = !one?.used_by;
+  if (one?.used_by) $("connector-used").textContent = `Used by: ${usedByText(one)}`;
   drawAddress();
   watch($("connector-form"));
 }
 
 /** The address that starts it, which is only known here right after it was made. */
 function drawAddress(made = "") {
-  $("connector-address").hidden = !connector || startOf(connector).kind !== "called";
+  $("connector-address").hidden = !connector?.changes || startOf(connector).kind !== "called";
   const has = connector?.has_address;
   $("address-now").textContent = made ? "Copy it now. It is not shown again." : has ? "It has an address, which was shown when it was made. If nobody has it any more, or someone has it who should not, make a new one." : "It has no address yet, so nothing can call it.";
   $("address-made").hidden = !made;
@@ -3356,28 +3364,33 @@ $("address-new").onclick = async () => {
 };
 
 function drawShared() {
-  const { owner, groups, people, decides } = connector;
+  const { owner, groups, people, editor_groups, editor_people, decides } = connector;
   $("connector-owner").textContent = `Owner: ${owner === me.user ? "you" : owner || "nobody any more"}.${decides ? "" : " Only the owner and administrators decide who can use it."}`;
   $("connector-add").hidden = !decides;
-  $("connector-shared").replaceChildren(...groups.map((who) => sharedRow("access", who)), ...people.map((who) => sharedRow("people", who)));
-  $("connector-alone").hidden = groups.length + people.length > 0;
+  const rows = [...groups.map((who) => sharedRow("access", who)), ...people.map((who) => sharedRow("people", who)),
+    ...editor_groups.map((who) => sharedRow("access", who, "change")), ...editor_people.map((who) => sharedRow("people", who, "change"))];
+  $("connector-shared").replaceChildren(...rows);
+  $("connector-alone").hidden = rows.length > 0;
   $("connector-names").hidden = true;
   if (!decides) return;
   tellWhere($("connector-names"));
   attempt($("connector-problem"), offerNames);
 }
 
-function sharedRow(setting, who) {
+function sharedRow(setting, who, may = "use") {
   const row = element("li", "source");
   const kind = element("select", "", ...Object.entries(KINDS_OF_WHO).map(([value, text]) => new Option(text, value)));
   const name = element("select", "who");
+  const level = element("select", "", new Option("Use it in monkeys", "use"), new Option("Use and change it", "change"));
   kind.value = setting;
+  level.value = may;
+  level.className = "may";
   name.required = true;
   offer(name, setting, who);
   kind.onchange = () => offer(name, kind.value, "");
-  row.append(element("label", "", "Kind", kind), element("label", "", "Name", name));
+  row.append(element("label", "", "Kind", kind), element("label", "", "Name", name), element("label", "", "They can", level));
   if (connector.decides) row.append(button("Remove", "", () => { row.remove(); $("connector-alone").hidden = $("connector-shared").children.length > 0; }));
-  else kind.disabled = name.disabled = true;
+  else kind.disabled = name.disabled = level.disabled = true;
   return row;
 }
 $("connector-add").onclick = () => {
@@ -3388,13 +3401,15 @@ $("connector-add").onclick = () => {
 
 /** The groups and people that are chosen now. */
 function sharedWith() {
-  const found = { groups: [], people: [] };
+  const found = { groups: [], people: [], editor_groups: [], editor_people: [] };
+  const seen = new Set();
   for (const row of $("connector-shared").children) {
     const who = row.querySelector(".who").value;
-    const some = found[row.querySelector("select").value === "access" ? "groups" : "people"];
+    const kind = row.querySelector("select").value === "access" ? "groups" : "people";
     if (!who) throw new Error("Choose who to share it with, or remove the empty row.");
-    if (some.includes(who)) throw new Error(`${who} is there twice.`);
-    some.push(who);
+    if (seen.has(`${kind} ${who}`)) throw new Error(`${who} is there twice.`);
+    seen.add(`${kind} ${who}`);
+    found[row.querySelector(".may").value === "change" ? `editor_${kind}` : kind].push(who);
   }
   return found;
 }
@@ -3423,8 +3438,8 @@ function drawConnectorNow() {
     if (busy) {
       const bar = element("progress", "far");
       if (total) [bar.max, bar.value] = [total, done]; // else it only moves
-      bar.setAttribute("aria-label", one.progress.converts ? "Documents converted" : "Documents collected");
-      if (one.progress.converts) shown.push(element("p", "note", "This takes about ten seconds for each page. The documents are in the storage when all of them are done."));
+      bar.setAttribute("aria-label", one.progress?.converts ? "Documents converted" : "Documents collected");
+      if (one.progress?.converts) shown.push(element("p", "note", "This takes about ten seconds for each page. The documents are in the storage when all of them are done."));
       shown.push(bar);
     }
     if (one.stopped) shown.push(element("p", "note", `It is stopped${one.stopped === "admin" ? " by an administrator" : ""}, and collects nothing until ${kept ? "an administrator starts it again" : "it is started again"}. Monkeys can still answer from what is here.`));
@@ -3439,9 +3454,9 @@ function drawConnectorNow() {
     }
     const buttons = [];
     if (one.documents) buttons.push(link("Create a monkey from these", `#new/${encodeURIComponent(one.name)}`, "", "button primary"));
-    if (!busy && !one.stopped) buttons.push(button("Collect now", "refresh", () => collectNow({})));
-    if (!kept) buttons.push(button(one.stopped ? "Start again" : "Stop", "", () => stopConnector(one, $("connector-problem"), (now) => { connector = now; drawConnectorNow(); })));
-    if (!busy && !one.stopped && last.held) buttons.push(button(`Remove the ${number(last.held)} that are gone`, "", async () => {
+    if (!busy && !one.stopped && one.changes) buttons.push(button("Collect now", "refresh", () => collectNow({})));
+    if (!kept && (one.changes || atLeast("admin"))) buttons.push(button(one.stopped ? "Start again" : "Stop", "", () => stopConnector(one, $("connector-problem"), (now) => { connector = now; drawConnectorNow(); })));
+    if (!busy && !one.stopped && last.held && one.changes) buttons.push(button(`Remove the ${number(last.held)} that are gone`, "", async () => {
       if (await confirmed("Remove them?", `The site no longer has ${number(last.held)} documents. They are removed here too, and monkeys forget them.`, "Remove them")) await collectNow({ remove: true });
     }));
     return [...shown, element("div", "actions", ...buttons)];
@@ -3925,7 +3940,7 @@ $("connector-form").onsubmit = async (event) => {
   await attempt($("connector-problem"), async () => {
     const shared = connector?.decides && me.accounts ? sharedWith() : null;
     const one = connector ? await api(`/api/connectors/${encodeURIComponent(connector.name)}`, "PUT", data) : await api("/api/connectors", "POST", data);
-    if (shared && !(same(shared.groups, connector.groups) && same(shared.people, connector.people))) {
+    if (shared && Object.keys(shared).some((what) => !same(shared[what], connector[what]))) {
       const now = await api(`/api/connectors/${encodeURIComponent(connector.name)}/access`, "PUT", shared);
       if (!now.open) return go("#connectors", { text: `${one.title} is saved, and no longer shared with you.` });
     }

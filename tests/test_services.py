@@ -267,7 +267,7 @@ def test_only_some_groups_may_use_it(with_accounts):  # noqa: F811
         reply = ana.post(path, json=flow())
         assert reply.status_code == 400 and "You cannot collect from files" in reply.json()["error"]
     made = ben.post("/api/connectors", json=flow("2026")).json()["name"]
-    ben.put(f"/api/connectors/{made}/access", json={"people": ["ana"]})
+    ben.put(f"/api/connectors/{made}/access", json={"editor_people": ["ana"]})
     # She may change the rest, but not look into other folders.
     assert ana.put(f"/api/connectors/{made}", json={"title": "Reports"}).status_code == 200
     assert ana.put(f"/api/connectors/{made}", json=flow("salaries")).status_code == 400
