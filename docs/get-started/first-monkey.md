@@ -27,16 +27,16 @@ A hosted model answers in seconds. A model on your own machine can take minutes.
 
 ## Let others ask
 
-Under **Access**, choose a group or a person, and tick what they may ask about. They then see the monkey, and get answers only
+On the monkey's page, press **Change** beside **Who can ask**, choose a group or a person, and tick what they may ask about. They then see the monkey, and get answers only
 from those datasources. They need an account first: add it under [**People**](../deploy/sign-in.md#people).
 
 ## Ask from Claude Code and other AI tools
 
-For Claude Code, run the command that is on the monkey's *Overview*. Other tools that support MCP over HTTP take the MCP address from there. It takes a token from **Connect AI tools**, where the role viewer is
+For Claude Code, press **Connect** on the monkey's page and run the command that is there. Other tools that support MCP over HTTP take the MCP address from there. It takes a token from **Connect AI tools**, where the role viewer is
 enough for asking. If you [set that up](../deploy/sign-in.md#sign-in-from-tools-and-scripts), it signs in through the browser instead.
 
 ## Change it later
 
 While it learns, the monkey writes [notes on its subject](../agents/notes.md). Read them under **Subject notes** on its own page, fix what is wrong and add what only people know.
 
-Choose **Edit** beside the monkey, on the list or on its own page. Operators and administrators see it. Settings that you change apply when the monkey is restarted; the page says so. Access applies at once.
+**Open** the monkey from the list. Its page has everything about it: **Change** beside what it reads, how it answers or who can ask opens a panel at the side. Operators and administrators see these. Settings that you change apply when the monkey is restarted; the page says so. Access applies at once.

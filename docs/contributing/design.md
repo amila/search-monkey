@@ -99,6 +99,10 @@ Rules for the code:
 
 One list under headings: **Use**, **Documents**, **People** and **Administration**. Amila chose it in December 2026 over a short menu with a settings page, so that every page stays in sight.
 
+The menu is for running Search Monkey and for what monkeys share. **Everything about one monkey is in that monkey's page**, with a menu of its own
+(`drawMonkeyNav()` in `control.js`, and `useMonkeyMenu()` in the agent's `app.js`, which must stay alike). Its **Home** says what it reads, how it answers
+and who can ask, and **Change** opens a panel at the side (class `drawer`) with the home still behind it. Amila chose this in December 2026.
+
 - A new page goes under the heading that says what people come to do. What only administrators set up goes under **Administration**, with `data-role="admin"`.
 - An item is named for what people do or have, in their words: **Connect AI tools**, not *API tokens*.
 - A heading is hidden by itself for people who see nothing below it.
@@ -106,7 +110,7 @@ One list under headings: **Use**, **Documents**, **People** and **Administration
 ## On every page
 
 - Each page, section and form [says what it is for](rules.md#words).
-- What people come to do with a thing, such as **Edit**, is a button beside its name, on the list and on its page. Do not leave it only inside a tab.
+- What people come to do with a thing, such as **Edit**, is a button beside it on its page. Do not leave it only inside a tab.
   Show it only to those whose role allows it. A name that opens something looks like a link.
 - Beside **Save** it says how things are: *Not saved yet*, *Saving…*, or *Saved. Testing…*. What is saved already never holds people up while it is being tested: the window then has **Go on without waiting**. See [While people wait](#while-people-wait).
 - Tabs look like the tabs of folders: each has a box, and the open one joins the page below. Amila chose this in December 2026, since words with a line

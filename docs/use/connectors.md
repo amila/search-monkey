@@ -11,7 +11,7 @@ administrators set them up under **Connectors**, without writing code.
 
 **Set up a new connector** in the form for a new monkey keeps what you filled in, and brings you back to it.
 
-An agent that exists can use one too: choose it as a datasource under **Settings → Edit → Documents**.
+An agent that exists can use one too: choose it as a datasource on the agent's page: **What it reads → Change → Add or remove places it reads**.
 
 ## The steps
 
