@@ -67,6 +67,7 @@ Example 2. Get the news of our club and mail it to me.
 
 Reply with only the JSON."""
 SERVER = "Search Monkey"  # what people call the storage on this server
+LEFT = "Leave where they are"  # and the one that keeps no copy
 
 
 CHANGE = """
@@ -83,7 +84,7 @@ def as_form(current: dict) -> list[dict]:
             raise ValueError("The flow has too many steps, or none.")
         for one in steps.values():
             if one["kind"] == "storage":
-                one["store"] = one.get("store") or SERVER
+                one["store"] = LEFT if one.get("store") == flow.LEFT else one.get("store") or SERVER
         for line in current["lines"]:
             if line["from"] in steps and line["to"] in steps and flow.role(steps[line["from"]]["kind"]) != "start":
                 steps[line["from"]][line.get("way") or "next"] = line["to"]
@@ -96,7 +97,7 @@ def question(description: str, places: list[str], services: list[dict] = (), cur
     """services: name and title of each. current: the steps that there are, from as_form()."""
     known = {one["name"]: one["title"] for one in services}
     form = FORM.replace("SERVICES", json.dumps(known, ensure_ascii=False) if known else "(none are set up)")
-    form = form.replace("STORES", json.dumps([SERVER, *places], ensure_ascii=False))
+    form = form.replace("STORES", json.dumps([SERVER, LEFT, *places], ensure_ascii=False))
     now = f"The flow now: {json.dumps({'steps': current}, ensure_ascii=False)}\nWhat to change: " if current else "Description: "
     return [{"role": "system", "content": form + (CHANGE if current else "")}, {"role": "user", "content": now + description}]
 
@@ -250,6 +251,8 @@ def _address(given, description: str) -> str:
 def _store(given, places: list[str]) -> str:
     if not isinstance(given, str) or given.casefold() in ("", SERVER.casefold()):
         return ""
+    if given.casefold() == LEFT.casefold():
+        return flow.LEFT
     found = next((one for one in places if one.casefold() == given.casefold()), None)
     if found is None:
         raise ValueError(f"there is no store {given[:50]}")

@@ -44,6 +44,7 @@ CALM = 60  # seconds between the start of a run, or its end, and the next one th
 FEW = 10  # with fewer documents than this, half of them can well go at once
 NOT_ADDED = "not-added"  # what a service is called in the one look at it before it is added
 MAX_RESULT = 100 * 1024**2
+MAX_WRITTEN = 200_000  # of what it takes to fetch a document of a service again
 CONVERT_SECONDS = convert.SECONDS + convert.FILE_SECONDS + 600  # by itself it stops before that
 CONVERT_TRIES = 20  # containers for one run, each of which leaves out the document that ended the one before
 TICK = 2.0
@@ -134,7 +135,8 @@ class Several:
     """The documents of a connector that keeps them in more than one place, each in a folder with the name of the place."""
 
     def __init__(self, places: dict):
-        self._places = {name or "Search Monkey": place for name, place in places.items()}
+        called = {"": "Search Monkey", flow.LEFT: "Left where they are"}
+        self._places = {called.get(name, name): place for name, place in places.items()}
 
     async def list(self) -> list[dict]:
         return [one | {"name": f"{name}/{one['name']}"} for name, place in self._places.items() for one in await place.list()]
@@ -146,6 +148,34 @@ class Several:
             raise StoreError("There is no such file")
         async with self._places[place].file(rest, tag) as found:
             yield found
+
+
+class Left(Kept):
+    """The documents that a connector left where they are, in the ways of a Bucket. Only what is known of them is here.
+    fetch(address, one) gives a document while it is read; see feeds.py. Without it they can only be listed."""
+
+    def __init__(self, folder: Path, fetch=None):
+        super().__init__(folder)
+        self._fetch = fetch
+
+    def _mine(self) -> dict[str, tuple[str, dict]]:
+        return {one["name"]: (address, one) for address, one in read_known(self._folder).items() if one["store"] == flow.LEFT}
+
+    def _list(self) -> list[dict]:
+        return [{"name": name, "size": -1, "tag": one["digest"]} for name, (_, one) in sorted(self._mine().items())]
+
+    @asynccontextmanager
+    async def file(self, name: str, tag: str):
+        found = (await asyncio.to_thread(self._mine)).get(name)
+        if found is None or self._fetch is None:
+            raise StoreError("There is no such file")
+        if tag and found[1]["digest"] != tag:
+            raise StoreError("The file has changed meanwhile")
+        async with self._fetch(*found) as file:
+            yield file
+
+    async def remove(self, name: str) -> None:
+        pass  # it is not ours
 
 
 def read_known(folder: Path) -> dict[str, dict]:
@@ -181,7 +211,7 @@ def burn(folder: Path) -> None:
     (folder / "job" / "passwords.json").unlink(missing_ok=True)
 
 
-def reader(data_dir: Path, db: Database, stores: Stores, name: str):
+def reader(data_dir: Path, db: Database, stores: Stores, name: str, fetch=None):
     """What an agent reads that has this connector as a datasource; None if there is no such connector."""
     row = db.row("SELECT flow FROM connectors WHERE name = ?", name)
     if row is None:
@@ -189,7 +219,8 @@ def reader(data_dir: Path, db: Database, stores: Stores, name: str):
     folder = folder_of(data_dir, name)
     # Where they are, which can be another place than where they will be after a change.
     kept_in = sorted({one["store"] for one in read_known(folder).values()}) or flow.stores_of(json.loads(row["flow"]))[:1]
-    places = {store: place for store in kept_in if (place := stores.bucket(store, f"{name}/") if store else Kept(folder))}
+    places = {store: place for store in kept_in if (place := Left(folder, fetch) if store == flow.LEFT
+                                                   else stores.bucket(store, f"{name}/") if store else Kept(folder))}
     return Several(places) if len(kept_in) > 1 else next(iter(places.values()), None)
 
 
@@ -267,7 +298,23 @@ def _good_name(name) -> bool:
             and PurePosixPath(name).suffix in collect.KINDS)
 
 
-def _files(found, stores: list[str]) -> dict[str, dict]:
+def _ref(address: str, ref, services: list[str]) -> dict | None:
+    """How a document that was left is fetched again, if it is one of the sources of this flow."""
+    if ref == {"web": True}:
+        return ref if address.startswith(("http://", "https://")) and len(address) <= 4000 else None
+    good = (isinstance(ref, dict) and set(ref) == {"service", "written", "part"} and ref["service"] in services
+            and isinstance(ref["written"], str) and len(ref["written"]) <= MAX_WRITTEN
+            and type(ref["part"]) is int and 0 <= ref["part"] < 1000)
+    return ref if good else None
+
+
+def _told(job: dict) -> tuple[list[str], list[str]]:
+    """The stores and services of the flow that a run went by."""
+    drawn = job.get("flow") or {"steps": []}
+    return flow.stores_of(drawn), flow.services_of(drawn)
+
+
+def _files(found, stores: list[str], services: list[str] = ()) -> dict[str, dict]:
     """The documents of a result, for these stores. Raises ValueError if it was not made by collect.py as it should be."""
     if not isinstance(found, dict) or len(found) > MAX_FILES:
         raise ValueError
@@ -279,11 +326,13 @@ def _files(found, stores: list[str]) -> dict[str, dict]:
                 and 0 <= one["size"] <= MAX_FILE
                 and (one.get("file") is None or re.fullmatch(r"\d{6}", str(one["file"])))
                 and (one.get("was") is None or (one["was"] in convert.CONVERTED and one["name"].endswith(".md"))))
-        if not good:
+        left = good and one["store"] == flow.LEFT
+        ref = _ref(address, one.get("ref"), services) if left else None
+        if not good or left and (ref is None or one.get("file") is not None or one.get("was") is not None):
             raise ValueError
         names.add((one["store"], one["name"].casefold()))
         files[address] = {"name": one["name"], "store": one["store"], "number": _count(one.get("number")), "digest": one["digest"], "size": one["size"], "file": one.get("file"), "was": one.get("was"),
-                          **{key: _text(one.get(key)) for key in ("fetched", "etag", "modified")}}
+                          **{key: _text(one.get(key)) for key in ("fetched", "etag", "modified")}} | ({"ref": ref} if ref else {})
     return files
 
 
@@ -371,7 +420,7 @@ class Connectors:
         return self.get(name)
 
     def _may_fill(self, stores: list[str], groups) -> None:
-        if gone := set(stores) - {"", *self.places(groups)}:
+        if gone := set(stores) - {"", flow.LEFT, *self.places(groups)}:
             raise ValueError(f"You cannot put documents in {min(gone)}. An administrator can allow it under Document stores")
 
     def _may_use(self, drawn: dict, groups, before: dict | None = None) -> None:
@@ -387,7 +436,7 @@ class Connectors:
 
     def _must_be_empty(self, stores: list[str], name: str) -> None:
         for store in filter(None, stores):
-            if asyncio.run(self._listed([store], name)):
+            if store != flow.LEFT and asyncio.run(self._listed([store], name)):
                 raise ValueError(f"There are files in the folder {name} of {store} already. Give the connector another name")
 
     def change(self, name: str, given: dict, groups=None) -> dict:
@@ -594,6 +643,8 @@ class Connectors:
             return {(store, one["name"]) for store in stores for one in await self._place(store, name, http).list()}
 
     def _place(self, store: str, name: str, http):
+        if store == flow.LEFT:
+            return Left(self._folder(name))
         return self._stores.for_writing(store, f"{name}/", http) if store else Kept(self._folder(name))
 
     def tick(self) -> None:
@@ -670,7 +721,7 @@ class Connectors:
         self._note_host_keys(name, result)
         job = _json(self._folder(name) / "job" / "job.json") or {}
         try:
-            files = _files((result or {}).get("files"), flow.stores_of(job.get("flow") or {"steps": []}))
+            files = _files((result or {}).get("files"), *_told(job))
         except ValueError:
             container = container or {}
             why = (NO_CONNECTORS if container.get("no_image") else
@@ -718,7 +769,7 @@ class Connectors:
             return
         self._driver.drop_collector(name)  # before anything is read, so that it cannot change meanwhile
         result, job = _json(folder / "out" / "result.json"), _json(folder / "job" / "job.json") or {}
-        files = _files((result or {}).get("files"), flow.stores_of(job.get("flow") or {"steps": []}))
+        files = _files((result or {}).get("files"), *_told(job))
         known, later = read_known(folder), 0
         failed = dict(result["failed"]) if isinstance(result.get("failed"), dict) else {}
         count = _count(result.get("failures"))
@@ -787,6 +838,12 @@ class Connectors:
             try:
                 for address, one in files.items():
                     file, before = one.pop("file"), known.get(address)
+                    if one["store"] == flow.LEFT:
+                        now[address] = one
+                        added, changed = added + (before is None), changed + bool(before and before["digest"] != one["digest"])
+                        if before:
+                            old.append((before["store"], before["name"]))
+                        continue
                     if file is None:
                         if before is None or before["digest"] != one["digest"]:
                             raise StoreError("What was collected does not fit together")

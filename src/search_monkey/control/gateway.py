@@ -381,7 +381,7 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             return None
         name = definition["folders"][source]
         hidden = left_out(db, stores, name) if settings.issuer else ()
-        return stores.bucket(name, leave_out=hidden) or reader(settings.data_dir, db, stores, name) or feeds and feeds.reader(name)
+        return stores.bucket(name, leave_out=hidden) or reader(settings.data_dir, db, stores, name, feeds and feeds.left) or feeds and feeds.reader(name)
 
     async def documents(request: Request) -> Response:
         """What is in a bucket, a connector or a service, or one file of it."""

@@ -29,6 +29,7 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 | **Choose a path** | Sends the documents that fit one way, and all others another way, such as each to its own bucket |
 | **Convert to Markdown** | [Turns documents into Markdown](#convert-to-markdown), a simple kind of text, also scanned ones |
 | **Search Monkey** | Keeps the documents on the server. On the canvas it reads **Saved here** |
+| **Leave where they are** | Keeps no copy. Agents [read them at their source](#leave-documents-where-they-are) |
 | **Bucket** | Puts them in an S3 bucket, in a folder of their own. An administrator [opens a bucket for this](documents.md#let-connectors-put-documents-in-a-bucket) first, and chooses who may use it |
 
 - **Set up a step**: click it. Its settings open below the canvas.
@@ -72,6 +73,17 @@ Then put it on the canvas of a connector. For most services that hold files, a f
 - If the address of a service changes, its password has to be entered again.
 - If some of a service cannot be listed, what is new is added and nothing is removed.
 - A service that an agent or a connector uses cannot be deleted. Its password goes when it is.
+
+## Leave documents where they are
+
+End the flow with **Leave where they are** in place of **Search Monkey** or a bucket, and no files are kept. The connector still looks on its schedule, and notes what is there.
+
+- An agent reads each document once to learn it, and keeps the text so that it can search, not the file.
+- When someone opens a source, the file is fetched at that moment. If the source is away, the text that the agent read is shown instead.
+- With **Choose a path**, one path can keep copies and another leave documents where they are.
+- **Convert to Markdown** makes new files, which need a storage. The originals are then not copied either: only the Markdown is kept.
+- To find what changed, a look may still read a document, such as a web page, and then delete it.
+- An agent from before this needs **Upgrade** first.
 
 ## Let another system start it
 

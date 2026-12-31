@@ -3126,7 +3126,8 @@ let dragged = null;
 let lookingAt = 0; // which look the page waits for
 
 const connectorState = (one) => element("span", `state ${CONNECTOR_STATE[one.state][0]}`, CONNECTOR_STATE[one.state][1]);
-const storeTitle = (name) => (name ? `Bucket “${name}”` : "Search Monkey");
+const LEFT = "@"; // the store of a storage step that keeps no copy
+const storeTitle = (name) => (name === LEFT ? "Leave where they are" : name ? `Bucket “${name}”` : "Search Monkey");
 const addresses = (text) => text.split(/\s+/).filter(Boolean);
 const fileKind = (kind, count = 1) => `${FILE_KINDS[kind] ?? `${kind.slice(1).toUpperCase()} file`}${count === 1 ? "" : "s"}`;
 const sourcesOf = ({ flow }) => flow.steps.filter((one) => STEPS[one.kind][0] === "source");
@@ -3227,7 +3228,7 @@ async function openConnector({ id }) {
   $("connector-name").value = one?.title ?? "";
   $("connector-may").checked = false;
   $("connector-draft").hidden = !(draft && !one);
-  const buckets = (one?.stores ?? []).filter(Boolean).map(storeTitle);
+  const buckets = (one?.stores ?? []).filter((store) => store && store !== LEFT).map(storeTitle);
   $("connector-goes").textContent = buckets.length ? `The documents that it put in ${inARow(buckets)} stay there. Everyone who may build a monkey on a whole bucket can then use them.` : "The documents that it collected are deleted too. This cannot be done while monkeys use it.";
   say($("connector-problem"), "");
   drawLibrary();
@@ -3322,7 +3323,8 @@ function drawConnectorNow() {
   const { done = 0, total } = one.progress ?? {};
   $("connector-now-title").textContent = one.state === "collecting" && one.progress?.converts ? `Converting to Markdown: ${number(done)} of ${plural(total, "document")}`
     : one.state === "collecting" ? `Collecting: ${total ? `${number(done)} of ${plural(total, "document")}` : `${plural(done, "document")} so far`}`
-    : one.state === "waiting" ? "It starts in a moment" : one.state === "look" ? (one.documents ? "The last run had a problem" : "The last run did not work") : one.documents === 1 ? "1 document is here" : `${number(one.documents)} documents are here`;
+    : one.state === "waiting" ? "It starts in a moment" : one.state === "look" ? (one.documents ? "The last run had a problem" : "The last run did not work") : one.stores.every((store) => store === LEFT) ? `${plural(one.documents, "document")}, left where ${one.documents === 1 ? "it is" : "they are"}`
+    : one.documents === 1 ? "1 document is here" : `${number(one.documents)} documents are here`;
   paint($("connector-about"), [one.state, one.stopped, one.note, one.last, one.last_at, one.next_at, one.documents, done, total, one.progress?.converts, one.progress?.now, Math.floor(Date.now() / 60000)], () => {
     const { last } = one;
     const shown = [];
@@ -3499,11 +3501,11 @@ function troubleOf({ kind, ...step }) {
   return kind === "storage" ? wrongName(step.pattern) || (step.same === "pattern" ? wrongName(step.second) : "") : "";
 }
 const serviceTitle = (name) => { const one = connectorServices.find((some) => some.name === name); return one ? `${one.title} “${name}”` : name ? `Service “${name}”` : STEPS.service[1]; };
-const stepTitle = (step) => (groupOf(step) === "storage" ? (step.store ? "Saved in a bucket" : "Saved here") : step.kind === "service" ? serviceTitle(step.service) : STEPS[step.kind][1]);
+const stepTitle = (step) => (groupOf(step) === "storage" ? (step.store === LEFT ? "Left where they are" : step.store ? "Saved in a bucket" : "Saved here") : step.kind === "service" ? serviceTitle(step.service) : STEPS[step.kind][1]);
 function stepNote(step) {
   if (!isReady(step)) return groupOf(step) === "storage" ? "Look at the name of the files" : step.kind === "markdown" ? "Not on this server yet" : "Not set up yet";
   if (groupOf(step) === "start") return startText(step);
-  if (groupOf(step) === "storage") return step.store ? `“${step.store}”` : `On this ${me.desktop ? "computer" : "server"}`;
+  if (groupOf(step) === "storage") return step.store === LEFT ? "Nothing is copied" : step.store ? `“${step.store}”` : `On this ${me.desktop ? "computer" : "server"}`;
   if (step.kind === "website") return step.address.trim().replace(/^https?:\/\//, "");
   if (step.kind === "markdown") return "Also scanned documents";
   if (step.kind === "service") return step.folder.trim() || connectorServices.find((one) => one.name === step.service)?.where || "All of it";
@@ -3520,7 +3522,7 @@ const canvas = new Canvas($("canvas"), {
 $("canvas-tidy").onclick = () => { canvas.tidy(); canvas.draw(); drawHint(); };
 
 function drawLibrary() {
-  const tiles = (group) => (group === "storage" ? ["", ...connectorPlaces].map((store) => ({ kind: "storage", title: storeTitle(store), more: { store } }))
+  const tiles = (group) => (group === "storage" ? ["", LEFT, ...connectorPlaces].map((store) => ({ kind: "storage", title: storeTitle(store), more: { store } }))
     : Object.keys(STEPS).filter((kind) => STEPS[kind][0] === group && kind !== "service").map((kind) => ({ kind, title: STEPS[kind][1] }))
       .concat(group === "source" ? connectorServices.map(({ name }) => ({ kind: "service", title: serviceTitle(name), more: { service: name } })) : []));
   const more = element("p", "note", ...(atLeast("admin") ? [link("Add a service", "#add-store", "", ""), ", such as SharePoint, Google Drive, SFTP or Slack."]
@@ -3620,7 +3622,9 @@ function drawStep(step) {
   if (!step) return $("part-fields").replaceChildren();
   const storage = groupOf(step) === "storage";
   $("part-title").textContent = stepTitle(step);
-  $("part-what").textContent = !storage ? STEPS[step.kind][3] : step.store
+  $("part-what").textContent = !storage ? STEPS[step.kind][3] : step.store === LEFT
+    ? "The files stay at their source and no copy is kept. A monkey reads each one once to learn it, and fetches it again when someone opens it. If the source is away, people see the text the monkey read."
+    : step.store
     ? "A bucket that an administrator opened for connectors. The documents get a folder of their own in it, and monkeys read them from there."
     : `Keeps a copy of the documents on this ${me.desktop ? "computer" : "server"}. To use them, make a monkey from this connector. It works as it is; change the names of the files if you like.`;
   // The card says what the settings are, so it is drawn again while someone types.
@@ -3690,6 +3694,8 @@ function convertFields() {
 }
 
 function storageFields(step, set) {
+  if (step.store === LEFT) return [element("p", "note", "Nothing to set up. The files keep the names and folders they have.")];
+  const converted = canvas.steps.some((one) => one.kind === "markdown");
   const example = element("p", "note example");
   const show = () => {
     const wrong = wrongName(step.pattern) || (step.same === "pattern" && wrongName(step.second));
@@ -3708,7 +3714,7 @@ function storageFields(step, set) {
     return [labelled(label, field), add];
   };
   show();
-  return [...patternField("How files are named", "pattern"),
+  return [...(converted ? [element("p", "note", "Markdown is a new file, so it is saved here. The originals are not copied; they stay at their source.")] : []), ...patternField("How files are named", "pattern"),
     element("p", "note", "Click a part to put it in. A slash makes a folder. Your own words can stand between the parts, and {title|upper}, {title|lower} or {title|short} change a part."),
     labelled("If two documents get the same name", chooser(SAME, step.same, (same) => set({ same, second: same === "pattern" ? step.second || "{folder}-{name}" : "" }, true))),
     ...(step.same === "pattern" ? [...patternField("Name of the second one", "second"), element("p", "note", "If that name is taken too, it gets a number.")] : []), example,
@@ -3759,6 +3765,8 @@ function missingPart() {
   if (!of("storage").length) return "Next: choose where to keep the documents.";
   const unready = steps.find((one) => !isReady(one));
   if (unready) return `Next: click “${stepTitle(unready)}”. ${troubleOf(unready)}`;
+  const lost = of("middle").filter((one) => one.kind === "markdown").some((one) => of("storage").some((end) => end.store === LEFT && canvas.reaches(one.id, end.id)));
+  if (lost) return "Next: Markdown files are new, so they need a storage. Draw their line to another one than “Left where they are”.";
   const [loose] = canvas.loose();
   if (loose) return `Next: draw a line from “${stepTitle(loose[0])}”${loose[1] ? `, for those that ${loose[1] === "fits" ? "fit" : "do not fit"},` : ""} to the next step.`;
   const alone = steps.find((one) => groupOf(one) !== "start" && !canvas.into(one.id).length);
@@ -3771,8 +3779,9 @@ function drawHint() {
   $("connector-held").value = JSON.stringify(canvas.flow);
   $("connector-hint").textContent = missing || (connector ? "" : "Ready.");
   $("connector-start").disabled = Boolean(missing);
-  const places = [...new Set(canvas.steps.filter((one) => groupOf(one) === "storage").map(({ store }) => (store ? `to the bucket “${store}”` : `to this ${me.desktop ? "computer" : "server"}`)))];
-  $("connector-where").textContent = places.length ? `The documents will be copied ${inARow(places)}. Then you can make a monkey from them.` : "";
+  const places = [...new Set(canvas.steps.filter((one) => groupOf(one) === "storage").map(({ store }) => (store === LEFT ? "" : store ? `to the bucket “${store}”` : `to this ${me.desktop ? "computer" : "server"}`)))];
+  const copies = places.filter(Boolean);
+  $("connector-where").textContent = !places.length ? "" : `${copies.length ? `The documents will be copied ${inARow(copies)}${places.length > copies.length ? ", or left where they are" : ""}` : "Nothing is copied"}. Then you can make a monkey from them.`;
   const [source] = canvas.steps.filter((one) => groupOf(one) === "source");
   $("connector-name").placeholder = source && isReady(source) ? (source.kind === "service" ? serviceText(source) : source.address ?? source.addresses[0]).trim().replace(/^https?:\/\/(www\.)?/, "") : "Such as Town planning";
 }
@@ -3808,7 +3817,7 @@ function drawFound(found) {
   if (found.problem) return [element("p", "trouble", found.problem)];
   const { count, more, kinds, first, failed } = found;
   if (!count) return [element("p", "trouble", Object.values(failed)[0] ? `${Object.values(failed)[0]}.` : "There are no documents that monkeys can read."), ...leftOut(found.left_out)];
-  const goes = ({ saved, store }) => (saved === undefined ? "" : store === null ? "left out by a step on the way" : `saved as ${saved}${Object.keys(found.stores).length > 1 ? ` in ${storeTitle(store)}` : ""}`);
+  const goes = ({ saved, store }) => (saved === undefined ? "" : store === null ? "left out by a step on the way" : store === LEFT ? "left where it is" : `saved as ${saved}${Object.keys(found.stores).length > 1 ? ` in ${storeTitle(store)}` : ""}`);
   const some = Object.entries(kinds).map(([kind, many]) => `${number(many)} ${fileKind(kind, many)}`);
   return [
     element("p", "", element("strong", "", `We found ${more ? "at least " : ""}${plural(count, "document")}: ${inARow(some)}.${count > first.length ? " The first ones:" : ""}`)),

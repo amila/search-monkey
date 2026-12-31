@@ -79,8 +79,8 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |
 | `stores.py` | S3 buckets, SMB and NFS shares | `test_stores.py` |
 | `services.py` | Services that agents and connectors read, such as SharePoint: their settings, keys and groups | `test_services.py` |
-| `feeds.py` | Agents that read a service straight: its list, and the container that fetches for them | `test_feeds.py` |
-| `connectors.py` | When connectors collect, checks what they left, and puts it on the disk or in a bucket. Also whose they are | `test_connectors.py`, `test_connector_owners.py`, `test_connector_starts.py` |
+| `feeds.py` | Agents that read a service straight: its list, and the container that fetches for them, also what connectors left at its source | `test_feeds.py`, `test_left.py` |
+| `connectors.py` | When connectors collect, checks what they left, and puts it on the disk or in a bucket. Also whose they are, and the list of what was left at its source | `test_connectors.py`, `test_connector_owners.py`, `test_connector_starts.py`, `test_left.py` |
 | `draw.py` | What a model is told so that it draws a flow, and what is made of its reply | `test_draw.py` |
 | `alerts.py` | Webhooks, also when someone who runs agents gives themselves access | `test_control_daily.py` |
 | `passwords.py` | Keeps passwords and keys in a vault, and the one place that knows which vault it is | `test_passwords.py` |
@@ -98,7 +98,7 @@ A package of its own with its own image. It must not import `search_monkey`, whi
 | `services.py` | The services there are, and what people are asked for. No part of the library is needed for it | `test_services.py` |
 | `library.py`, `library.json` | What Unstructured Ingest says about its services, and what writes that down | `test_layer.py` |
 | `layer.py` | One way to use all services of that library | `test_layer.py`, which needs the library |
-| `hand.py` | Lists a service and hands out its documents while agents read it | `test_feeds.py` |
+| `hand.py` | Lists a service and hands out its documents while agents read it. Also fetches web documents that were left where they are | `test_feeds.py`, `test_left.py` |
 | `reach.py` | Which addresses may be reached | `test_collect.py`, `test_collect_services.py` |
 | `texts.py` | Turns tables, emails and records into Markdown | `test_collect_services.py` |
 | `convert.py` | Turns what was fetched into Markdown, in an image of its own. Alone it needs Docling, and the tests do without | `test_convert.py` |
