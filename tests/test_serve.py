@@ -485,7 +485,7 @@ def test_tuning_over_http(tmp_path, model, serve):
     # What was applied before a restart is in force again.
     history = History(load_agent(path).history_path)
     history.set_fact("tuned", {"search": "words", "finding": {"results": 20, "widen": ""},
-                               "previous": {"results": 0, "widen": ""}, "at": "2026-12-28T00:00:00+00:00"})
+                               "previous": {"results": 0, "widen": "fill"}, "at": "2026-12-28T00:00:00+00:00"})
     history.close()
     _, url = serve(path)
     status, state = call(url + "/api/tuner")

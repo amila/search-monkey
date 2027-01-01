@@ -32,14 +32,14 @@ SPARE = 2  # it ends after so many times the tokens that it should take
 # By kind of search. The cheaper ones first, since the first wins when two do equally well.
 WAYS = {
     "words": (
-        Finding(), Finding(widen="empty"), Finding(widen="fill"), Finding(results=20),
-        Finding(results=20, widen="empty"), Finding(results=20, widen="fill"),
+        Finding(widen=""), Finding(widen="empty"), Finding(), Finding(results=20, widen=""),
+        Finding(results=20, widen="empty"), Finding(results=20),
     ),
     "meaning": (Finding(), Finding(results=20), Finding(results=30)),
 }
-WIDEN = {
-    "empty": "also show pages with only some of the words when no page has them all",
-    "fill": "always add pages with only some of the words below those that have them all",
+WIDEN = {  # "fill" is what a new monkey does, so it goes without saying
+    "": "show only pages that have all the words",
+    "empty": "show pages with only some of the words only when no page has them all",
 }
 CAUSES = {
     "not_found": "searching never found the page with the answer",
@@ -58,7 +58,7 @@ class _Stopped(Exception):
 def say(finding: Finding) -> str:
     """A way of searching, for people who know nothing about it."""
     parts = [f"list {finding.results} pages for each search instead of 10"] if finding.results else []
-    parts += [WIDEN[finding.widen]] if finding.widen else []
+    parts += [WIDEN[finding.widen]] if finding.widen in WIDEN else []
     text = ", and ".join(parts) or "search as a new monkey does"
     return text[0].upper() + text[1:]
 
@@ -69,7 +69,10 @@ def settled(settings: Settings, history: History) -> Settings:
     if not kept or kept["search"] != settings.search:
         return settings
     try:
-        return replace(settings, finding=Finding(**kept["finding"]))
+        finding = Finding(**kept["finding"])
+        if settings.search == "meaning":  # it has no words to widen
+            finding = replace(finding, widen=Finding().widen)
+        return replace(settings, finding=finding)
     except TypeError:  # from another version
         return settings
 

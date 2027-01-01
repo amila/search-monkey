@@ -223,3 +223,43 @@ def test_catalogue_and_file_records(index_path):
     assert [r["path"] for r in rows] == ["b.pdf"] and counts == {"ingested": 1, "failed": 1}
     store.forget_file(conn, "b.pdf")
     assert list(store.file_records(conn)) == ["a.pdf"]
+
+
+def test_a_page_is_found_by_what_its_document_is_about(tmp_path):
+    conn = store.connect(str(tmp_path / "i"))
+    store.replace_document(conn, store.Document("10k.pdf", "1", "10k"), ["Revenue rose.", "Costs fell."])
+    assert store.search_pages(conn, "Netflix revenue", None, 10) == []
+    assert store.search_pages(conn, "10k", None, 10) == []  # a file's name alone is not indexed
+    store.set_catalogue(conn, store.Document("10k.pdf", "1", "Netflix annual report"))
+    assert [one["page"] for one in store.search_pages(conn, "Netflix revenue", None, 10)] == [1]
+    store.set_page(conn, 1, 1, "Revenue rose again.")
+    assert [one["page"] for one in store.search_pages(conn, "Netflix again", None, 10)] == [1]
+    assert [page["content"] for page in store.iter_pages(conn, 1)] == ["Revenue rose again.", "Costs fell."]
+
+
+def test_the_index_of_an_earlier_version_is_converted(tmp_path, monkeypatch):
+    path = str(tmp_path / "index")
+    monkeypatch.setattr(store, "SCHEMA", store._schema(about=False))
+    add = store._add_page
+    monkeypatch.setattr(store, "_add_page", lambda writer, *page: add_old(writer, *page))
+
+    def add_old(writer, file, doc_id, number, content, about):
+        page = store.tantivy.Document()
+        for name, value in (("kind", "page"), ("path", file), ("content", content), ("exact", content)):
+            page.add_text(name, value)
+        page.add_integer("doc_id", doc_id)
+        page.add_integer("page", number)
+        writer.add_document(page)
+
+    monkeypatch.setattr(store.WordIndex, "parse", lambda self, text: None)
+    conn = store.connect(path)
+    store.replace_document(conn, store.Document("a.pdf", "1", "Netflix report"), ["Revenue rose."])
+    store.record_file(conn, "a.pdf", "1", 3, 4, "ingested")
+    conn.close()
+    monkeypatch.undo()
+
+    conn = store.connect(path)
+    assert [one["page"] for one in store.search_pages(conn, "Netflix revenue", None, 10)] == [1]
+    assert store.file_records(conn)["a.pdf"]["size"] == 3 and len(store.list_documents(conn)) == 1
+    conn.close()
+    assert not (tmp_path / "index.old").exists()

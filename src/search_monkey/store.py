@@ -5,8 +5,10 @@ them in LanceDB, which is in lance.py, and has no Tantivy index. In both, the th
 that a single commit replaces a document and its pages. Both can always be rebuilt from the original files.
 """
 
+import fcntl
 import json
 import re
+import shutil
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Sequence
@@ -27,8 +29,9 @@ ANALYZER = "pages"
 EXACT_ANALYZER = "exact"
 
 
-def _schema() -> tantivy.Schema:
-    return (
+def _schema(about: bool = True) -> tantivy.Schema:
+    """Without about, that of earlier versions, whose indexes are converted."""
+    builder = (
         tantivy.SchemaBuilder()
         .add_text_field("kind", tokenizer_name="raw", index_option="basic")
         .add_text_field("path", tokenizer_name="raw", index_option="basic")
@@ -37,8 +40,23 @@ def _schema() -> tantivy.Schema:
         .add_text_field("content", stored=True, tokenizer_name=ANALYZER)
         .add_text_field("exact", tokenizer_name=EXACT_ANALYZER)  # the same text, as written
         .add_bytes_field("data", stored=True)  # JSON of a document or file record
-        .build()
     )
+    if about:  # what its document is called and about: searched with the page, never shown as part of it
+        builder.add_text_field("about", tokenizer_name=ANALYZER)
+    return builder.build()
+
+
+# A word found only in what the document is about counts for less than one on the page.
+ABOUT_WEIGHT = 0.3
+
+
+def _about(document: dict) -> str:
+    """The title and summary. A title that is only the file's name is left out: a copy of the file in another
+    datasource has another name, and someone who may see only that one must not find pages by this one."""
+    title = document.get("title") or ""
+    if title == PurePosixPath(document["path"]).stem:
+        title = ""
+    return " ".join(part for part in (title, document.get("summary")) if part)
 
 
 def _analyzer() -> tantivy.TextAnalyzer:
@@ -155,6 +173,7 @@ class WordIndex(Store):
         try:
             if path != MEMORY_INDEX:
                 Path(path).mkdir(parents=True, exist_ok=True)
+                _convert(Path(path))
             self._index = tantivy.Index(SCHEMA, path=None if path == MEMORY_INDEX else path)
         except (ValueError, OSError) as exc:
             raise IndexUnusable(
@@ -172,7 +191,8 @@ class WordIndex(Store):
 
     def parse(self, text: str) -> Query:
         try:
-            return self._index.parse_query(text, ["content"], conjunction_by_default=True)
+            return self._index.parse_query(
+                text, ["content", "about"], field_boosts={"about": ABOUT_WEIGHT}, conjunction_by_default=True)
         except ValueError as exc:
             raise BadQuery(str(exc)) from exc
 
@@ -210,8 +230,12 @@ class WordIndex(Store):
             only = [] if page is None else [_term("page", page)]
             for kind in kinds:
                 self._writer.delete_documents_by_query(_all(_term("kind", kind), _term("path", path), *only))
+            about = ""
+            if pages:
+                given = [record for kind, record in records if kind == "document"]
+                about = _about(next(iter(given or self.records(self.view, "document", path)), {"path": path}))
             for doc_id, number, content in pages:
-                _add_page(self._writer, path, doc_id, number, content)
+                _add_page(self._writer, path, doc_id, number, content, about)
             for kind, record in records:
                 _add_record(self._writer, kind, record)
             self._writer.commit()
@@ -223,6 +247,55 @@ class WordIndex(Store):
         writer, self._writer = self._writer, None
         if writer is not None:
             writer.wait_merging_threads()  # this also releases the lock
+
+
+def _convert(path: Path) -> None:
+    """Makes the index of an earlier version into one of this version, from what it holds, so that no document
+    has to be read again. Anything that is not such an index is left alone."""
+    if not (path / "meta.json").is_file():
+        return
+    with (path.parent / f"{path.name}.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            meta = json.loads((path / "meta.json").read_text(encoding="utf-8"))
+            if "about" in [field["name"] for field in meta["schema"]]:
+                return
+            old = tantivy.Index(_schema(about=False), path=str(path))
+        except (ValueError, OSError, KeyError, TypeError):
+            return  # not ours to convert; opening it says what is wrong
+        old.register_tokenizer(ANALYZER, _analyzer())
+        old.register_tokenizer(EXACT_ANALYZER, EXACT)
+        view = old.searcher()
+        schema = _schema(about=False)
+
+        def stored(kind: str) -> list:
+            found = view.search(Query.term_query(schema, "kind", kind), limit=max(1, view.num_docs), count=False)
+            return [view.doc(address) for _, address in found.hits]
+
+        made, done = path.parent / f"{path.name}.new", path.parent / f"{path.name}.old"
+        shutil.rmtree(made, ignore_errors=True)
+        shutil.rmtree(done, ignore_errors=True)
+        made.mkdir()
+        new = tantivy.Index(SCHEMA, path=str(made))
+        new.register_tokenizer(ANALYZER, _analyzer())
+        new.register_tokenizer(EXACT_ANALYZER, EXACT)
+        writer = new.writer(WRITER_BYTES, num_threads=1)
+        documents = {}
+        for kind in ("document", "file"):
+            for one in stored(kind):
+                record = json.loads(one.get_first("data"))
+                if kind == "document":
+                    documents[record["doc_id"]] = record
+                _add_record(writer, kind, record)
+        for page in stored("page"):
+            document = documents[page.get_first("doc_id")]
+            _add_page(writer, document["path"], document["doc_id"], page.get_first("page"),
+                      page.get_first("content"), _about(document))
+        writer.commit()
+        writer.wait_merging_threads()
+        path.rename(done)
+        made.rename(path)
+        shutil.rmtree(done, ignore_errors=True)
 
 
 def _open(index_path: str, **options) -> Store:
@@ -460,7 +533,11 @@ def set_catalogue(store: Store, doc: Document) -> None:
     if not old:
         return
     entry = {name: getattr(doc, name) for name in ("title", "doc_type", "doc_date", "summary")}
-    store.put(doc.path, ["document"], records=[("document", old[0] | entry)])
+    record = old[0] | entry
+    # Search by words keeps the title and summary with each page, so the pages are written again.
+    pages = [(record["doc_id"], number, content) for _, number, content in store.pages(store.view, record["doc_id"])] \
+        if isinstance(store, WordIndex) else []
+    store.put(doc.path, ["page", "document"] if pages else ["document"], pages=pages, records=[("document", record)])
 
 
 def set_address(store: Store, doc_id: int, address: str) -> None:
@@ -554,7 +631,7 @@ def forget_file(store: Store, path: str) -> None:
     store.put(path, ["file"])
 
 
-def _add_page(writer: tantivy.IndexWriter, path: str, doc_id: int, number: int, content: str) -> None:
+def _add_page(writer: tantivy.IndexWriter, path: str, doc_id: int, number: int, content: str, about: str) -> None:
     page = tantivy.Document()
     page.add_text("kind", "page")
     page.add_text("path", path)
@@ -562,6 +639,7 @@ def _add_page(writer: tantivy.IndexWriter, path: str, doc_id: int, number: int, 
     page.add_integer("page", number)
     page.add_text("content", content)
     page.add_text("exact", content)
+    page.add_text("about", about)
     writer.add_document(page)
 
 

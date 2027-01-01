@@ -43,7 +43,7 @@ def parameters(
         # What the agent knows about its subject, in full, so that a comparison can show it.
         **({"about": settings.about} if settings.about else {}),
         **({"notes": "\n".join(text for _, text in settings.notes)} if settings.notes else {}),
-        **({"widen": settings.finding.widen} if settings.finding.widen else {}),
+        **({"widen": settings.finding.widen} if settings.finding.widen and settings.search == "words" else {}),
     }
 
 

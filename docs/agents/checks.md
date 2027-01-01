@@ -144,7 +144,7 @@ It needs at least 20 test questions, of which 10 say which pages hold the answer
 | What it tries | Search by words | Search by meaning |
 |---|---|---|
 | More results for each search | 20, instead of 10 | 20 or 30 |
-| Pages with only some of the words | When no page has them all, or always, below those that do | – |
+| Pages with only some of the words | Never, or only when no page has them all, instead of always | – |
 
 - **The log shows what is happening**, while it runs and afterwards: each step, each way of searching with how often it finds the page, each question with
   whether the answer was right and was right before, and why something was chosen or left. It stays until the next tuning.

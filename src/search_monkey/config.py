@@ -56,7 +56,8 @@ class Finding:
 
     results: int = 0  # at least so many pages for each search; 0: as many as the model asks for
     # For search by words, which wants every word on the page: when pages with only some of the words come too.
-    widen: str = ""  # "empty": if no page has them all; "fill": after those that do, up to the number of results
+    # "fill": after those with all words, up to the number of results; "empty": only if no page has them all; "": never
+    widen: str = "fill"
 
 
 @dataclass(frozen=True)
