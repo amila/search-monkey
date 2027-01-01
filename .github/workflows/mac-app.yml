@@ -1,12 +1,15 @@
 name: Mac app
 
 # Builds the app with a window of its own, from desktop/, and starts it. On main, the disk image then replaces the one of the
-# release "mac-latest", which is where people download the app.
+# release "mac-latest", which is where people download the app. When a version is
+# released, the disk image is added to that release, which is where the app looks for newer versions of itself.
 on:
   pull_request:
-    paths: [desktop/**, pyproject.toml, src/search_monkey/control/desktop.py, .github/workflows/mac-app.yml]
+    paths: [desktop/**, pyproject.toml, src/search_monkey/control/desktop.py, src/search_monkey/control/updates.py, .github/workflows/mac-app.yml]
   push:
     branches: [main]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -48,6 +51,23 @@ jobs:
           for _ in $(seq 30); do pgrep -f "search_monkey.cli app --window" || break; sleep 1; done
           ! pgrep -f "search_monkey.cli app --window"
           codesign --verify --strict --verbose=4 "$HOME/Search Monkey.app"
+      - name: Update it as the app does itself
+        run: |
+          app="$HOME/Search Monkey.app"
+          port="$HOME/Library/Application Support/Search Monkey/port"
+          "$app/Contents/Resources/python/bin/python3" -c "import sys; from search_monkey.control import updates; open(sys.argv[1], 'w').write(updates.SH)" /tmp/update.sh
+          cp desktop/dist/Search-Monkey.dmg /tmp/new.dmg
+          "$app/Contents/MacOS/search-monkey" &
+          window=$!
+          sleep 20
+          sh /tmp/update.sh $window /tmp/new.dmg "$app" &
+          updater=$!
+          kill $window
+          wait $updater
+          for _ in $(seq 120); do curl -fs "http://127.0.0.1:$(cat "$port")/" >/dev/null && break; sleep 1; done
+          curl -fs "http://127.0.0.1:$(cat "$port")/" >/dev/null
+          test ! -e /tmp/new.dmg
+          pkill -f "Search Monkey.app/Contents/MacOS/search-monkey"
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -65,7 +85,7 @@ jobs:
   release:
     name: Release the Mac app
     needs: build  # so that only an app that started is released
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.event_name == 'release' || (github.ref == 'refs/heads/main' && github.event_name != 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -78,7 +98,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
         run: |
+          if [ -n "$TAG" ]; then
+            gh release upload "$TAG" Search-Monkey.dmg --clobber
+            exit
+          fi
           notes="The newest build of the Mac app, from commit $GITHUB_SHA. For a Mac with an Apple processor and macOS 13 or later.
           It is not signed with Apple yet: after the first try to open it, choose Open Anyway in System Settings, Privacy & Security."
           if gh release view mac-latest >/dev/null 2>&1; then

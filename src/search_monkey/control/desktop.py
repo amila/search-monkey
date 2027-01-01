@@ -5,6 +5,7 @@ It is the same control plane as on a server, with simpler parts around it: agent
 """
 
 import asyncio
+import base64
 import os
 import socket
 import sqlite3
@@ -18,24 +19,32 @@ from cryptography.fernet import Fernet
 
 from ..server.app import PortBusy, open_socket
 from ..server.locks import Busy, workspace
+from . import windows
 from .app import serve
 from .auth import Auth
 from .db import Database
 from .passwords import SealedFile
 from .processes import HERE, ProcessDriver, end_with_stdin
 from .settings import ControlSettings, SetupError
+from .updates import Updates
 
 FIRST_PORT, PORTS = 8430, 50
 OLLAMA = f"http://{HERE}:11434"
 SERVICE = "Search Monkey"  # as people see it in Keychain Access
-WINDOW_LINK = "search-monkey-page "  # begins the line that the Mac app reads; see desktop/src/main.rs
+# The lines that the window of the app reads; see desktop/src/main.rs.
+WINDOW_LINK = "search-monkey-page "  # begins the one with the address of the page
+WINDOW_QUIT = "search-monkey-quit"  # asks it to close, for a newer version
 NO_KEY = ("Your Mac did not give Search Monkey the key to what it saved. Open the app Keychain Access, unlock the keychain "
           "called login, and try again.")
+NOT_THIS_ACCOUNT = ("Windows did not give Search Monkey the key to what it saved. It opens only for the account of Windows that "
+                    "saved it, on the same computer.")
 
 
 def usual_folder() -> Path:
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "Search Monkey"
+    if sys.platform == "win32":  # not "Search Monkey", which is where the app itself is installed
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "search-monkey"
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "search-monkey"
 
 
@@ -65,26 +74,38 @@ def _to_keychain(name: str, key: str) -> None:
 
 
 def master_key(folder: Path, keychain: bool | None = None) -> Fernet:
-    """Made at the first start. A key that is lost later is never replaced: what it protects would be lost with it."""
+    """Made at the first start. A key that is lost later is never replaced: what it protects would be lost with it.
+
+    A Mac has it in its keychain. Windows seals it, so that only this account can read the file. Linux only limits who may.
+    """
     keychain = sys.platform == "darwin" if keychain is None else keychain
+    sealed = sys.platform == "win32" and not keychain
+    refused = NO_KEY if keychain else NOT_THIS_ACCOUNT if sealed else ""
     place = folder / ("key-name" if keychain else "master_key")  # which key in the keychain, or the key itself
     if place.exists():
         kept = place.read_text(encoding="utf-8").strip()
-        key = _in_keychain(kept) if keychain else kept
+        if sealed:
+            try:
+                key = windows.unprotect(base64.b64decode(kept)).decode()
+            except (OSError, ValueError):
+                raise SetupError(refused) from None
+        else:
+            key = _in_keychain(kept) if keychain else kept
     elif (folder / "control.db").exists():
         raise SetupError(f"{place} is gone, and without it nothing can read the passwords saved in {folder}. Put it back from a backup")
     else:
         key = Fernet.generate_key().decode()
+        kept = base64.b64encode(windows.protect(key.encode())).decode() if sealed else key
         if keychain:
-            name = str(uuid.uuid4())
-            _to_keychain(name, key)
-            if _in_keychain(name) != key:
+            kept = str(uuid.uuid4())
+            _to_keychain(kept, key)
+            if _in_keychain(kept) != key:
                 raise SetupError(NO_KEY)
-        _write(place, name if keychain else key)
+        _write(place, kept)
     try:
         return Fernet(key)
     except ValueError:
-        raise SetupError(NO_KEY if keychain else f"{place} is damaged. Put it back from a backup") from None
+        raise SetupError(refused or f"{place} is damaged. Put it back from a backup") from None
 
 
 # --- where the page is
@@ -106,11 +127,12 @@ def _page_socket(folder: Path) -> socket.socket:
     raise SetupError(f"All ports from {FIRST_PORT} to {FIRST_PORT + PORTS - 1} are in use")
 
 
-def _settings(folder: Path, port: int) -> ControlSettings:
+def _settings(folder: Path, port: int, quit_window=None) -> ControlSettings:
     box = master_key(folder)
     return ControlSettings(
         public_url=f"http://{HERE}:{port}", data_dir=folder / "data", db_path=folder / "control.db", box=box,
         vault=SealedFile(folder / "passwords.json", box), ollama_url=OLLAMA, desktop=True,
+        updates=Updates(folder / "update", quit_window) if quit_window else None,
     )
 
 
@@ -125,13 +147,14 @@ def _open_page(settings: ControlSettings, show) -> None:
         print(f"Open this address in your browser: {link}", file=sys.stderr, flush=True)
 
 
-def run(folder: Path | None = None, show=webbrowser.open) -> int:
-    """Until it is stopped. If it runs already, this only shows its page. show opens an address, and says whether it could."""
+def run(folder: Path | None = None, show=webbrowser.open, quit_window=None) -> int:
+    """Until it is stopped. If it runs already, this only shows its page. show opens an address, and says whether it could.
+    quit_window closes the app's window, where there is one; only then does it update itself."""
     folder = (folder or usual_folder()).expanduser().resolve()
     try:
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         with workspace(folder):
-            _run(folder, show)
+            _run(folder, show, quit_window)
     except Busy:
         try:
             _open_page(_settings(folder, int((folder / "port").read_text(encoding="utf-8"))), show)
@@ -146,21 +169,21 @@ def run(folder: Path | None = None, show=webbrowser.open) -> int:
 
 
 def in_window(folder: Path | None = None) -> int:
-    """For the Mac app, in ../../../desktop: it shows the page in its own window, and closes our input to stop us."""
+    """For the app, in ../../../desktop: it shows the page in its own window, and closes our input to stop us."""
     end_with_stdin()
 
     def tell(link: str) -> bool:
         print(f"{WINDOW_LINK}{link}", flush=True)
         return True
 
-    return run(folder, show=tell)
+    return run(folder, show=tell, quit_window=lambda: print(WINDOW_QUIT, flush=True))
 
 
-def _run(folder: Path, show) -> None:
+def _run(folder: Path, show, quit_window=None) -> None:
     page = _page_socket(folder)
     inside = open_socket(HERE, None)  # where agents reach us. It may be another one each time
     try:
-        settings = _settings(folder, page.getsockname()[1])
+        settings = _settings(folder, page.getsockname()[1], quit_window)
         settings.data_dir.mkdir(exist_ok=True)
         db = Database(settings.db_path)
         # They ended with us the last time, which is not a crash.

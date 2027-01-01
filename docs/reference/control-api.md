@@ -34,6 +34,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `POST /api/connectors/{name}/collect` | Collect now. With `"remove": true`, also remove documents if most of them are gone from the site |
 | `GET`, `POST /api/drawings` | A model draws a flow. `GET` says which one would. Send `description` and, if you like, `zone` for its times and `provider`, to use the first model of that one instead. You get `flow`, `title` and `cannot`, which says what it left out. An address that is not in the description is empty, so the flow may need more before it can be saved |
 | `POST /api/looks`, `GET /api/looks/{id}` | What is there, without collecting it: send `flow`, and `source` for only that step of it, then ask until `found` is not `null` |
+| `POST /api/update` | Only in the app on one's own computer: gets the newer version, then the app closes and opens again. `GET /api/me` has it as `update` |
 | `PUT /api/notices` | `upto`: this administrator has seen the notices up to that id. They are in `GET /api/me`: who gave themselves access to a monkey or a connector, or reset someone's password. For administrators it also has `problem`, if saved passwords cannot be reached |
 | `GET /api/webhooks`, `PUT` and `DELETE /api/webhooks/{name}`, `POST .../test` | Where alerts go; `PUT` needs a `url` |
 | `GET`, `POST /api/people`, `PUT` and `DELETE /api/people/{id}` | Accounts: `user`, `name`, `role` and `groups`. `POST` gives a temporary password |

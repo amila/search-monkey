@@ -754,7 +754,9 @@ def _bind(host: str, port: int, reuse: bool) -> socket.socket:
     family, kind, _, _, target = socket.getaddrinfo(address, port, type=socket.SOCK_STREAM)[0]
     sock = socket.socket(family, kind)
     try:
-        if reuse:
+        if sys.platform == "win32":  # where reuse would let another program take a port that is in use
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        elif reuse:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(target)
         sock.listen(128)

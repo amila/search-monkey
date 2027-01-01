@@ -34,6 +34,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("GET", "/api/me"): "viewer",
     ("POST", "/api/first-run"): "admin",
     ("POST", "/api/this-folder"): "admin",
+    ("POST", "/api/update"): "admin",
     ("GET", "/api/agents"): "viewer",
     ("POST", "/api/agents"): "operator",
     ("GET", "/api/agents/{id}"): "viewer",
