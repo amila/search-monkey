@@ -2,6 +2,7 @@
 
 import json
 import re
+import time
 from pathlib import Path
 
 import httpx
@@ -58,6 +59,8 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("POST", "/api/agents/{id}/versions/{version}/restore"): "operator",
     ("GET", "/api/agents/{id}/usage"): "operator",
     ("PUT", "/api/agents/{id}/state/{name}"): "operator",
+    ("GET", "/api/agents/{id}/search-model"): "operator",
+    ("POST", "/api/agents/{id}/search-model"): "operator",
     ("POST", "/api/upgrade"): "admin",
     ("GET", "/api/webhooks"): "admin",
     ("PUT", "/api/webhooks/{name}"): "admin",
@@ -770,7 +773,7 @@ def test_a_report_is_shown_only_in_its_usual_shape():
         "ingest": {"status": "converting", "current": "a.pdf", "position": 1, "total": 2, "error": None,
                    "missing": ["x"], "unsupported": "", "files": {"ingested": 1, "duplicate": 0, "failed": 0}},
     }
-    assert tidy(good) == good | {"ingest": good["ingest"] | {"error": ""}}
+    assert tidy(good) == good | {"ingest": good["ingest"] | {"error": "", "meaning_error": ""}}
     empty = tidy({})
     for odd in ([], "x", 7, None, {"a": []}, True):
         assert tidy({name: odd for name in good if name != "version"}) == empty
@@ -975,3 +978,30 @@ def test_the_menu_shows_a_page_to_those_who_may_open_it():
     assert len(links) == 10
     for page, role in links:
         assert (role and role[1]) == needs.get(page), page
+
+
+def test_a_missing_search_model_can_be_downloaded(tmp_path):
+    there = ["qwen3:8b"]
+
+    def ollama(request):
+        if request.url.path == "/api/tags":
+            return httpx.Response(200, json={"models": [{"name": name} for name in there]})
+        there.append(json.loads(request.content)["model"] + ":latest")
+        lines = [{"digest": "a", "total": 10, "completed": 4}, {"status": "success"}]
+        return httpx.Response(200, text="".join(json.dumps(line) + "\n" for line in lines))
+
+    plane = Plane(tmp_path, upstream=ollama)
+    agent_id = plane.create(search="meaning")
+    path = f"/api/agents/{agent_id}/search-model"
+    with plane.client("operator") as client:  # kept open, so that the download can go on
+        before = client.get(path).json()
+        assert before["missing"] and before["model"] == "embeddinggemma" and before["download"] is None
+        assert client.post(path).status_code == 202
+        for _ in range(100):
+            after = client.get(path).json()
+            if after["download"]["state"] != "running":
+                break
+            time.sleep(0.05)
+        assert after["download"]["state"] == "done" and not after["missing"]
+        other = plane.create(name="Words")
+        assert client.get(f"/api/agents/{other}/search-model").status_code == 404

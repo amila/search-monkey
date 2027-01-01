@@ -768,7 +768,7 @@ function statusFacts(agent) {
   const asked = report.questions;
   const found = [
     ["Health", healthText(report)],
-    ["Documents", files ? `${known(files.ingested)}${files.failed ? `, ${files.failed} failed` : ""}${status in WORK && status !== "checking" ? ", learning" : ""}` : "–"],
+    ["Documents", files ? `${known(files.ingested)}${files.unlearned ? `, ${files.unlearned} not learned yet` : ""}${files.failed ? `, ${files.failed} failed` : ""}${status in WORK && status !== "checking" ? ", learning" : ""}` : "–"],
     ["Questions", asked ? `${known(asked.running)} running, ${known(asked.waiting)} waiting` : "–"],
     ["Tokens today", agent.definition.daily_tokens ? `${number(agent.tokens_today)} of ${number(agent.definition.daily_tokens)}` : number(agent.tokens_today)],
     ["Last contact", agent.heard_at ? ago(agent.heard_at) : "–"],
@@ -779,11 +779,17 @@ function statusFacts(agent) {
 function troubles(agent) {
   const { ingest = {} } = agent.report;
   const again = agent.error && agent.state === "running" && !agent.error.startsWith("The new version") ? "It is running again. What went wrong before: " : "";
-  const found = [again + agent.error, ingest.error, ingest.unsupported];
+  // Of the model that search by meaning needs, its own page says more, with what can be done.
+  const found = [again + agent.error, ingest.meaning_error ? "" : ingest.error, ingest.unsupported];
   if (ingest.missing?.length) found.push(`Cannot be reached at the moment: ${ingest.missing.join(", ")}. What was read before stays.`);
   const { tokens_today: used, definition: { daily_tokens: limit } } = agent;
   if (limit && used >= limit) found.push(`It has used its ${number(limit)} tokens for today, and answers again from 00:00 UTC. Raise the limit in its settings to go on now.`);
   const lines = found.filter(Boolean).map((text) => element("p", "trouble", text));
+  if (ingest.meaning_error) {
+    const note = element("p", "trouble", "The model that searches by meaning is not working. ");
+    note.append(link("See what can be done", `#agent/${agent.id}`, "", ""));
+    if (!location.hash.startsWith(`#agent/${agent.id}`)) lines.push(note);
+  }
   if (agent.next_try_at) lines.push(element("p", "warn", `It is started again at ${new Date(agent.next_try_at * 1000).toLocaleTimeString()}.`));
   if (agent.upgrading) {
     lines.push(element("p", "note", agent.upgrading === "waiting" ? "It is upgraded when its turn comes."
@@ -801,6 +807,58 @@ function troubles(agent) {
 }
 
 const stateText = (agent) => element("span", `state ${STATE[agent.state] || ""}`, stateName(agent));
+
+// --- the model that search by meaning needs: whether it is there, and getting it
+
+let finder = null; // what was last heard of it: { id, at, error, said }
+
+async function refreshSearchModel(agent) {
+  const panel = $("agent-model");
+  const error = agent.report.ingest?.meaning_error || "";
+  if (agent.definition.search !== "meaning") return void (panel.hidden = true);
+  if (finder?.id !== agent.id) panel.hidden = true; // not that of the monkey seen before
+  const stale = !finder || finder.id !== agent.id || finder.error !== error || finder.said.download?.state === "running" || Date.now() - finder.at > 20000;
+  if (stale) {
+    const here = location.hash;
+    const said = await api(`/api/agents/${agent.id}/search-model`).catch(() => null);
+    if (!said || location.hash !== here) return;
+    finder = { id: agent.id, at: Date.now(), error, said };
+  }
+  drawSearchModel(agent, finder.said, error);
+}
+
+function drawSearchModel(agent, { model, missing, unreachable, download }, error) {
+  const panel = $("agent-model");
+  const busy = download?.state === "running";
+  const failed = download?.state === "failed" && missing ? download.said : "";
+  panel.hidden = !(busy || missing || unreachable || error);
+  paint(panel, [agent.id, model, missing, unreachable, download, error], () => {
+    const other = link("Choose another model", `#edit/${agent.id}/search`, "", "button");
+    const head = (text) => element("div", "head", element("h2", "", text));
+    const what = element("p", "note what", `This monkey searches by meaning with the model ${model}. Until that model works, it cannot answer from its documents.`);
+    if (busy) {
+      const bar = element("progress", "far");
+      if (download.total) Object.assign(bar, { max: download.total, value: download.done });
+      bar.setAttribute("aria-label", "How far the download is");
+      return [head(`Downloading ${model}`), what, bar,
+        element("p", "note", `${download.total ? `${size(download.done)} of ${size(download.total)}. ` : ""}You can leave this page. The monkey starts learning when it is there.`)];
+    }
+    if (missing) {
+      const get = button("Download it", "", () => attempt($("problem"), async () => {
+        await api(`/api/agents/${agent.id}/search-model`, "POST");
+        finder = null;
+        await refresh();
+      }), "primary");
+      return [head("The search model is not here yet"), what,
+        ...(failed ? [element("p", "bad", failed)] : []), element("div", "actions", get, other)];
+    }
+    if (unreachable) {
+      return [head("The search model cannot be reached"), what,
+        element("p", "trouble", "Ollama, which runs the model, does not answer. Start it, or choose another model."), element("div", "actions", other)];
+    }
+    return [head("The search model is not working"), what, element("p", "trouble", error), element("div", "actions", other)];
+  });
+}
 
 // --- learning: what a monkey does with its documents before it can answer from them
 
@@ -1009,6 +1067,7 @@ async function refreshAgent({ id, tab }, arrived) {
   const learning = drawLearning(agent);
   $("agent-learning").hidden = !learning.length;
   paint($("learning"), [agent.state, agent.report.ingest, agent.learning, agent.definition.search], () => learning);
+  await refreshSearchModel(agent);
   if (tab === "documents") await refreshDocuments(agent);
   if (tab === "access" && arrived) openAccess(agent);
   if (tab !== "history") return;
@@ -1060,7 +1119,7 @@ async function refreshDocuments(agent) {
   paint($("sources"), [agent.id, datasources, files, uploads], () => datasources.map((source) => drawSource(agent, source, about, all)));
 }
 
-const READ = { ingested: ["good", "Ingested"], duplicate: ["", "Same as another"], failed: ["bad", "Failed"] };
+const READ = { ingested: ["good", "Learned"], unlearned: ["warn", "Not learned yet"], learning: ["warn", "Learning now"], duplicate: ["", "Same as another"], failed: ["bad", "Failed"] };
 
 function drawSource(agent, source, about, all) {
   const key = `${agent.id}/${source.name}`;
@@ -1095,7 +1154,12 @@ function drawSource(agent, source, about, all) {
   status.setAttribute("role", "status");
   panel.append(status, ...(uploads[key]?.failed || []).map((text) => element("p", "bad", text)));
   if (!source.documents.length) panel.append(element("p", "empty", "Nothing here yet. Upload documents, or drop them on this box: PDF, Word, PowerPoint, web pages, Markdown or text."));
-  for (const file of source.documents) panel.append(drawDocument(agent, source, file, about.get(`${source.name}/${file.name}`), all));
+  const now = learningNow(agent);
+  for (const file of source.documents) {
+    const read = about.get(`${source.name}/${file.name}`);
+    const state = read?.learned === false ? { ...read, status: now?.current === read.path ? "learning" : "unlearned" } : read;
+    panel.append(drawDocument(agent, source, file, state, all));
+  }
   return panel;
 }
 
@@ -2431,7 +2495,7 @@ function suitSearch() {
   const model = $("f-embedding_model").value;
   $("f-embedding-note").textContent = !byMeaning ? "Needs nothing else."
     : !finder ? "No provider here has embedding models. An administrator can add some under Model providers."
-    : finder.kind === "ollama" ? `Ollama needs the model first: ollama pull ${model}. Your documents stay on that machine.`
+    : finder.kind === "ollama" ? `Ollama runs ${model}. If it does not have it yet, you can download it from the monkey's page. Your documents stay on that machine.`
       : `The text of your documents is sent to ${finder.name}.`;
   $("f-search-change").hidden = !editing || !byMeaning;
   agentFlow.redraw();

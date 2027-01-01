@@ -334,6 +334,14 @@ def _waiting(doc: dict, seen: dict[str, dict[int, str]]) -> int:
     return doc["page_count"] - sum(page <= doc["page_count"] for page in seen.get(doc["sha256"], ()))
 
 
+def unlearned(conn: store.Store, settings: Settings) -> set[str]:
+    """The paths of the documents that were read, but cannot be searched by meaning in full yet."""
+    settings = cutting.settled(settings)
+    documents = store.list_documents(conn)
+    seen = _Vectors(settings).seen(documents)
+    return {doc["path"] for doc in documents if _waiting(doc, seen)}
+
+
 def learned(conn: store.Store, settings: Settings) -> dict:
     """What there is to search, for people to look at: only the documents that conn shows."""
     settings = cutting.settled(settings)

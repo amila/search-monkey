@@ -358,7 +358,7 @@ function drawTalk({ id, question, count, at }) {
 }
 
 const RESULTS = {
-  added: "Ingested", updated: "Ingested again after a change", reindexed: "Index rebuilt",
+  added: "Read", updated: "Read again after a change", reindexed: "Index rebuilt",
   duplicate: "Duplicate, skipped", failed: "Failed", removed: "Removed", stopped: "Ingestion stopped",
 };
 
@@ -402,7 +402,7 @@ function drawRecent(file) {
   return item;
 }
 
-const STATUSES = { ingested: ["good", "Ingested"], duplicate: ["", "Duplicate"], failed: ["bad", "Failed"] };
+const STATUSES = { ingested: ["good", "Learned"], unlearned: ["warn", "Not learned yet"], duplicate: ["", "Duplicate"], failed: ["bad", "Failed"] };
 
 function drawFile(file, old) {
   const item = element("li");
@@ -414,7 +414,8 @@ function drawFile(file, old) {
   // Without a summary the title is only the file's name.
   name.append(element("p", "under", file.summary ? file.title : file.path));
   summary.append(name);
-  summary.append(element("span", STATUSES[file.status]?.[0], STATUSES[file.status]?.[1] || file.status));
+  const status = file.learned === false ? "unlearned" : file.status;
+  summary.append(element("span", STATUSES[status]?.[0], STATUSES[status]?.[1] || status));
   summary.append(element("span", "number", file.page_count ? plural(file.page_count, unit(file.path)) : ""));
   summary.append(element("span", "number", fileSize(file.size)));
   summary.append(element("span", "when-seen", time(file.updated_at)));
@@ -565,7 +566,7 @@ function drawLinks(id, links) {
 
 function drawTabs(now, counts) {
   const all = Object.values(counts).reduce((sum, n) => sum + n, 0);
-  const tabs = [["", `All (${all})`], ["ingested", `Ingested (${counts.ingested || 0})`],
+  const tabs = [["", `All (${all})`], ["ingested", `Read (${counts.ingested || 0})`],
     ["duplicate", `Duplicates (${counts.duplicate || 0})`], ["failed", `Failed (${counts.failed || 0})`],
     ["activity", "Activity log"]];
   if (!$("tabs").children.length) $("tabs").append(...tabs.map(() => element("a")));
@@ -629,13 +630,21 @@ function drawIngestion(state) {
     setLabel(button, state.rescan_requested ? "Re-scan requested" : "Re-scan folders");
   }
   const problems = [];
-  if (state.error) problems.push(state.error);
+  // Of the search model, one sentence of its own, last, so that the link to change it follows it.
+  if (state.error && !(state.meaning_error && state.error.includes(state.meaning_error))) problems.push(state.error);
   if (state.missing.length) problems.push(`Folder not found: ${state.missing.join(", ")}. Its documents are kept.`);
   if (state.unsupported) problems.push(state.unsupported);
+  if (state.meaning_error) problems.push(`The search model is not working: ${state.meaning_error}`);
   problem("problem", problems.join(" "));
+  if (state.meaning_error && BASE && about?.manage) {
+    const other = element("a", "", "Choose another search model");
+    other.href = `/#edit/${BASE.split("/").pop()}/search`;
+    $("problem").append(" ", other);
+  }
   const { ingested, duplicate, failed } = state.files;
   const line = element("p");
-  line.append(`${ingested} ingested, ${plural(duplicate, "duplicate")}, `);
+  const { unlearned } = state.files;
+  line.append(`${ingested - (unlearned || 0)} learned, ${unlearned ? `${unlearned} not learned yet, ` : ""}${plural(duplicate, "duplicate")}, `);
   if (failed) {
     const link = element("a", "", `${failed} failed`);
     link.href = filesLink({ status: "failed" });
@@ -3040,7 +3049,7 @@ function useMonkeyMenu() {
 if (BASE) {
   useMonkeyMenu();
   $("nav").hidden = true; // until it is known what this person may see
-  $("no-files").textContent = "Nothing ingested yet. Upload documents on this monkey's page in the control plane.";
+  $("no-files").textContent = "Nothing read yet. Upload documents on this monkey's page in the control plane.";
   $("keep-how").textContent = "Put these in the monkey's settings in the control plane, and restart the monkey.";
 }
 poll();

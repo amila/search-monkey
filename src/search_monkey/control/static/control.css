@@ -237,6 +237,9 @@ progress.far:indeterminate::-moz-progress-bar { background: transparent; }
 .file { display: grid; grid-template-columns: minmax(0, 1fr) 150px 80px 120px auto; gap: 2px 16px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
 .note + .file { border: 0; }
 .file .why { grid-column: 1 / -1; }
+.drawer .file { grid-template-columns: minmax(0, 1fr) auto auto auto; } /* too narrow for all in one line */
+.drawer .file .path { grid-column: 1 / -1; }
+.drawer .file .number { text-align: left; }
 #logs, #token, #password, #connect dd, code { font-family: var(--mono); font-size: 12.5px; }
 #connect .copy { font-family: var(--sans); }
 #logs { max-height: 65vh; }

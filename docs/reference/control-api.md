@@ -16,6 +16,8 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/agents/{id}/documents` | Its datasources and the uploaded documents |
 | `PUT /api/agents/{id}/documents/{datasource}/{name}` | Upload a [document](../agents/formats.md); the file is the body. `?replace=true` puts it in place of an earlier one |
 | `DELETE /api/agents/{id}/documents/{datasource}/{name}` | Delete an uploaded document |
+| `GET /api/agents/{id}/search-model` | For one that searches by meaning: whether an Ollama has its model (`missing`, `unreachable`), and how far a `download` is |
+| `POST /api/agents/{id}/search-model` | Have the Ollama download that model. Monkeys that wait for it restart when it is there |
 | `DELETE /api/agents/{id}` | Delete it with its documents and history, once stopped. Cannot be undone |
 | `GET /api/providers`, `PUT` and `DELETE /api/providers/{name}` | Where models are, which agents use them (`used_by`), the usual model of each kind (`usual_models`), those that people may choose to write answers (`answer_models`, the default first; `PUT` takes a new list), for search by meaning (`embedding_models`, the same) and to re-sort results (`rerank_models`, the same), and whether a key is kept. Keys are never shown |
 | `PUT /api/own-model` | The model for [Search Monkey's own work](../use/models.md#the-model-for-search-monkeys-own-work): `provider` and `model`, or both `null` for the usual one. `GET /api/providers` has it as `own_model`: what was `chosen`, or `null`, and the `usual` one |

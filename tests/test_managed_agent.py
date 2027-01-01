@@ -87,7 +87,7 @@ def test_heartbeat(tmp_path, monkeypatch, control):
         def load(self): return {"running": 1, "waiting": 0}
         def health(self): return {"status": "healthy"}
         def state(self):
-            return dict.fromkeys(("status", "current", "position", "total", "error", "missing", "unsupported",
+            return dict.fromkeys(("status", "current", "position", "total", "error", "meaning_error", "missing", "unsupported",
                                   "files", "next_check_at"))
 
     config = make(tmp_path, monkeypatch, control.url)
