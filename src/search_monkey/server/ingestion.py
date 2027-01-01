@@ -60,6 +60,7 @@ class Ingestion:
             "finished_at": None,
             "next_check_at": None,
             "error": None,
+            "meaning_error": None,  # why the model that search by meaning needs did not work
             "missing": [],
             "unsupported": "",  # a sentence on the files that are not read, if any
         }
@@ -99,14 +100,26 @@ class Ingestion:
         conn = store.connect(self._config.settings.index_path)
         try:
             files = Counter(row["status"] for row in store.file_records(conn).values())
+            waiting = len(self.unlearned(conn))
         finally:
             conn.close()
         with self._lock:
             return self._state | {
                 "rescan_requested": self._rescan,
                 "watch_minutes": self._config.watch_minutes,
-                "files": {name: files[name] for name in ("ingested", "duplicate", "failed")},
+                "files": {name: files[name] for name in ("ingested", "duplicate", "failed")} | ({"unlearned": waiting} if self._by_meaning else {}),
             }
+
+    def unlearned(self, conn) -> set[str]:
+        """The files that were read, but have yet to be learned before they can be found by meaning."""
+        with self._lock:
+            settled = self._state["status"] == "idle" and not self._vectors_due
+        if not self._by_meaning or settled:
+            return set()
+        try:
+            return meaning.unlearned(conn, self._config.settings)
+        except LLMError:
+            return set()
 
     def busy(self) -> bool:
         """Whether files are being read or summarised, or have yet to be looked at.
@@ -314,6 +327,7 @@ class Ingestion:
         except LLMError as exc:
             failed = {"any document": str(exc)}
         self._vectors_due = bool(failed)  # tried again at the next check
+        self._set(meaning_error=next(iter(failed.values())) if failed else None)
         if failed:
             path, error = next(iter(failed.items()))
             self._set(error=f"{path} cannot be searched by meaning yet: {error}")

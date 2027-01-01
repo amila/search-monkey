@@ -376,10 +376,13 @@ def create_app(
                 conn, query.get("q", "")[:200], status, order,
                 number(request, "limit", 50, 200), number(request, "offset", 0, 10**9),
             )
+            waiting = ingestion.unlearned(conn)
         finally:
             conn.close()
         total = counts.get(status, 0) if status else sum(counts.values())
-        return JSONResponse({"files": [dict(row) for row in rows], "total": total, "counts": counts})
+        found = [dict(row) | ({"learned": False} if row["status"] == "ingested" and row["path"] in waiting else {})
+                 for row in rows]
+        return JSONResponse({"files": found, "total": total, "counts": counts})
 
     def rescan(request: Request) -> JSONResponse:
         ingestion.rescan()

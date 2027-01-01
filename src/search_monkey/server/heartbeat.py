@@ -13,7 +13,7 @@ from .jobs import Questions
 
 EVERY = 10  # seconds
 TIMEOUT = 5
-INGEST = ("status", "current", "position", "total", "error", "missing", "unsupported", "files")
+INGEST = ("status", "current", "position", "total", "error", "meaning_error", "missing", "unsupported", "files")
 
 
 class Heartbeat:

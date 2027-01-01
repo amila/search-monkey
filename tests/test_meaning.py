@@ -560,3 +560,10 @@ def test_drafting_and_scoring_search_as_the_agent_does(conn, ours, embedder):
     recorded = [{"sources": [{"path": "handbook.pdf", "pages": [1]}],
                  "steps": [{"name": "search", "args": {"query": "vacation"}, "found": []}]}]
     assert search_score.score(search_score.again(conn, recorded, by_meaning))["first"] == 1
+
+
+def test_which_documents_have_yet_to_be_learned(conn, ours, embedder):
+    add(conn, "docs/a.pdf", "a", "one")
+    assert meaning.unlearned(conn, ours) == {"docs/a.pdf"}
+    meaning.prepare(conn, ours, embedder)
+    assert meaning.unlearned(conn, ours) == set()

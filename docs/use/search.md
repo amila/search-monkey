@@ -28,7 +28,9 @@ that answers with Claude needs another provider for this.
 A new agent gets Ollama, or else the first provider that has such models. To choose another, use *Show the other settings* in the last step of **New monkey**, or the *Search* tab when you edit it. Administrators change the list of each provider under [Model providers](models.md). For documents in other languages than
 English, take one that was made for many, such as any of the first four of Ollama.
 
-Ollama needs the model first:
+Ollama needs the model first. If it does not have it, the monkey's page says so, with **Download it** and **Choose another model**. Files that cannot be found by meaning yet are marked **Not learned yet**.
+
+To get it by hand:
 
 ```bash
 ollama pull embeddinggemma
