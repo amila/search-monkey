@@ -752,6 +752,11 @@ def create_app(
 def _bind(host: str, port: int, reuse: bool) -> socket.socket:
     address = "127.0.0.1" if host == "localhost" else host
     family, kind, _, _, target = socket.getaddrinfo(address, port, type=socket.SOCK_STREAM)[0]
+    if sys.platform == "win32" and family == socket.AF_INET:
+        # Windows lets one address be bound although another program has the port on all addresses. Asking for all tells.
+        with socket.socket(family, kind) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            probe.bind(("0.0.0.0", port))
     sock = socket.socket(family, kind)
     try:
         if sys.platform == "win32":  # where reuse would let another program take a port that is in use

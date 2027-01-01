@@ -203,7 +203,7 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
     found = call(url + "/api/questions?q=LEAVE&limit=1&offset=1")[1]
     assert found["total"] == 2 and [q["source"] for q in found["questions"]] == ["rest"]
     assert not (tmp_path / "out/logs/questions.jsonl").exists()  # they are in the history
-    assert (tmp_path / "monkey.history.db").stat().st_mode & 0o077 == 0
+    assert sys.platform == "win32" or (tmp_path / "monkey.history.db").stat().st_mode & 0o077 == 0  # Windows has no such bits
 
     assert call(url + "/api/documents")[1]["documents"][0]["path"] == "docs/leave.pdf"
     assert call(url + "/api/agent")[1]["model"] == "fake"
