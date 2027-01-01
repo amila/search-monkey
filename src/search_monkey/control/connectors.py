@@ -27,6 +27,7 @@ import httpx
 
 from search_monkey_connectors import collect, convert, flow
 
+from ..formats import good_address
 from .alerts import Alerts
 from .db import Database
 from .launcher import NO_CONNECTORS, NO_CONVERTER, Driver, LaunchError
@@ -131,6 +132,26 @@ class _Open:
             yield piece
 
 
+class Addressed:
+    """A place of a connector, whose list also says on which web page each document is, if it is on one."""
+
+    def __init__(self, place, folder: Path, store: str):
+        self._place, self._folder, self._store = place, folder, store
+
+    def _pages(self) -> dict[str, str]:
+        # What a website or a link gave is known by its address, and what a service gave may say its page.
+        return {one["name"]: page for address, one in read_known(self._folder).items()
+                if one["store"] == self._store and (page := good_address(one.get("page") or address))}
+
+    async def list(self) -> list[dict]:
+        found = await self._place.list()
+        pages = await asyncio.to_thread(self._pages)
+        return [one | {"address": pages[one["name"]]} if one["name"] in pages else one for one in found]
+
+    def file(self, name: str, tag: str):
+        return self._place.file(name, tag)
+
+
 class Several:
     """The documents of a connector that keeps them in more than one place, each in a folder with the name of the place."""
 
@@ -219,8 +240,8 @@ def reader(data_dir: Path, db: Database, stores: Stores, name: str, fetch=None):
     folder = folder_of(data_dir, name)
     # Where they are, which can be another place than where they will be after a change.
     kept_in = sorted({one["store"] for one in read_known(folder).values()}) or flow.stores_of(json.loads(row["flow"]))[:1]
-    places = {store: place for store in kept_in if (place := Left(folder, fetch) if store == flow.LEFT
-                                                   else stores.bucket(store, f"{name}/") if store else Kept(folder))}
+    places = {store: Addressed(place, folder, store) for store in kept_in if (place := Left(folder, fetch) if store == flow.LEFT
+              else stores.bucket(store, f"{name}/") if store else Kept(folder))}
     return Several(places) if len(kept_in) > 1 else next(iter(places.values()), None)
 
 
@@ -340,7 +361,8 @@ def _files(found, stores: list[str], services: list[str] = ()) -> dict[str, dict
             raise ValueError
         names.add((one["store"], one["name"].casefold()))
         files[address] = {"name": one["name"], "store": one["store"], "number": _count(one.get("number")), "digest": one["digest"], "size": one["size"], "file": one.get("file"), "was": one.get("was"),
-                          **{key: _text(one.get(key)) for key in ("fetched", "etag", "modified")}} | ({"ref": ref} if ref else {})
+                          **{key: _text(one.get(key)) for key in ("fetched", "etag", "modified")}} | ({"ref": ref} if ref else {}) | (
+            {"page": page} if (page := good_address(one.get("page"))) else {})
     return files
 
 

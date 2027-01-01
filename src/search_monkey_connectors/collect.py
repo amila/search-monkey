@@ -576,6 +576,8 @@ class Collector:
         before = self._known.get(address)
         if before and entry.mark and before.get("etag") == entry.mark:
             self._unchanged(address, before)
+            if entry.url and address in self.files:
+                self.files[address] = self.files[address] | {"page": entry.url}
             if before["store"] == LEFT and address in self.files:  # how to fetch it can change although it has not
                 self.files[address] = self.files[address] | {"ref": self._ref(service, entry, opened, 0)}
             return
@@ -612,7 +614,8 @@ class Collector:
 
         # What a service writes itself is often called by a number, which tells people nothing.
         facts = facts_in(service, path, found.title, entry.modified, by_title=group == "pages")
-        self._keep(address, suffix, facts, found.digest, write, ref, etag=mark, modified=entry.modified)
+        self._keep(address, suffix, facts, found.digest, write, ref, etag=mark, modified=entry.modified,
+                   **({"page": entry.url} if entry.url else {}))
 
     # --- a source
 

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -297,6 +298,20 @@ def test_a_file_that_does_not_arrive_is_tried_again(far, s3, monkeypatch):
     remote._listed.clear()
     assert ingestion.has_changes(conn, far)
     assert len(look(conn, far, watching=True).documents) == 2
+
+
+def test_a_document_keeps_the_web_page_that_it_is_on(far, monkeypatch):
+    conn = store.connect(":memory:")
+    look(conn, far)
+    assert [d.get("address") for d in store.list_documents(conn)] == [None, None]
+    remote._listed.clear()
+    found = remote.files(far, "documents")
+    said = {name: replace(file, address=f"https://example.com/{file.stem[0]}") for name, file in found.items()}
+    monkeypatch.setattr(remote, "files", lambda settings, source: said)
+    assert ingestion.has_changes(conn, far)  # although no file changed
+    ingestion.ingest(conn, far, lambda path: [Path(path).read_text()])
+    assert [d["address"] for d in store.list_documents(conn)] == ["https://example.com/a", "https://example.com/b"]
+    assert not ingestion.has_changes(conn, far)
 
 
 def test_only_so_much_is_kept_during_a_run(far, monkeypatch):

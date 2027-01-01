@@ -463,6 +463,12 @@ def set_catalogue(store: Store, doc: Document) -> None:
     store.put(doc.path, ["document"], records=[("document", old[0] | entry)])
 
 
+def set_address(store: Store, doc_id: int, address: str) -> None:
+    """The web page that a document is on."""
+    if old := get_document(store, doc_id):
+        store.put(old["path"], ["document"], records=[("document", old | {"address": address})])
+
+
 def document_hashes(store: Store) -> dict[str, str]:
     return {doc["path"]: doc["sha256"] for doc in _documents(store, store.view)}
 

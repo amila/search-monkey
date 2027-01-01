@@ -11,7 +11,7 @@ from control_fakes import Plane
 from starlette.testclient import TestClient
 from test_stores import S3, FakeS3, response
 
-from search_monkey.control.connectors import AT_ONCE, Kept
+from search_monkey.control.connectors import AT_ONCE, Addressed, Kept
 from search_monkey.control.gateway import create_gateway
 from search_monkey.control.launcher import create_app as create_launcher
 from search_monkey_connectors.flow import simple
@@ -593,3 +593,17 @@ def test_a_server_that_cannot_convert(plane, operator, converts, made):
                                       "run": plane.connectors._db.row("SELECT run FROM connectors WHERE name = ?", converts)["run"]}
     plane.connectors.tick()
     assert "--with-converter" in connector(plane, converts)["note"] and not (folder(plane, converts) / "made").exists()
+
+
+def test_the_list_says_which_web_page_a_document_is_on(tmp_path):
+    folder = tmp_path / "site"
+    (folder / "kept").mkdir(parents=True)
+    (folder / "kept" / "a.pdf").write_bytes(b"a")
+    (folder / "kept" / "b.pdf").write_bytes(b"b")
+    one = {"store": "", "size": 1, "digest": "0" * 64}
+    (folder / "known.json").write_text(json.dumps({
+        "https://example.com/a.pdf": one | {"name": "a.pdf"},
+        "sharepoint://docs/b.pdf": one | {"name": "b.pdf", "page": "https://example.sharepoint.com/b"},
+    }))
+    listed = asyncio.run(Addressed(Kept(folder), folder, "").list())
+    assert [one["address"] for one in listed] == ["https://example.com/a.pdf", "https://example.sharepoint.com/b"]

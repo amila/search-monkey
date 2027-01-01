@@ -167,6 +167,11 @@ def file_of(settings: Settings, path: str) -> "Path | RemoteFile":
     return file
 
 
+def _told_address(file: "Path | RemoteFile") -> str | None:
+    """The web page of a document that the control plane fetches, if it said."""
+    return (isinstance(file, RemoteFile) and file.address) or None
+
+
 def find_sources(settings: Settings) -> tuple[dict[str, Path | RemoteFile], list[str]]:
     """Files of every source by document path, and the names of sources that are not there.
 
@@ -288,6 +293,8 @@ def ingest(
                 old_doc = before[rel_path]
                 if entry and not old_doc["summary"]:
                     store.set_catalogue(conn, doc)
+                if (address := _told_address(file.source)) and address != old_doc.get("address"):
+                    store.set_address(conn, old_doc["doc_id"], address)
                 pages = [page["content"] for page in store.iter_pages(conn, old_doc["doc_id"])]
                 status = "unchanged"
             else:
@@ -298,7 +305,7 @@ def ingest(
                 pages = extract(path)
                 if not pages:
                     raise ValueError("no pages found")
-                doc = replace(doc, address=web_address(path))
+                doc = replace(doc, address=web_address(path) or _told_address(file.source))
                 if isinstance(file.source, RemoteFile) and not entry and (title := remote.title_of(path)):
                     doc = replace(doc, title=title)
                 if settings.vision_model and is_pdf(rel_path):
@@ -375,8 +382,11 @@ def has_changes(conn: store.Store, settings: Settings, found: tuple[dict, list[s
     """
     files, missing = found or find_sources(settings)
     records = store.file_records(conn)
+    addresses = {doc["path"]: doc.get("address") for doc in store.list_documents(conn)}
     for rel_path, source in files.items():
         old = records.get(rel_path)
+        if rel_path in addresses and (address := _told_address(source)) and address != addresses[rel_path]:
+            return True
         try:
             stat = source.stat()
         except OSError:

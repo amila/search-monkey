@@ -457,10 +457,16 @@ def web_address(path: Path) -> str | None:
     found = SAVED_FROM.search(head)
     if not found:
         return None
-    address = found[1]
+    return good_address(found[1])
+
+
+def good_address(address) -> str | None:
+    """The address, if it is one that may be shown as a link. It goes into pages and answers, so nothing odd."""
+    if not isinstance(address, str) or len(address) > 2000:
+        return None
     try:
         split = urlsplit(address)
         good = split.scheme in ("http", "https") and split.hostname and "@" not in split.netloc
     except ValueError:
         return None
-    return address if good and address.isprintable() and not re.search(r"""[<>"'\[\]]""", address) else None
+    return address if good and address.isprintable() and not re.search(r"""[\s<>"'\[\]]""", address) else None
