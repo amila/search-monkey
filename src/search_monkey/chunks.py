@@ -254,7 +254,10 @@ def _way(way: dict) -> dict:
 
 
 def settled(settings, which: str = "use"):
-    """The settings with the way of cutting that is in use: for custom, passages until there is another."""
+    """The settings with the way of cutting that is in use: for custom, passages until there is another. And for
+    passages, of the size that tuning chose."""
+    if settings.chunks == "passages" and (size := settings.finding.size):
+        return replace(settings, chunks="custom", recipe=Recipe(size, size // 6, "words"))
     if settings.chunks != "custom" or settings.recipe:
         return settings
     way = read_design(settings.data_dir).get(which)

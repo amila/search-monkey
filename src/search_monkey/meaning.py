@@ -234,11 +234,13 @@ def prepare(
     events: Callable[[dict], None] = lambda event: None,
     adopt: Callable[[], None] | None = None,
     beside: Settings | None = None,
+    drop: bool = True,
 ) -> dict[str, str]:
     """Make the vectors that are missing, and drop those no longer needed. Returns failures by path.
 
     Those of any other model or way of cutting go once the first new ones are there. beside: the settings of a way
     whose vectors stay. If adopt is given, it is called when all new ones are there, and those of beside go after it.
+    Without drop, all others stay, as the tuner needs for the ways that it compares.
     """
     settings = cutting.settled(settings)
     failed, in_a_row, calls = {}, 0, 0
@@ -261,7 +263,7 @@ def prepare(
                 stale = [number for number, *_ in batch if number in done]
                 _embed_pages(vectors, embedder, doc["sha256"], batch, stale, settings.recipe, opening)
                 calls += 1
-                if calls == 1:  # the model works
+                if calls == 1 and drop:  # the model works
                     vectors.drop_others(beside)
                 if calls % TIDY_AFTER == 0:
                     vectors.tidy()
@@ -278,7 +280,8 @@ def prepare(
         if adopt:
             adopt()
             beside = None
-        vectors.drop_others(beside)
+        if drop:
+            vectors.drop_others(beside)
     vectors.keep(documents)
     return failed
 
@@ -336,14 +339,14 @@ def _waiting(doc: dict, seen: dict[str, dict[int, str]]) -> int:
 
 def learned(conn: store.Store, settings: Settings) -> dict:
     """What there is to search, for people to look at: only the documents that conn shows."""
-    settings = cutting.settled(settings)
+    chosen, settings = settings.chunks, cutting.settled(settings)
     vectors, documents = _Vectors(settings), store.list_documents(conn)
     seen, count = vectors.seen(documents), vectors.count(documents)
     found = [{"doc_id": doc["doc_id"], "title": doc["title"], "path": doc["path"], "pages": doc["page_count"],
               "pieces": count.get(doc["sha256"], 0), "waiting": _waiting(doc, seen)}
              for doc in sorted(documents, key=lambda doc: doc["path"])]
     return {"documents": found, "pieces": sum(doc["pieces"] for doc in found), "numbers": vectors.length,
-            "model": settings.embedding_model, "provider": settings.embedding_provider, "chunks": settings.chunks}
+            "model": settings.embedding_model, "provider": settings.embedding_provider, "chunks": chosen}
 
 
 def learned_from(conn: store.Store, settings: Settings, doc_id: int, limit: int, offset: int) -> dict | None:

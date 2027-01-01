@@ -13,7 +13,7 @@ from test_agent import ScriptedLLM, call, say
 from test_llm import fake_server
 
 from search_monkey import agent, chunks, lance, llm, meaning, store, tools, tracking
-from search_monkey.config import LANCEDB, load_settings
+from search_monkey.config import LANCEDB, Finding, load_settings
 from search_monkey.llm import LLMError
 from search_monkey.server import drafts, search_score
 from search_monkey.server.agent_config import ConfigError, load_agent
@@ -560,3 +560,13 @@ def test_drafting_and_scoring_search_as_the_agent_does(conn, ours, embedder):
     recorded = [{"sources": [{"path": "handbook.pdf", "pages": [1]}],
                  "steps": [{"name": "search", "args": {"query": "vacation"}, "found": []}]}]
     assert search_score.score(search_score.again(conn, recorded, by_meaning))["first"] == 1
+
+
+def test_tuning_can_choose_another_size_of_piece(conn, ours, embedder):
+    add(conn, "a.pdf", "1", "Staff may work from home.")
+    smaller = replace(ours, finding=Finding(size=600))
+    assert meaning.model_id(smaller) != meaning.model_id(ours)
+    meaning.prepare(conn, ours, embedder)
+    meaning.prepare(conn, smaller, embedder, beside=ours, drop=False)
+    assert meaning._Vectors(ours).seen() and meaning._Vectors(smaller).seen()  # both, while they are compared
+    assert meaning.learned(conn, smaller)["chunks"] == "passages"

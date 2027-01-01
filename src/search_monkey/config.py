@@ -58,6 +58,7 @@ class Finding:
     # For search by words, which wants every word on the page: when pages with only some of the words come too.
     # "fill": after those with all words, up to the number of results; "empty": only if no page has them all; "": never
     widen: str = "fill"
+    size: int = 0  # for search by meaning in passages: characters in a piece of a page; 0: the usual
 
 
 @dataclass(frozen=True)

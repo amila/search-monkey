@@ -193,7 +193,7 @@ def test_finds_what_helps_and_proves_it(make):
         tuner.start()
     state = wait_for(tuner)
     report = state["report"]
-    assert (report["status"], report["verdict"], report["finding"]) == ("done", "better", {"results": 0, "widen": "empty"})
+    assert (report["status"], report["verdict"], report["finding"]) == ("done", "better", {"results": 0, "widen": "empty", "size": 0})
     assert (report["practised"], report["held_back"], report["wrong"]) == (12, 12, 12)
     assert [(c["cause"], c["count"]) for c in report["causes"]] == [("not_found", 12)]
     assert [(t["present"], t["found"]) for t in report["tried"]] == [(True, 0), (False, 12), (False, 12), (False, 0), (False, 12), (False, 12)]
@@ -407,12 +407,15 @@ def test_search_by_meaning_has_its_own_ways(make, monkeypatch):
             rows = [{"doc_id": n, "title": "", "page": 1, "snippet": ""} for n in range(2, 16)]
             return (rows + [{"doc_id": 1, "title": "", "page": 1, "snippet": ""}])[:limit], []
 
+    cut = []
     monkeypatch.setattr(tuner_module.meaning, "build_search", lambda settings: ByMeaning())
+    monkeypatch.setattr(Tuner, "_cut", lambda self, conn, way: cut.append(way.size))
     tuner = make(Model())
     tuner._running = {}
     tuner._settings = replace(tuner._settings, search="meaning", finding=Finding())
     recorded = [{"sources": [{"path": "Ulm.pdf", "pages": [1]}], "steps": [{"name": "search", "args": {"query": "leave"}, "found": []}]}]
     tried, best = tuner._screen(recorded)
-    assert [t["found"] for t in tried] == [0, 1, 1] and best == [Finding(results=20), Finding(results=30)]
+    assert cut == [600, 2400]  # sizes of piece are tried too, each with its own reading of the pages
+    assert [t["found"] for t in tried] == [0, 1, 1, 0, 0] and best == [Finding(results=20), Finding(results=30)]
     assert tuner._screen([{"sources": [], "steps": []}]) == ([], [])
     tuner._running = None

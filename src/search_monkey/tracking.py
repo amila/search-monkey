@@ -40,6 +40,7 @@ def parameters(
         **({"search": f"meaning, {meaning.model_id(settings)}"} if settings.search == "meaning" else {}),
         # The same for these, which only the tuner changes.
         **({"results": settings.finding.results} if settings.finding.results else {}),
+        **({"size": settings.finding.size} if settings.finding.size and settings.search == "meaning" else {}),
         # What the agent knows about its subject, in full, so that a comparison can show it.
         **({"about": settings.about} if settings.about else {}),
         **({"notes": "\n".join(text for _, text in settings.notes)} if settings.notes else {}),

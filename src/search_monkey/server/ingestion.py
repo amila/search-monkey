@@ -7,9 +7,11 @@ import sys
 import threading
 import time
 from collections import Counter, deque
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 from .. import chunks, meaning, store
+from ..config import Finding
 from ..ingest import find_sources, find_unsupported, format_unsupported, has_changes, summarise
 from ..llm import LLM, LLMError, build_embedder
 from . import designer
@@ -88,6 +90,14 @@ class Ingestion:
         if process:
             process.kill()
             process.wait()
+
+    def cut_as(self, finding: Finding, again: bool) -> None:
+        """Tuning chose another size for the pieces of pages. again: they may have to be made, so look at once."""
+        with self._lock:
+            self._config = replace(self._config, settings=replace(self._config.settings, finding=finding))
+            self._vectors_due |= again and self._by_meaning
+        if again:
+            self._wake.set()
 
     def rescan(self) -> None:
         """Check every file again, including those that failed. Runs after any current run."""

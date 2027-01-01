@@ -853,7 +853,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
         )
         tuner = Tuner(
             config.settings, history, checks, questions, config.page_edits,
-            busy=lambda: questions.busy() or ingestion.busy(),
+            busy=lambda: questions.busy() or ingestion.busy(), learn=ingestion.cut_as,
         )
         notes = ingestion.notes = Notes(
             config.settings, history, checks, questions, tuner, config.page_edits, config.summaries)
