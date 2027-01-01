@@ -752,11 +752,6 @@ def create_app(
 def _bind(host: str, port: int, reuse: bool) -> socket.socket:
     address = "127.0.0.1" if host == "localhost" else host
     family, kind, _, _, target = socket.getaddrinfo(address, port, type=socket.SOCK_STREAM)[0]
-    if sys.platform == "win32" and family == socket.AF_INET:
-        # Windows lets one address be bound although another program has the port on all addresses. Asking for all tells.
-        with socket.socket(family, kind) as probe:
-            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-            probe.bind(("0.0.0.0", port))
     sock = socket.socket(family, kind)
     try:
         if sys.platform == "win32":  # where reuse would let another program take a port that is in use
@@ -771,10 +766,10 @@ def _bind(host: str, port: int, reuse: bool) -> socket.socket:
     return sock
 
 
-def _answers(host: str, port: int) -> bool:
+def _answers(host: str, port: int, seconds: float = 1) -> bool:
     target = "127.0.0.1" if host in ("localhost", "0.0.0.0") else "::1" if host == "::" else host
     try:
-        with socket.create_connection((target, port), timeout=1):
+        with socket.create_connection((target, port), timeout=seconds):
             return True
     except OSError:
         return False
@@ -796,6 +791,9 @@ def open_socket(host: str, port: int | None, start: int | None = None) -> socket
     first = start or random.randint(FIRST_PORT, LAST_RANDOM_PORT)
     problem: OSError | None = None
     for candidate in range(first, min(first + 1000, LAST_PORT) + 1):
+        # Windows binds one address although another program listens on the port on all of them. What listens answers at once.
+        if sys.platform == "win32" and _answers(host, candidate, 0.2):
+            continue
         try:
             return _bind(host, candidate, reuse=False)
         except OSError as exc:
