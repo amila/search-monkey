@@ -213,8 +213,10 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
     assert call(url + "/api/ask", {"question": "explode"})[0] == 502
 
     process.terminate()
-    assert process.wait(10) == 0
-    assert not (tmp_path / "out/server.json").exists()
+    ended = process.wait(10)
+    if sys.platform != "win32":  # where this ends a program at once, with no time to tidy up
+        assert ended == 0
+        assert not (tmp_path / "out/server.json").exists()
 
 
 def test_two_agents_at_once_but_not_one_twice(tmp_path, model, serve):
