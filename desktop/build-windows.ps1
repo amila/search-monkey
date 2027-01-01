@@ -15,7 +15,10 @@ $found = Get-ChildItem python-download -Directory | Where-Object { $_.Name -matc
 Copy-Item -Recurse $found.FullName python-app
 $python = "$PSScriptRoot\python-app\python.exe"
 uv pip install --python $python --break-system-packages --no-cache "$root[app]"
+# Some libraries ship files that are not meant to compile, which does not matter.
+$PSNativeCommandUseErrorActionPreference = $false
 & $python -m compileall -q -f -j 0 --invalidation-mode unchecked-hash python-app\Lib | Out-Null
+$PSNativeCommandUseErrorActionPreference = $true
 Remove-Item -Recurse -Force python-download
 
 # The icon, from the picture of the monkey.
