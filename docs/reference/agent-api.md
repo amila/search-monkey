@@ -51,7 +51,7 @@ in the `agent_workspace`.
 | `POST /api/learned/search` | `{"query": "..."}` returns the closest pieces, 10 at most and one for each page. It calls the embedding model. |
 | `GET /api/checks` | The agent's health and test questions. `PUT /api/checks` changes `questions`, `every`, `only_after_changes` or `tell_users`, `POST /api/checks/run` runs them now. |
 | `GET /api/checks/drafts`, `/api/checks/drafts/{id}` | Drafts of test questions to decide on, and one with the text of its pages. |
-| `POST /api/checks/drafts` | `{"count": 40}` has the model write drafts, 100 at most. `POST /api/checks/drafts/stop` ends it. |
+| `POST /api/checks/drafts` | `{"count": 40}` has the model write drafts, 100 at most. With `skill`, the id of a [skill](../agents/skills.md#test-a-skill), they test that skill. `POST /api/checks/drafts/stop` ends it. |
 | `POST /api/checks/drafts/{id}` | `{"decision": "good"}` or `"drop"`. With `good`, also what to change: `question`, `expected`, `not_in_documents`, `sources`. |
 | `GET /api/checks/runs`, `/api/checks/runs/{id}` | Past checks, with `limit` and `offset`, and one with its answers and setup. `PUT /api/checks/runs/{id}` changes its `name` and `note`. |
 | `GET /api/checks/compare`, `/api/checks/questions/{id}` | Two checks, `before` and `after`, on the questions they share, and one question in every check. |

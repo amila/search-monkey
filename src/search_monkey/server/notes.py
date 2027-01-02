@@ -146,6 +146,7 @@ class Notes:
         self.suggestions = Suggestions(settings, history, self._lock, self._known, lambda: automatic and editable and self._kept["on"])
         self.skills = Skills(settings, history, self._lock, lambda: automatic and editable and self._kept["on"], self._tell)
         self.suggestions.first = self.skills.look
+        checks.skills = self.skills.names
         self._tell()
 
     # --- what is in force

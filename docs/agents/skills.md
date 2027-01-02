@@ -28,13 +28,28 @@ If the model could not write a skill that someone suggested, you can write it yo
 
 - This is looked at for each question, also those from Claude Code and other tools. The model of someone who may not use a skill never gets it, and they never see its name.
 - A skill from a follow-up question also counts what was read for the questions before it. If nothing was read, it is only for those who may use everything.
-- The question and the answer are not kept in the skill.
+- The question and the answer are not kept in the skill. It remembers which question it came from, for its test.
 - While one of its datasources is not in the agent, a skill is not used.
 
 An answer says which skill it followed, if the model says so.
 
+## Test a skill
+
+After you approve or write a skill, the page offers to test it. You can also do it later: choose **Draft test questions** under the skill, or open it.
+
+1. **The agent drafts questions** that the skill is for, each with the answer that the documents give. If the skill came from an answer, that question comes first, with what somebody said was
+   right. It reads only the documents that the skill is about.
+2. **You decide on each**, beside its page: *Good*, *Fix* or *Drop*, as with [other drafts](checks.md). Do the sum yourself if there is one. You can also add your own.
+3. **They are asked with the other test questions**, on the [same schedule](checks.md), and count in the health. A changed skill counts as a change. *Run now* asks them all at once.
+
+Results say which skill a question tests, whether the answer was right, and whether the agent said that it followed the skill. A run has **Skills tested**, with the score of each. The list of skills and the page of
+a skill show the last score, and **Overview** has all of them. If a skill is often not followed, say more clearly when to use it. If it is followed and the answers are wrong, look at its steps.
+
+With a handful of questions, one answer changes the score a lot. Questions stay when you delete their skill, and then test the agent like any other.
+
 ## See whether they help
 
+The score of a skill does not say whether the agent would have been right without it. This does.
 **Test skills and notes** works as for [notes](notes.md#see-whether-they-help), and covers both at once. If more answers are not right with them, the agent stops using both. **Use skills and notes when answering**
 turns them on again.
 

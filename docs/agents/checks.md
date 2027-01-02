@@ -42,7 +42,7 @@ questions:
 | `deteriorating` | 60 | This percentage or more, up to `healthy`, is deteriorating. Below it, the health is poor. |
 | `tell_users` | `when_not_healthy` | `never`, `when_not_healthy` or `always`. REST answers get a `health` object, and MCP answers also a line of text. The answer itself stays the same. |
 | `keep_runs` | `all` | How long checks are kept: `all`, or a time such as `365d`. The last finished check always stays. Users' questions are not affected. |
-| `questions` | none | Each needs `question`, and either `expected` or `not_in_documents: true`, when the right reply is "Not found". `sources` is optional: it helps explain a wrong answer, and does not change the score. `origin` is optional too: `user` for a question that somebody really asked, `drafted` for one that a model wrote. The page sets it. |
+| `questions` | none | Each needs `question`, and either `expected` or `not_in_documents: true`, when the right reply is "Not found". `sources` is optional: it helps explain a wrong answer, and does not change the score. `origin` is optional too: `user` for a question that somebody really asked, `drafted` for one that a model wrote. `skill` is the id of the [skill](skills.md#test-a-skill) that it tests. The page sets both. |
 
 Put an answer such as `Yes`, `No` or `4.20` in quotes, or YAML changes it.
 
@@ -101,6 +101,10 @@ You can decide while more are being written. Drafts stay until you decide, also 
 - Users' questions, new files and checks go first. With a hosted model, a draft costs about four calls from its quota.
 - Drafted questions tend to use the words of the documents, which makes them easier to search for than what people really ask. The page shows how
   many of your test questions are from users, so prefer those when you have them.
+
+**Testing skills**
+
+A question can test one of the agent's [skills](skills.md#test-a-skill). The results are then marked with it, and a run shows how each skill did.
 
 **How a check runs**
 

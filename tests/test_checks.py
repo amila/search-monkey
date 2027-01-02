@@ -340,6 +340,27 @@ def test_a_run_gives_health_and_is_kept(make, tmp_path):
     assert again.run_details("../../x") is None
 
 
+def test_results_say_which_skill_they_tested(make):
+    from search_monkey.agent import Skill
+
+    class Follows(Model):
+        def chat(self, messages, tools=None, schema=None):
+            reply = super().chat(messages, tools, schema)
+            return Reply(reply.content + "\n\nSkill used: Work out leave") if "23 days [" in (reply.content or "") and "sick" not in messages[1]["content"] else reply
+
+    checks = make(THREE.replace("{question: ", "{skill: s1, question: ", 2).replace('{question: "Dental', '{skill: gone, question: "Dental'), Follows())
+    checks.skills = lambda: {"s1": "Work out leave"}
+    checks.start()
+    results = [r.get("skill") for r in checks.run_details(run_now(checks)["id"])["results"]]
+    assert results == [{"name": "Work out leave", "used": False, "followed": False}] * 2 + [None]  # notes and skills are turned off
+
+    checks.change(skills=(Skill(frozenset({"a"}), "Work out leave", "Leave", "Look."),))
+    results = [r.get("skill") for r in checks.run_details(run_now(checks)["id"])["results"]]
+    assert [(one["used"], one["followed"]) for one in results[:2]] == [(True, True), (True, False)]
+    assert checks.question_details(checks.run_details(checks.state()["runs"][0]["id"])["results"][0]["id"], 5)["results"][0]["skill"]["followed"]
+    assert checks.state()["skills"] == {"s1": "Work out leave"} and checks.state()["questions"][0]["skill"] == "s1"
+
+
 def test_notices_follow_the_setting(make):
     checks = make(THREE)
     checks.start()

@@ -577,7 +577,7 @@ function showView() {
   const arrived = shownAs !== location.hash;
   shownAs = location.hash;
   for (const name of [...VIEWS, ...Object.keys(WITHIN)]) $(name).hidden = name !== now.name;
-  const tab = WITHIN[now.name] || now.name;
+  const tab = now.name === "drafts" && now.skill ? "notes" : WITHIN[now.name] || now.name;
   const links = [...document.querySelectorAll("[data-view]")];
   links.forEach((link) => {
     if (link.dataset.view === tab) link.setAttribute("aria-current", "page");
@@ -605,6 +605,15 @@ function showView() {
   setText("saved", now.name === "checks" ? news.text : "");
   $("saved").hidden = !$("saved").textContent;
   just = news.question;
+  if (now.name === "drafts") {
+    draftShown = null;
+    $("draft-count").options[0].hidden = !now.skill;
+    $("draft-count").value = now.skill ? "5" : "40";
+    $("drafts-crumb").replaceChildren(...now.skill ? [linkTo("#notes", "What it knows"), element("span", "note", " › Test a skill")]
+      : [linkTo("#checks", "Monitor and improve"), element("span", "note", " › Draft questions")]);
+  }
+  setText("draft-news", now.name === "drafts" ? news.text : "");
+  $("draft-news").hidden = !$("draft-news").textContent;
   news = {};
   setText("tell-saved", "");
   if (now.name === "test") $("prompt").focus({ preventScroll: true });
@@ -850,7 +859,7 @@ async function changeNotes(path, method, data) {
   setText("notes-problem");
   setText("notes-saved");
   try {
-    drawNotes(await api(`/api/notes${path}`, { method, ...(data && { body: JSON.stringify(data) }) }));
+    await drawNotes(await api(`/api/notes${path}`, { method, ...(data && { body: JSON.stringify(data) }) }));
     return true;
   } catch (error) {
     if (error instanceof NeedsToken) poll();
@@ -925,6 +934,7 @@ function drawNote({ note, editable, many, open }) {
 }
 
 const skillLink = (id) => address("notes", { skill: id });
+const testLink = (id) => address("drafts", { skill: id });
 const helps = (sources) => `Helps people who may ask about ${sources.join(" and ")}`;
 
 async function changeSkills(path, method, data) {
@@ -938,7 +948,7 @@ async function dropSkill(id, line = "notes-problem") {
   try {
     const state = await changeSkills(id, "DELETE");
     if (view().skill) location.hash = address("notes");
-    else drawNotes(state);
+    else await drawNotes(state);
   } catch (error) {
     if (error instanceof NeedsToken) poll();
     else setText(line, error.message);
@@ -963,7 +973,7 @@ function drawSkillDraft({ draft, editable }) {
   return item;
 }
 
-function drawSkill({ skill, editable, many }) {
+function drawSkill({ skill, editable, many, score }) {
   const item = element("li");
   const words = element("div");
   const meta = element("p", "meta");
@@ -971,12 +981,16 @@ function drawSkill({ skill, editable, many }) {
   if (many) meta.append(element("span", "", helps(skill.sources)));
   words.append(element("p", "asked", skill.name), element("p", "", skill.when), meta);
   if (!skill.fits) words.append(element("p", "bad", "Not used: there is no room for so many skills. Shorten or delete some."));
+  const how = element("p", "meta");
+  if (score.questions) how.append(linkTo(score.run ? address("runs", { run: score.run }) : skillLink(skill.id), inWords(score)));
+  else how.append(element("span", "", "Not tested yet"), ...(editable ? [linkTo(testLink(skill.id), "Draft test questions")] : []));
+  words.append(how);
   item.append(words);
   if (editable) {
     const edit = linkTo(skillLink(skill.id), "Edit");
     edit.className = "button";
     item.append(bar(edit, button("Delete", () => {
-      if (confirm(`Delete this skill? The monkey stops using it.\n\n${skill.name}`)) dropSkill(`/${skill.id}`);
+      if (confirm(`Delete this skill? The monkey stops using it. Questions that test it stay.\n\n${skill.name}`)) dropSkill(`/${skill.id}`);
     }, "danger")));
   }
   return item;
@@ -985,10 +999,20 @@ function drawSkill({ skill, editable, many }) {
 let skillShown = null; // what the form holds: kept while someone types, as the page is drawn again every few seconds
 
 // One skill: a draft to review, one in use to change, or a new one.
-function drawSkillPage(state, id) {
+function drawSkillPage(state, id, pairs) {
   const draft = state.skill_drafts.find((one) => one.id === id);
   const old = state.skills.find((one) => one.id === id);
   const fresh = id === "new";
+  const own = pairs.filter((pair) => pair.skill === id);
+  $("skill-tests").hidden = !old;
+  $("no-skill-pairs").hidden = own.length > 0;
+  $("skill-tests").classList.toggle("untested", !own.length);
+  $("skill-draft").hidden = $("skill-add-pair").hidden = !state.editable;
+  $("skill-draft").href = testLink(id);
+  $("skill-add-pair").href = address("pair", { skill: id });
+  setText("skill-score", own.length ? inWords(skillScore(pairs, id)) : "");
+  setText("skill-next", own.length ? progress(checks) : "");
+  drawList($("skill-pairs"), own, (q) => q.question, drawPair);
   const there = Boolean(draft || old || fresh) && state.editable;
   $("skill-gone").hidden = there || skillShown?.saving;
   $("skill-form").hidden = !there;
@@ -1040,6 +1064,13 @@ $("skill-form").addEventListener("submit", async (event) => {
   setText("skill-problem");
   try {
     const state = await changeSkills(shown.path, shown.method, data);
+    const made = shown.method === "POST" && state.on && checks?.editable && state.skills.at(-1);
+    if (made) { // the next step is to see whether it works
+      checks = await api("/api/checks");
+      news = { text: `Saved. The monkey uses “${data.name}” from the next question on.` };
+      location.hash = testLink(made.id);
+      return;
+    }
     location.hash = address("notes");
     setText("notes-saved", state.on ? `Saved. The monkey uses “${data.name}” from the next question on.` : `Saved “${data.name}”. The monkey uses it once you turn on skills and notes below.`);
   } catch (error) {
@@ -1054,13 +1085,15 @@ $("skill-form").addEventListener("submit", async (event) => {
 $("skill-dismiss").addEventListener("click", () => dropSkill(skillShown.path, "skill-problem"));
 $("skill-new").href = skillLink("new");
 
-function drawNotes(state) {
+async function drawNotes(state) {
   const now = view();
+  const pairs = checks?.skills ? await pairsWithResults(checks) : [];
+  if (view().name !== "notes" || view().skill !== now.skill) return;
   const known = Boolean(state.skills); // an earlier version has none
   const one = known && now.skill;
   $("notes-all").hidden = Boolean(one);
   $("skill-page").hidden = !one;
-  if (one) return drawSkillPage(state, one);
+  if (one) return drawSkillPage(state, one, pairs);
   skillShown = null;
   const facts = !known || now.tab === "facts";
   $("notes-tabs").hidden = !known;
@@ -1072,7 +1105,7 @@ function drawNotes(state) {
   setText("skills-count", skills.length ? plural(skills.length, "skill") : "");
   $("skill-new").hidden = !state.editable;
   const many = state.sources.length > 1;
-  drawList($("skill-list"), skills.map((skill) => ({ skill, editable: state.editable, many })), ({ skill }) => skill.id, drawSkill);
+  drawList($("skill-list"), skills.map((skill) => ({ skill, editable: state.editable, many, score: skillScore(pairs, skill.id) })), ({ skill }) => skill.id, drawSkill);
   $("no-skills").hidden = skills.length > 0;
   drawList($("draft-skills"), drafts.map((draft) => ({ draft, editable: state.editable })), ({ draft }) => draft.id, drawSkillDraft);
   const { notes, sources, editable, test, testing, written } = state;
@@ -1125,7 +1158,7 @@ async function refreshNotes() {
     return setText("notes-problem", "This monkey runs an earlier version, which keeps no notes. Upgrade it first.");
   }
   await readNotesLog();
-  if (location.hash === shownAs) drawNotes(state);
+  if (location.hash === shownAs) await drawNotes(state);
 }
 
 $("wrong-only").addEventListener("change", () => { location.hash = address("questions", { q: view().q, wrong: $("wrong-only").checked || "" }); });
@@ -1364,6 +1397,26 @@ function checkOutcome(result) {
   return ["bad", result.error === "It was not asked." ? "Not asked" : result.error ? "Failed" : "Wrong"];
 }
 
+// How a skill did: right, of those asked, of all questions that test it.
+function skillScore(pairs, id) {
+  const own = pairs.filter((pair) => pair.skill === id), asked = own.filter((pair) => pair.result);
+  return { questions: own.length, asked: asked.length, right: asked.filter((pair) => pair.result.correct).length, run: asked[0]?.run };
+}
+
+const inWords = ({ right, asked, questions }) => (asked ? `${right} of ${plural(asked, "test question")} right` : `${plural(questions, "test question")}, not checked yet`);
+
+// What a result says of the skill that its question tests.
+function skillChip(result) {
+  return result?.skill ? [element("span", "chip", `Tests the skill “${result.skill.name}”`)] : [];
+}
+
+function skillNote({ skill, answer }) {
+  if (!skill || !answer) return "";
+  return !skill.used ? `This question tests the skill “${skill.name}”, which the monkey was not using in this run.`
+    : skill.followed ? `It followed the skill “${skill.name}”, which this question tests.`
+      : `It did not say that it followed the skill “${skill.name}”, which this question tests. If that happens often, say more clearly when to use the skill.`;
+}
+
 const svg = (tag, attributes, text) => {
   const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
@@ -1458,6 +1511,8 @@ async function refreshOverview() {
     none && `${none} not checked yet`].filter(Boolean).join(", ") : "");
   drawList($("cells"), pairs, (p) => p.question, drawCell);
   $("no-cells").hidden = pairs.length > 0;
+  const skilled = Object.entries(state.skills || {}).map(([id, name]) => [name, skillScore(pairs, id)]).filter(([, score]) => score.asked);
+  problem("skills-tested", skilled.length ? `Skills: ${skilled.map(([name, { right, asked }]) => `${name}, ${right} of ${asked} right`).join("; ")}.` : "");
   setText("no-cells", "One square for each test question will show here.");
   setText("next-check", progress(state));
   $("no-trend").hidden = drawChart($("trend"), state, "", 170);
@@ -1656,6 +1711,7 @@ function answerParts(result) {
   part("Answered", result.answer);
   part("Error", result.error, "bad");
   const cause = result.cause && result.cause[0].toUpperCase() + result.cause.slice(1);
+  part("Skill", skillNote(result));
   part(result.correct ? "Why it was marked right" : "Why it was marked wrong", [cause, result.judge_reason].filter(Boolean).join(". "));
   if (result.steps?.length) {
     const holding = (result.sources || []).flatMap((s) => s.pages.map((page) => [s.path, page]));
@@ -1702,7 +1758,7 @@ function drawAnswer(result, old) {
   details.open = old ? old.querySelector("details").open : view().question === result.id;
   const summary = element("summary");
   const meta = element("p", "meta");
-  meta.append(element("span", ...checkOutcome(result)));
+  meta.append(element("span", ...checkOutcome(result)), ...skillChip(result));
   if (result.seconds) meta.append(element("span", "", duration(result.seconds)));
   if (result.tokens) meta.append(element("span", "", `${result.tokens.toLocaleString()} tokens`));
   summary.append(element("p", "asked", result.question), meta);
@@ -1711,6 +1767,19 @@ function drawAnswer(result, old) {
   details.append(summary, body);
   item.append(details);
   return item;
+}
+
+function drawRunSkills({ results }) {
+  const names = [...new Set(results.map((r) => r.skill?.name).filter(Boolean))].sort();
+  $("run-skills").hidden = !names.length;
+  $("run-skill-list").replaceChildren(...names.map((name) => {
+    const own = results.filter((r) => r.skill?.name === name);
+    const right = own.filter((r) => r.correct).length, followed = own.filter((r) => r.skill.followed).length;
+    const item = element("li");
+    item.append(element("strong", "", name), element("span", right === own.length ? "good" : "bad", `${right} of ${own.length} right`),
+      element("span", "note", own.some((r) => r.skill.used) ? `It said that it followed the skill for ${followed} of ${own.length}` : "Not in use in this run"));
+    return item;
+  }));
 }
 
 async function refreshRun(now) {
@@ -1750,6 +1819,7 @@ async function refreshRun(now) {
     $("describe-note").value = run.note;
     $("describe-problem").textContent = "";
   }
+  drawRunSkills(run);
   drawChanges(run);
   drawSetup(run);
   const answers = [...run.results].sort((a, b) => a.correct - b.correct);
@@ -2044,7 +2114,7 @@ function drawInRun(result, old) {
   const summary = element("summary");
   const meta = element("p", "meta");
   meta.append(element("span", ...checkOutcome(result)), element("span", "", `Setup ${result.run.setup}${result.newSetup ? ", changed here" : ""}`),
-    element("span", "", result.run.model));
+    element("span", "", result.run.model), ...skillChip(result));
   if (result.seconds) meta.append(element("span", "", duration(result.seconds)));
   if (result.tokens) meta.append(element("span", "", `${result.tokens.toLocaleString()} tokens`));
   summary.append(element("p", "asked", result.run.name ? `${result.run.name}, ${time(result.run.started_at)}` : time(result.run.started_at)), meta);
@@ -2083,9 +2153,12 @@ function drawPair(pair) {
   if (pair.result && !pair.result.correct && pair.result.answer) line("Answered", pair.result.answer);
   if (pair.sources.length) text.append(element("p", "note", sourceLines(pair.sources)));
   const [tone, word] = checkOutcome(pair.result);
-  const how = element(pair.result ? "a" : "p", tone, word);
+  const how = element(pair.result ? "a" : "span", tone, word);
   if (pair.result) how.href = questionLink(pair.result.id);
-  text.append(how);
+  const skill = checks?.skills?.[pair.skill];
+  const outcome = element("p", "meta");
+  outcome.append(how, ...(skill ? [element("span", "chip", `Tests the skill “${skill}”`)] : []));
+  text.append(outcome);
   item.append(text);
   if (pair.editable) {
     const more = element("span", "more", "›");
@@ -2151,9 +2224,11 @@ const origins = ({ user, drafted, written }) => [user && `${user} really asked b
 // Drafts, decided on one at a time beside the pages they are from.
 const DRAFT_KINDS = {
   user: "A question that somebody asked", page: "A question about one page", two: "A question about two documents",
-  missing: "A question that the documents do not answer",
+  missing: "A question that the documents do not answer", skill: "A question for this skill",
 };
 let draftShown = null; // the draft on the page, which is not drawn again while someone changes it
+
+const tests = (skill) => checks?.questions.filter((pair) => pair.skill === skill).length || 0;
 
 async function refreshDrafts() {
   const state = await api("/api/checks/drafts");
@@ -2162,20 +2237,30 @@ async function refreshDrafts() {
 }
 
 async function drawDrafts(state) {
-  const { running, counts, drafts } = state;
+  const { running, counts } = state;
+  const skill = view().skill, name = checks?.skills?.[skill];
+  const drafts = skill ? state.drafts.filter((d) => d.skill === skill) : state.drafts;
+  setText("drafts-title", skill ? `Test the skill${name ? ` “${name}”` : ""}` : "Draft questions");
+  $("drafts-what").hidden = Boolean(skill);
+  $("drafts-skill-what").hidden = !skill;
+  $("drafts-leave").hidden = !skill || Boolean(running);
+  setText("drafts-leave", drafts.length || tests(skill) ? "Back to the skill" : "Not now");
+  $("drafts-leave").href = tests(skill) || drafts.length ? skillLink(skill) : "#notes";
   problem("drafts-problem", !state.editable ? "Changes from this page are turned off, drafts too. Set server.page_edits in the monkey's file to allow them." : state.error);
   $("draft-form").hidden = !state.editable;
   $("write-drafts").hidden = $("draft-count").hidden = $("draft-count").labels[0].hidden = Boolean(running);
   $("stop-drafts").hidden = !running;
   const now = running && (running.waiting ? `Written ${running.written} of ${running.wanted}, waiting for users' questions or a check to finish`
     : `Writing, ${running.written} of ${running.wanted} done`);
-  setText("drafts-state", [now, counts.open + counts.good + counts.dropped > 0 && `${counts.open} to decide, ${counts.good} good, ${counts.dropped} dropped`].filter(Boolean).join(". "));
+  if (skill) setText("drafts-state", [now, drafts.length && `${drafts.length} to decide`, tests(skill) && `${plural(tests(skill), "question")} ${tests(skill) > 1 ? "test" : "tests"} this skill`].filter(Boolean).join(". "));
+  else setText("drafts-state", [now, counts.open + counts.good + counts.dropped > 0 && `${counts.open} to decide, ${counts.good} good, ${counts.dropped} dropped`].filter(Boolean).join(". "));
   $("draft").hidden = !drafts.length;
   if (!drafts.length) { draftShown = null; return; }
   if (drafts.some((d) => d.id === draftShown?.id)) return;
   const draft = await api(`/api/checks/drafts/${encodeURIComponent(drafts[0].id)}`);
   draftShown = draft;
-  setText("draft-title", DRAFT_KINDS[draft.kind]);
+  const tested = checks?.skills?.[draft.skill];
+  setText("draft-title", draft.kind === "skill" && tested && !skill ? `A question for the skill “${tested}”` : DRAFT_KINDS[draft.kind]);
   setText("draft-problem", "");
   const words = [element("h3", "", "Question"), element("p", "asked", draft.question), element("h3", "", "Expected answer"),
     element("p", "answer", draft.sources.length ? draft.expected : "Not found: the documents do not say")];
@@ -2242,6 +2327,7 @@ async function decide(decision) {
         missing ? {} : { expected: $("fix-expected").value, sources: readSources($("fix-sources").value) });
     }
     const state = await api(`/api/checks/drafts/${encodeURIComponent(draftShown.id)}`, { method: "POST", body: JSON.stringify(body) });
+    if (decision === "good") checks = await api("/api/checks");
     await drawDrafts(state);
     if (!$("draft").hidden) $("draft-good").focus({ preventScroll: true });
   } catch (error) {
@@ -2264,7 +2350,7 @@ async function changeDrafting(path, body) {
 }
 $("draft-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  changeDrafting("/api/checks/drafts", { count: Number($("draft-count").value) });
+  changeDrafting("/api/checks/drafts", { count: Number($("draft-count").value), ...(view().skill && { skill: view().skill }) });
 });
 $("stop-drafts").addEventListener("click", () => changeDrafting("/api/checks/drafts/stop", {}));
 
@@ -2459,6 +2545,11 @@ async function refreshPair(now) {
   $("pair-expected").value = pair.expected;
   $("pair-missing").checked = pair.not_in_documents;
   $("pair-sources").value = sourceLines(pair.sources);
+  const named = Object.entries(state.skills || {});
+  $("pair-skills").hidden = !named.length;
+  $("pair-skill").replaceChildren(new Option("None", ""), ...named.map(([id, name]) => new Option(name, id)));
+  const tested = index < 0 ? now.skill : pair.skill;
+  $("pair-skill").value = state.skills?.[tested] ? tested : "";
   // Shown, not filled in: the agent's own answer may be the mistake to catch.
   const from = now.start && answered?.question === now.start ? answered : null;
   setText("pair-given", from ? `The monkey answered: ${from.answer}${from.correction ? ` It should have said: ${from.correction}` : ""}` : "");
@@ -2479,7 +2570,7 @@ async function refreshPair(now) {
   drawLinks("pair-tabs", [...(result ? [[questionLink(result.id), "How it went"]] : []), [editing.at, "Edit", true]]);
 }
 
-const held = () => JSON.stringify([...$("pair-form").querySelectorAll("textarea, input")].map((field) => (field.type === "checkbox" ? field.checked : field.value)));
+const held = () => JSON.stringify([...$("pair-form").querySelectorAll("textarea, input, select")].map((field) => (field.type === "checkbox" ? field.checked : field.value)));
 const unsaved = () => Boolean(editing) && held() !== editing.was;
 const leaving = () => unsaved() && location.hash !== editing.at;
 const tellUnsaved = () => { $("pair-unsaved").hidden = !unsaved(); };
@@ -2530,6 +2621,7 @@ $("pair-form").addEventListener("submit", async (event) => {
       ? { question: $("pair-question").value, not_in_documents: true }
       : { question: $("pair-question").value, expected: $("pair-expected").value, sources: readSources($("pair-sources").value) };
     pair.origin = editing.origin;
+    if ($("pair-skill").value) pair.skill = $("pair-skill").value;
     const questions = [...editing.questions];
     if (editing.index < 0) questions.push(pair);
     else questions[editing.index] = pair;

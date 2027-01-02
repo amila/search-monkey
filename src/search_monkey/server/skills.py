@@ -161,6 +161,14 @@ class Skills:
                 "skill_drafts": [one | {"place": one["path"] and place(one["path"], one["page"])} for one in self._here("open")],
             }
 
+    def names(self) -> dict[str, str]:
+        with self._lock:
+            return {one["id"]: one["name"] for one in self._here("skills")}
+
+    def get(self, skill_id: str) -> dict | None:
+        with self._lock:
+            return next((one for one in self._here("skills") if one["id"] == skill_id), None)
+
     def waiting(self) -> int:
         with self._lock:
             return len(self._here("open"))
@@ -181,11 +189,12 @@ class Skills:
                 raise CheckConflict("Too many suggestions are waiting. Try again later.")
             self._save(asked=[*asked, {"id": question_id, "who": who}])
 
-    def _new(self, given: dict, sources: list[str], who: str | None, approved: bool) -> None:
+    def _new(self, given: dict, sources: list[str], who: str | None, approved: bool, asked: str | None = None) -> None:
+        """asked: the id of the question that it is from, which is the first to test it with."""
         if len(self._kept["skills"]) >= MOST:
             raise ValueError(f"There can be {MOST} skills. Delete one first.")
         self._alone(given["name"])
-        self._save(skills=[*self._kept["skills"], {"id": uuid.uuid4().hex[:12], "sources": sorted(sources), "who": who, "approved": approved, "at": now()} | given])
+        self._save(skills=[*self._kept["skills"], {"id": uuid.uuid4().hex[:12], "sources": sorted(sources), "who": who, "approved": approved, "asked": asked, "at": now()} | given])
         self._tell()
 
     def _alone(self, name: str, but: str | None = None) -> None:
@@ -235,7 +244,7 @@ class Skills:
         given = checked(**given)
         with self._lock:  # so that two people do not add it twice
             one = self._take(draft_id)
-            self._new(given, one["sources"], who, True)
+            self._new(given, one["sources"], who, True, one["asked"])
             self._save(open=[other for other in self._kept["open"] if other is not one])
 
     def dismiss(self, draft_id: str) -> None:

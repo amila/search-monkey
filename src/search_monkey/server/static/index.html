@@ -80,6 +80,7 @@
           <div>
             <div class="sub"><h3 id="last-title">Last check</h3><p id="last-counts"></p></div>
             <ol id="cells" class="cells"></ol>
+            <p id="skills-tested" class="note" hidden></p>
             <p id="no-cells" class="empty" hidden></p>
             <h3>Score by check</h3>
             <div id="trend" class="chart"></div>
@@ -158,6 +159,11 @@
           <div class="head"><h2 id="keep-title">To keep this change</h2><div class="actions"><button id="copy-lines" type="button">Copy</button></div></div>
           <p id="keep-how">Put these lines in the monkey's file, in place of the ones there, and restart the monkey. Under llm, leave the other lines as they are.</p>
           <pre id="agent-lines" class="kept"></pre>
+        </section>
+        <section id="run-skills" class="panel" aria-labelledby="run-skills-title" hidden>
+          <div class="head"><h2 id="run-skills-title">Skills tested</h2></div>
+          <p class="note what">How the monkey did on the questions that test one of its skills. Each is also marked in the list of answers below.</p>
+          <ul id="run-skill-list" class="skill-scores"></ul>
         </section>
         <div class="columns">
           <section class="panel" id="changes" aria-label="What changed"></section>
@@ -299,19 +305,26 @@
             <textarea id="pair-sources" rows="2" aria-describedby="sources-help" placeholder="docs/leave.pdf: 1, 3"></textarea>
             <p id="sources-help" class="note">One file on each line, then a colon and its page numbers. They help explain a wrong answer, and do not change the score.</p>
           </div>
+          <div id="pair-skills" hidden>
+            <label for="pair-skill">Skill that it tests (optional)</label>
+            <select id="pair-skill" aria-describedby="pair-skill-help"></select>
+            <p id="pair-skill-help" class="note">The results then say how well the monkey does with this skill. It is not told which one to use.</p>
+          </div>
         </section>
         <section id="pair-away" class="panel danger-zone"><div class="line"><span>Delete this question<br><span class="note">It is not asked any more. Earlier runs keep their results.</span></span><button id="delete-pair" type="button" class="danger">Delete</button></div></section>
       </form>
     </main>
 
     <main id="drafts" hidden>
-      <p class="crumb"><a href="#checks">Monitor and improve</a> <span class="note">› Draft questions</span></p>
-      <div class="head"><h1 tabindex="-1">Draft questions</h1>
+      <p id="drafts-crumb" class="crumb"><a href="#checks">Monitor and improve</a> <span class="note">› Draft questions</span></p>
+      <p id="draft-news" class="good" role="status" hidden></p>
+      <div class="head"><h1 id="drafts-title" tabindex="-1">Draft questions</h1>
         <form id="draft-form" class="actions"><label for="draft-count">How many</label>
-          <select id="draft-count"><option>10</option><option>20</option><option selected>40</option></select>
-          <button id="write-drafts" class="primary">Write drafts</button><button id="stop-drafts" type="button" hidden>Stop</button></form>
+          <select id="draft-count"><option hidden>5</option><option>10</option><option>20</option><option selected>40</option></select>
+          <button id="write-drafts" class="primary">Write drafts</button><button id="stop-drafts" type="button" hidden>Stop</button><a id="drafts-leave" class="button" href="#notes" hidden>Not now</a></form>
       </div>
-      <p class="note what">Get test questions without writing them. The monkey reads some of its documents and suggests questions with their answers, starting with what people really asked. You decide on each, and only the good ones are used. You can start deciding while it is still writing.</p>
+      <p id="drafts-skill-what" class="note what" hidden>See whether the skill leads to right answers. The monkey writes questions that the skill is for, with the answers that the documents give. You decide on each. The good ones are asked with the other test questions, again and again, and the results say how the skill did.</p>
+      <p id="drafts-what" class="note what">Get test questions without writing them. The monkey reads some of its documents and suggests questions with their answers, starting with what people really asked. You decide on each, and only the good ones are used. You can start deciding while it is still writing.</p>
       <p id="drafts-problem" class="bad" role="alert"></p>
       <p id="drafts-state" aria-live="polite"></p>
       <section id="draft" class="panel" aria-labelledby="draft-title" hidden>
@@ -515,6 +528,15 @@
             <div class="actions"><button id="skill-save" class="primary"></button><button id="skill-dismiss" type="button">Dismiss</button><a id="skill-cancel" class="button" href="#notes">Cancel</a></div>
           </section>
         </form>
+        <section id="skill-tests" class="panel" aria-labelledby="skill-tests-title" hidden>
+          <div class="head"><h2 id="skill-tests-title">How well does it work?</h2><p id="skill-score" class="note"></p>
+            <div class="actions"><button type="button" class="run-now"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button><a id="skill-add-pair" class="button">Add a question</a><a id="skill-draft" class="button primary">Draft questions</a></div></div>
+          <p class="note what">Questions that test this skill, and how they went in the last check. They are asked together with the monkey's other test questions, on the same schedule.</p>
+          <p class="run-problem bad" role="alert"></p>
+          <p id="skill-next" class="note"></p>
+          <ol id="skill-pairs"></ol>
+          <p id="no-skill-pairs" class="empty">None yet. Choose <b>Draft questions</b> to have the monkey write some from its documents, or add your own.</p>
+        </section>
       </div>
     </main>
 

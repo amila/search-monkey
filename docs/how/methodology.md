@@ -217,6 +217,8 @@ The prompt also has the agent's [skills](../agents/skills.md): for each its name
 - **Access is decided before the model runs.** A skill keeps every datasource that was read for its answer, and goes only with questions of people who may use them all.
 - **The rules for answers stay.** The prompt says that a skill is not a source, and the citation check is the same. The model names the skill it followed in a last line, which code takes out of the answer.
 - **They have to help**, in one test together with the notes.
+- **Each can have test questions of its own.** The model writes them from the skill and up to three pages, has to quote the pages, and must reach the same answer again with the skill but without its
+  first answer. So a wrong step can lead to a wrong expected answer both times, which is why a person decides on each.
 
 Whether skills help with real documents and models has not been measured yet.
 

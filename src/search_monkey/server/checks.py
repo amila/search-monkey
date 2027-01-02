@@ -55,6 +55,7 @@ HEADER = """\
 # Each question needs either expected, or not_in_documents: true when the right reply is
 # that the documents do not say. sources is optional: [{path: docs/a.pdf, pages: [1]}]
 # origin is optional too: user if somebody really asked it, drafted if a model wrote it.
+# skill is the number of the skill that the question tests. The page sets it.
 """
 
 
@@ -156,12 +157,15 @@ def _question(raw, number: int) -> dict:
         origin = _text(raw, "origin")
         if origin not in ORIGINS:
             raise ConfigError("origin must be user or drafted, or left out")
+        skill = _text(raw, "skill")
+        if len(skill) > 40:
+            raise ConfigError("skill must be the number of a skill, or left out")
     except ConfigError as exc:
         raise ConfigError(f"question {number}: {exc}") from None
     return {
         "question": question, "expected": expected, "not_in_documents": missing, "sources": checked,
         "origin": origin,
-    }
+    } | ({"skill": skill} if skill else {})
 
 
 def parse(data) -> CheckConfig:
@@ -502,6 +506,7 @@ class Checks:
         """busy tells whether there is other work, which goes first."""
         self._settings, self._llm, self._busy = config.settings, llm, busy
         self.file, self.editable = file, config.page_edits
+        self.skills: Callable[[], dict[str, str]] = dict  # the names of those in force, by their ids
         self._history = history
         self._lock = threading.RLock()
         self._wake = threading.Event()
@@ -592,6 +597,7 @@ class Checks:
                 "tell_users": config.tell_users,
                 "keep_runs": config.keep_runs,
                 "questions": list(config.questions),
+                "skills": self.skills(),
                 "origins": _origins(config.questions),
                 "file": str(self.file.path),
                 "version": self.file.version,
@@ -898,7 +904,7 @@ class Checks:
                 "id": _identity(q["question"]), "question": q["question"],
                 "expected_answer": q["expected"] or "Not found in the documents.",
                 "sources": q["sources"], "answerable": not q["not_in_documents"],
-            }
+            } | ({"skill": q["skill"]} if q.get("skill") else {})
             for q in self.file.config.questions
         ]
 
@@ -943,6 +949,10 @@ class Checks:
         settings = replace(settings, log_path=None)  # kept with the run, not in the log
         paths = {doc["doc_id"]: doc["path"] for doc in documents}
         sources = {q["id"]: q["sources"] for q in questions}
+        # A question about a skill that was deleted stays, as any other.
+        names = self.skills()
+        tested = {q["id"]: names[q["skill"]] for q in questions if q.get("skill") in names}
+        used = {skill.name for skill in agent.fitting(settings.skills, settings.num_ctx)}
 
         def before_each() -> None:
             self._give_way()
@@ -954,6 +964,8 @@ class Checks:
             if answer:
                 more["steps"] = agent.steps(answer.tool_calls, paths)
                 more["sources"] = sources[result["id"]]
+            if name := tested.get(result["id"]):  # by its name at the time
+                more["skill"] = {"name": name, "used": name in used, "followed": bool(answer) and name in answer.skills}
             self._history.save_result(run_id, result["id"], result, more)
             self._spent += result.get("tokens") or 0
             if tell:

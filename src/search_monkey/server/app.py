@@ -492,10 +492,11 @@ def create_app(
         if not drafts.editable:
             return _error(403, CLOSED)
         try:
-            count = (await _read_json(request)).get("count")
-            if type(count) is not int:
-                raise ValueError("Send count, a whole number.")
-            await asyncio.to_thread(drafts.start, count)
+            data = await _read_json(request)
+            count, skill = data.get("count"), data.get("skill")
+            if type(count) is not int or not isinstance(skill, str | None):
+                raise ValueError("Send count, a whole number. With skill, the id of the skill to test.")
+            await asyncio.to_thread(drafts.start, count, skill)
         except CheckConflict as exc:
             return _error(409, str(exc))
         except ValueError as exc:
@@ -915,6 +916,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
         )
         notes = ingestion.notes = Notes(
             config.settings, history, checks, questions, tuner, config.page_edits, config.summaries)
+        drafts.skill = notes.skills.get
         uvicorn_config = uvicorn.Config(
             create_app(config, questions, ingestion, checks, drafts, tuner, notes, access),
             log_level="warning",
