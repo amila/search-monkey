@@ -26,6 +26,7 @@ MODELS = {
     "gemini": (llm.GeminiLLM("m", "k"), "v1beta/models/m:generateContent"),
     "openai": (llm.OpenAILLM("m", "k"), "chat/completions"),
     "anthropic": (llm.AnthropicLLM("m", "k"), "v1/messages"),
+    "cohere": (llm.OpenAILLM("m", "k", f"https://api.cohere.com/{llm.COHERE_CHAT}"), "compatibility/v1/chat/completions"),
 }
 
 

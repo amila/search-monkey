@@ -51,7 +51,7 @@ def suggested(gigabytes: int) -> tuple[str, float] | None:
     return next(((model, size) for needs, model, size in MODELS if gigabytes >= needs), None)
 
 
-def _installed_program() -> str | None:
+def installed_program() -> str | None:
     places = ("/Applications/Ollama.app/Contents/Resources/ollama", "/opt/homebrew/bin/ollama", "/usr/local/bin/ollama")
     if sys.platform == "win32" and (local := os.environ.get("LOCALAPPDATA")):
         places = (str(Path(local) / "Programs" / "Ollama" / "ollama.exe"),)
@@ -85,6 +85,7 @@ class FirstRun:
         return {
             "needed": not choice.get("done") and not self.db.agents(),
             "memory_gb": self.memory, "model": found and found[0], "size_gb": found and found[1],
+            "runs": choice.get("where") == "here" or bool(choice.get("runs")), "chosen": choice.get("model"),
             "where": choice.get("where"), "provider": choice.get("provider"), "download": dict(self.download),
         }
 
@@ -110,12 +111,19 @@ class FirstRun:
     def done(self) -> None:
         self._keep(done=True)
 
+    def fetch(self, model: str) -> None:
+        """For someone who adds Ollama later, under Model providers: gets it and the model, and has it run whenever the app does."""
+        if self._thread and self._thread.is_alive() and self._choice().get("model") != model:
+            self.pause()
+        self._keep(runs=True, model=model)
+        self._start(model)
+
     # --- getting the model
 
     def begin(self) -> None:
-        """When the app opens: the model runs, and what was not all there is fetched further."""
+        """When the app opens, or someone goes on after a pause: the model runs, and what was not all there is fetched further."""
         choice = self._choice()
-        if choice.get("where") == "here":
+        if choice.get("where") == "here" or choice.get("runs"):
             self._start(choice["model"])
 
     def pause(self) -> None:
@@ -173,7 +181,7 @@ class FirstRun:
     def _run_ollama(self, local: httpx.Client, stop: threading.Event) -> None:
         if self._answers(local):
             return
-        program = _installed_program() or self._fetched(stop)
+        program = installed_program() or self._fetched(stop)
         address = httpx.URL(self.url)
         self._server = subprocess.Popen(
             [program, "serve"], env=os.environ | {"OLLAMA_HOST": f"{address.host}:{address.port}"},
@@ -186,9 +194,18 @@ class FirstRun:
             if self._server.poll() is not None or time.monotonic() > until:
                 raise Failed("The program that runs the model did not start. Restart the computer, and try again.")
 
+    def _own_program(self) -> Path:
+        return self.place / ("ollama.exe" if sys.platform == "win32" else "ollama")
+
+    def has_program(self) -> bool:
+        return bool(installed_program()) or self._own_program().exists()
+
+    def can_install(self) -> bool:
+        return self.has_program() or sys.platform in OLLAMA_FILES
+
     def _fetched(self, stop: threading.Event) -> str:
         """Ollama's own program, fetched once into the app's folder."""
-        program = self.place / ("ollama.exe" if sys.platform == "win32" else "ollama")
+        program = self._own_program()
         if program.exists():
             return str(program)
         name = OLLAMA_FILES.get(sys.platform)

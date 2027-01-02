@@ -14,6 +14,7 @@ MODELS = {
     "gemini": "gemini-3.5-flash-lite",
     "openai": "your-model",
     "anthropic": "claude-opus-5-6",
+    "cohere": "command-a-plus-05-2026",
 }
 
 CONFIG = """\
@@ -43,7 +44,7 @@ agent_workspace: workspace
 
 {search}
 llm:
-  provider: {provider}   # ollama | gemini | openai | anthropic
+  provider: {provider}   # ollama | gemini | openai | anthropic | cohere
   model: {model}
   # base_url: http://127.0.0.1:1234/v1   # for an OpenAI-style server of your own
 

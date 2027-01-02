@@ -78,6 +78,8 @@ Your browser opens the page, and you are signed in. The first time, it takes you
 2. **Make your first monkey.** Give it a name and drop in your documents, or point it at a folder. You can do this while the model downloads.
 3. **Ask it.** A question that you ask early is sent as soon as the model is there.
 
+You can add the others later, under **Model providers**, **Add a provider**: [Ollama is installed there with one button](../use/models.md#add-a-provider).
+
 Leave the terminal open while you use it. **Ctrl-C closes Search Monkey** and its monkeys. The next time, all is as you left it.
 If you closed only the page, run the same command again to get it back.
 

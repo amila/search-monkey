@@ -39,6 +39,8 @@ part of Search Monkey, sets itself up, and there is nothing to do for it. The co
   have no way to it and no password for it.
 - The control plane asks for a password when it first needs it, and then remembers it until it ends. So agents go on answering if the vault is away for a while.
 - The vault writes down who asked for what, without the passwords: `./monkey logs vault`.
+- When an administrator adds a model provider, its key is tried before it is saved: the control plane asks that company, and nobody else, for its list of models. What the company says is
+  shown without the key.
 - What is replaced or deleted is deleted from the vault too. It stays in earlier backups, encrypted.
 
 Sessions, and what the launcher needs to start an agent, are in the control plane's database, encrypted with the master key. People's passwords are in Keycloak, hashed.

@@ -98,7 +98,7 @@ def test_key_comes_from_the_env_file_beside_the_agent(tmp_path, monkeypatch):
         ("server: {port: 70000}\n", "[a]", "65535"),
         ("server: {protocols: [soap]}\n", "[a]", "protocols"),
         ("llm: {provider: openai}\n", "[a]", "llm.model"),
-        ("llm: {provider: cohere}\n", "[a]", "llm.provider"),
+        ("llm: {provider: nobody}\n", "[a]", "llm.provider"),
         ("search: {by: guess}\n", "[a]", "search.by"),
         ("search: {model: m}\n", "[a]", "only for by: meaning"),
         ("search: {by: meaning, provider: anthropic}\n", "[a]", "search.provider"),

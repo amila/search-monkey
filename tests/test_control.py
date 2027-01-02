@@ -14,6 +14,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+from search_monkey.config import PROVIDERS
 from search_monkey.control import agents
 from search_monkey.control import app as control
 from search_monkey.control.gateway import create_gateway, tidy, today
@@ -92,6 +93,9 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("DELETE", "/api/providers/{name}"): "admin",
     ("POST", "/api/providers/{name}/test"): "admin",
     ("GET", "/api/providers/{name}/installed"): "admin",
+    ("POST", "/api/provider-check"): "admin",
+    ("GET", "/api/ollama"): "admin",
+    ("POST", "/api/ollama"): "admin",
     ("GET", "/api/add-ons"): "operator",
     ("PUT", "/api/add-ons/{name}"): "admin",
     ("DELETE", "/api/add-ons/{name}"): "admin",
@@ -496,13 +500,13 @@ def test_the_answering_models_people_may_choose(plane):
     for wrong in ("m", [""], ["a", "a"]):
         assert admin.put(path, json={"answer_models": wrong}).status_code == 400, wrong
 
-    # Only its administrator knows what a server like OpenAI's has, and Cohere never answers.
+    # Only its administrator knows what a server like OpenAI's has.
     admin.put("/api/providers/open", json={"kind": "openai", "key": "k"})
     nameless = operator.post("/api/agents", json={"name": "A", "provider": "open"})
     assert offered("open") == [] and nameless.status_code == 400 and "Name a model" in nameless.json()["error"]
     admin.put("/api/providers/open", json={"answer_models": ["gpt"]})
     assert model(plane.create(provider="open", model="")) == "gpt"
-    assert admin.put("/api/providers/cohere", json={"kind": "cohere", "key": "k", "answer_models": ["m"]}).status_code == 400
+    assert admin.put("/api/providers/cohere", json={"kind": "cohere", "key": "k"}).json()["usual_model"] == PROVIDERS["cohere"][0]
 
 
 def test_what_is_installed_on_an_ollama(tmp_path):
@@ -724,15 +728,14 @@ def test_a_second_model_that_re_sorts(tmp_path):
     assert admin.put("/api/providers/open", json={"base_url": ""}).status_code == 400
     assert admin.put("/api/providers/ollama", json={"rerank_models": ["bge"]}).status_code == 400
     for wrong in ({"rerank_provider": "ollama"}, {"rerank_provider": "none"}, {"rerank_model": "x", "rerank_provider": "cohere"},
-                  {"embedding_provider": "cohere", "embedding_model": "rerank-v5.0-fast"}, {"provider": "cohere"}):
+                  {"embedding_provider": "cohere", "embedding_model": "rerank-v5.0-fast"}):
         assert operator.post("/api/agents", json={"name": "A", "search": "meaning"} | wrong).status_code == 400, wrong
 
     # The buttons that test.
     assert admin.post("/api/providers/cohere/test", json={"for": "rerank"}).json() == {"said": "rerank-v5.0-fast answered."}
     assert admin.post("/api/providers/open/test", json={"for": "rerank"}).status_code == 200
     assert [str(one.url) for one in asked] == ["https://api.cohere.com/v2/rerank", "http://gpu.lan/v1/rerank"]
-    for name, what in (("cohere", "answers"), ("ollama", "rerank")):
-        assert admin.post(f"/api/providers/{name}/test", json={"for": what, "model": "m"}).status_code == 400
+    assert admin.post("/api/providers/ollama/test", json={"for": "rerank", "model": "m"}).status_code == 400
     answer.clear()
     answer["message"] = "invalid api token cohere-secret"
     refused = admin.post("/api/providers/cohere/test", json={"for": "rerank"}).json()["error"]

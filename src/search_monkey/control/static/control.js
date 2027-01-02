@@ -325,8 +325,8 @@ const inARow = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} 
     tries: for a step, what has to work before it goes on, such as a connection: given a function that says whether people still wait for it,
     it answers true, or says itself what is wrong. tells: for the same step, what the small window says meanwhile. says: what Next says on a step, or "" where the choice itself leads on.
     lines: the summary: [what, its value, the step that asks for it, or what to do to change it].
-    yes: what the last button says. */
-function guided(form, name, { steps, tabs, change = [], finer = [], opens = () => false, hides = () => [], skips = () => [], checks = {}, tries = {}, tells = {}, says = {}, lines, yes }) {
+    yes: what the last button says, or "" where there is nothing to press yet. then: the name of what comes after it, if the page shows that as a last step. */
+function guided(form, name, { steps, tabs, change = [], finer = [], opens = () => false, hides = () => [], skips = () => [], checks = {}, tries = {}, tells = {}, says = {}, then, lines, yes }) {
   const at = (part) => $(`${name}-${part}`);
   const panels = new Set([...Object.values({ ...steps }), ...Object.values({ ...tabs })].flatMap((one) => one.slice(1)).concat(change, finer));
   const moving = form.querySelectorAll(".head button, .moves button");
@@ -355,7 +355,7 @@ function guided(form, name, { steps, tabs, change = [], finer = [], opens = () =
       mark.disabled = adding && i > place; // the steps before can be gone back to
       if (i === place) mark.setAttribute("aria-current", "step");
       return element("li", adding && i <= place ? "done" : "", mark);
-    }));
+    }), ...(adding && then ? [element("li", "", Object.assign(button(`${names.length + 1}. ${then}`, "", () => {}), { disabled: true }))] : []));
     at("back").hidden = place === 0;
     at("next").textContent = isLast(step) ? yes() : says[step] ?? "Next";
     at("next").hidden = !at("next").textContent;
@@ -2388,7 +2388,7 @@ async function openForm({ id, start, tab }) {
   $("f-start").checked = true;
   $("cancel").href = editing ? `#agent/${id}` : "#";
   say($("form-problem"), "");
-  $("f-provider").replaceChildren(...providers.filter((one) => PROVIDER_KINDS[one.kind][2] !== "finds").map((one) => new Option(one.name)));
+  $("f-provider").replaceChildren(...providers.map((one) => new Option(one.name)));
   const finders = providers.filter((one) => one.embedding_models.length);
   $("f-embedding_provider").replaceChildren(...finders.map((one) => new Option(one.name)));
   $("f-rerank_provider").replaceChildren(new Option("None", ""), ...providers.filter((one) => one.rerank_models.length).map((one) => new Option(one.name)));
@@ -2399,7 +2399,7 @@ async function openForm({ id, start, tab }) {
   drawKinds("f-search", SEARCHES, d.search, suitSearch);
   drawKinds("f-chunks", CHUNKS, d.chunks);
   suitSearch();
-  if (!editing && me.first_run?.provider) $("f-provider").value = me.first_run.provider;
+  if (!editing && (freshProvider || me.first_run?.provider)) $("f-provider").value = freshProvider || me.first_run.provider;
   if (!editing && !$("f-provider").value) $("f-provider").selectedIndex = 0;
   $("f-think").checked = d.think;
   $("f-read-pictures").checked = Boolean(d.vision_model);
@@ -2806,67 +2806,583 @@ function drawUsers(node, heads, rows) {
 
 const monkeys = (count) => (count ? plural(count, "monkey") : element("span", "note", "No monkeys"));
 
-const PROVIDER_KINDS = {
-  ollama: ["Ollama", "On your own machine. No key."],
-  gemini: ["Google Gemini", "Hosted. Needs a key."],
-  openai: ["OpenAI", "Or anything that speaks its API."],
-  anthropic: ["Anthropic", "Hosted. Needs a key."],
-  cohere: ["Cohere", "Hosted. Needs a key. Finds pages, and does not write answers.", "finds"], // only for search
+const PROVIDER_KINDS = { ollama: "Ollama", gemini: "Google Gemini", openai: "Another service", anthropic: "Claude", cohere: "Cohere" };
+const NO_LIMIT = "It answered our test question. Your monkeys can use it now.";
+const MONEY = (who, yours) => ["plain", `You pay ${who} for what you use`, `You put money on your account first, and each answer takes a little of it.${yours ? ` A ${yours} subscription does not include this.` : ""}`];
+const OWN_KEY = (who) => `${who} shows it only once, so copy it before you close the window.`;
+/** Who can run the models. group: where it stands on the page. about and badge: what people read before they pick. address: for those that speak
+    OpenAI's language; hosts: how their providers are known again. todo: what to do there, step by step, in the order of the page: title, text, press (a button to look
+    for), link and beware. The last step asks for the key, with its own text. notice: what it costs. warning: what it must not be used for.
+    lost: what to do if the page looks different. Nobody here has walked through all of these, so lost says what to look for. */
+const VENDORS = {
+  ollama: { kind: "ollama", title: "Ollama", group: "own", badge: ["Free", "good"] },
+  gemini: {
+    kind: "gemini", title: "Google Gemini", short: "Gemini", group: "free", badge: ["Free to start", "good"], about: "Some models are free. You need a Google account, and no payment card.",
+    heading: "Get a free key from Google", what: "Google's AI", minutes: "two",
+    notice: ["good", "Some models are free", "Google lets you use models such as Gemini 3.8 Flash at no cost, up to a limit. That is enough to try out a monkey. No payment card is needed."],
+    todo: [{ title: "Open Google AI Studio", link: ["Open Google AI Studio", "https://aistudio.google.com/apikey"], text: "Sign in with a Google account, such as the one you use for Gmail. You must be 18 or older. The first time, Google asks you to accept its terms." },
+      { title: "Create the key", press: "Create API key", text: "Press it. If it asks for a project, take the one it offers. If there is a key in the list already, you can use that one." }],
+    warning: ["Not for private documents", "On the free plan, Google may use what you send to improve its products, and people there may read it. For private documents use Ollama, or turn on payment at Google."],
+    lost: "No button to create a key? A work or school account may not be allowed to. Use a personal Google account, or ask the person who looks after your accounts.",
+    limit: "If you reach the free limit",
+  },
+  cohere: {
+    kind: "cohere", title: "Cohere", group: "free", badge: ["Free to try", "good"], about: "A free key for trying things out. Not for business use.",
+    heading: "Get a free key from Cohere", what: "Cohere's AI", minutes: "two",
+    notice: ["good", "Free to try", "Every new account gets a free trial key: 1,000 requests a month, and up to 20 a minute for answers. One question to a monkey can take several. No payment card is needed."],
+    todo: [{ title: "Open Cohere, and sign up", link: ["Open Cohere", "https://dashboard.cohere.com/api-keys"], text: "Sign up with Google, GitHub or your email address." },
+      { title: "Find your key", press: "API Keys", text: "It is in the menu on the left. A key marked Trial is there already, so you need not make one." }],
+    last: "Copy the trial key, and paste it here",
+    warning: ["Only for trying out", "Cohere does not allow a trial key for business use. For that, ask for a production key on the same page, which you pay for, and paste it here instead."],
+    lost: "The button beside the key copies it. If you see no key, press the button to make a new trial key.", limit: "If you reach the free limit",
+  },
+  claude: {
+    kind: "anthropic", title: "Claude", group: "paid", badge: ["Paid"], about: "By Anthropic.", heading: "Get a key for Claude", what: "Claude", minutes: "five",
+    notice: MONEY("Anthropic", "Claude"),
+    todo: [{ title: "Open the Claude Console", link: ["Open the Claude Console", "https://platform.claude.com"], text: "Sign up with your email address or Google account. This is another page than the Claude chat." },
+      { title: "Put some money on the account", press: "Add funds", text: "Enter a payment card. You can also set the most it may cost in a month, which we suggest." },
+      { title: "Create the key", press: "Get API key", text: "If it asks where you will use it, pick Somewhere else. Name it Search Monkey.", beware: ["Look at the line Expires", "It may say 30 days. Your monkeys stop answering on that day, so pick a later one."] }],
+    once: "Claude shows it only once, so copy it before you press Done.",
+    lost: "Anthropic may have moved a button since we wrote this. Look for API keys in the menu, and for Billing to add money.",
+  },
+  openai: {
+    kind: "openai", hosts: ["api.openai.com"], title: "OpenAI", group: "paid", badge: ["Paid"], about: "The company behind ChatGPT.", heading: "Get a key from OpenAI", what: "OpenAI's models", minutes: "five",
+    notice: MONEY("OpenAI", "ChatGPT"),
+    todo: [{ title: "Open the OpenAI platform", link: ["Open the OpenAI platform", "https://platform.openai.com"], text: "Sign up, or sign in with the account you use for ChatGPT." },
+      { title: "Put some money on the account", press: "Add credits", text: "Enter a payment card. It takes at least 5 US dollars. You can also set the most it may cost in a month, which we suggest." },
+      { title: "Create the key", press: "API Keys", text: "It is in the menu on the left. Then press Create new secret key, and name it Search Monkey.", beware: ["Look at the line Expiration", "Your monkeys stop answering on that day, so pick a late one."] }],
+    once: OWN_KEY("OpenAI"), lost: "OpenAI may have moved a button since we wrote this. Look for API keys in the menu, and for Billing to add money.",
+  },
+  mistral: {
+    kind: "openai", address: "https://api.mistral.ai/v1", hosts: ["api.mistral.ai"], title: "Mistral", group: "more", badge: ["Free to try", "good"], about: "A company in France. Free to try, with a phone number.",
+    heading: "Get a key from Mistral", what: "Mistral's AI", minutes: "three",
+    notice: ["good", "Free to try", "Mistral has a free plan called Experiment, with a limit. You need a phone number, and no payment card."],
+    todo: [{ title: "Open Mistral's page, and sign up", link: ["Open Mistral", "https://console.mistral.ai"], text: "If it asks for a plan, pick Experiment, which is free. Mistral sends a code to your phone." },
+      { title: "Create the key", press: "API Keys", text: "It is in the menu. Then press New key, and name it Search Monkey.", beware: ["Look at the line Expiration", "Your monkeys stop answering on that day, so pick a late one."] }],
+    once: OWN_KEY("Mistral"), warning: ["Not for private documents", "On the free plan, Mistral may use what you send to train its models. For private documents use Ollama, or a paid plan."],
+    lost: "Mistral may have moved a button since we wrote this. Look for API keys in the menu, and for Subscription to pick the free plan.", limit: "If you reach the free limit",
+  },
+  openrouter: {
+    kind: "openai", address: "https://openrouter.ai/api/v1", hosts: ["openrouter.ai"], title: "OpenRouter", group: "more", badge: ["Free to try", "good"], about: "One key for the models of many companies. Some are free, for a few questions a day.",
+    heading: "Get a key from OpenRouter", what: "the models of many companies", minutes: "two",
+    notice: ["good", "Some models are free", "You get 50 free requests a day, and one question to a monkey can take several. We begin with its free models. With money on your account you can add others later."],
+    todo: [{ title: "Open OpenRouter, and sign up", link: ["Open OpenRouter", "https://openrouter.ai"], text: "Sign up with Google, GitHub or your email address." },
+      { title: "Create the key", press: "Keys", text: "It is in the menu of your account. Then make a new key, and name it Search Monkey." }],
+    once: OWN_KEY("OpenRouter"), warning: ["Not for private documents", "OpenRouter passes on what you send to other companies, and some that run free models keep it and may train on it."],
+    lost: "OpenRouter may have moved a button since we wrote this. Look for Keys in the settings of your account.", limit: "If you reach the free limit",
+  },
+  deepseek: {
+    kind: "openai", address: "https://api.deepseek.com", hosts: ["api.deepseek.com"], title: "DeepSeek", group: "more", badge: ["Paid"], about: "A company in China.",
+    heading: "Get a key from DeepSeek", what: "DeepSeek's AI", minutes: "five", notice: MONEY("DeepSeek"),
+    todo: [{ title: "Open the DeepSeek platform", link: ["Open the DeepSeek platform", "https://platform.deepseek.com/api_keys"], text: "Sign up, or sign in." },
+      { title: "Put some money on the account", press: "Top up", text: "It is in the menu." }, { title: "Create the key", press: "API keys", text: "Then make a new key, and name it Search Monkey." }],
+    once: OWN_KEY("DeepSeek"), lost: "DeepSeek may have moved a button since we wrote this. Look for API keys in the menu, and for Billing or Top up to add money.",
+  },
+  grok: {
+    kind: "openai", address: "https://api.grok.com/v1", hosts: ["api.grok.com", "api.x.ai"], title: "Grok", group: "more", badge: ["Paid"], about: "By xAI.",
+    heading: "Get a key for Grok", what: "Grok", minutes: "five", notice: MONEY("xAI"),
+    todo: [{ title: "Open the xAI console", link: ["Open the xAI console", "https://console.x.ai"], text: "Sign up, or sign in." },
+      { title: "Put some money on the account", press: "Billing", text: "It is in the menu. Add a payment card, and buy credits." }, { title: "Create the key", press: "API Keys", text: "Then make a new key, and name it Search Monkey." }],
+    once: OWN_KEY("xAI"), lost: "xAI may have moved a button since we wrote this. Look for API Keys in the menu, and for Billing to add money.",
+  },
+  azure: {
+    kind: "openai", hosts: [".openai.azure.com", ".services.ai.azure.com"], title: "Azure OpenAI", group: "more", badge: ["Paid"], about: "OpenAI's models in your company's Microsoft account. Ask your IT team for the key.",
+    heading: "Connect Azure OpenAI", intro: "Your IT team set this up in your company's Microsoft account. Ask them for the three things below.", pays: true,
+    asks: ["address", "model"], where: ["Address", "https://our-company.openai.azure.com", "Microsoft calls it the endpoint."], model: "Microsoft calls it the deployment name.",
+    lost: "The IT team finds these in the Azure portal, on the page of the Azure OpenAI resource, under Keys and Endpoint. The model is under Deployments.",
+  },
+  other: {
+    kind: "openai", title: "Something else", group: "more", about: "Another company, or a server of your own. You need its address.",
+    heading: "Connect something else", intro: "For a company that is not in our list, or a model server of your own. It must work like OpenAI's, which most do. Its help pages call this OpenAI-compatible.",
+    asks: ["name", "address"], where: ["Its address", "https://api.example.com/v1", "Its help pages call it the base URL. It often ends in /v1."],
+  },
+};
+for (const [id, one] of Object.entries(VENDORS)) one.id = id;
+const SHELVES = {
+  own: ["On your own computer", "Free, and your documents never leave it. Answers take longer."],
+  free: ["Online, with a free plan", "Quick to start. You get a key from the company, and we show you how. Your questions, and the pages it reads, are sent to it."],
+  paid: ["Online, paid", "You pay the company for what you use. You need a payment card. Your questions, and the pages it reads, are sent to it."],
 };
 let provider = null; // whose page is open; null for a new one
+let vendor = null; // who was picked for a new one
 let allProviders = [];
 let ownChoice = null; // the provider and model for Search Monkey's own work, if someone chose them
+let freshProvider = ""; // added just now: the next monkey begins with it
+const providerKind = () => provider?.kind ?? vendor?.kind ?? "gemini";
+
+const hostOf = (address) => { try { return new URL(address).hostname; } catch { return ""; } };
+/** Who runs the models of a provider, as far as its kind and address tell. */
+function vendorOf({ kind, base_url: address }) {
+  if (kind !== "openai") return Object.values(VENDORS).find((one) => one.kind === kind);
+  const host = hostOf(address || "https://api.openai.com");
+  if (host.startsWith("api.cohere.")) return VENDORS.cohere; // from the first start of earlier versions
+  return Object.values(VENDORS).find((one) => one.hosts?.some((some) => (some.startsWith(".") ? host.endsWith(some) : host === some)))
+    ?? { id: "other", kind, title: PROVIDER_KINDS.openai };
+}
+const vendorLogo = ({ id, title }) => (id === "other" ? element("span", "logo", icon("web")) : logoOf({ kind: id, title }));
 
 const inShort = (models) => (models.length > 1 ? `${models[0]} and ${models.length - 1} more` : models[0] ?? element("span", "note", "None"));
 
 async function openModels() {
   const { providers: found, own_model: own } = await api("/api/providers");
   drawOwn(found, own);
-  drawRows($("providers"), ["Name", "Kind", "Answers questions", "Finds pages by meaning", "Used by"], found.map((one) => ({
+  drawRows($("providers"), ["Name", "Runs the models", "Answers questions", "Finds pages by meaning", "Used by"], found.map((one) => ({
     key: one.name, href: `#models/${one.name}`,
-    cells: [one.name, PROVIDER_KINDS[one.kind][0], inShort(one.answer_models), inShort(one.embedding_models), monkeys(new Set(one.used_by.map((use) => use.id)).size)] })));
+    cells: [one.name, element("span", "with-logo", vendorLogo(vendorOf(one)), vendorOf(one).title), inShort(one.answer_models), inShort(one.embedding_models), monkeys(new Set(one.used_by.map((use) => use.id)).size)] })));
 }
 
 const providerFlow = guided($("provider-form"), "provider", {
-  steps: { kind: ["Provider", "provider-kinds"], connection: ["Connection", "provider-connection"], check: ["Add", "provider-check"] },
+  steps: { kind: ["Pick", "provider-kinds"], setup: ["Set up", "provider-setup"] },
+  then: "Ready",
   change: ["provider-connection", "provider-models"],
-  finer: ["provider-models"],
-  opens: () => chosenKind("provider-kind") === "openai" && Boolean($("provider-url").value.trim()), // another server has other models than the usual
-  checks: { connection() {
-    const name = $("provider-name").value.trim();
-    return [$("provider-name"), allProviders.some((one) => one.name === name) ? `There is a provider called ${name} already. Choose another name.` : ""];
-  } },
-  lines() {
-    const kind = chosenKind("provider-kind");
-    const url = $("provider-url").value.trim();
-    return [["Provider", PROVIDER_KINDS[kind][0], "kind"],
-      ["Name here", $("provider-name").value.trim(), "connection"],
-      ...(url ? [["Address", url, "connection"]] : []),
-      ...Object.keys(MODELS).filter((what) => MODELS[what].known[kind]).map((what) => [$(`provider-${what}`).querySelector("h3").textContent, inShort(modelsOf(what)),
-        () => providerFlow.openMore(`${what}-new`)])];
-  },
-  yes: () => "Add and test",
+  says: { kind: "" },
+  yes: () => (!vendor ? "" : vendor.kind === "ollama" ? ollama.yes : vendor.id === "other" && !choosing() ? "Connect" : `Add ${vendor.id === "other" ? "it" : vendor.short ?? vendor.title}`),
 });
 
+/** For the page of one that is there. */
 function suitProvider() {
-  const kind = chosenKind("provider-kind");
-  $("provider-kind-title").textContent = PROVIDER_KINDS[kind][0];
+  const kind = provider.kind;
+  $("provider-kind-title").textContent = vendorOf(provider).title;
   for (const what of Object.keys(MODELS)) $(`provider-${what}`).hidden = !MODELS[what].known[kind];
   $("provider-key-label").hidden = $("provider-key-note").hidden = kind === "ollama";
   $("provider-key").disabled = kind === "ollama";
-  $("provider-key").required = !provider && ["gemini", "anthropic", "cohere"].includes(kind);
-  $("provider-key").placeholder = provider?.has_key ? "Empty: it stays" : "";
-  if (!provider) {
-    const taken = allProviders.map((one) => one.name);
-    if (!$("provider-name").value || $("provider-name").value === $("provider-name").dataset.offered) {
-      let name = kind;
-      for (let i = 2; taken.includes(name); i += 1) name = `${kind}-${i}`;
-      $("provider-name").value = $("provider-name").dataset.offered = name;
-    }
-  }
+  $("provider-key").placeholder = provider.has_key ? "Empty: it stays" : "";
   showAddress(kind === "ollama" || Boolean($("provider-url").value));
   $("provider-url").required = kind === "ollama";
   $("provider-url").placeholder = kind === "ollama" ? "http://192.168.1.60:11434" : "The provider's usual one";
+}
+
+// --- adding one: who, then what to do there, then it is ready
+
+function drawVendors() {
+  const card = (one) => {
+    const there = allProviders.some((some) => vendorOf(some) === one && (one.kind !== "ollama" || some.used_by.length));
+    const node = button("", "", () => pickVendor(one), "place");
+    const [words, tone] = there ? ["Added", ""] : one.badge ?? [];
+    node.replaceChildren(vendorLogo(one), element("span", "", element("span", "pair", element("strong", "", one.title), ...(words ? [element("span", `badge ${tone ?? ""}`, words)] : [])),
+      element("span", "note", one.about ?? `A free program that runs the AI on ${hereIs()}. We look whether you have it, and help you to get it.`)));
+    return node;
+  };
+  const of = (group) => element("div", "places roomy", ...Object.values(VENDORS).filter((one) => one.group === group).map(card));
+  $("provider-places").replaceChildren(...Object.entries(SHELVES).flatMap(([group, [title, text]]) => [
+    element("h3", "", group === "own" && !isHere() ? "On your own server" : title), element("p", "note", text), of(group)]));
+  $("provider-others").replaceChildren(of("more"));
+}
+const isHere = () => me.desktop || ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const hereIs = () => (isHere() ? "this computer" : "the computer that runs Search Monkey");
+
+function pickVendor(one, focus = true) {
+  if (one !== vendor || one.kind === "ollama") { // else what was typed there is kept
+    vendor = one;
+    looked = null;
+    setUp = {};
+    drawSetUp();
+  }
+  if (focus) providerFlow.next();
+  else providerFlow.to("setup");
+  if (!one.asks) { // the steps come first, and not the field below them
+    scrollTo(0, 0);
+    $("provider-setup-title").focus({ preventScroll: true });
+  }
+  watch($("provider-form")); // nothing is typed yet
+}
+
+/** A box beside the steps. kind: good, warn or plain. */
+const tipBox = ([kind, title, text]) => element("div", `hint-box ${kind}`, element("strong", "", title), element("p", "", text));
+function outLink([title, address], kind = "button") {
+  const node = link(title, address, kind ? "web" : "", kind);
+  node.target = "_blank";
+  node.rel = "noreferrer";
+  node.append(" (new tab)");
+  return node;
+}
+function field(name, label, { hint = "", type = "text", ...more } = {}) {
+  const node = element("input");
+  Object.assign(node, { id: `new-${name}`, type, autocomplete: type === "password" ? "new-password" : "off", spellcheck: false, maxLength: 2000, ...more });
+  setUp[name] = node;
+  return element("label", "", label, node, element("span", "note", hint));
+}
+let setUp = {}; // the fields of the set-up that is open
+let looked = null; // what the last check of a key found: { sent, found }
+const choosing = () => Boolean(setUp.model) && vendor?.id === "other";
+
+function drawSetUp() {
+  clearTimeout(ollama.timer);
+  ollama.turn += 1;
+  $("provider-mark").replaceChildren(vendorLogo(vendor));
+  say($("provider-failed"), "");
+  say($("provider-doing"), "");
+  if (vendor.kind === "ollama") {
+    ollama.byHand = false;
+    return setTimeout(lookForOllama); // once the step is shown
+  }
+  const { heading, intro, what, minutes, notice, todo = [], once, last, warning, lost, asks = [], where } = vendor;
+  const who = vendor.short ?? vendor.title;
+  $("provider-setup-title").textContent = heading;
+  $("provider-setup-what").textContent = intro ?? `A key is like a password that lets Search Monkey use ${what} for you. Getting one takes about ${minutes} minutes. You do it on their page, which opens in a new tab.`;
+  const said = element("span", "key-said note");
+  said.setAttribute("role", "status");
+  const keyField = field("key", vendor.id === "other" ? "Its key" : `Your ${who} key`, { type: "password", placeholder: "Paste it here", required: vendor.id !== "other" });
+  keyField.lastChild.replaceWith(said);
+  setUp.key.oninput = () => keySoon();
+  setUp.said = said;
+  tellKey("");
+  const safe = element("p", "note", "Kept encrypted, and never shown again. Monkeys never get it.");
+  const steps = [...todo.map(({ title, text, press, link: away, beware }) => [title, away && element("p", "", outLink(away)),
+    press && element("p", "note", "Look for ", element("span", "looks", press)), element("p", "", text), beware && tipBox(["warn", ...beware])]),
+  ...(todo.length ? [[last ?? "Copy the key, and paste it here", once && element("p", "", once), keyField, safe]] : [])];
+  const plainFields = todo.length ? [] : [
+    ...(asks.includes("name") ? [field("name", "What should we call it?", { placeholder: "Our model server", required: true, maxLength: 60, hint: "The name you see when you choose a model." })] : []),
+    field("address", where[0], { type: "url", placeholder: where[1], required: true, hint: where[2] }), keyField, safe,
+    ...(asks.includes("model") ? [field("model", "Name of the model there", { required: true, maxLength: 200, hint: vendor.model })] : []),
+    ...(vendor.id === "other" ? [tipBox(["plain", "We look up its models for you", "Once it is connected, you pick one from a list."])] : [])];
+  if (setUp.address) setUp.address.oninput = () => { looked = null; dropChoice(); if (setUp.key.value) keySoon(); };
+  $("provider-setup-body").replaceChildren(...[
+    notice && tipBox(notice),
+    steps.length && element("ol", "todo", ...steps.map(([title, ...parts]) => element("li", "", element("div", "", element("h3", "", title), ...parts.filter(Boolean))))),
+    plainFields.length && element("div", "plain-fields", ...plainFields),
+    element("div", "pick-model"),
+    warning && tipBox(["warn", ...warning]),
+    lost && element("details", "", element("summary", "", "Something looks different?"), element("p", "note", lost)),
+  ].filter(Boolean));
+}
+
+// --- the key, which is checked as soon as it is pasted
+
+const KEY_WORDS = {
+  "": () => (vendor.id === "other" ? "Leave this empty if your own server needs none." : "We check it as soon as you paste it."),
+  wait: () => `Asking ${vendor.short ?? vendor.title} whether the key works…`, ok: () => "The key works.",
+  odd: () => "This looks like the address of a page, or a sentence, and not like a key. Copy the long row of letters and digits.",
+  bad: () => `${vendor.id === "other" ? "The server" : vendor.short ?? vendor.title} does not know this key. Copy it once more, all of it, and paste it here.`,
+};
+function tellKey(how, words) {
+  setUp.said.className = `key-said ${{ ok: "good", odd: "bad", bad: "bad" }[how] ?? "note"}${how === "wait" ? " learning" : ""}`;
+  setUp.said.textContent = words ?? KEY_WORDS[how]();
+  setUp.key.setAttribute("aria-invalid", String(["odd", "bad"].includes(how)));
+}
+const isOdd = (key) => /:\/\/|\s/.test(key);
+/** What is sent to check and to save. For Azure the address has a part that nobody should have to know. */
+function sentToCheck() {
+  let url = setUp.address ? setUp.address.value.trim().replace(/\/+$/, "") : vendor.address ?? "";
+  if (vendor.id === "azure" && hostOf(url)) url = `${new URL(url).origin}/openai/v1`;
+  return { kind: vendor.kind, base_url: url, key: setUp.key.value.trim() };
+}
+let keyTurn = 0;
+function keySoon() {
+  const turn = keyTurn += 1;
+  looked = null;
+  dropChoice();
+  const key = setUp.key.value.trim();
+  tellKey(key && isOdd(key) ? "odd" : "");
+  if (!key || isOdd(key) || (setUp.address && !setUp.address.checkValidity())) return;
+  setTimeout(() => { if (turn === keyTurn && setUp.key.isConnected) checkKey(); }, 500);
+}
+/** Whether the key works, as the company says. It is asked once for the same key. */
+async function checkKey() {
+  const sent = sentToCheck();
+  const same = JSON.stringify(sent);
+  if (looked?.same === same) return looked.found;
+  const turn = keyTurn += 1;
+  const mine = setUp;
+  if (sent.key) tellKey("wait");
+  let found = null;
+  try {
+    found = await api("/api/provider-check", "POST", sent);
+    if (turn !== keyTurn || mine !== setUp) return null;
+    looked = { same, found };
+    if (found.works) tellKey(sent.key ? "ok" : "");
+    else if (sent.key) tellKey("bad");
+    else tellKey("bad", "This server needs a key.");
+  } catch (error) {
+    if (turn !== keyTurn || mine !== setUp) return null;
+    if (error.status === 401) return signedOut(), null;
+    tellKey("odd", `The key could not be checked. ${error.message}`);
+  }
+  return found;
+}
+
+/** Which model answers, where we cannot know that one suits. */
+function drawChoice(found) {
+  const able = found.models.filter((one) => one.for === "answers").map((one) => one.name);
+  const node = element(able.length ? "select" : "input", "", ...able.map((name) => new Option(name)));
+  node.id = "new-model";
+  node.required = true;
+  if (!able.length) Object.assign(node, { maxLength: 200, autocomplete: "off", spellcheck: false });
+  setUp.model = node;
+  $("provider-setup-body").querySelector(".pick-model").replaceChildren(element("h3", "", "Which model should write the answers?"),
+    element("label", "", "Model", node, element("span", "note", able.length ? "If you are not sure, take a large one that its help pages suggest for chat. You can change it later."
+      : "This server does not say which models it has. Type the name of one, as its help pages write it.")));
+  providerFlow.redraw();
+  node.focus();
+}
+function dropChoice() {
+  if (vendor.asks?.includes("model") || !setUp.model) return;
+  delete setUp.model;
+  $("provider-setup-body").querySelector(".pick-model").replaceChildren();
+  providerFlow.redraw();
+}
+
+/** A name for the new provider: that of the company, or what people called it. */
+function nameForNew() {
+  const words = setUp.name?.value ?? vendor.id;
+  const name = words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-|-$/g, "") || "models";
+  const taken = (one) => allProviders.some((some) => some.name === one);
+  let free = name;
+  for (let i = 2; taken(free); i += 1) free = `${name}-${i}`;
+  return free;
+}
+
+async function addProvider() {
+  if (isOdd(setUp.key.value.trim())) return tellKey("odd"), setUp.key.focus();
+  const one = vendor;
+  await providerFlow.run(async ({ here, saved, tell }) => {
+    const found = await checkKey();
+    if (!here() || !found) return;
+    if (!found.works) return setUp.key.focus();
+    if (!setUp.model && one.kind === "openai" && !found.suited?.answer.length) return drawChoice(found);
+    const sent = sentToCheck();
+    const name = nameForNew();
+    const data = { kind: sent.kind, base_url: sent.base_url, ...(sent.key && { key: sent.key }) };
+    if (one.kind === "openai") {
+      const finds = found.suited?.embedding ?? found.models.filter((some) => some.for === "search").map((some) => some.name).slice(0, 10);
+      data.answer_models = setUp.model ? [setUp.model.value.trim()] : found.suited.answer;
+      if (one.id !== "openai") data.embedding_models = one.id === "azure" ? [] : finds; // those of OpenAI itself are known
+      if (one.id === "other") data.rerank_models = found.models.filter((some) => some.for === "rerank").map((some) => some.name).slice(0, 10);
+    }
+    const now = await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", data);
+    allProviders = [...allProviders, now];
+    if (here()) saved();
+    await testNew(now, { here, tell });
+  }, { title: one.id === "other" ? "Connecting" : `Adding ${one.short ?? one.title}`, text: "Search Monkey reaches out to it, and asks the model a short question, to see that it answers." });
+}
+
+/** Asks the model of a new provider a question, and leads on. It is saved by now, so its page is where anything is put right. */
+async function testNew(now, { here, tell = () => {} }) {
+  const [model] = now.answer_models;
+  const place = `#models/${encodeURIComponent(now.name)}`;
+  tell(testOf(model, () => go(place, { text: `${now.name} is saved. Press Test beside a model to see that it answers.` }, true)));
+  try {
+    await askModel(now.name, "answer", model);
+    if (here()) return showProviderReady(now);
+    notify.tell({ title: `${now.name} works`, text: "Its default model answered.", link: `/${place}` });
+  } catch (error) {
+    if (error.status === 401) throw error;
+    if (here()) go(place, { text: `${now.name} is saved, but its default model, ${model}, did not answer. ${error.message}`, bad: true }, true);
+    else notify.tell({ title: `${now.name} did not answer`, text: "It is saved. Press Test beside a model to see why.", link: `/${place}`, bad: true });
+  }
+}
+
+const niceModel = (name) => ({ "qwen3.5:9b": "Qwen 3.5, 9B", "qwen3.5:4b": "Qwen 3.5, 4B" }[name] ?? name);
+function factLine(good, title, text, more = null, at = "") {
+  const mark = element("span", `mark ${good}`, ...(good === "good" ? [icon("tick")] : []));
+  return element("li", at, mark, element("div", "", element("strong", "", title), element("p", "note", text)), ...(more ? [more] : []));
+}
+
+function showProviderReady(now) {
+  const who = vendorOf(now);
+  const place = `#models/${encodeURIComponent(now.name)}`;
+  const change = (what) => { const node = link("Change", place, "", ""); node.setAttribute("aria-label", `Change: ${what}`); return node; };
+  watched = null;
+  freshProvider = now.name;
+  $("provider-setup-body").replaceChildren(); // the key goes from the page
+  $("provider-form").hidden = true;
+  $("provider-ready").hidden = false;
+  $("provider-ready-steps").replaceChildren(...["Pick", "Set up", "Ready"].map((name, i) => {
+    const node = button(`${i + 1}. ${name}`, "", () => {});
+    node.disabled = true;
+    if (i === 2) node.setAttribute("aria-current", "step");
+    return element("li", "done", node);
+  }));
+  $("provider-ready-mark").replaceChildren(vendorLogo(who));
+  $("provider-ready-title").textContent = `${who.id === "other" ? now.name : who.title} is ready`;
+  $("provider-ready-what").textContent = NO_LIMIT;
+  $("provider-ready-facts").replaceChildren(...[
+    factLine("good", "Writes the answers", niceModel(now.answer_models[0]), change("writes the answers")),
+    now.embedding_models.length && now.kind !== "ollama" && factLine("good", "Finds pages by meaning", now.embedding_models[0], change("finds pages by meaning")),
+    now.kind === "ollama" && factLine("good", "Private", `Questions and documents stay ${isHere() && ollama.ours ? "on this computer" : `between Search Monkey and ${hostOf(now.base_url)}`}.`),
+    now.kind === "ollama" && ollama.ours && factLine("good", "Starts by itself", "With Search Monkey, so you need not think of it."),
+    who.limit && factLine("good", who.limit, "The monkey says so. Wait until the next day, or pay the company for more."),
+  ].filter(Boolean));
+  scrollTo(0, 0);
+  $("provider-ready-title").focus();
+}
+
+// --- Ollama: look whether it is there, and get it if not
+
+const ollama = { turn: 0, timer: 0, yes: "", address: "", ours: false, act: null, seen: null, byHand: false };
+const OLLAMA_EVERY = { looking: 4000, getting: 1500 };
+
+function drawOllama(title, what, ...parts) {
+  $("provider-setup-title").textContent = title;
+  $("provider-setup-what").textContent = what;
+  $("provider-setup-body").replaceChildren(...parts.flat().filter(Boolean));
+  watch($("provider-form")); // nothing of it is typed
+}
+/** What the main button does now, if there is one. */
+function ollamaDoes(yes, act) {
+  Object.assign(ollama, { yes, act });
+  providerFlow.redraw();
+}
+const spaceNeeded = (offer) => Math.ceil(offer.size_gb + 1.5); // the program takes some too
+function computerFacts({ memory_gb: memory, free_gb: free, offers: [offer] }) {
+  if (memory === undefined) return [];
+  return [factLine(offer ? "good" : "bad", "Memory", offer ? `${memory} GB. Enough for the model we suggest.` : `${memory} GB. A model that answers well needs at least 8 GB.`),
+    ...(offer ? [factLine(free >= spaceNeeded(offer) ? "good" : "bad", "Free space", `${number(free)} GB. It needs about ${spaceNeeded(offer)} GB.${free >= spaceNeeded(offer) ? "" : " Delete something large first."}`)] : [])];
+}
+
+async function lookForOllama(quiet = false) {
+  const turn = ollama.turn += 1;
+  const place = shownPlace;
+  const mine = () => turn === ollama.turn && place === shownPlace && !$("provider-setup").hidden;
+  if (!quiet) {
+    ollamaDoes("", null);
+    drawOllama("Looking for Ollama", `Ollama is a free program that runs the AI on ${hereIs()}. We check whether you have it already.`,
+      element("ul", "facts-list", factLine("wait", "Ollama", "Looking for it…")));
+  }
+  let seen;
+  try {
+    seen = await api("/api/ollama");
+  } catch (error) {
+    if (!mine()) return;
+    if (error.status === 401) return signedOut();
+    if (!quiet) drawOllama("Ollama could not be looked for", error.message, element("p", "", button("Try again", "refresh", () => lookForOllama())));
+    else ollama.timer = setTimeout(() => lookForOllama(quiet), OLLAMA_EVERY.looking);
+    return;
+  }
+  if (!mine()) return;
+  ollama.seen = seen;
+  const state = seen.doing?.state;
+  if (["getting", "paused", "failed"].includes(state) && !(state === "failed" && seen.found && quiet !== "getting")) return drawGetting(seen.doing);
+  if (quiet === "getting") return finishOllama(); // it was on its way, and is here
+  if (seen.found) return drawThere(seen.found);
+  if (seen.installs && !ollama.byHand) return drawInstall(seen);
+  drawByHand(quiet);
+}
+
+function drawInstall(seen) {
+  const [offer] = seen.offers;
+  const fits = offer && seen.free_gb >= spaceNeeded(offer);
+  drawOllama(seen.program ? `Ollama is on ${hereIs()}, but it is not running` : `Ollama is not on ${hereIs()} yet`,
+    `It is a free program that runs the AI here, so your documents never leave. We can ${seen.program ? "start it" : "install it"} and set it up for you.`,
+    element("ul", "facts-list", ...computerFacts(seen), factLine("todo", "Ollama", seen.program ? "Installed, but not running." : "Not installed.")),
+    offer ? element("div", "hint-box plain", element("strong", "", "When you press the button, we"), element("ol", "", element("li", "", seen.program ? "start Ollama," : "get Ollama from its makers, and start it,"),
+      element("li", "", `download an AI model that suits this computer, unless it is there: ${niceModel(offer.model)}, ${offer.size_gb} GB,`), element("li", "", "ask it a test question, to see that it works.")),
+    element("p", "note", "It can take from 10 minutes to an hour, depending on your internet. You can do other things meanwhile.")) : tipBox(["warn", "Choose an online service instead", "Go back, and pick Google Gemini, for example. It is free to start, and needs nothing from this computer."]),
+    offer && element("p", "", button("I would rather install it myself", "", () => { ollama.byHand = true; lookForOllama(true); }, "plain")), elsewhere());
+  ollamaDoes(fits ? (seen.program ? "Start Ollama" : "Install Ollama") : "", () => getOllama(offer.model));
+}
+
+function drawThere({ address, models }) {
+  const able = models.filter((one) => one.for === "answers").map((one) => one.name);
+  const offers = ollama.seen.offers.filter((one) => !able.includes(one.model));
+  const sizes = Object.fromEntries(ollama.seen.offers.map((one) => [one.model, one]));
+  const kinds = { ...Object.fromEntries(able.map((name) => [name, [niceModel(name), name in sizes ? "Suggested. Installed." : "Installed."]])),
+    ...Object.fromEntries(offers.map((one) => [one.model, [niceModel(one.model), `Downloads ${one.size_gb} GB. For a computer with ${one.memory_gb} GB of memory or more.`]])) };
+  const first = ollama.seen.offers.find((one) => able.includes(one.model))?.model ?? able[0] ?? offers[0]?.model;
+  const finds = models.find((one) => one.for === "search");
+  drawOllama("You have Ollama already", `It is running, and answers at ${address}. ${able.length ? "We found the models below. Nothing has to be installed." : "It has no model that writes answers yet, so we download one for you."}`,
+    first ? element("fieldset", "", element("legend", "", "Which one should write the answers?"), Object.assign(element("div", "kinds"), { id: "ollama-model" })) : element("p", "", "It has no model yet, and this computer has too little memory for those we suggest."),
+    finds && element("ul", "facts-list", factLine("good", "Finds pages by meaning", `${finds.name} is installed too.`)), elsewhere());
+  if (!first) return ollamaDoes("", null);
+  const button = () => ollamaDoes(able.includes(chosenKind("ollama-model")) ? "Use this model" : "Download and use it", () => getOllama(chosenKind("ollama-model"), address));
+  drawKinds("ollama-model", kinds, first, button);
+  button();
+}
+
+function drawByHand(quiet) {
+  ollamaDoes("", null);
+  if (quiet !== "waiting") {
+    const windows = navigator.userAgent.includes("Windows");
+    drawOllama("Install Ollama in three steps", `${ollama.seen.installs ? "" : "Search Monkey runs in a closed space of its own, and cannot install programs for you. "}This takes a few minutes, and we do the rest.`,
+      element("ol", "todo", ...[
+        ["Download Ollama", element("p", "", outLink(["Download Ollama", "https://ollama.com/download"])), element("p", "", `It is free, and you need no account. Do this on ${hereIs()}.`)],
+        ["Open the file you downloaded", element("p", "", windows ? "Follow what it says. Ollama then runs by itself." : "On a Mac, drag Ollama into Applications, then open it from there. If your computer asks whether to open it, say yes."),
+          element("details", "", element("summary", "", "It runs Linux?"), element("p", "note", "Use the line that the download page shows. Then let Ollama be reached from other programs: set OLLAMA_HOST=0.0.0.0 for it, and start it again."))],
+        ["Come back here", element("p", "", "There is nothing to press. We notice when Ollama runs, and then help you to choose a model.")],
+      ].map(([title, ...parts]) => element("li", "", element("div", "", element("h3", "", title), ...parts)))),
+      element("ul", "facts-list", factLine("wait", "Waiting for Ollama", "We look for it every few seconds.")),
+      !ollama.seen.installs && element("p", "note", "Do you look after this Search Monkey? It can also bring its own Ollama: run ", element("code", "", "./monkey up --with-ollama"), " there. On a Mac its answers are then much slower."), elsewhere());
+  }
+  ollama.timer = setTimeout(() => lookForOllama("waiting"), OLLAMA_EVERY.looking);
+}
+
+/** For an Ollama on another computer. */
+function elsewhere() {
+  const at = element("input");
+  Object.assign(at, { id: "ollama-address", type: "text", autocomplete: "off", spellcheck: false, placeholder: "http://192.168.1.60:11434" });
+  const said = element("p", "bad");
+  said.setAttribute("role", "alert");
+  const go = button("Look there", "", async () => {
+    let address = at.value.trim().replace(/\/+$/, "");
+    if (!address) return at.focus();
+    if (!/^https?:\/\//.test(address)) address = `http://${address}${/:\d+$/.test(address) ? "" : ":11434"}`;
+    say(said, "");
+    const turn = ollama.turn += 1; // the page stops looking by itself
+    clearTimeout(ollama.timer);
+    try {
+      const { models } = await api("/api/provider-check", "POST", { kind: "ollama", base_url: address });
+      if (turn === ollama.turn && at.isConnected) drawThere({ address, models });
+    } catch (error) {
+      if (error.status === 401) return signedOut();
+      if (turn !== ollama.turn || !at.isConnected) return;
+      say(said, `There is no Ollama at ${address}. ${error.message}`);
+      if (ollama.byHand || !ollama.seen.installs) ollama.timer = setTimeout(() => lookForOllama("waiting"), OLLAMA_EVERY.looking);
+    }
+  });
+  at.onkeydown = (event) => { if (event.key === "Enter") { event.preventDefault(); go.click(); } };
+  return element("details", "elsewhere", element("summary", "", "Is Ollama on another computer?"),
+    element("label", "", "Its address", at, element("span", "note", "The computer must let others reach its Ollama.")), element("p", "", go), said);
+}
+
+/** Adds it, and gets what is missing. */
+async function getOllama(model, address = "") {
+  ollama.address = address;
+  await providerFlow.run(async ({ here, saved }) => {
+    const { provider: name, doing } = await api("/api/ollama", "POST", { model, ...(address && { base_url: address }) });
+    if (!here()) return;
+    saved(true);
+    freshProvider = name;
+    ollama.ours = ollama.seen.installs && (!address || ["127.0.0.1", "localhost"].includes(hostOf(address)));
+    if (doing && doing.state !== "done") {
+      notify.expect("fetching", { name, link: `/#models/${encodeURIComponent(name)}` });
+      return drawGetting(doing);
+    }
+    await finishOllama(name);
+  }, { title: "Setting up Ollama" });
+}
+
+function drawGetting(doing) {
+  const { state, done, total, said, model, pauses } = doing;
+  const program = said === "program";
+  const far = Object.assign(element("progress", "far"), total ? { max: total, value: done } : {});
+  far.setAttribute("aria-label", "Download");
+  const words = state === "failed" ? said : `${state === "paused" ? "Paused. " : ""}${total ? `${gigabytes(done)} of ${gigabytes(total)} GB` : "Starting…"}`;
+  const again = async (work) => { await attempt($("provider-failed"), work); lookForOllama("getting"); };
+  const act = state === "failed" ? button("Try again", "refresh", () => again(() => (pauses ? firstRun({ pause: false }) : api("/api/ollama", "POST", { model, ...(ollama.address && { base_url: ollama.address }) }))))
+    : pauses && button(state === "paused" ? "Go on" : "Pause", "", () => again(() => firstRun({ pause: state !== "paused" })));
+  const row = factLine(state === "failed" ? "bad" : state === "paused" ? "todo" : "wait", program ? "Getting Ollama" : `Downloading the AI model, ${niceModel(model)}`, words, act || null);
+  if (state !== "failed") row.querySelector("div").append(far);
+  ollama.ours = pauses;
+  const held = document.activeElement?.closest?.("#provider-setup-body button")?.textContent;
+  ollamaDoes("", null);
+  drawOllama("Setting up Ollama", "You can leave this page. We tell you when it is ready.",
+    element("ul", "facts-list", ...(program ? [] : [factLine("good", "Ollama runs", ollama.ours ? "On this computer." : "Search Monkey can reach it.")]), row, factLine("todo", "Ask it a test question", "We do this by ourselves, once the model is here.")),
+    element("div", "hint-box plain", element("strong", "", "Make your first monkey meanwhile"), element("p", "", "Add its documents now. It can answer as soon as the model is here. "), link("Make a monkey", "#new", "", "")));
+  if (held) $("provider-setup-body").querySelector(".facts-list button")?.focus();
+  clearTimeout(ollama.timer);
+  if (state === "getting") ollama.timer = setTimeout(() => lookForOllama("getting"), OLLAMA_EVERY.getting);
+}
+
+/** The model is here. */
+async function finishOllama(name = ollama.seen.doing?.provider) {
+  const place = shownPlace;
+  const here = () => place === shownPlace;
+  drawOllama("Setting up Ollama", "Almost there. The first question can take a few minutes, as the model has to be loaded.",
+    element("ul", "facts-list", factLine("good", "Ollama runs", "And the model is there."), factLine("wait", "Ask it a test question", "To see that it answers.")));
+  ollamaDoes("", null);
+  const { providers: found } = await api("/api/providers");
+  const now = found.find((one) => one.name === name);
+  if (here() && now) await testNew(now, { here });
 }
 
 // The three lists on the page. known: the usual models of each kind that can have any; ask: what they are for, as the API says it.
@@ -2933,7 +3449,7 @@ const modelsOf = (what) => [...$(`${what}-models`).querySelectorAll("input")].ma
 
 /** Draws one list. The first is the default. Each name is in a hidden field, so that a change counts as not saved. */
 function drawModels(what, names) {
-  const kind = chosenKind("provider-kind");
+  const kind = providerKind();
   const usual = MODELS[what].known[kind] ?? [];
   const change = (next) => drawModels(what, next);
   const lacks = (name) => installed && !installed.some((one) => one.name === plainName(name));
@@ -2987,7 +3503,7 @@ async function makeDefault(what, names) {
   makingDefault = true;
   tell("", "Saving…");
   try {
-    const kind = chosenKind("provider-kind");
+    const kind = providerKind();
     const lists = Object.fromEntries(Object.keys(MODELS).map((each) => [`${each}_models`, MODELS[each].known[kind] ? modelsOf(each) : []]));
     const now = await api(`/api/providers/${encodeURIComponent(one.name)}`, "PUT", { kind, base_url: one.base_url, ...lists });
     if (provider !== one) return;
@@ -3023,7 +3539,7 @@ for (const what of Object.keys(MODELS)) {
     event.preventDefault(); // it adds, and does not save
     addTyped(what);
   };
-  $(`${what}-known`).onclick = () => drawModels(what, MODELS[what].known[chosenKind("provider-kind")]);
+  $(`${what}-known`).onclick = () => drawModels(what, MODELS[what].known[providerKind()]);
 }
 
 /** What the small window says while a model is tested. What was saved is safe, so nobody has to wait for it. */
@@ -3074,7 +3590,7 @@ function showAddress(shown) {
 }
 $("provider-other").onclick = () => { showAddress(true); $("provider-url").focus(); };
 
-async function openProvider({ id }) {
+async function openProvider({ id, start }) {
   const here = shownPlace;
   const { providers: found, ...lists } = await api("/api/providers");
   if (here !== shownPlace) return false;
@@ -3083,32 +3599,33 @@ async function openProvider({ id }) {
   const one = id === undefined ? null : found.find((some) => some.name === id);
   if (one === undefined) return say($("problem"), `There is no provider called ${id}. It may have been deleted.`), false;
   provider = one;
+  vendor = null;
   ownChoice = lists.own_model.chosen;
   installed = null;
+  ollama.turn += 1;
   $("provider-form").reset();
+  $("provider-form").hidden = false;
+  $("provider-ready").hidden = true;
   $("provider-title").textContent = one ? one.name : "Add a model provider";
   $("provider-crumb").textContent = `› ${one ? one.name : "Add"}`;
-  $("provider-about").textContent = one ? PROVIDER_KINDS[one.kind][0] : "";
-  $("provider-name-label").hidden = Boolean(one);
-  $("provider-name").disabled = Boolean(one);
+  $("provider-about").textContent = one ? vendorOf(one).title : "";
   $("provider-away").hidden = !one;
   $("provider-url").value = one?.base_url ?? "";
-  $("provider-name").value = "";
-  const drawAll = () => {
-    suitProvider();
-    for (const what of Object.keys(MODELS)) drawModels(what, provider?.[`${what}_models`] ?? MODELS[what].known[chosenKind("provider-kind")] ?? []);
-  };
-  drawKinds("provider-kind", PROVIDER_KINDS, one?.kind ?? "gemini", () => {
-    $("provider-url").value = ""; // it was for the other kind
-    drawAll();
-  });
-  drawAll();
   say($("provider-problem"), "");
   say($("provider-reached"), "");
   say($("provider-doing"), "");
+  if (one) {
+    suitProvider();
+    for (const what of Object.keys(MODELS)) drawModels(what, one[`${what}_models`] ?? []);
+  } else {
+    $("provider-setup-body").replaceChildren();
+    $("provider-more").open = false;
+    drawVendors();
+  }
   drawProviderUsers();
   providerFlow.start(!one);
   watch($("provider-form"));
+  if (!one && Object.hasOwn(VENDORS, start ?? "")) pickVendor(VENDORS[start], false);
   if (one?.kind === "ollama" && atLeast("admin")) askInstalled();
 }
 
@@ -3118,34 +3635,31 @@ const drawProviderUsers = () => drawUsers($("provider-view-monkeys"), ["Model", 
 $("provider-form").onsubmit = async (event) => {
   event.preventDefault();
   if (!providerFlow.done()) return;
-  const kind = chosenKind("provider-kind");
+  if (!provider) return vendor?.kind === "ollama" ? ollama.act?.() : vendor && addProvider();
+  const { kind, name } = provider;
   for (const what of Object.keys(MODELS)) if (MODELS[what].known[kind]) addTyped(what);
-  const chosenName = provider?.name ?? $("provider-name").value.trim();
   await providerFlow.run(async ({ here, saved, tell }) => {
     const one = provider;
-    const name = one ? one.name : $("provider-name").value.trim();
     const [key, url] = [$("provider-key").value.trim(), $("provider-url").value.trim()];
-    if (one?.has_key && !key && kind !== "ollama" && url.replace(/\/+$/, "") !== one.base_url) throw new Error("With another address, enter the key again too, so that it only goes where you mean it to.");
+    if (one.has_key && !key && kind !== "ollama" && url.replace(/\/+$/, "") !== one.base_url) throw new Error("With another address, enter the key again too, so that it only goes where you mean it to.");
     const lists = Object.fromEntries(Object.keys(MODELS).map((what) => [`${what}_models`, MODELS[what].known[kind] ? modelsOf(what) : []]));
     const now = await api(`/api/providers/${encodeURIComponent(name)}`, "PUT", { kind, base_url: url, ...lists, ...(key && { key }) });
     if (!here()) return;
     saved();
-    if (one) {
-      provider = now;
-      if (!unsaved()) { // what it holds now is what the server has
-        $("provider-key").value = "";
-        $("provider-key").placeholder = now.has_key ? "Empty: it stays" : "";
-        $("provider-url").value = now.base_url;
-        saved(true);
-      }
+    provider = now;
+    if (!unsaved()) { // what it holds now is what the server has
+      $("provider-key").value = "";
+      $("provider-key").placeholder = now.has_key ? "Empty: it stays" : "";
+      $("provider-url").value = now.base_url;
+      saved(true);
     }
     const what = Object.keys(MODELS).find((some) => lists[`${some}_models`].length);
-    const said = $(one ? "provider-reached" : "provider-doing");
+    const said = $("provider-reached");
     if (!what) return tested(said, "#models", { text: `${name} is saved. It has no models yet, so monkeys cannot use it. Open it to add some.`, key: name });
     const model = lists[`${what}_models`][0];
     said.className = "note";
     say(said, `Saved. Testing ${model}…`);
-    tell(testOf(model, one ? undefined : () => go(`#models/${name}`, { text: `${name} is saved. Press Test beside a model to see that it answers.` }, true)));
+    tell(testOf(model));
     try {
       const answer = await askModel(name, what, model);
       if (here()) tested(said, "#models", { text: `${name} is saved. ${answer}`, key: name });
@@ -3156,7 +3670,7 @@ $("provider-form").onsubmit = async (event) => {
       if (here()) tested(said, `#models/${name}`, { text: `${name} is saved, but its default model, ${model}, did not answer. ${error.message}`, bad: true }, true);
       else notify.tell({ title: `${name} did not answer`, text: "It is saved. Press Test beside a model to see why.", link: `/#models/${encodeURIComponent(name)}`, bad: true });
     }
-  }, { title: `Saving ${chosenName}` });
+  }, { title: `Saving ${name}` });
 };
 $("provider-delete").onclick = async () => {
   const { name } = provider;
@@ -4791,12 +5305,10 @@ const ONLINE = {
     warning: "On the free plan Google may use what is sent to improve its products, and people there may read it. Do not use it for private or confidential documents.",
   },
   cohere: {
-    // Cohere speaks OpenAI's language at this address.
-    name: "cohere", kind: "openai", title: "Cohere", heading: "Get a free key from Cohere",
+    name: "cohere", kind: "cohere", title: "Cohere", heading: "Get a free key from Cohere",
     address: "https://dashboard.cohere.com/api-keys", page: "Cohere's dashboard",
     steps: ["Sign up, or sign in. No payment card is asked for.", "Copy the key marked Trial.", "Paste it below."],
     warning: "A free Cohere key is for trying out: 20 questions to the model a minute and 1,000 a month, and Cohere asks for a paid key for real work. Do not use it for private documents.",
-    extra: { base_url: "https://api.cohere.ai/compatibility/v1", answer_models: ["command-a-03-2025"], embedding_models: [], rerank_models: [] },
   },
 };
 const PAID = {
@@ -4865,7 +5377,7 @@ function drawUpdate() {
 function drawModel() {
   const first = me.first_run;
   const { state, done, total, said } = first?.download ?? {};
-  const shown = first?.where === "here" && ["getting", "paused", "failed"].includes(state);
+  const shown = first?.runs && ["getting", "paused", "failed"].includes(state) && !(view().name === "provider-view" && vendor?.kind === "ollama"); // which shows it itself
   $("model-bar").hidden = !shown;
   if (!shown) return;
   const what = said === "program" ? "Getting the program that runs the model" : "Getting the AI model";
@@ -4876,7 +5388,7 @@ function drawModel() {
   else $("model-far").removeAttribute("value");
   $("model-pause").textContent = { getting: "Pause", paused: "Go on", failed: "Try again" }[state];
   $("model-pause").onclick = () => attempt($("problem"), async () => {
-    await firstRun(state === "getting" ? { pause: true } : { where: "here" });
+    await firstRun({ pause: state === "getting" });
     poll();
   });
 }
@@ -4966,7 +5478,7 @@ $("welcome-key").onsubmit = (event) => {
     $("welcome-testing").textContent = "Stopped. What you filled in is still there.";
   };
   attempt($("welcome-problem"), async (tell) => {
-    await api(`/api/providers/${name}`, "PUT", { kind, key: $("welcome-secret").value.trim(), ...free?.extra });
+    await api(`/api/providers/${name}`, "PUT", { kind, key: $("welcome-secret").value.trim() });
     await api(`/api/providers/${name}/test`, "POST").catch((error) => { if (!stopped) throw error; });
     if (stopped) return;
     tell({ stop: undefined }); // from here on it is chosen
@@ -5016,9 +5528,7 @@ $("welcome-monkey").onsubmit = (event) => {
     const from = me.first_run.provider ?? "ollama";
     const found = (await api("/api/providers")).providers.find((one) => one.name === from);
     const made = await api("/api/agents", "POST", { ...NEW, name: $("welcome-name").value.trim(), provider: from, model: found?.answer_models[0] ?? "",
-      ...(folder ? { folders: { documents: folder.name } } : {}),
-      // Cohere's free key takes 20 requests a minute.
-      requests_per_minute: from === ONLINE.cohere.name ? 18 : null });
+      ...(folder ? { folders: { documents: folder.name } } : {}) });
     const failed = [];
     let sent = 0;
     for (const file of files) {

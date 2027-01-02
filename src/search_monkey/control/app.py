@@ -47,6 +47,7 @@ from .feeds import Feeds
 from .first_run import FirstRun
 from .gateway import KINDS, NoReply, TooLarge, ask_once, ask_text, create_gateway, installed_models, pull_model, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
+from .newcomers import computer, look_up, near, with_model
 from .processes import pick_folder
 from .passwords import Caretaker, Passwords, VaultError
 from .people import AccountsError, People
@@ -983,14 +984,18 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def _answering(provider: dict) -> list[str]:
         """Its list, and after it what is in use and not in it: agents may bring a model along."""
+        offered = agents.answer_models(provider)
+        return offered + sorted(_used_models(provider) - set(offered))
+
+    def _used_models(provider: dict) -> set[str]:
+        """Those that agents answer with, and the one for our own work."""
         own = _own_choice()
         used = {own["model"]} if own and own["provider"] == provider["name"] else set()
         for agent in db.agents():
             definition = db.definition(agent["id"], agent["version"])
             if definition.get("provider") == provider["name"] and definition["model"]:
                 used.add(definition["model"].strip())
-        offered = agents.answer_models(provider)
-        return offered + sorted(used - set(offered))
+        return used
 
     def _offered_models(name: str, kind: str, what: str, offered) -> str:
         """As it is stored; what is answer, embedding or rerank. Raises unless it is a list of names that has all those in use."""
@@ -1021,6 +1026,21 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         # Someone who did not change the list also gets the models of later versions.
         return "" if offered == list(known or ()) else json.dumps(offered)
 
+    def _check_address(base_url: str) -> None:
+        try:
+            parts = urlsplit(base_url)
+            good = parts.scheme in ("http", "https") and parts.hostname and not parts.query and not parts.fragment
+        except ValueError:
+            good = False
+        if base_url and not good:
+            raise ValueError("base_url must be an http or https address")
+
+    def _given_key(data: dict) -> str:
+        key = data.get("key", "").strip()
+        if not key.isascii() or not key.isprintable():
+            raise ValueError("The key has characters that a key cannot have")
+        return key
+
     def set_provider(call: Call) -> dict:
         name, data = call.params["name"], call.data
         if not is_agent_id(name):
@@ -1036,14 +1056,10 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise ValueError(f"kind must be one of: {', '.join(KINDS)}")
         if before and before["kind"] != kind:
             raise ValueError("The kind of a provider cannot change; add another provider.")
-        parts = urlsplit(base_url)
-        if base_url and (parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment):
-            raise ValueError("base_url must be an http or https address")
+        _check_address(base_url)
         if kind == "ollama" and not base_url:
             raise ValueError("An ollama provider needs a base_url")
-        key = data.get("key", "").strip()
-        if not key.isascii() or not key.isprintable():
-            raise ValueError("The key has characters that a key cannot have")
+        key = _given_key(data)
         if before and before["key"] and "key" not in data and base_url != before["base_url"]:
             raise ValueError("Send the key again with a new base_url, so that it only goes where you mean it to.")
         kept = [before[setting] if before else "" for setting in lists]
@@ -1117,6 +1133,103 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             return JSONResponse({"models": await installed_models(http, found["base_url"])}, headers=API_HEADERS)
         except NoReply as exc:
             raise Problem(502, str(exc)) from None
+
+    async def check_provider(request: Request, person: Person) -> Response:
+        """Whether a key works, and what there is to choose from, before anything is saved."""
+        data = json.loads(await read_body(request, MAX_BODY) or b"{}")
+        if not isinstance(data, dict) or set(data) - {"kind", "base_url", "key"} or not all(isinstance(one, str) for one in data.values()):
+            raise ValueError("Send kind and, if needed, base_url and key, as text.")
+        kind, base_url = data.get("kind"), data.get("base_url", "").strip().rstrip("/")
+        if kind not in KINDS:
+            raise ValueError(f"kind must be one of: {', '.join(KINDS)}")
+        _check_address(base_url)
+        if kind == "ollama" and not base_url:
+            raise ValueError("An ollama provider needs a base_url")
+        try:
+            return JSONResponse(await look_up(http, kind, base_url, _given_key(data)), headers=API_HEADERS)
+        except NoReply as exc:
+            raise Problem(502, str(exc)) from None
+
+    setting_up: dict[str, str] = {}  # the Ollama that was set up last on a server: its provider and model
+
+    def _setting_up() -> dict | None:
+        """How far the model is that someone asked for when they added Ollama."""
+        if first_run:
+            state = first_run.state()
+            if not state["runs"] or state["download"]["state"] == "idle":
+                return None
+            name = next((p["name"] for p in _providers().values() if p["kind"] == "ollama" and p["base_url"] == first_run.url), "")
+            return state["download"] | {"provider": name, "model": state["chosen"], "pauses": True}
+        state = downloads.get((setting_up.get("provider"), setting_up.get("model")))
+        return state and state | setting_up | {"state": "getting" if state["state"] == "running" else state["state"], "pauses": False}
+
+    async def ollama(request: Request, person: Person) -> Response:
+        """Whether there is an Ollama already, whether we can install one, and how far that is."""
+        doing = await run_in_threadpool(_setting_up)
+        busy = doing and doing["state"] in ("getting", "paused")
+        return JSONResponse(await run_in_threadpool(computer, settings, first_run) | {
+            "found": None if busy else await near(http, settings, db), "doing": doing}, headers=API_HEADERS)
+
+    def _place_for(address: str, silent: bool) -> dict:
+        """The provider for the Ollama at this address. The one that is listed from the start takes the address if it leads nowhere
+        and nobody uses it, so that people do not get two."""
+        providers = _providers()
+        found = next((one for one in providers.values() if one["kind"] == "ollama" and one["base_url"] == address), None)
+        if found:
+            return found
+        first, own = providers.get("ollama"), _own_choice()
+        idle = first and first["kind"] == "ollama" and not first["key"] and not (own and own["provider"] == "ollama") and not _using(
+            lambda definition: "ollama" in agents.providers_of(definition) or definition["vision_model"])
+        if idle and silent:
+            db.write("UPDATE providers SET base_url = ? WHERE name = 'ollama'", address)
+            return _providers()["ollama"]
+        name = next(one for one in ("ollama", *(f"ollama-{i}" for i in range(2, 1000))) if one not in providers)
+        db.write("INSERT INTO providers (name, kind, base_url) VALUES (?, 'ollama', ?)", name, address)
+        return _providers()[name]
+
+    async def set_up_ollama(request: Request, person: Person) -> Response:
+        """Adds the Ollama that is there, or installs one, and gets the model if it is missing."""
+        data = json.loads(await read_body(request, MAX_BODY) or b"{}")
+        if not isinstance(data, dict) or set(data) - {"model", "base_url"} or not all(isinstance(one, str) for one in data.values()) or (
+                not MODEL_NAME.fullmatch(data.get("model", ""))):
+            raise ValueError("Send model and, if it is known, the base_url of the Ollama, as text.")
+        model, address = data["model"], data.get("base_url", "").strip().rstrip("/")
+        _check_address(address)
+        ours = first_run is not None and address in ("", first_run.url)
+        if ours:
+            address = first_run.url
+        elif not address:
+            raise Problem(409, "Search Monkey cannot install Ollama here. Install it yourself, and send its base_url.")
+        try:
+            there = {one["name"] for one in await installed_models(http, address)}
+        except NoReply as exc:
+            if not ours:
+                raise Problem(502, str(exc)) from None
+            there = set()
+        if ours and model not in there and model not in {one["model"] for one in (await run_in_threadpool(computer, settings, first_run))["offers"]}:
+            raise ValueError("This model is not installed, and it does not suit this computer.")
+        silent, first = True, (await run_in_threadpool(_providers)).get("ollama")
+        if first and first["kind"] == "ollama" and first["base_url"] != address:
+            with contextlib.suppress(NoReply):
+                await installed_models(http, first["base_url"])
+                silent = False
+
+        def add() -> dict:
+            provider = _place_for(address, silent)
+            listed, used = _answering(provider), _used_models(provider)
+            db.write("UPDATE providers SET answer_models = ? WHERE name = ?",
+                     with_model(listed, provider["answer_models"], model, there | used), provider["name"])
+            db.log(person.name, "set up Ollama", detail=f"{provider['name']}, {model}")
+            return provider
+
+        provider = await run_in_threadpool(add)
+        if ours:
+            await run_in_threadpool(first_run.fetch, model)
+        elif model.removesuffix(":latest") not in there:
+            key = await run_in_threadpool(passwords.open, provider["key"])
+            setting_up.update(provider=provider["name"], model=model)
+            _begin_download(provider, key, model)
+        return JSONResponse({"provider": provider["name"], "model": model, "doing": await run_in_threadpool(_setting_up)}, 202, API_HEADERS)
 
     # --- add-ons, which monkeys look things up in
 
@@ -1236,16 +1349,22 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             if state["state"] == "running":  # something else went wrong
                 state.update(state="failed", said="It could not be downloaded. Try again.")
 
+    def _begin_download(provider: dict, key: str, model: str) -> bool:
+        """False if it is under way already."""
+        if downloads.get((provider["name"], model), {}).get("state") == "running":
+            return False
+        state = downloads[provider["name"], model] = {"state": "running", "done": 0, "total": 0, "said": ""}
+        task = asyncio.create_task(_download(provider, key, model, state))
+        fetching.add(task)
+        task.add_done_callback(fetching.discard)
+        return True
+
     async def download_search_model(request: Request, person: Person) -> Response:
         provider, model = await run_in_threadpool(_search_model, Call(person, request.path_params, {}, {}, request))
         if provider["kind"] != "ollama":
             raise ValueError("Only an Ollama downloads models.")
         key = await run_in_threadpool(passwords.open, provider["key"])
-        if downloads.get((provider["name"], model), {}).get("state") != "running":
-            state = downloads[provider["name"], model] = {"state": "running", "done": 0, "total": 0, "said": ""}
-            task = asyncio.create_task(_download(provider, key, model, state))
-            fetching.add(task)
-            task.add_done_callback(fetching.discard)
+        if _begin_download(provider, key, model):
             await run_in_threadpool(db.log, person.name, "download model", request.path_params["id"], model)
         return JSONResponse(downloads[provider["name"], model], 202, API_HEADERS)
 
@@ -1329,6 +1448,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             first_run.online(data["provider"])
         elif data == {"pause": True}:
             first_run.pause()
+        elif data == {"pause": False}:
+            first_run.begin()
         elif data == {"done": True}:
             first_run.done()
         else:
@@ -1895,6 +2016,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/providers/{name}", "DELETE", "admin", delete_provider),
         route("/api/providers/{name}/test", "POST", "admin", try_provider),
         route("/api/providers/{name}/installed", "GET", "admin", installed),
+        route("/api/provider-check", "POST", "admin", check_provider),
+        route("/api/ollama", "GET", "admin", ollama),
+        route("/api/ollama", "POST", "admin", set_up_ollama),
         api("/api/add-ons", "GET", "operator", list_add_ons),
         route("/api/add-ons/{name}", "PUT", "admin", set_add_on),
         route("/api/add-ons/{name}", "DELETE", "admin", delete_add_on),

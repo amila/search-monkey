@@ -560,7 +560,7 @@ def test_each_guided_flow_has_its_parts():
         assert f'<form id="{form}" novalidate>' in page  # or the browser stops at a field of a step that is not shown
         parts = ["problem", "steps", "moves", "back", "next"] + ["more"] * ("finer:" in setup)
         parts.append("chosen" if "lines" in setup else "doing")  # it sums up, or shows what it found when it tried it
-        assert "lines" in setup or "tries:" in setup
+        assert "lines" in setup or "tries:" in setup or "then:" in setup  # or a page of its own at the end says how it went
         assert {f"{name}-{part}" for part in parts} <= ids
         steps = re.search(r"steps: \{(.*?)\},?$", setup, re.M)[1]
         assert set(re.findall(r'\["[^"]+", "([\w-]+)"\]', steps)) <= ids

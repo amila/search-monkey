@@ -388,22 +388,23 @@
           <nav id="provider-view-tabs" class="tabs" aria-label="Parts of this provider"></nav>
           <ol id="provider-steps" class="steps" aria-label="Steps"></ol>
           <div id="provider-view-settings">
-            <section id="provider-kinds" class="panel"><div class="head"><h2>Who runs the models?</h2></div><p class="note what">Ollama runs them on a machine of your own, so your documents stay there. The others are companies, and need a key from them.</p><fieldset><legend class="unseen">Kind</legend><div id="provider-kind" class="kinds"></div></fieldset></section>
+            <section id="provider-kinds" class="panel"><div class="head"><h2>Who should run the AI?</h2></div><p class="note what">The AI reads your documents and writes the answers. Pick who runs it. You can add others later.</p>
+              <div id="provider-places"></div>
+              <div class="hint-box plain"><strong>Not sure?</strong><p>For private documents, pick Ollama. To try things out quickly, pick Google Gemini.</p></div>
+              <details id="provider-more"><summary>More providers</summary><p class="note">They work the same way: you get a key on their page, and paste it here. Your questions, and the pages the AI reads, are sent to them.</p><div id="provider-others"></div></details></section>
+            <section id="provider-setup" class="panel" aria-labelledby="provider-setup-title"><div class="head"><span id="provider-mark"></span><h2 id="provider-setup-title" tabindex="-1"></h2></div>
+              <p id="provider-setup-what" class="note what"></p>
+              <div id="provider-setup-body"></div>
+              <p id="provider-failed" class="alert bad" role="alert" hidden></p></section>
             <section id="provider-connection" class="panel"><div class="head"><h2>How do we reach it?</h2></div>
               <p class="note what">How Search Monkey reaches <span id="provider-kind-title"></span>.</p>
               <div class="pairs">
                 <label id="provider-key-label">Key<input id="provider-key" type="password" maxlength="2000" autocomplete="new-password"></label>
-                <label id="provider-name-label">Name here<input id="provider-name" required maxlength="48" autocomplete="off" spellcheck="false"></label>
                 <label id="provider-url-label">Address<input id="provider-url" type="url" autocomplete="off" spellcheck="false"></label>
               </div>
               <p id="provider-key-note" class="note">The key is stored encrypted and never shown again. Monkeys never get it.</p>
               <p id="provider-reached" role="status"></p>
               <p><button id="provider-other" type="button" class="plain">Use another address</button></p>
-            </section>
-            <section id="provider-check" class="panel" aria-labelledby="provider-check-title"><div class="head"><h2 id="provider-check-title">Ready to add</h2></div>
-              <p class="note what">Check what you chose. When you add it, its first model gets a short question, to see that it answers.</p>
-              <div id="provider-chosen" class="chosen"></div>
-              <p><button id="provider-more" type="button" class="plain" aria-controls="provider-models"></button></p>
             </section>
             <section id="provider-models" class="panel"><div class="head"><h2>Which models can people choose?</h2></div>
               <p class="note what">The models that people can choose from when they set up a monkey. A new monkey gets the default, unless they pick another.</p>
@@ -443,6 +444,10 @@
           </div>
           <section id="provider-view-monkeys" class="panel" aria-label="Monkeys that use it"></section>
         </form>
+        <div id="provider-ready" hidden><ol id="provider-ready-steps" class="steps" aria-label="Steps"></ol>
+          <section class="panel" aria-labelledby="provider-ready-title"><div class="head"><span id="provider-ready-mark"></span><h2 id="provider-ready-title" tabindex="-1"></h2></div><p id="provider-ready-what" class="note what"></p>
+            <ul id="provider-ready-facts" class="facts-list"></ul>
+            <div class="actions"><a class="button primary" href="#new">Make a monkey</a><a class="button" href="#models">Back to model providers</a></div></section></div>
       </main>
 
       <main id="connectors" hidden>

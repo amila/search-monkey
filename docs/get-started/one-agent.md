@@ -51,7 +51,7 @@ This creates an agent called `my-agent`, in a folder of the same name. You can a
 |---|---|---|
 | `--folder ~/agents/hr` | Creates the agent in this folder. | A folder with the agent's name, where you are |
 | `--documents ~/reports` | Reads the documents you already have there. | An empty `documents` folder to fill |
-| `--provider gemini` | Uses a hosted model: `gemini`, `openai` or `anthropic`. | `ollama`, on your machine |
+| `--provider gemini` | Uses a hosted model: `gemini`, `openai`, `anthropic` or `cohere`. | `ollama`, on your machine |
 
 For example, `search-monkey new "HR policies" --folder ~/agents/hr --documents ~/reports --provider gemini`.
 

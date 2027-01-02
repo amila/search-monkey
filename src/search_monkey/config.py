@@ -15,6 +15,7 @@ PROVIDERS = {
     "gemini": ("gemini-3.8-flash", 200000, 40000),
     "openai": ("", 128000, 40000),  # no default: the model depends on the server
     "anthropic": ("claude-opus-5-6", 200000, 40000),
+    "cohere": ("command-a-plus-05-2026", 128000, 40000),
 }
 # The answering models that people may choose, until an administrator changes the list of a provider. For a server that
 # speaks OpenAI's language, only its administrator knows them.
@@ -85,7 +86,7 @@ class Settings:
     # Set by an agent file. Without sources, pdf_dir is the only document folder.
     sources: tuple[tuple[str, Path], ...] = ()
     api_key: str = field(default="", repr=False)  # OpenAI-style and Claude providers
-    requests_per_minute: int = 0  # 0: no pacing; Gemini uses gemini_rpm
+    requests_per_minute: int = 0  # 0: no pacing; Gemini uses gemini_rpm, and Cohere llm.COHERE_RPM if this is 0
     instructions: str = ""  # the agent's meta prompt
     about: str = ""  # what the agent is for, as people who choose it read it
     # What it knows about its subject: a datasource and a text each. See server/notes.py.
