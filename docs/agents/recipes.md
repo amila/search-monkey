@@ -5,7 +5,8 @@ steps are followed by code, so none is skipped. A model judges inside each step.
 
 ## On the web page
 
-The web page calls a recipe a **job**. On a monkey's page, choose **Jobs**.
+The web page calls a recipe a **job**: a ready-made task that the monkey does in several steps. It runs only when someone starts it, never because
+someone asks a question. Use **Ask** for a question, and a job for work that you do again and again in the same way. On a monkey's page, choose **Jobs**.
 
 - **Use** a job: choose the documents it asks for, then **Run**. You can leave the page while it works, and [a notice](../get-started/first-monkey.md#when-something-takes-a-while) tells you when it is done. You see only documents that you may use.
   The result is kept until you run another job or the monkey restarts.

@@ -446,6 +446,10 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 #job-list td:last-child .actions { justify-content: flex-end; }
 #job-list button { white-space: nowrap; }
 #job-home > .panel { margin: 12px 0; }
+.how { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px 28px; margin: 14px 0; padding: 0; list-style: none; counter-reset: how; }
+.how li { position: relative; padding-left: 40px; counter-increment: how; }
+.how li::before { content: counter(how); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--panel); font-weight: 600; line-height: 28px; text-align: center; }
+.how li > strong { display: block; }
 #job-make .studio, #job-make > .panel { margin-top: 12px; }
 #job-make .studio-side > .panel:first-child { margin-top: 0; }
 #job-make > .panel { max-width: none; }

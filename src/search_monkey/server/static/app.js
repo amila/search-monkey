@@ -921,7 +921,7 @@ async function refresh() {
     $("prompt-form").requestSubmit();
   }
   const refreshByView = {
-    overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
+    job: () => {}, overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
     questions: refreshQuestions, files: refreshFiles, learned: refreshLearned, notes: refreshNotes, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, improvement: refreshImprovement,
   };
   const refreshHandler = Object.hasOwn(refreshByView, now.name) ? refreshByView[now.name] : null;
@@ -3142,7 +3142,7 @@ function jobButton(text, press) {
 
 async function showJobs() {
   showPart("job-home");
-  $("job-add").hidden = $("job-new").hidden = !about.manage;
+  $("job-add").hidden = $("job-own").hidden = $("job-new").hidden = !about.manage;
   try {
     const { recipes } = await api("/api/recipes");
     const head = element("tr");

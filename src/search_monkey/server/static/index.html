@@ -644,7 +644,17 @@
 
       <div id="job-home">
         <div class="head"><h1 tabindex="-1">Jobs</h1><div class="actions"><button type="button" id="job-new" class="primary" hidden>New job</button></div></div>
-        <p class="note what">A job is something the monkey does with its documents, step by step, such as checking a contract.</p>
+        <p class="note what">A job is a ready-made task that the monkey does for you in several steps, such as checking a contract. It runs only when you start it, never because someone asks a question.</p>
+        <section class="panel" aria-labelledby="job-how"><h2 id="job-how">How a job works</h2>
+          <p class="note what">Here is what happens when you use <strong>Check a contract</strong>.</p>
+          <ol class="how">
+            <li><strong>You start it</strong>Press <b>Use</b>, choose the contract and the document with your rules, and press <b>Run</b>.</li>
+            <li><strong>The monkey does each step</strong>It lists your rules, then checks the contract against them one by one. You can leave the page meanwhile.</li>
+            <li><strong>You get the result</strong>The rules that the contract breaks come first, with the words and the page, so that you can check them yourself.</li>
+          </ol>
+          <p><strong>Ask or a job?</strong> Use <a href="#test">Ask</a> when you have a question. Use a job for work that you do again and again, in the same way each time.</p>
+          <p id="job-own" hidden><strong>Want one of your own?</strong> Press <b>New job</b> and say in your own words what it should do.</p>
+        </section>
         <section class="panel" aria-label="All jobs"><table id="job-list" class="list"></table>
           <p id="no-jobs" class="empty" hidden>None yet.</p></section>
         <p id="job-add" hidden><button type="button" id="job-file-add">Add a job from a file</button> <span class="note">Use a job file that someone gave you.</span>
@@ -663,7 +673,7 @@
       <section id="job-make" hidden>
         <p class="crumb"><a href="#job" class="job-back">Jobs</a> <span id="make-crumb" class="note"></span></p>
         <div class="head"><h1 id="make-title" class="unseen" tabindex="-1"></h1><input id="make-name" class="title-name" aria-label="Name of the job" placeholder="Such as: Check a contract" maxlength="100" autocomplete="off"><div class="actions"><button type="button" id="make-save" class="primary">Save the job</button><button type="button" class="job-back">Cancel</button></div></div>
-        <p class="note what">A job is something the monkey does with its documents, step by step. Add what people give it and the steps, or say what you want. The step with no line going on is what people see.</p>
+        <p class="note what">A job is a task that the monkey does in several steps, each time someone starts it. Add what people give it and the steps, or say what you want. The step with no line going on is what people see.</p>
         <div class="studio">
           <section class="panel studio-main" aria-labelledby="flow-title"><div class="head"><h2 id="flow-title">Flow</h2><div class="actions"><button type="button" id="job-tidy">Tidy up</button></div></div>
             <p class="note what">Work travels along the lines, from left to right. Click a box to change it. Add a box with the buttons here.</p>
