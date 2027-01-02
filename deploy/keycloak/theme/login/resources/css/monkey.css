@@ -1,18 +1,53 @@
-/* As in src/search_monkey/server/static/style.css, for the pages of Keycloak. */
+/* The Magnifier look of docs/design-system.md, for the pages of Keycloak. The colors are those of
+   src/search_monkey/server/static/style.css, and tests/test_docs.py checks that they stay so. */
+@font-face { font-family: "Atkinson Hyperlegible Next"; src: url("../fonts/atkinson.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Bricolage Grotesque"; src: url("../fonts/bricolage.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
 :root {
-  --ground: #e9f0f6; --sheet: #ffffff; --rim: #c3d1de; --ink: #0d1f33; --accent: #006a88; --on-accent: #ffffff;
-  --pf-v5-global--FontFamily--text: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --pf-v5-global--FontFamily--heading: var(--pf-v5-global--FontFamily--text);
+  --panel: #ffffff; --line: #dfe3e4; --edge: #84766c; --ink: #2b1a11; --soft: #65544a; --tint: #eef7fb; --accent: #0a5f83;
+  --action: #ffc12e; --action-edge: #a87000; --on-action: #2b1a11; --side: #e4f4fb; --bad: #b0261d;
+  --display: "Bricolage Grotesque", "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --pf-v5-global--FontFamily--text: "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --pf-v5-global--FontFamily--heading: var(--display);
   --keycloak-logo-url: none;
   --keycloak-bg-logo-url: none;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --ground: #07111f; --sheet: #0a182a; --rim: #1d3957; --ink: #d9e8f7; --accent: #55d6f5; --on-accent: #04202b; }
+  :root {
+    --panel: #251c17; --line: #43352b; --edge: #8f7c6c; --ink: #f6ede5; --soft: #c9b9ab; --tint: #33281f; --accent: #8fd6f2;
+    --action: #ffc12e; --action-edge: #ffc12e; --on-action: #2b1a11; --side: #120d0a; --bad: #ff9b8c;
+  }
 }
-body, .login-pf body { background: var(--ground) !important; color: var(--ink); }
-.pf-v5-c-login__main { border: 1px solid var(--rim); border-top: 3px solid var(--accent); background: var(--sheet); box-shadow: none; }
+/* Keycloak's colors, fields and buttons take ours. */
+:root, .pf-v5-theme-dark:root {
+  --pf-v5-global--primary-color--100: var(--accent);
+  --pf-v5-global--link--Color: var(--accent);
+  --pf-v5-global--link--Color--hover: var(--ink);
+  --pf-v5-global--Color--100: var(--ink);
+  --pf-v5-global--Color--200: var(--soft);
+  --pf-v5-global--BackgroundColor--100: var(--panel);
+  --pf-v5-global--BorderColor--100: var(--line);
+  --pf-v5-global--danger-color--100: var(--bad);
+}
+body, .login-pf body { background: var(--side) !important; color: var(--ink); font-size: 16px; }
+.pf-v5-c-login__main { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: none; }
 .pf-v5-c-login__main-header { border-top: 0; }
-#kc-header-wrapper { color: var(--ink) !important; font-weight: 600; letter-spacing: 0; text-transform: none; }
-#kc-header-wrapper::before { content: ""; display: block; width: 88px; height: 88px; margin: 0 auto 14px; border-radius: 50%; background: url("../img/monkey.png") center / cover; }
-.pf-v5-c-button.pf-m-primary { background: var(--accent); color: var(--on-accent); }
+.pf-v5-c-login__main-header .pf-v5-c-title, #kc-page-title { font-family: var(--display); font-size: 24px; font-weight: 700; color: var(--ink); }
+#kc-header-wrapper { color: var(--ink) !important; font-family: var(--display); font-weight: 700; letter-spacing: -0.01em; text-transform: none; }
+/* The lens: the monkey in its gold ring. */
+#kc-header-wrapper::before { content: ""; display: block; width: 96px; height: 96px; margin: 0 auto 14px; border: 5px solid var(--action); border-radius: 50%; outline: 1.5px solid var(--action-edge); background: url("../img/monkey.png") center / cover; }
+.pf-v5-c-form__label-text { color: var(--ink); font-weight: 600; }
+/* A field is one frame, also where a button to show the password is joined to it. */
+.pf-v5-c-form-control { min-height: 48px; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--panel); color: var(--ink); --pf-v5-c-form-control--before--BorderWidth: 0; --pf-v5-c-form-control--after--BorderWidth: 0; }
+.pf-v5-c-form-control::before, .pf-v5-c-form-control::after { border: 0 !important; }
+.pf-v5-c-form-control > input, .pf-v5-c-form-control > select { min-height: 45px; border: 0; outline: 0; background: transparent; box-shadow: none; color: var(--ink); font-size: 16px; }
+.pf-v5-c-form-control:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pf-v5-c-form-control[aria-invalid=true], .pf-v5-c-form-control.pf-m-error { border-color: var(--bad); }
+.pf-v5-c-input-group__item:has(> .pf-v5-c-button.pf-m-control) { display: flex; }
+.pf-v5-c-button.pf-m-control { min-width: 48px; margin-left: 6px; border: 1.5px solid var(--edge); border-radius: 10px; background: var(--panel); color: var(--ink); }
+.pf-v5-c-button.pf-m-control::after { border: 0; }
+.pf-v5-c-button.pf-m-primary, .pf-v5-c-button.pf-m-secondary { min-height: 48px; border: 1.5px solid var(--edge); border-radius: 10px; font-size: 16px; font-weight: 600; }
+.pf-v5-c-button.pf-m-primary { border-color: var(--action-edge); background: var(--action); color: var(--on-action); }
+.pf-v5-c-button.pf-m-primary:hover { background: color-mix(in srgb, var(--action) 85%, var(--ink)); color: var(--on-action); }
+.pf-v5-c-button.pf-m-secondary { background: var(--panel); color: var(--ink); }
+.pf-v5-c-button.pf-m-secondary::after { border: 0; }
 a { color: var(--accent); }

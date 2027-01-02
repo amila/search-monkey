@@ -98,3 +98,19 @@ def test_every_color_is_in_the_design_system():
     assert len(light) > 20
     for name, value in light.items():
         assert f"| `--{name}` | `{value}` | `{dark[name]}` |" in page, name
+
+
+def test_the_sign_in_pages_have_the_colors_and_fonts_of_the_site():
+    static = ROOT / "src/search_monkey/server/static"
+    theme = ROOT / "deploy/keycloak/theme/login/resources"
+    site, sign_in = ((path / name).read_text() for path, name in ((static, "style.css"), (theme, "css/monkey.css")))
+
+    def colors(css, start):
+        return dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", css[start:].partition("\n  }")[0].partition("\n}")[0]))
+
+    for ours, theirs in ((colors(site, site.index(":root {")), colors(sign_in, sign_in.index(":root {"))),
+                         (colors(site, site.index("@media")), colors(sign_in, sign_in.index("@media")))):
+        assert len(theirs) > 10
+        assert theirs == {name: ours[name] for name in theirs}
+    for font in ("atkinson.woff2", "bricolage.woff2"):
+        assert (theme / "fonts" / font).read_bytes() == (static / font).read_bytes(), font

@@ -3,7 +3,8 @@
 How Search Monkey looks and speaks. It keeps every page feeling like one product, and easy for someone who knows their documents and nothing about search,
 models or servers. The look is called **Magnifier**: the gold ring, sky blue and brown of the monkey's magnifying glass.
 
-It covers the web page of the control plane and an agent's own pages. Colors and sizes are set in
+It covers the web page of the control plane, an agent's own pages and the sign-in pages, whose theme is in
+[`deploy/keycloak/theme`](https://github.com/amila/search-monkey/tree/main/deploy/keycloak/theme). Colors and sizes are set in
 [`style.css`](https://github.com/amila/search-monkey/blob/main/src/search_monkey/server/static/style.css) and
 [`control.css`](https://github.com/amila/search-monkey/blob/main/src/search_monkey/control/static/control.css).
 How pages behave, such as guided steps and waiting, is in [How pages behave](contributing/design.md).

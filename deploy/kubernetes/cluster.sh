@@ -200,7 +200,8 @@ start_keycloak() { # and its database
   fi
   theme=$deploy/keycloak/theme/login
   accounts_in create configmap theme --from-file="$theme/theme.properties" --from-file="$theme/resources/css/monkey.css" \
-    --from-file="$theme/resources/img/monkey.png" --dry-run=client -o yaml | kubectl apply -f - > /dev/null
+    --from-file="$theme/resources/img/monkey.png" --from-file="$theme/resources/fonts/atkinson.woff2" \
+    --from-file="$theme/resources/fonts/bricolage.woff2" --dry-run=client -o yaml | kubectl apply -f - > /dev/null
   address=${url:-$(setting PUBLIC_URL)}
   with_storage "$accounts_space" accounts "$here/keycloak.yaml" | sed "s|PUBLIC_URL/keycloak|${address:-http://localhost:8400}/keycloak|" |
     kubectl apply -f - > /dev/null 2> "$work/problem" || fail "$(cat "$work/problem")"
