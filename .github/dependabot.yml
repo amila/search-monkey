@@ -11,8 +11,16 @@ updates:
     schedule: {interval: monthly}
     cooldown: {default-days: 7} # a bad one is mostly found within days
     groups: {images: {patterns: ["*"]}}
+    # Newer PostgreSQL cannot read the files of an older one, and another Python needs its packages tried. A person does those.
+    ignore:
+      - {dependency-name: "*postgres", update-types: [version-update:semver-major]}
   - package-ecosystem: docker
     directories: [/deploy, /deploy/connectors, /deploy/converter, /deploy/kubernetes]
     schedule: {interval: monthly}
     cooldown: {default-days: 7} # a bad one is mostly found within days
     groups: {images: {patterns: ["*"]}}
+    # Newer PostgreSQL cannot read the files of an older one, and another Python needs its packages tried. A person does those.
+    ignore:
+      - {dependency-name: "*postgres", update-types: [version-update:semver-major]}
+      - {dependency-name: "*python", update-types: [version-update:semver-major, version-update:semver-minor]}
+      - {dependency-name: "*search-monkey*"} # our own
