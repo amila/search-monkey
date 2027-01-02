@@ -91,9 +91,9 @@ and scanned text that are inside the image. It notes each document before it beg
 | Accounts, groups and connected sign-in services | Keycloak's Postgres, in the volume `monkey-accounts` or `accounts` | No |
 | Uploaded documents | `/data/agents/<id>/documents` | No |
 | What connectors collected | `/data/connectors/<name>/kept`, or their bucket. `known.json` beside it says where each came from | Yes, from the sites, if they still have it |
-| Questions, checks, [notes](../agents/notes.md) and what people said of answers | `/data/agents/<id>/state/history.db`, SQLite | No |
-| By words: the Tantivy index | `/data/agents/<id>/state/workspace/index` | Yes, from the documents |
-| By meaning: pages and vectors, in LanceDB | `/data/agents/<id>/state/workspace/lancedb` | Yes, with calls to the embedding model |
+| Questions, checks, [notes](../agents/notes.md), [skills](../agents/skills.md) and what people said of answers | `/data/agents/<id>/state/history.db`, SQLite | No |
+| By words, or both: the Tantivy index | `/data/agents/<id>/state/workspace/index` | Yes, from the documents |
+| By meaning, or both: vectors, in LanceDB, and by meaning alone also the pages | `/data/agents/<id>/state/workspace/lancedb` | Yes, with calls to the embedding model |
 | Summaries and readings of pictures | `catalogue.json`, `figures.json` in the same workspace | Yes, with calls to a model |
 | `agent.yaml`, `access.yaml` for the agent | `/data/agents/<id>/config` | Yes, at each start |
 

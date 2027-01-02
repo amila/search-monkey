@@ -1,4 +1,4 @@
-# Recipes
+# Jobs and recipes
 
 A recipe is a job that an agent does with its documents, step by step, such as checking a contract against your rules. The
 steps are followed by code, so none is skipped. A model judges inside each step. This is a first version.

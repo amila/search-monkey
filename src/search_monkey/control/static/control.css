@@ -100,7 +100,7 @@ legend { padding: 0; color: var(--soft); }
 .steps button { width: 100%; padding: 8px 0; border: 0; border-top: 5px solid var(--line); border-radius: 0; background: none; color: var(--soft); }
 .steps button:disabled { opacity: 1; }
 .steps .done button { border-color: var(--accent); color: var(--ink); }
-.steps [aria-current] { border-color: var(--action); color: var(--ink); font-weight: 650; }
+.steps li [aria-current] { border-color: var(--action); color: var(--ink); font-weight: 650; }
 .source, .group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--line); }
 .group { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 2fr) auto; }
 .ticks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; }

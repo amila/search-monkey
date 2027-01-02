@@ -56,7 +56,7 @@ nav:
   - Use it:
       - Who may ask what: use/access.md
       - Model providers: use/models.md
-      - By words or by meaning: use/search.md
+      - By words, by meaning or both: use/search.md
       - Connectors: use/connectors.md
       - Add-ons: use/add-ons.md
       - Document stores: use/documents.md
@@ -71,7 +71,7 @@ nav:
       - Skills: agents/skills.md
       - Right or wrong answers: agents/feedback.md
       - File formats: agents/formats.md
-      - Recipes: agents/recipes.md
+      - Jobs and recipes: agents/recipes.md
       - Tasks and problems: agents/tasks.md
   - Reference:
       - monkey command: reference/monkey.md

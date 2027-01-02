@@ -21,8 +21,8 @@ For phase 1 the test is: *does a person have to open Keycloak to give someone an
 | [1. Accounts built in](#phase-1-accounts-built-in) | **Built.** Sign-in that works from the start, and people managed in Search Monkey | L | – |
 | [2. Clean start](#phase-2-clean-start) | A fresh baseline, and the cheap fixes to search | S | – |
 | [3. Questions without the work](#phase-3-questions-without-the-work) | **Mostly built.** The system drafts the check questions; people approve them | M | 2 |
-| [4. Search by meaning](#phase-4-search-by-meaning) | A second kind of agent, with embeddings and a vector index | L | 2; 3 to judge it |
-| [5. The tuner](#phase-5-the-tuner) | **Begun.** An agent that improves the others, with proof | L | 3, 4 |
+| [4. Search by meaning](#phase-4-search-by-meaning) | **Built, not yet measured.** A second kind of agent, with embeddings and a vector index | L | 2; 3 to judge it |
+| [5. The tuner](#phase-5-the-tuner) | **Mostly built, not yet proven.** An agent that improves the others, with proof | L | 3, 4 |
 | [6. Collectors](#phase-6-collectors) | **Mostly built.** Websites, downloads and services as sources, kept up to date | L | 2 |
 | [7. Easier screens](#phase-7-easier-screens) | **Built.** Change something on a page of its own, not in a form elsewhere on the screen | M | – |
 
@@ -83,9 +83,9 @@ What was decided on the way:
 
 ## Phase 4: Search by meaning
 
-**Built in part, in December 2026:** the choice between *By words* and *By meaning* for a new monkey, and search by meaning itself, which
-[its page](docs/use/search.md) describes. Such an agent keeps its pages and vectors in LanceDB and has no Tantivy index: about 0.2 seconds a search for 36,000 vectors, within 1 GB. **Still to do:**
-*Both*, the measurements (also of the three ways to cut up pages: passages, whole sentences, whole pages, and one that a model works out), and answering from the old vectors while those of another model are made.
+**Built in December 2026 and January 2027:** the choice between *By words*, *By meaning* and *Words and meaning* for a new monkey, and a reranker for all three.
+[Its page](docs/use/search.md) describes them. An agent by meaning keeps its pages and vectors in LanceDB and has no Tantivy index: about 0.2 seconds a search for 36,000 vectors, within 1 GB. **Still to do:**
+the measurements (also of the three ways to cut up pages: passages, whole sentences, whole pages, and one that a model works out), and answering from the old vectors while those of another model are made.
 
 When creating a monkey, people choose how it searches:
 
@@ -121,12 +121,12 @@ each kind. Words stays the default unless the numbers say otherwise.
 
 ## Phase 5: The tuner
 
-**Its first step was built in December 2026:** the settings that only need the recorded searches. [Tuning](docs/agents/checks.md#tuning) describes it.
-It has not been proven with a real model yet.
+**Built in December 2026 and January 2027:** the settings that only need the recorded searches, and the size of the pieces. [Tuning](docs/agents/checks.md#tuning) describes it.
+It is now a part of [Improving](docs/agents/checks.md#improving), which looks again by itself when health drops or documents change. It has not been proven with a real model yet.
 
 What was decided on the way:
 
-- **No model proposes anything yet.** There are five other ways to try by words and two by meaning, and trying them all on recorded searches costs almost nothing.
+- **No model proposes anything yet.** There are few ways to try, and trying them all on recorded searches costs almost nothing.
   A model is needed once there are too many settings to try them all.
 - **Half of the questions are held back**, as proof needs at least six answers that change. Each question stays on its side for good.
 - **What was applied is kept by the agent itself**, so that *Apply* and *Go back* need no restart, and work the same without a control plane.
@@ -136,9 +136,8 @@ What was decided on the way:
 
 - **Run it on real documents and a real model.** Recorded searches cannot tell what the model would have searched for next, so it is not
   known how well more pages found predict more right answers. This needs the runs of phase 2.
-- **The other settings** in the table below: how words and meaning are weighed (needs *Both*), extra keywords, length of excerpts, instructions, the answering
-  model, and everything that needs a second index.
-- **Offer to run again** when health drops or many documents change.
+- **The other settings** in the table below: how words and meaning are weighed, extra keywords, length of excerpts, instructions, the answering
+  model, and what needs a second index, other than the size of the pieces.
 
 The whole plan is an agent that improves the others: it looks at what went wrong, forms an idea, tries it, and keeps it only if it helps. It works for every kind
 of agent, including today's.
@@ -282,7 +281,7 @@ new changes a person's access without being shown how.
 
 ## Built beside the phases
 
-These were not planned here, and were built in December 2026:
+These were not planned here, and were built in December 2026 and January 2027:
 
 | What people get | Still to do |
 |---|---|
@@ -292,6 +291,9 @@ These were not planned here, and were built in December 2026:
 | [Right or wrong](docs/agents/feedback.md) below each answer, for those who run the agent to act on | – |
 | [On one's own computer](docs/get-started/this-computer.md), without Docker or accounts, with a guided first start | Sign the Mac and Windows apps, and try the Windows one on people's computers |
 | [Company sign-in](docs/deploy/sign-in.md#groups-from-microsoft), with the groups of a company from Microsoft | Try it with a real company. Active Directory without Entra |
+| [Jobs](docs/agents/recipes.md): work in several steps, such as checking a contract, drawn by hand or from a description | See how well models do them with real documents |
+| [Add-ons](docs/use/add-ons.md), to look things up in Jira, Notion and other services while answering | Try most of them with real accounts |
+| [Notices](docs/get-started/first-monkey.md#when-something-takes-a-while) when work that someone started is done | – |
 | [A vault](docs/how/security.md#passwords-and-keys) for passwords and keys | Connect a vault that a company has already |
 
 ## Not now
@@ -306,6 +308,5 @@ These were not planned here, and were built in December 2026:
 | Decision | Recommendation | Needed before |
 |---|---|---|
 | Elasticsearch itself, or keep Tantivy? | Keep Tantivy. It ranks by keyword relevance as Elasticsearch does, without a server to run. Search an existing Elasticsearch later, if a user has one | Phase 4 |
-| Is *Both* a kind of its own? | Yes. It costs little once the other two exist, and suits people who do not know which to choose | Phase 4 |
 | Does the tuner apply changes by itself? | Only if someone chose **Improve by itself** for that agent. Otherwise it proposes and a person clicks | Phase 5 |
 | Who may create connectors? | Operators, as built, for any public site. An administrator could allow each site first, which is safer and one more step. Logins and own code: administrators only, as built for services | 6f |

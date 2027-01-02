@@ -10,7 +10,7 @@ keep it that simple, for someone who knows their documents and nothing about sea
 [Open an issue](https://github.com/amila/search-monkey/issues). For a problem, say:
 
 - what you did, what you expected and what happened instead
-- how you run it: Docker, Kubernetes, the Mac app or `search-monkey serve`
+- how you run it: Docker, Kubernetes, the Mac or Windows app or `search-monkey serve`
 - which model you use, if it is about an answer
 
 Leave out keys, passwords and anything private from your documents, also in logs and screenshots.

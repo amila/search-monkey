@@ -25,7 +25,7 @@ That creates `my-agent/` with a sample `agent.yaml` and `checks.yaml`, a `docume
 
 `new` takes the agent's name. Its folder gets the same name unless you add `--folder`, as in
 `new "HR policies" --folder ~/agents/hr`. `new` also takes `--provider` (`ollama`, `gemini`,
-`openai` or `anthropic`) and `--documents` to use a folder you already have. It never changes a folder
+`openai`, `anthropic` or `cohere`), `--search` (`words`, `meaning` or `both`) and `--documents` to use a folder you already have. It never changes a folder
 that has something in it. You can also make the folder yourself, anywhere, and write its `agent.yaml`:
 
 ```yaml
@@ -93,7 +93,7 @@ here, not from the original files, which are only read when they are new or chan
 ```
 finance-data/
   index/          by words: the Tantivy index that questions are answered from
-  lancedb/        by meaning: the pages and their vectors, in place of index/
+  lancedb/        by meaning: the pages and their vectors, in place of index/. By both: the vectors, beside it
   chunking.json   with chunks: custom, the way of cutting that was worked out, and how it did
   catalogue.json  titles and summaries written by the model
   figures.json    what a vision model read from pictures
@@ -120,7 +120,7 @@ hold your documents and keys. Every document is then read and summarised again, 
 
 ### `search`: how it finds pages
 
-[By words or by meaning](../use/search.md) says which suits what. Without this section, it is by words.
+[By words, by meaning or both](../use/search.md) says which suits what. Without this section, it is by words.
 
 ```yaml
 search:
