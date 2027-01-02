@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import figures, keywords, links, meaning, store, tools
+from .add_ons import AddOns
 from .config import Settings
 from .extract import place
 from .llm import LLM, LLMError, Reply
@@ -102,6 +103,8 @@ LIMIT_MESSAGE = (
     "and say what is missing."
 )
 SEARCH_TOOLS = ("search", "read_pages")
+ONLY = "- Answer only from the documents."
+ONLY_WITH_ADD_ONS = "- Answer only from the documents, and from what the add-ons below returned."
 ELIDED = "[Removed to save space. Call the tool again if you still need this.]"
 # Deliberately low: digits and table markup use many tokens.
 CHARS_PER_TOKEN = 2.5
@@ -135,6 +138,7 @@ class Answer:
     seconds: float = 0.0
     hit_limit: bool = False
     keywords: list[str] = field(default_factory=list)
+    add_ons: list[str] = field(default_factory=list)  # the titles of those that it says something is from
     # Set by the server: which request this was, and "rest" or "mcp".
     id: str = ""
     source: str = ""
@@ -218,13 +222,16 @@ def _is_not_found(text: str) -> bool:
     return re.sub(r"^[\W_]+", "", text).lower().startswith("not found")
 
 
-def _problem(text: str, citations: list[Citation], tool_calls: list[dict]) -> str | None:
+def _problem(text: str, citations: list[Citation], tool_calls: list[dict], add_ons: Sequence[str] = (), unused: Sequence[str] = ()) -> str | None:
+    """add_ons: the services that it cites. unused: those that it cites although they gave nothing."""
     unread = sorted({f"[{c.label}, p. {c.page}]" for c in citations if not c.verified})
     if unread:
         return "these citations are to pages you did not read: " + ", ".join(unread)
     if _is_not_found(text) and not any(c["name"] in SEARCH_TOOLS for c in tool_calls):
         return "you answered Not found without searching; use search first"
-    if not citations and not _is_not_found(text):
+    if unused:
+        return "these add-ons gave you nothing to cite: " + ", ".join(unused)
+    if not citations and not add_ons and not _is_not_found(text):
         return "the answer has no citations"
     return None
 
@@ -247,21 +254,22 @@ GAVE_UP = (
 )
 
 
-def _size(messages: list[dict]) -> int:
+def _size(messages: list[dict], more_tools: int = 0) -> int:
     chars = sum(
         tools.text_size(m["content"]) + sum(len(json.dumps(c.args)) for c in m.get("tool_calls", ()))
         for m in messages
     )
-    return int(chars / CHARS_PER_TOKEN) + TOOL_SCHEMA_TOKENS
+    return int((chars + more_tools) / CHARS_PER_TOKEN) + TOOL_SCHEMA_TOKENS
 
 
-def fit_context(messages: list[dict], num_ctx: int) -> None:
+def fit_context(messages: list[dict], num_ctx: int, more_tools: int = 0) -> None:
     """Blank the oldest tool results until the conversation fits the model's context.
 
     A server that runs out of room drops text silently, often the instructions first.
+    more_tools: characters that describe tools besides our own.
     """
     for message in messages:
-        if _size(messages) <= num_ctx - REPLY_TOKENS:
+        if _size(messages, more_tools) <= num_ctx - REPLY_TOKENS:
             return
         if message["role"] == "tool" and len(message["content"]) > len(ELIDED):
             message["content"] = ELIDED
@@ -296,7 +304,8 @@ def recall(earlier: Sequence[tuple[str, str]], num_ctx: int) -> list[tuple[str, 
 
 class _Conversation:
     def __init__(
-        self, conn, llm: LLM, settings: Settings, answer: Answer, earlier: Sequence[tuple[str, str]] = ()
+        self, conn, llm: LLM, settings: Settings, answer: Answer, earlier: Sequence[tuple[str, str]] = (),
+        add_ons: AddOns | None = None,
     ):
         self.conn, self.llm, self.settings, self.answer = conn, llm, settings, answer
         before = recall(earlier, settings.num_ctx)
@@ -304,10 +313,14 @@ class _Conversation:
         self._subject = " ".join([question for question, _ in before] + [answer.question])
         catalogue = tools.run_tool(conn, "list_docs", {}).text
         self._by_meaning = meaning.build_search(settings)
-        self._specs = tools.specs(settings.search)
+        self.add_ons = add_ons or AddOns(settings, [])
+        self._specs = [*tools.specs(settings.search), *self.add_ons.specs]
+        self._more_tools = len(json.dumps(self.add_ons.specs)) if self.add_ons.specs else 0
         system = system_prompt(settings.search).format(catalogue=catalogue)
+        if self.add_ons.specs:
+            system = system.replace(ONLY, ONLY_WITH_ADD_ONS, 1)
         # Added after formatting, so braces in it are left alone.
-        system += subject(settings)
+        system += subject(settings) + self.add_ons.prompt
         if before:
             system += FOLLOW_UP
         if settings.instructions:
@@ -323,7 +336,7 @@ class _Conversation:
         self._asked_for_words = False
 
     def _step(self, allow_tools: bool) -> Reply:
-        fit_context(self.messages, self.settings.num_ctx)
+        fit_context(self.messages, self.settings.num_ctx, self._more_tools)
         reply = self.llm.chat(self.messages, tools=self._specs if allow_tools else None)
         self.answer.prompt_tokens += reply.prompt_tokens
         self.answer.completion_tokens += reply.completion_tokens
@@ -341,6 +354,13 @@ class _Conversation:
         if len(self.answer.tool_calls) >= self.settings.max_tool_calls:
             return "Error: no tool calls left."
         at = time.monotonic() - self._started
+        if self.add_ons.has(name):
+            text = self.add_ons.call(name, args, self.settings.max_read_chars)
+            self.answer.tool_calls.append({
+                "name": name, "args": args, "result_chars": len(text), "at": round(at, 1), "found": (),
+                "failed": text.startswith("Error:"), "add_on": self.add_ons.title_of(name),
+            })
+            return text
         result = tools.run_tool(
             self.conn, name, args, max_read_chars=self.settings.max_read_chars, by_meaning=self._by_meaning,
             finding=self.settings.finding,
@@ -439,6 +459,8 @@ def steps(tool_calls: list[dict], paths: dict[int, str]) -> list[dict]:
             step["path"] = None  # none given, or something a model made up
         if "at" in call:
             step |= {"at": call["at"], "failed": call["failed"]}
+            if call.get("add_on"):
+                step["add_on"] = call["add_on"]
             if call["name"] == "search":
                 step["found"] = [[paths.get(doc_id), page] for doc_id, page in call["found"]]
         listed.append(step)
@@ -465,19 +487,21 @@ def ask(
     settings: Settings,
     answer: Answer | None = None,
     earlier: Sequence[tuple[str, str]] = (),
+    add_ons: AddOns | None = None,
 ) -> Answer:
     """Pass in an Answer to follow the tool calls from another thread as they happen.
 
     earlier: the questions and answers that this one follows, oldest first.
+    add_ons: what it may look things up in besides the documents.
     """
     answer = answer or Answer(question)
     started = time.monotonic()
     error = None
     try:
-        conversation = _Conversation(conn, llm, settings, answer, earlier)
+        conversation = _Conversation(conn, llm, settings, answer, earlier, add_ons)
         documents = tools.list_docs(conn)
 
-        def check(text: str) -> tuple[str, list[Citation]]:
+        def check(text: str) -> tuple[str, list[Citation], list[str]]:
             def text_of(doc_id: int, page: int) -> str:
                 return "".join(row["content"] for row in store.page_range(conn, doc_id, page, page))
 
@@ -485,29 +509,31 @@ def ask(
                 return [
                     question, settings.instructions, settings.about, *(note for _, note in settings.notes),
                     *(said for pair in earlier for said in pair), *(doc.get("address") or "" for doc in documents),
-                    *(text_of(*page) for page in answer.pages_read),
+                    *(text_of(*page) for page in answer.pages_read), *conversation.add_ons.returned,
                 ]
 
+            text, answer.add_ons, unused = conversation.add_ons.check(text)
             text, citations = check_citations(text, documents, set(answer.pages_read), text_of)
-            return links.clean(text, given), citations
+            return links.clean(text, given), citations, unused
 
         raw = conversation.reply()
         if _gave_up(raw, answer):
             conversation.messages.append({"role": "user", "content": GAVE_UP})
             raw = conversation.reply()
-        answer.text, answer.citations = check(raw)
-        if problem := _problem(raw, answer.citations, answer.tool_calls):
+        answer.text, answer.citations, unused = check(raw)
+        if problem := _problem(raw, answer.citations, answer.tool_calls, answer.add_ons, unused):
             conversation.messages.append(
                 {
                     "role": "user",
                     "content": f"Correct your answer: {problem}. Cite only pages returned by "
                     "read_pages, as [doc 3, p. 12]. Read a page first if you need to. "
+                    + ("Cite what an add-on returned as [add-on: its name]. " if conversation.add_ons.specs else "") +
                     "Reply with the full corrected answer.",
                 }
             )
             raw = conversation.reply()
-            answer.text, answer.citations = check(raw)
-            if problem := _problem(raw, answer.citations, answer.tool_calls):
+            answer.text, answer.citations, unused = check(raw)
+            if problem := _problem(raw, answer.citations, answer.tool_calls, answer.add_ons, unused):
                 answer.flags.append(f"Citation check failed: {problem}.")
         answer.not_found = _is_not_found(raw)
         answer.text += _picture_notice(conn, answer.citations)

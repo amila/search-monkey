@@ -2,8 +2,8 @@
 
 Each agent runs without root or any special rights, on a read-only system, with limits on memory, CPU and
 processes. It can write only to its own state folder, and not change its documents. Its private network leads to the control
-plane alone: not to the internet, this machine or other agents. There it can do three things: report how it
-is, ask its own model, and fetch files from the buckets, services and connectors it was given. The control plane passes on a question to the model only if it
+plane alone: not to the internet, this machine or other agents. There it can do four things: report how it
+is, ask its own model, fetch files from the buckets, services and connectors it was given, and ask the [add-ons](#add-ons) it was given. The control plane passes on a question to the model only if it
 is made of text, pictures and the agent's own tools, so an agent cannot make the provider fetch a page or use tools of its own.
 
 On Kubernetes, network policies do this instead of private networks, and `./monkey up kubernetes` tests that they work.
@@ -81,6 +81,16 @@ the model and its tokens, not the description.
 Operators can set up a connector for any public site. Who did is in the audit log, without the addresses: those are for the owner and [whom it is shared with](../use/connectors.md#who-can-use-a-connector).
 An administrator who opens someone's connector is logged, and the other administrators are told. In a bucket, the folders of connectors are kept from agents that read the bucket itself.
 
+## Add-ons
+
+[Add-ons](../use/add-ons.md) are services on the internet that agents look things up in. The control plane signs in there and makes the calls, so an agent gets no key, sign-in or address.
+
+- An agent can use only what an administrator turned on, and only if it was chosen for that agent. The control plane looks this up for each call.
+- What a service says changes something there is never passed on. This relies on the service telling the truth about itself.
+- Keys and sign-ins are in the vault. Only the browser that began a sign-in can finish it.
+- The service gets the words that the model searches for. A document that misleads the model could have it send text from other documents there, so choose services that you would trust with them.
+- What comes back is cut to a size and treated as data. It can still mislead the model, as a document can.
+
 ## Who can get at the documents
 
 An agent's index, by words or by meaning, is files in its own state folder. There is no database server, so there is no address to connect to and no password to guess: LanceDB and
@@ -109,10 +119,10 @@ encrypt the indexes: an agent has to read them to answer, so whoever controls th
 ## Addresses in answers
 
 Programs that show an answer may load its pictures and turn its addresses into links. So an answer never has a picture, and it has a web address only if a page that
-the agent read, the question or the agent's settings have it too. Other addresses become "(address left out)". The links to cited documents are made by the agent's
+the agent read, an add-on, the question or the agent's settings have it too. Other addresses become "(address left out)". The links to cited documents are made by the agent's
 program, and not by the model.
 
 ## What this does not stop
 
 An agent that a document has taken over can still send text to its own model
-provider, and containers share the machine's kernel. Whoever can use Docker on the machine controls everything.
+provider and to its add-ons, and containers share the machine's kernel. Whoever can use Docker on the machine controls everything.

@@ -1,0 +1,207 @@
+{
+  "about": "Add-ons that an administrator can turn on. Chosen from the catalog of ToolHive, https://github.com/stacklok/toolhive-catalog (Apache License 2.0, Stacklok), as of 2027-01-02. The descriptions are our own. Monday.com has the newer address of the official MCP Registry, and GitHub the one that only reads.",
+  "add_ons": [
+    {
+      "name": "microsoft-learn",
+      "title": "Microsoft Learn",
+      "kind": "Reference",
+      "text": "Look up Microsoft's own guides and help pages.",
+      "address": "https://learn.microsoft.com/api/mcp",
+      "need": "none",
+      "site": "microsoft.com",
+      "tried": false,
+      "logo": ""
+    },
+    {
+      "name": "hugging-face",
+      "title": "Hugging Face",
+      "kind": "Reference",
+      "text": "Look up AI models, data and papers.",
+      "address": "https://huggingface.co/mcp",
+      "need": "none",
+      "site": "huggingface.co",
+      "tried": true,
+      "logo": ""
+    },
+    {
+      "name": "aws-knowledge",
+      "title": "AWS Knowledge",
+      "kind": "Reference",
+      "text": "Look up Amazon's own guides to its cloud services.",
+      "address": "https://knowledge-mcp.global.api.aws",
+      "need": "none",
+      "site": "aws.amazon.com",
+      "tried": true,
+      "logo": ""
+    },
+    {
+      "name": "google-developers",
+      "title": "Google Developer Knowledge",
+      "kind": "Reference",
+      "text": "Look up Google's own guides for developers.",
+      "address": "https://developerknowledge.googleapis.com/mcp",
+      "need": "key",
+      "site": "google.com",
+      "tried": false,
+      "header": "X-Goog-Api-Key",
+      "key_help": "https://developers.google.com/knowledge/mcp",
+      "logo": ""
+    },
+    {
+      "name": "atlassian",
+      "title": "Jira and Confluence",
+      "kind": "Work",
+      "text": "Look up tasks, projects and pages.",
+      "address": "https://mcp.atlassian.com/v2/mcp",
+      "need": "account",
+      "site": "atlassian.com",
+      "tried": false,
+      "logo": "jira"
+    },
+    {
+      "name": "notion",
+      "title": "Notion",
+      "kind": "Work",
+      "text": "Look up pages and notes.",
+      "address": "https://mcp.notion.com/mcp",
+      "need": "account",
+      "site": "notion.com",
+      "tried": false,
+      "logo": "notion"
+    },
+    {
+      "name": "monday",
+      "title": "Monday.com",
+      "kind": "Work",
+      "text": "Look up boards and projects.",
+      "address": "https://mcp.monday.com/mcp",
+      "need": "account",
+      "site": "monday.com",
+      "tried": false,
+      "logo": ""
+    },
+    {
+      "name": "box",
+      "title": "Box",
+      "kind": "Work",
+      "text": "Look up files and what they say.",
+      "address": "https://mcp.box.com",
+      "need": "account",
+      "site": "box.com",
+      "tried": false,
+      "logo": "box"
+    },
+    {
+      "name": "granola",
+      "title": "Granola",
+      "kind": "Work",
+      "text": "Look up what was said in meetings.",
+      "address": "https://mcp.granola.ai/mcp",
+      "need": "account",
+      "site": "granola.ai",
+      "tried": false,
+      "logo": ""
+    },
+    {
+      "name": "canva",
+      "title": "Canva",
+      "kind": "Work",
+      "text": "Look up designs and templates.",
+      "address": "https://mcp.canva.com/mcp",
+      "need": "account",
+      "site": "canva.com",
+      "tried": false,
+      "logo": ""
+    },
+    {
+      "name": "wix",
+      "title": "Wix",
+      "kind": "Work",
+      "text": "Look up your websites.",
+      "address": "https://mcp.wix.com/mcp",
+      "need": "account",
+      "site": "wix.com",
+      "tried": false,
+      "logo": ""
+    },
+    {
+      "name": "stripe",
+      "title": "Stripe",
+      "kind": "Customers and money",
+      "text": "Look up payments, customers and invoices.",
+      "address": "https://mcp.stripe.com",
+      "need": "account",
+      "site": "stripe.com",
+      "tried": false,
+      "logo": ""
+    },
+    {
+      "name": "paypal",
+      "title": "PayPal",
+      "kind": "Customers and money",
+      "text": "Look up payments and invoices.",
+      "address": "https://mcp.paypal.com/mcp",
+      "need": "account",
+      "site": "paypal.com",
+      "tried": false,
+      "logo": ""
+    },
+    {
+      "name": "linear",
+      "title": "Linear",
+      "kind": "For developers",
+      "text": "Look up issues and plans.",
+      "address": "https://mcp.linear.app/mcp",
+      "need": "account",
+      "site": "linear.app",
+      "tried": false,
+      "logo": ""
+    },
+    {
+      "name": "github",
+      "title": "GitHub",
+      "kind": "For developers",
+      "text": "Look up code, issues and pull requests.",
+      "address": "https://api.githubcopilot.com/mcp/readonly",
+      "need": "key",
+      "site": "github.com",
+      "tried": false,
+      "header": "Authorization",
+      "key_help": "https://github.com/settings/personal-access-tokens",
+      "logo": "github"
+    },
+    {
+      "name": "gitlab",
+      "title": "GitLab",
+      "kind": "For developers",
+      "text": "Look up code and issues.",
+      "address": "https://gitlab.com/api/v4/mcp",
+      "need": "account",
+      "site": "gitlab.com",
+      "tried": false,
+      "logo": "gitlab"
+    },
+    {
+      "name": "sentry",
+      "title": "Sentry",
+      "kind": "For developers",
+      "text": "Look up errors in your programs.",
+      "address": "https://mcp.sentry.dev/mcp",
+      "need": "account",
+      "site": "sentry.io",
+      "tried": false,
+      "logo": ""
+    },
+    {
+      "name": "vercel",
+      "title": "Vercel",
+      "kind": "For developers",
+      "text": "Look up projects and how their releases went.",
+      "address": "https://mcp.vercel.com",
+      "need": "account",
+      "site": "vercel.com",
+      "tried": false,
+      "logo": ""
+    }
+  ]
+}

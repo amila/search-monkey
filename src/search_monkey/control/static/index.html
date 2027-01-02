@@ -40,6 +40,7 @@
     <symbol id="i-keep" viewBox="0 0 24 24"><path d="M4 5h16l-6 8v6l-4-2v-4z"/></symbol>
     <symbol id="i-markdown" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 17v-5l3 3 3-3v5"/></symbol>
     <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 12h6M10 12l5-6h5M10 12l5 6h5"/></symbol>
+    <symbol id="i-addon" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
     <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h11M16 8l4 4-4 4"/></symbol>
   </svg>
@@ -71,6 +72,7 @@
         <div role="group" aria-labelledby="menu-administration"><p id="menu-administration">Administration</p>
           <a id="company-link" class="on-server" href="#company-sign-in" data-view="company" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-company"/></svg><span>Company sign-in</span></a>
           <a href="#models" data-view="models" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-models"/></svg><span>Model providers</span></a>
+          <a href="#addons" data-view="addons" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-addon"/></svg><span>Add-ons</span></a>
           <a href="#alerts" data-view="alerts" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-alert"/></svg><span>Alerts</span></a>
           <a href="#audit" data-view="audit" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg><span>Audit log</span></a>
         </div>
@@ -201,6 +203,16 @@
           <p id="access-where" class="note"></p>
           <p id="access-before" class="note" hidden></p>
           <p id="no-groups" class="empty">Nobody was given access to this monkey yet. Only operators and administrators see it.</p>
+        </form>
+
+        <form id="tab-addons" class="drawer">
+          <div class="head drawer-head"><h2 class="drawer-title">Add-ons</h2><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="use-save" class="primary">Save add-ons</button><a class="button cancel close">Close</a></div></div>
+          <p class="note what">Besides its documents, this monkey can look things up in the services you tick. It still searches its documents first, and its answer says what came from an add-on. A change counts from the next question on.</p>
+          <p id="use-problem" class="bad" role="alert"></p>
+          <p id="use-old" class="note" hidden>This monkey still runs an earlier version of Search Monkey, which may not know add-ons. Press Upgrade on its page to be sure.</p>
+          <div id="use-list"></div>
+          <p id="use-who" class="warned" hidden></p>
+          <p class="note">Missing one? <span id="use-more"></span></p>
         </form>
 
         <div id="tab-connect" class="drawer">
@@ -755,6 +767,36 @@
         </form>
       </main>
 
+      <main id="addons" hidden>
+        <h1 tabindex="-1">Add-ons</h1>
+        <p class="note what">An add-on lets monkeys look something up in another service while they answer. What you turn on here can be chosen in any monkey. In technical words, these are MCP servers.</p>
+        <section id="addons-on" class="panel" aria-labelledby="addons-on-title"><div class="head"><h2 id="addons-on-title">Turned on</h2></div>
+          <p class="note what">Monkeys can use these. Open one to see its account, and what monkeys may do there.</p>
+          <table id="addon-list" class="list"></table></section>
+        <section class="panel" aria-labelledby="addons-all-title"><div class="head"><h2 id="addons-all-title">All add-ons</h2></div>
+          <p class="note what">Well-known services, chosen from the public catalog of ToolHive. Each is run by the company that it is from, and nothing has to be installed.</p>
+          <p id="addons-address" class="warned" hidden>Services that need an account there can only be turned on when Search Monkey has an address that begins with https.</p>
+          <label class="find">Find an add-on<input id="addon-find" type="search" autocomplete="off" placeholder="Jira, payments, meetings"></label>
+          <div id="addon-cards"></div>
+          <p id="addon-none" class="empty" hidden>Nothing in the list matches. Try another word.</p></section>
+      </main>
+
+      <main id="addon-view" hidden>
+        <p class="crumb"><a href="#addons">Add-ons</a> <span id="addon-crumb" class="note"></span></p>
+        <form id="addon-form">
+          <div class="head"><h1 id="addon-title" tabindex="-1"></h1></div>
+          <p class="note what">How monkeys use this service, and what they may look up there.</p>
+          <p id="addon-problem" class="alert bad" role="alert" hidden></p>
+          <section class="panel" aria-labelledby="addon-now-title"><div class="head"><h2 id="addon-now-title">Connection</h2><div class="actions"><button id="addon-again" type="button"></button></div></div>
+            <p class="note what">Search Monkey keeps the key or sign-in, and makes the calls. Monkeys never get to see it.</p>
+            <dl id="addon-facts" class="facts"></dl></section>
+          <section class="panel" aria-labelledby="addon-may-title"><div class="head"><h2 id="addon-may-title">What monkeys may do there</h2><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="addon-look" type="button">Look for new ones</button><button class="primary">Save choice</button></div></div>
+            <p class="note what">Monkeys can only look things up. What changes something there cannot be ticked, and anything new stays off until you tick it.</p>
+            <div id="addon-tools"></div></section>
+          <section class="panel danger-zone"><div class="line"><span>Turn off this add-on<br><span class="note">All monkeys stop using it at once. Nothing changes in the service itself.</span></span><button id="addon-off" type="button" class="danger">Turn off</button></div></section>
+        </form>
+      </main>
+
       <main id="alerts" hidden>
         <div class="head"><h1 tabindex="-1">Alerts</h1><div class="actions"><a class="button primary" href="#add-webhook"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a webhook</span></a></div></div>
         <p class="note what">Get a message in your team chat when a monkey needs attention. The address it goes to is called a webhook. It is told when a monkey fails, does not respond or drops in health, and when it is well again. The message has the monkey's name and what happened, and nothing from documents or questions.</p>
@@ -799,6 +841,11 @@
   <dialog id="busy" aria-labelledby="busy-title" aria-describedby="busy-text"><h2 id="busy-title" tabindex="-1" autofocus></h2>
     <ol id="busy-steps"></ol><p id="busy-text" role="status"></p><progress id="busy-far" class="far" aria-label="How far it is" hidden></progress>
     <div class="foot"><span id="busy-seconds" class="note"></span><button id="busy-end" type="button"></button></div></dialog>
+  <dialog id="addon-window" aria-labelledby="addon-window-title"><form id="addon-on"><h2 id="addon-window-title"></h2>
+    <p id="addon-window-text" class="note"></p><dl id="addon-window-facts" class="facts"></dl>
+    <div id="addon-window-key" hidden><label><span id="addon-key-label"></span><input id="addon-key" type="password" maxlength="2000" autocomplete="off"></label><p class="note"><a id="addon-key-help" target="_blank" rel="noopener noreferrer">Where do I find it?</a></p></div>
+    <p id="addon-window-untried" class="note"></p><p id="addon-window-problem" class="bad" role="alert"></p>
+    <div class="actions"><button id="addon-yes" class="primary"></button><button id="addon-no" type="button">Cancel</button></div></form></dialog>
   <dialog id="small" aria-labelledby="small-title"><form id="small-form"><h2 id="small-title"></h2>
     <label><span id="small-label"></span><input id="small-field" required maxlength="100" autocomplete="off"></label>
     <p id="small-note" class="note"></p><p id="small-problem" class="bad" role="alert"></p>

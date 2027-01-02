@@ -325,3 +325,18 @@ button.danger.solid:hover:not(:disabled) { background: color-mix(in srgb, var(--
 
 /* A service that is not added yet, among the buttons of a connector's sources. */
 .part.offer { border-style: dashed; border-width: 2px; }
+
+/* Add-ons: a card for each, and what a service can do as a list of ticks. */
+#addon-cards h3 { margin: 22px 0 10px; }
+.addons { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr)); gap: 12px; }
+.addon { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 6px; }
+.addon h4 { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 16px; }
+.addon > p { flex: 1; margin: 0; }
+.addon > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.choice { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 2px 14px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); color: var(--ink); cursor: pointer; }
+.choice:first-child { border: 0; }
+.choice input { width: 20px; height: 20px; margin: 2px 0 0; }
+.choice:has(:disabled) { cursor: default; }
+.choice .note { display: block; }
+.warned { max-width: 90ch; margin: 12px 0; padding: 12px 14px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--ink); }
+#addon-window { width: min(600px, calc(100% - 24px)); }

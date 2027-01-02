@@ -180,13 +180,22 @@ CREATE TABLE IF NOT EXISTS directory_groups (  -- those that an administrator ch
     members TEXT NOT NULL DEFAULT '[]',  -- as last read, as JSON
     PRIMARY KEY (directory, theirs)
 );
+CREATE TABLE IF NOT EXISTS add_ons (     -- those that are on; see add_ons.py
+    name TEXT PRIMARY KEY,               -- as in add_ons.json
+    secret BLOB,                         -- a name in the vault, for its key or its sign-in
+    tools TEXT NOT NULL,                 -- what it can do, and which of that monkeys may use, as JSON
+    problem TEXT NOT NULL DEFAULT '',
+    used_at REAL,
+    added_at REAL NOT NULL,
+    added_by TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS loose (       -- names in the vault that may be unused, to delete there; see passwords.py
     name TEXT PRIMARY KEY,
     since REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS agents_secret ON agents(secret_hash);
 """
-SCHEMA_VERSION = 22
+SCHEMA_VERSION = 23
 UPDATES = {  # to each version, from the one before; tables that are new are made by SCHEMA
     2: (
         "ALTER TABLE agents ADD COLUMN image TEXT NOT NULL DEFAULT ''",
@@ -256,11 +265,12 @@ UPDATES = {  # to each version, from the one before; tables that are new are mad
         "ALTER TABLE connectors ADD COLUMN editor_groups TEXT NOT NULL DEFAULT '[]'",
         "ALTER TABLE connectors ADD COLUMN editor_people TEXT NOT NULL DEFAULT '[]'",
     ),
+    23: (),  # add-ons, a new table
 }
 NEW_SETTINGS = {  # that older definitions do not have
     "folders": {}, "daily_tokens": None, "people": {},
     "search": "words", "embedding_provider": "ollama", "embedding_model": "", "chunks": "passages",
-    "rerank_provider": "", "rerank_model": "",
+    "rerank_provider": "", "rerank_model": "", "add_ons": [],
 }
 # Columns that set() may change, so that no name ever comes from outside.
 AGENT_COLUMNS = frozenset((

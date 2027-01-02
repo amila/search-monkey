@@ -92,6 +92,10 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("DELETE", "/api/providers/{name}"): "admin",
     ("POST", "/api/providers/{name}/test"): "admin",
     ("GET", "/api/providers/{name}/installed"): "admin",
+    ("GET", "/api/add-ons"): "operator",
+    ("PUT", "/api/add-ons/{name}"): "admin",
+    ("DELETE", "/api/add-ons/{name}"): "admin",
+    ("POST", "/api/add-ons/{name}/sign-in"): "admin",
     ("GET", "/api/people"): "admin",
     ("POST", "/api/people"): "admin",
     ("PUT", "/api/people/{person}"): "admin",
@@ -120,7 +124,8 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("DELETE", "/api/tokens/{token}"): "viewer",
     ("GET", "/api/audit"): "admin",
 }
-OPEN = {"/", "/agents/{id}/", "/static/control.js", "/static/flow.js", "/static/control.css", "/static/app.js",
+OPEN = {"/", "/add-ons/{issuer_hash}/signed-in",  # which asks for an administrator itself
+         "/agents/{id}/", "/static/control.js", "/static/flow.js", "/static/control.css", "/static/app.js",
         "/static/style.css", "/static/monkey.png",
         # The page that shows a cited document, and what draws it. The document itself is asked of the agent.
         "/agents/{id}/view", "/static/view.js", "/static/jszip.min.js", "/static/docx-preview.min.js",
@@ -991,7 +996,7 @@ def test_the_menu_shows_a_page_to_those_who_may_open_it():
     menu = (static / "index.html").read_text().partition('<nav id="nav"')[2].partition("</nav>")[0]
     needs = dict(re.findall(r'"?([\w-]+)"?: "(\w+)"', re.search(r"const NEEDS = \{(.*?)\};", (static / "control.js").read_text(), re.S)[1]))
     links = [(re.search(r'data-view="([\w-]+)"', link)[1], re.search(r'data-role="(\w+)"', link)) for link in re.findall(r"<a [^>]*>", menu)]
-    assert len(links) == 10
+    assert len(links) == 11
     for page, role in links:
         assert (role and role[1]) == needs.get(page), page
 

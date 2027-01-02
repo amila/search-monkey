@@ -98,7 +98,11 @@ function drawList(list, items, key, draw) {
   }
 }
 
-function step({ name, args, path }) {
+// What a tool of an add-on was asked, in the words that it was given.
+const askedFor = (args) => Object.values(args).filter((value) => ["string", "number"].includes(typeof value)).join(", ").slice(0, 200);
+
+function step({ name, args, path, add_on: addOn }) {
+  if (addOn) return `Looked in ${addOn}${askedFor(args) ? ` for “${askedFor(args)}”` : ""}`;
   const which = path || `document ${args.doc_id}`;
   const where = args.doc_id ? ` in ${which}` : "";
   if (name === "search") {
@@ -137,7 +141,10 @@ function drawTrace(calls, seconds, holding = []) {
     const where = path || (args.doc_id ? `document ${args.doc_id}` : "");
     const what = [];
     let verb = name;
-    if (name === "search") {
+    if (call.add_on) {
+      verb = "Looked up";
+      what.push(element("p", "", `${askedFor(args) ? `“${askedFor(args)}”, ` : ""}in the add-on ${call.add_on}`));
+    } else if (name === "search") {
       verb = "Searched";
       const exact = String(args.exact).toLowerCase() === "true";
       what.push(element("p", "", `“${args.query}”${exact ? ", the exact text" : ""}${where ? `, in ${where}` : ""}`));
@@ -213,7 +220,8 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
   };
   const cited = new Map(question.citations.map((c) =>
     [`${c.path || c.label}, ${(c.place || "").replace(/^p\. /, "page ") || `page ${c.page}`}${c.verified ? "" : " (not read by the agent)"}`, c]));
-  if (talk && cited.size) body.insertBefore(sourceCards([...cited.values()], question.id, answer), answer);
+  const addOns = question.add_ons ?? []; // answers from before there were any have none
+  if (talk && (cited.size || addOns.length)) body.insertBefore(sourceCards([...cited.values()], question.id, answer, addOns), answer);
   else list("Where the answer is from", [...cited].map(([text, citation]) => {
     const { address } = citation;
     const line = element("span");
@@ -224,7 +232,7 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
       line.append(". ", link);
     }
     return line;
-  }));
+  }).concat(addOns.map((title) => `The add-on ${title}`)));
   if (question.tool_calls.length) {
     const trace = drawTrace(question.tool_calls, question.finished_at && question.seconds);
     if (talk && question.finished_at) {
@@ -240,7 +248,7 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
 }
 
 // Above an answer in a conversation: a card for each page it cites. The text then names each by its number.
-function sourceCards(citations, q, answer) {
+function sourceCards(citations, q, answer, addOns = []) {
   const box = element("div", "sources");
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", "Where the answer is from");
@@ -259,6 +267,13 @@ function sourceCards(citations, q, answer) {
       what.append(link);
     }
     card.append(element("span", "number-of", String(number)), what);
+    box.append(card);
+  }
+  for (const title of addOns) { // the text names it, as there is no page to open
+    const card = element("div", "source");
+    const what = element("span");
+    what.append(title, element("span", "note", "Add-on, looked up for this answer"));
+    card.append(what);
     box.append(card);
   }
   for (const link of answer?.querySelectorAll("a[data-cite]") || []) {
