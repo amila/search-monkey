@@ -37,6 +37,7 @@ from .mcp_server import build_mcp
 from .job_drawer import draw as draw_job
 from .recipe_runs import Busy, RecipeRuns
 from .recipe_shelf import Shelf, draft_of, make
+from .improver import Improver
 from .notes import Notes
 from .security import Guard
 from . import viewing
@@ -121,7 +122,7 @@ def _page(name: str):
 
 def create_app(
     config: AgentConfig, questions: Questions, ingestion: Ingestion, checks: Checks,
-    drafts: Drafts, tuner: Tuner, notes: Notes, access: Access | None = None,
+    drafts: Drafts, improver: Improver, notes: Notes, access: Access | None = None,
 ) -> Guard:
     settings = config.settings
 
@@ -200,7 +201,7 @@ def create_app(
                 "roles": list(principal.roles),
                 "manage": principal.manage,
             }
-            | ({"suggested_notes": notes.waiting(), "marked_wrong": questions.count_wrong()} if principal.manage else {})
+            | ({"suggested_notes": notes.waiting(), "marked_wrong": questions.count_wrong(), "improvements": improver.waiting()} if principal.manage else {})
             | ({"access_error": access.error} if access and principal.manage else {})
             | health_note()
         )
@@ -533,24 +534,47 @@ def create_app(
             return _error(400, str(exc))
         return JSONResponse(await asyncio.to_thread(drafts.state))
 
-    def tuning(request: Request) -> JSONResponse:
-        return JSONResponse(tuner.state())
+    def improvements(request: Request) -> JSONResponse:
+        return JSONResponse(improver.state())
 
-    def tuning_log(request: Request) -> JSONResponse:
-        return JSONResponse(tuner.steps.read(number(request, "after", 0, 10**9)))
+    def improving_log(request: Request) -> JSONResponse:
+        return JSONResponse(improver.steps.read(number(request, "after", 0, 10**9)))
 
-    def tuning_action(name: str):
-        """Each takes nothing but the request."""
-        def change(request: Request) -> JSONResponse:
-            if not tuner.editable:
+    def past_improvements(request: Request) -> JSONResponse:
+        return JSONResponse(improver.attempts(number(request, "limit", 50, 200), number(request, "offset", 0, 10**9)))
+
+    def one_improvement(request: Request) -> JSONResponse:
+        found = improver.attempt(request.path_params["id"])
+        return JSONResponse(found) if found else _error(404, "No such improvement.")
+
+    def improving(work, body: bool = True):
+        """work gets what was sent, the improvement's id and who sent it."""
+        async def change(request: Request) -> JSONResponse:
+            if not improver.editable:
                 return _error(403, CLOSED)
+            identity = who(request).identity
             try:
-                getattr(tuner, name)()
+                data = await _read_json(request) if body else {}
+                await asyncio.to_thread(work, data, request.path_params.get("id"), identity and identity.display_name)
             except CheckConflict as exc:
                 return _error(409, str(exc))
-            return JSONResponse(tuner.state(), 202)
+            except ValueError as exc:  # also a ConfigError
+                return _error(400, str(exc))
+            return JSONResponse(await asyncio.to_thread(improver.state), 202)
 
         return change
+
+    def decide_improvement(data: dict, attempt_id: str, name: str | None) -> None:
+        decisions = {"apply": improver.apply, "dismiss": improver.dismiss, "undo": improver.undo}
+        if data.get("decision") not in decisions:
+            raise ValueError("Send decision: apply, dismiss or undo.")
+        decisions[data["decision"]](attempt_id, name)
+
+    def close_gap(data: dict, _: None, name: str | None) -> None:
+        asked = data.get("questions")
+        if not isinstance(asked, list) or not all(isinstance(one, str) for one in asked):
+            raise ValueError("Send questions, a list of their ids.")
+        improver.close_gap(asked)
 
     def list_notes(request: Request) -> JSONResponse:
         return JSONResponse(notes.state())
@@ -734,12 +758,15 @@ def create_app(
         route("/api/checks/drafts/stop", stop_drafts, methods=["POST"]),
         route("/api/checks/drafts/{id}", one_draft, methods=["GET"]),
         route("/api/checks/drafts/{id}", decide_draft, methods=["POST"]),
-        route("/api/tuner", tuning, methods=["GET"]),
-        route("/api/tuner", tuning_action("start"), methods=["POST"]),
-        route("/api/tuner/log", tuning_log),
-        route("/api/tuner/stop", tuning_action("stop"), methods=["POST"]),
-        route("/api/tuner/apply", tuning_action("apply"), methods=["POST"]),
-        route("/api/tuner/undo", tuning_action("undo"), methods=["POST"]),
+        route("/api/improvements", improvements, methods=["GET"]),
+        route("/api/improvements", improving(lambda data, _, name: improver.choose(words(data, "mode"))), methods=["PUT"]),
+        route("/api/improvements", improving(lambda data, _, name: improver.start(name), body=False), methods=["POST"]),
+        route("/api/improvements/stop", improving(lambda *_: improver.stop(), body=False), methods=["POST"]),
+        route("/api/improvements/log", improving_log),
+        route("/api/improvements/past", past_improvements),
+        route("/api/improvements/gaps", improving(close_gap), methods=["POST"]),
+        route("/api/improvements/{id}", one_improvement, methods=["GET"]),
+        route("/api/improvements/{id}", improving(decide_improvement), methods=["POST"]),
         route("/api/notes", list_notes, methods=["GET"]),
         route("/api/notes", notes_action(lambda data, _, name: notes.add(words(data, "source"), words(data, "text"), name)),
               methods=["POST"]),
@@ -925,8 +952,10 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
         notes = ingestion.notes = Notes(
             config.settings, history, checks, questions, tuner, config.page_edits, config.summaries)
         drafts.skill = notes.skills.get
+        improver = Improver(
+            llm, history, checks, drafts, tuner, notes, config.page_edits, busy=lambda: questions.busy() or ingestion.busy())
         uvicorn_config = uvicorn.Config(
-            create_app(config, questions, ingestion, checks, drafts, tuner, notes, access),
+            create_app(config, questions, ingestion, checks, drafts, improver, notes, access),
             log_level="warning",
             access_log=False,
             server_header=False,
@@ -947,7 +976,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
             json.dumps({"name": config.name, "url": url, "port": port, "pid": os.getpid()}, indent=2),
             encoding="utf-8",
         )
-        heartbeat = Heartbeat(config, questions, ingestion, checks) if config.control_url else None
+        heartbeat = Heartbeat(config, questions, ingestion, checks, improver) if config.control_url else None
         # uvicorn stops cleanly, then raises the signal again; make that an ordinary exit.
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         try:
@@ -955,6 +984,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
             ingestion.start()
             checks.start()
             notes.suggestions.start(llm, busy=lambda: questions.busy() or ingestion.busy() or checks.busy())
+            improver.start_watching()
             if heartbeat:
                 heartbeat.start()
             server.run(sockets=[sock])
@@ -963,6 +993,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
         finally:
             if heartbeat:
                 heartbeat.stop()
+            improver.close()
             drafts.stop()
             tuner.stop()
             notes.close()

@@ -11,7 +11,7 @@ each citation is checked.
 | Needs | Nothing more | An embedding model |
 
 **If you are not sure, choose by words.** It has been [measured](../how/results.md), and search by meaning has not. **Words and meaning** does both at once and merges what they find. It has not been measured yet either.
-Once it has test questions, [tuning](../agents/checks.md#tuning) can look for better settings within the kind that you chose.
+Once it has test questions, [the agent can look](../agents/checks.md#improving) for better settings within the kind that you chose.
 
 ## The embedding model
 
@@ -121,7 +121,7 @@ An agent that searches by meaning keeps its pages and vectors in LanceDB, in its
 
 ## See what it learned
 
-Open the agent, choose **What it learned**, and look inside its vector database. On the control plane there is also a link under **Documents**.
+Open the agent, choose **Monitor and improve**, then **What it learned**, and look inside its vector database. On the control plane there is also a link under **Documents**.
 
 - **Try a search** shows the pieces that come closest to a question, without an answer. If the page with the answer is not among them, the agent can miss it
   too. Each search is one call to the embedding model, and one to the reranker if there is one.

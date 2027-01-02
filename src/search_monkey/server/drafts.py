@@ -420,8 +420,9 @@ class Drafts:
         texts = [page["text"] for page in pages if page["text"]]
         return draft | {"pages": pages, "not_on_pages": unsupported(draft["expected"], texts) if draft["sources"] else []}
 
-    def start(self, count: int, skill_id: str | None = None) -> None:
-        """skill_id: to test this skill, from the datasources that it is about."""
+    def start(self, count: int, skill_id: str | None = None, sure: bool = False) -> None:
+        """skill_id: to test this skill, from the datasources that it is about. sure: only the kinds whose answer the model has
+        to give twice, from words that are on the page."""
         skill = self.skill(skill_id) if skill_id else None
         if skill_id and skill is None:
             raise CheckConflict("This skill is not in use any more.")
@@ -433,7 +434,7 @@ class Drafts:
             self._running = {"wanted": count, "written": 0, "waiting": False, "skill": skill_id}
             self._problem, self._failures = None, 0
             self._stopping.clear()
-        threading.Thread(target=self._run, args=(count, skill), name="drafts", daemon=True).start()
+        threading.Thread(target=self._run, args=(count, skill, sure), name="drafts", daemon=True).start()
 
     def stop(self) -> None:
         """After the present call to the model. Drafts already written stay."""
@@ -444,8 +445,10 @@ class Drafts:
             if not self._history.decide_draft(draft_id, "dropped"):
                 raise CheckConflict("Somebody has already decided on this draft.")
 
-    def approve(self, draft_id: str, changes: dict) -> None:
-        """Makes it a test question, with what the person corrected. Raises ConfigError if that is not possible."""
+    def approve(self, draft_id: str, changes: dict, by_itself: bool = False) -> None:
+        """Makes it a test question, with what the person corrected. by_itself: no person has read it.
+
+        Raises ConfigError if that is not possible."""
         with self._lock:  # so that two people do not add it twice
             draft = self._history.draft(draft_id)
             if draft is None or draft["status"] != "open":
@@ -459,7 +462,7 @@ class Drafts:
             } | changes
             if draft.get("skill") and self.skill(draft["skill"]):
                 pair["skill"] = draft["skill"]
-            pair["origin"] = "user" if draft["kind"] == "user" else "drafted"
+            pair["origin"] = "agent" if by_itself else "user" if draft["kind"] == "user" else "drafted"
             if pair["not_in_documents"] is True:
                 pair |= {"expected": "", "sources": []}
             self._file.add(pair)
@@ -467,12 +470,12 @@ class Drafts:
 
     # --- writing
 
-    def _run(self, count: int, skill: dict | None) -> None:
+    def _run(self, count: int, skill: dict | None, sure: bool) -> None:
         try:
             conn = store.snapshot(self._settings.index_path, set(skill["sources"]) if skill else None)
             try:
                 llm, by_meaning = _Polite(self._llm, self._give_way), meaning.build_search(self._settings)
-                self._write(Writer(conn, llm, random.Random(), self._asked(), by_meaning), count, skill)
+                self._write(Writer(conn, llm, random.Random(), self._asked(), by_meaning), count, skill, sure)
             finally:
                 conn.close()
         except _Stopped:
@@ -507,13 +510,13 @@ class Drafts:
             if self._running:
                 self._running |= values
 
-    def _write(self, writer: Writer, count: int, skill: dict | None) -> None:
+    def _write(self, writer: Writer, count: int, skill: dict | None, sure: bool) -> None:
         if not writer.documents:
             raise LLMError("no documents are indexed yet.")
         known = {same_question(q["question"]) for q in self._file.refresh().questions}
         known |= {same_question(text) for text in self._history.draft_questions()}
         written = 0
-        for draft in self._for_skill(writer, count, skill) if skill else self._drafts(writer, count, known):
+        for draft in self._for_skill(writer, count, skill) if skill else self._drafts(writer, count, known, sure):
             key = same_question(draft.question)
             if key in known:
                 continue
@@ -544,10 +547,10 @@ class Drafts:
             if draft := self._attempt(lambda given: writer.from_skill(skill, given), pages):
                 yield draft
 
-    def _drafts(self, writer: Writer, count: int, known: set[str]) -> Iterator[Draft]:
+    def _drafts(self, writer: Writer, count: int, known: set[str], sure: bool) -> Iterator[Draft]:
         """What users asked comes first, for up to half of them. More than are needed may come."""
         offered, tried = 0, 0
-        for asked in self._history.find_questions(limit=200)[0]:
+        for asked in () if sure else self._history.find_questions(limit=200)[0]:
             if offered >= count // 2 or tried >= count * TRIES:
                 break
             # A follow-up question means little alone, and test questions are asked alone.
@@ -559,6 +562,8 @@ class Drafts:
                 yield draft
         ways = {"page": writer.from_page, "two": writer.from_two, "missing": writer.without_answer}
         pages, position = writer.pages(), 0
+        if sure:
+            ways["missing"] = writer.from_page
         for _ in range((count - offered) * TRIES):
             kind = MIX[position % len(MIX)] if len(writer.documents) > 1 else MIX[position % len(MIX)].replace("two", "page")
             for attempt in range(TRIES):

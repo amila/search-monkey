@@ -24,7 +24,8 @@ from . import search_score
 from .jobs import MAX_QUESTION_CHARS
 
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
-ORIGINS = ("", "user", "drafted")  # written by hand, asked by a user, or drafted by a model
+# Written by hand, asked by a user, drafted by a model and approved by a person, or added by the agent itself.
+ORIGINS = ("", "user", "drafted", "agent")
 NOTICES = ("never", "when_not_healthy", "always")
 INTERVAL = re.compile(r"(\d{1,5})\s*([mhd])")
 UNITS = {"m": "minutes", "h": "hours", "d": "days"}
@@ -54,7 +55,8 @@ HEADER = """\
 #
 # Each question needs either expected, or not_in_documents: true when the right reply is
 # that the documents do not say. sources is optional: [{path: docs/a.pdf, pages: [1]}]
-# origin is optional too: user if somebody really asked it, drafted if a model wrote it.
+# origin is optional too: user if somebody really asked it, drafted if a model wrote it, and
+# agent if the agent added it by itself, without a person reading it.
 # skill is the number of the skill that the question tests. The page sets it.
 """
 
@@ -156,7 +158,7 @@ def _question(raw, number: int) -> dict:
             checked.append({"path": path, "pages": pages})
         origin = _text(raw, "origin")
         if origin not in ORIGINS:
-            raise ConfigError("origin must be user or drafted, or left out")
+            raise ConfigError("origin must be user, drafted or agent, or left out")
         skill = _text(raw, "skill")
         if len(skill) > 40:
             raise ConfigError("skill must be the number of a skill, or left out")
@@ -296,7 +298,7 @@ class ChecksFile:
 def _origins(questions: Iterable[dict]) -> dict:
     """How many come from where. Drafts borrow words from the documents, so real questions say more."""
     counts = Counter(q["origin"] for q in questions)
-    return {"written": counts[""], "user": counts["user"], "drafted": counts["drafted"]}
+    return {"written": counts[""], "user": counts["user"], "drafted": counts["drafted"], "agent": counts["agent"]}
 
 
 def next_due(config: CheckConfig, last_start: datetime | None, since: datetime) -> datetime | None:
@@ -718,6 +720,20 @@ class Checks:
         """As they are asked."""
         self.file.refresh()
         return self._questions()
+
+    def approved(self) -> set[str]:
+        """The ids of those that a person wrote or approved, which is all but those that the agent added by itself."""
+        return {_identity(q["question"]) for q in self.file.refresh().questions if q["origin"] != "agent"}
+
+    def last(self) -> dict | None:
+        """The last finished check of the agent as it was then."""
+        with self._lock:
+            return self._last_finished()
+
+    def overdue(self) -> bool:
+        """Whether a check on the schedule is about to begin, or runs."""
+        due = self._due()
+        return self.busy() or bool(due and due <= datetime.now(timezone.utc))
 
     def baseline(self) -> dict | None:
         """The last finished check, if it still says how the agent does."""

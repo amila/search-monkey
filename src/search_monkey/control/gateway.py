@@ -270,6 +270,7 @@ def tokens_of(kind: str, sent: bytes, received: bytes, writes: bool = True) -> t
 
 INGESTING = ("idle", "checking", "converting", "embedding", "summarising", "picturing", "designing")
 HEALTHS = ("unknown", "healthy", "deteriorating", "poor")
+IMPROVING = ("waiting", "applied", "undone")
 
 
 def tidy(report: dict) -> dict:
@@ -283,7 +284,7 @@ def tidy(report: dict) -> dict:
     def text(value) -> str:
         return value[:500] if isinstance(value, str) else ""
 
-    health, ingest, asked = part("health"), part("ingest"), part("questions")
+    health, ingest, asked, improving = part("health"), part("ingest"), part("questions"), part("improvements")
     files = ingest["files"] if isinstance(ingest.get("files"), dict) else {}
     missing = ingest["missing"] if isinstance(ingest.get("missing"), list) else []
     return {
@@ -294,6 +295,10 @@ def tidy(report: dict) -> dict:
             **{name: count(health.get(name)) for name in ("score", "correct", "total")},
         },
         "questions": {name: count(asked.get(name)) for name in ("running", "waiting")},
+        "improvements": {
+            "event": improving["event"] if improving.get("event") in IMPROVING else "",
+            **{name: count(improving.get(name)) for name in ("waiting", "number")},
+        },
         "ingest": {
             "status": ingest["status"] if ingest.get("status") in INGESTING else "idle",
             "current": text(ingest.get("current")), "error": text(ingest.get("error")),

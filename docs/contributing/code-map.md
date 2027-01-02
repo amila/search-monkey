@@ -52,11 +52,12 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `drafts.py` | Drafts of test questions: the prompts, what is let through, what a person decides | `test_drafts.py` |
 | `search_score.py` | How high the page with the answer came in the searches of a check | `test_drafts.py` |
 | `tuner.py` | Tries other ways of searching on the test questions, proves the best on those held back, applies it and goes back | `test_tuner.py` |
+| `improver.py` | Looks for improvements at night or when asked: why, the order, what counts as proof, applying, going back, and the record of it all | `test_improver.py` |
 | `suggestions.py` | Notes that the model suggests from questions that took a detour or were answered wrongly, for a person to approve | `test_suggestions.py`, `test_feedback.py` |
 | `skills.py` | How-tos that the agent follows: drafts from answers, what people approve and write, and for whom each is | `test_skills.py` |
-| `steps.py` | The log of a tuning, or of a test of the notes, that people can follow | `test_tuner.py`, `test_notes.py` |
+| `steps.py` | The log of a look for improvements, or of a test of the notes, that people can follow | `test_tuner.py`, `test_notes.py` |
 | `notes.py` | What the agent knows about its subject: has a model write notes, keeps what people change, and tests whether they help | `test_notes.py` |
-| `history.py` | `history.db`: checks, drafts, users' questions, and what tuning found and changed | `test_history.py` |
+| `history.py` | `history.db`: checks, drafts, users' questions, and what was tried to improve the agent | `test_history.py` |
 | `heartbeat.py` | Tells the control plane how the agent is | `test_managed_agent.py` |
 | `locks.py` | One process for each workspace | `test_agent_files.py` |
 | `static/` | The agent's web page. The control plane serves the same files. `notify.js` tells people, on both pages, when work they started is done | `test_serve.py`, and by hand |

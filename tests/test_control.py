@@ -788,6 +788,7 @@ def test_a_report_is_shown_only_in_its_usual_shape():
     good = {
         "version": "1", "health": {"status": "poor", "score": 20, "correct": 1, "total": 5, "checked_at": "t"},
         "questions": {"running": 1, "waiting": 0},
+        "improvements": {"waiting": 2, "number": 3, "event": "applied"},
         "ingest": {"status": "converting", "current": "a.pdf", "position": 1, "total": 2, "error": None,
                    "missing": ["x"], "unsupported": "", "files": {"ingested": 1, "duplicate": 0, "failed": 0}},
     }

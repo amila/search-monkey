@@ -56,9 +56,12 @@ in the `agent_workspace`.
 | `GET /api/checks/runs`, `/api/checks/runs/{id}` | Past checks, with `limit` and `offset`, and one with its answers and setup. `PUT /api/checks/runs/{id}` changes its `name` and `note`. |
 | `GET /api/checks/compare`, `/api/checks/questions/{id}` | Two checks, `before` and `after`, on the questions they share, and one question in every check. |
 | `POST /api/checks/try` | `{"model": "...", "meta_prompt": "..."}` starts a trial, `POST /api/checks/try/stop` ends it. `GET /api/checks/runs` takes `trials=only` or `trials=none`. |
-| `GET /api/tuner` | How the last [tuning](../agents/checks.md#tuning) went, whether one is running, and how the agent searches now. |
-| `GET /api/tuner/log` | What the last tuning did, step by step. `after=20` leaves out the first 20 entries. |
-| `POST /api/tuner` | Starts a tuning, `/api/tuner/stop` ends it. `/api/tuner/apply` uses what it found, and `/api/tuner/undo` goes back. |
+| `GET /api/improvements` | How far the agent is with [improving](../agents/checks.md#improving): what has to come first, the first and the present score, what waits, what was tried, and what people asked in vain. `PUT` takes `{"mode": "off"}`, `"ask"` or `"self"`. |
+| `POST /api/improvements` | Looks for improvements now. `POST /api/improvements/stop` ends it. Status 409 says what has to come first. |
+| `GET /api/improvements/log` | What the last look did, step by step. `after=20` leaves out the first 20 entries. |
+| `GET /api/improvements/past`, `/api/improvements/{id}` | Everything that was tried, with `limit` and `offset`, and one with its proof and its log. |
+| `POST /api/improvements/{id}` | `{"decision": "apply"}`, `"dismiss"` or `"undo"`. |
+| `POST /api/improvements/gaps` | `{"questions": ["..."]}`: these questions that people asked in vain are dealt with. |
 | `GET /api/notes` | The [Monkey's Notes](../agents/notes.md), the `skills` and `skill_drafts`, and how their last test went. `PUT /api/notes` takes `{"on": false}` to stop using both. |
 | `POST /api/notes`, `PUT /api/notes/{id}` | `{"source": "...", "text": "..."}` adds a note on a datasource, and `{"text": "..."}` changes one. `DELETE /api/notes/{id}` deletes it. |
 | `POST /api/questions/{id}/feedback` | `{"right": false, "text": "..."}` says of an answer of your own that it was [wrong](../agents/feedback.md), with what it should have said. |
@@ -67,7 +70,7 @@ in the `agent_workspace`.
 | `POST /api/questions/{id}/skill` | Suggests an answer of your own as a [skill](../agents/skills.md). |
 | `POST /api/skills`, `PUT /api/skills/{id}` | `{"name": "...", "when": "...", "steps": "...", "sources": ["..."]}` adds a skill on these datasources. The same without `sources` changes one. `DELETE /api/skills/{id}` deletes it. |
 | `POST /api/skills/drafts/{id}` | Approves a draft with its `name`, `when` and `steps`, as they are or changed. `DELETE` turns it down. |
-| `POST /api/notes/test` | Asks the test questions with and without the notes and skills. `POST /api/notes/test/stop` ends it. `GET /api/notes/test/log` has what it did, step by step, with `after` as for the tuner. |
+| `POST /api/notes/test` | Asks the test questions with and without the notes and skills. `POST /api/notes/test/stop` ends it. `GET /api/notes/test/log` has what it did, step by step, with `after` as for the improvements. |
 | `GET /api/view?path=&page=&q=` | One cited page: a picture of a PDF page, a Word file, or else the text, as JSON. `/view?path=&page=&q=` is the page that shows it. `q`, the id of a question, has the passage of its answer marked. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
 | `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |

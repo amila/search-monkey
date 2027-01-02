@@ -70,6 +70,7 @@ header nav a:hover, header nav a[aria-current] { color: var(--ink); }
 #agent.plane #nav .icon { display: none; }
 #agent.plane #ask, #agent.plane #job-link { justify-content: flex-start; margin: 0; font-size: inherit; }
 #agent.plane #nav a.under { margin-left: 14px; padding-block: 5px; font-size: 13px; }
+#agent.plane #nav.folded a.under { display: none; }
 #ask { justify-content: center; margin: 14px 0; font-size: 16px; }
 #ask[aria-current] { outline: 2px solid var(--action-edge); outline-offset: 2px; }
 #agent.plane #ask[aria-current] { outline: 0; font-weight: 650; }
@@ -352,16 +353,31 @@ ol.notes form { grid-column: 1 / -1; }
 @media (max-width: 760px) { .review { grid-template-columns: minmax(0, 1fr); } }
 #why p, #why ul { max-width: 76ch; margin: 0 0 10px; }
 
-/* Tuning */
-#tune .panel { margin-top: 12px; }
-#tune-words p { max-width: 90ch; margin-bottom: 6px; }
-#tune-missing p + p, #tune-details { margin-top: 10px; }
-#tune-details h3 { margin-top: 14px; }
+/* Improving: three steps in their order. The one where people are has a gold edge. */
+#ladder { display: grid; gap: 12px; margin: 12px 0; }
+#ladder .now { border-color: var(--action-edge); box-shadow: inset 4px 0 0 var(--action); }
+#ladder .later { background: none; border-style: dashed; }
+#ladder .later h2, #ladder .later .what { color: var(--soft); }
+.rung { display: inline-grid; place-items: center; width: 30px; height: 30px; margin-right: 10px; border: 1px solid var(--edge); border-radius: 50%; font-size: 16px; }
+.now .rung { border-color: var(--action-edge); background: var(--action); color: var(--on-action); }
+#improve-modes { margin: 14px 0; padding: 0; border: 0; }
+#improve-modes legend { font-weight: 600; }
+#improve-modes label { display: flex; align-items: flex-start; gap: 10px; max-width: 76ch; margin: 10px 0; }
+#improve-modes input { flex: none; width: auto; min-height: 0; margin: 5px 0 0; }
+#improve-modes label:has(:disabled) { color: var(--soft); }
+#checks-improve > section { margin-top: 12px; }
+#measure-causes h3, #tried-changes h3, #tried-found h3 { margin-top: 14px; }
+#improvement .panel { margin-top: 12px; }
+#tried-words p { max-width: 90ch; margin-bottom: 6px; }
+.tries > li { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 20px; padding: 12px 0; border-top: 1px solid var(--line); }
+.tries > li:first-child { border: 0; }
+.tries > li > div:first-child { flex: 1 1 320px; min-width: 0; }
+.tries summary { color: var(--accent); cursor: pointer; }
 ol.steps { position: relative; max-height: 420px; overflow: auto; }
 ol.steps li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px; padding: 3px 0; }
 ol.steps time { color: var(--soft); font-variant-numeric: tabular-nums; }
-ol.steps .step { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-weight: 600; }
-ol.steps .step:first-child { margin-top: 0; border: 0; }
+ol.steps .begins { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); font-weight: 600; }
+ol.steps .begins:first-child { margin-top: 0; border: 0; }
 ol.steps .named { margin: 0; padding: 0; }
 
 /* Marking an answer */

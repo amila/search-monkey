@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .agent_config import ConfigError
 
-VERSION = 4
+VERSION = 5
 TABLES = """
 CREATE TABLE facts (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE texts (id TEXT PRIMARY KEY, body TEXT NOT NULL) WITHOUT ROWID;
@@ -81,12 +81,23 @@ CREATE TABLE drafts (
     status TEXT NOT NULL DEFAULT 'open'
 );
 """
-TABLES += DRAFTS
+# What was tried to improve the agent, and what became of it.
+ATTEMPTS = """
+CREATE TABLE attempts (
+    number INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    at TEXT NOT NULL,
+    status TEXT NOT NULL,
+    attempt TEXT NOT NULL
+);
+"""
+TABLES += DRAFTS + ATTEMPTS
 UPDATES = {  # by version
     2: "ALTER TABLE runs ADD COLUMN trial INTEGER NOT NULL DEFAULT 0;",
     # Who asked, and a JSON list of the datasources they could use then. Null: not known.
     3: "ALTER TABLE questions ADD COLUMN owner TEXT; ALTER TABLE questions ADD COLUMN datasources TEXT;",
     4: DRAFTS,
+    5: ATTEMPTS,
 }
 # A question is for its owner, while they may still use all that it was answered from.
 MINE = (
@@ -287,6 +298,36 @@ class History:
             changed = self._db.execute(
                 "UPDATE drafts SET status = ? WHERE id = ? AND status = 'open'", (status, draft_id))
             return changed.rowcount == 1
+
+    # --- what was tried to improve the agent
+
+    def add_attempt(self, attempt: dict) -> None:
+        """It has an id, at and status, and whatever else there is to say."""
+        self._write("INSERT INTO attempts (id, at, status, attempt) VALUES (?, ?, ?, ?)",
+                    attempt["id"], attempt["at"], attempt["status"], json.dumps(attempt, ensure_ascii=False))
+
+    def change_attempt(self, attempt_id: str, **values) -> None:
+        with self._lock:
+            new = self.attempt(attempt_id) | values
+            self._write("UPDATE attempts SET status = ?, attempt = ? WHERE id = ?",
+                        new["status"], json.dumps(new, ensure_ascii=False), attempt_id)
+
+    def attempt(self, attempt_id: str) -> dict | None:
+        rows = self._rows("SELECT attempt FROM attempts WHERE id = ?", attempt_id)
+        return json.loads(rows[0]["attempt"]) if rows else None
+
+    def attempts(self, *statuses: str, limit: int = -1, offset: int = 0) -> tuple[list[dict], int]:
+        """Newest first and without their logs, and how many there are in all. No statuses: all."""
+        only = f"WHERE status IN ({', '.join('?' * len(statuses))})" if statuses else ""
+        with self._lock:
+            total = self._rows(f"SELECT count(*) AS n FROM attempts {only}", *statuses)[0]["n"]
+            rows = self._rows(f"SELECT json_remove(attempt, '$.log') AS attempt FROM attempts {only} "
+                              "ORDER BY number DESC LIMIT ? OFFSET ?", *statuses, limit, offset)
+        return [json.loads(row["attempt"]) for row in rows], total
+
+    def delete_attempts(self, before: str) -> None:
+        """Those decided on before this time."""
+        self._write("DELETE FROM attempts WHERE at < ? AND status NOT IN ('running', 'waiting')", before)
 
     # --- users' questions
 
