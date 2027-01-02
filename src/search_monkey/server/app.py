@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
-from .. import meaning, recipes, store
+from .. import clock, meaning, recipes, store
 from ..extract import place
 from ..llm import LLM, LLMError, build_llm
 from . import locks
@@ -296,7 +296,7 @@ def create_app(
             follows = data.get("follows")
             if follows is not None and not isinstance(follows, str):
                 raise ValueError("follows must be the id of an earlier question.")
-            return await asyncio.to_thread(questions.submit, question, source, who(request), follows)
+            return await asyncio.to_thread(questions.submit, question, source, who(request), follows, request.headers.get(clock.HEADER))
         except ValueError as exc:
             return _error(400, str(exc))
         except NotReady as exc:
@@ -641,6 +641,11 @@ def create_app(
     recipe_runs = RecipeRuns(settings, lambda: questions.llm, access)
     shelf = Shelf(config.recipes_path)
 
+    def start_run(request: Request, recipe: recipes.Recipe, given: dict) -> dict:
+        principal = who(request)
+        zone = questions.zone_of(principal, request.headers.get(clock.HEADER))
+        return recipe_runs.start(recipe, given, principal, zone)
+
     def list_recipes(request: Request) -> JSONResponse:
         return JSONResponse({"recipes": shelf.list()})
 
@@ -674,7 +679,7 @@ def create_app(
         try:
             data = await _read_json(request, MAX_CHECKS_BODY)
             recipe = await asyncio.to_thread(shelf.tried, make(data.get("draft")))
-            run = await asyncio.to_thread(recipe_runs.start, recipe, _texts(data.get("given")), who(request))
+            run = await asyncio.to_thread(start_run, request, recipe, _texts(data.get("given")))
         except (ValueError, TypeError, recipes.RecipeError) as exc:
             return _error(400, str(exc))
         except Busy as exc:
@@ -697,7 +702,7 @@ def create_app(
             recipe = shelf.load(request.path_params["id"])
             if recipe is None:
                 return _error(404, "No such recipe.")
-            run = await asyncio.to_thread(recipe_runs.start, recipe, _texts(given), who(request))
+            run = await asyncio.to_thread(start_run, request, recipe, _texts(given))
         except (ValueError, recipes.RecipeError) as exc:
             return _error(400, str(exc))
         except Busy as exc:

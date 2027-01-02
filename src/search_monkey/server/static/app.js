@@ -11,7 +11,8 @@ class NeedsToken extends Error {}
 
 async function api(path, options = {}) {
   const token = BASE ? null : sessionStorage.getItem("token");
-  const headers = token ? { Authorization: `Bearer ${token}` } : {};
+  // So that the monkey knows what today is, and the time, where the person is.
+  const headers = { "X-Time-Zone": Intl.DateTimeFormat().resolvedOptions().timeZone || "", ...(token ? { Authorization: `Bearer ${token}` } : {}) };
   const response = await fetch(BASE + path, { ...options, headers });
   if (response.status === 401) {
     const { error } = await response.json().catch(() => ({}));

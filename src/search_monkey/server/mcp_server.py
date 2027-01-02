@@ -6,7 +6,7 @@ from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
-from .. import store, tools
+from .. import clock, store, tools
 from . import viewing
 from .access import Access, Principal
 from .agent_config import AgentConfig
@@ -70,12 +70,14 @@ def build_mcp(
         description=f"Ask {config.name} a question in plain language. {about} "
         "The answer comes only from its documents and cites pages. Each question stands "
         "alone, so include all the context it needs. Or, to go on from an earlier answer, give the id "
-        "that came with it as follows. It can take a minute or more.",
+        "that came with it as follows. If you know the time zone of the person, give its name as time_zone, such as America/Toronto, so that "
+        "words like today are right. It can take a minute or more.",
         annotations=read_only,
     )
-    async def ask(question: str, ctx: Context, follows: str | None = None) -> CallToolResult:
+    async def ask(question: str, ctx: Context, follows: str | None = None, time_zone: str | None = None) -> CallToolResult:
+        zone = clock.valid(time_zone) or ctx.request_context.request.headers.get(clock.HEADER)
         try:
-            job = await asyncio.to_thread(questions.submit, question, "mcp", _principal(ctx), follows)
+            job = await asyncio.to_thread(questions.submit, question, "mcp", _principal(ctx), follows, zone)
         except (ValueError, NotReady, QueueFull) as exc:
             raise ToolError(str(exc)) from None
         said, silent, step = None, 0.0, 0
