@@ -139,3 +139,4 @@ A package of its own with its own image. It must not import `search_monkey`, whi
 | `examples/` | A commented `agent.yaml`, `access.yaml` and `checks.yaml` |
 | `eval/` | Test questions and tools for reviewing them |
 | `docs/`, `mkdocs.yml` | This site |
+| `.github/workflows/`, `.github/set_version.py` | Tests, builds and releases on GitHub. See [Release a version](recipes.md#release-a-version). `test_release.py` tests the version numbers |

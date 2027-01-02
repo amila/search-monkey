@@ -114,3 +114,12 @@ def test_the_sign_in_pages_have_the_colors_and_fonts_of_the_site():
         assert theirs == {name: ours[name] for name in theirs}
     for font in ("atkinson.woff2", "bricolage.woff2"):
         assert (theme / "fonts" / font).read_bytes() == (static / font).read_bytes(), font
+
+
+def test_no_heading_is_smaller_than_the_text_under_it():
+    for sheet in ("server/static/style.css", "control/static/control.css"):
+        css = (ROOT / "src/search_monkey" / sheet).read_text()
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            size = re.search(r"font-size: ([\d.]+)px", body)
+            if size and re.search(r"(\bh[1-4]|-heading)(?![\w-])[^ >]*\s*(,|$)", selector.strip()):
+                assert float(size[1]) >= 16, f"{sheet}: {selector.strip()}"

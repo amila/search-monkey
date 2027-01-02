@@ -210,7 +210,7 @@ summary { cursor: pointer; }
 .asked { overflow-wrap: anywhere; }
 .meta { display: flex; flex-wrap: wrap; gap: 0 16px; color: var(--soft); font-variant-numeric: tabular-nums; }
 .body { padding: 4px 14px 14px; }
-.body h3 { margin: 12px 0 2px; font-size: 14px; color: var(--soft); }
+.body h3 { margin: 12px 0 2px; font-size: 16px; color: var(--soft); }
 .body ul { padding-left: 20px; }
 .body li { overflow-wrap: anywhere; }
 .body > .actions { margin-top: 6px; }
@@ -252,7 +252,7 @@ th { color: var(--soft); }
 .kept del { color: var(--bad); }
 .kept ins { color: var(--good); }
 .skip { color: var(--soft); }
-#compare h3 { margin-top: 12px; font-size: 14px; color: var(--soft); }
+#compare h3 { margin-top: 12px; font-size: 16px; color: var(--soft); }
 #compare .tools { align-items: end; }
 
 /* The page of one thing */
@@ -441,7 +441,7 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 .studio-side > .panel { margin-top: 12px; }
 .addbar { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 12px; }
 .addbar .shelf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
-.addbar .shelf h3 { font-size: 13px; color: var(--soft); }
+.addbar .shelf h3 { font-size: 16px; color: var(--soft); }
 .addbar .part { min-height: 36px; padding-block: 4px; width: auto; }
 /* Say what you want: a model draws it. Tinted and framed, so that nobody misses it. Last in the column beside a canvas. */
 .panel.chatbar { margin-top: 12px; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
@@ -525,7 +525,7 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 #examples { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 #examples button { border-color: var(--line); border-radius: 20px; background: var(--panel); color: var(--ink); text-align: left; }
 #past { margin-top: 26px; }
-#past h2 { font-size: 15px; }
+#past h2 { font-size: 16px; }
 #talks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; margin-top: 10px; }
 #talks li, #talks li:first-child { padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
 #tests { margin: 0; }
@@ -546,7 +546,7 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 
 #agent.reading { grid-template-columns: 236px minmax(0, 1fr) minmax(360px, 40%); }
 #doc-panel { position: sticky; top: 0; display: flex; flex-direction: column; align-self: start; gap: 8px; height: 100vh; padding: 16px; border-left: 1px solid var(--line); background: var(--panel); }
-#doc-panel h2 { font-size: 15px; overflow-wrap: anywhere; }
+#doc-panel h2 { font-size: 16px; overflow-wrap: anywhere; }
 #doc-frame { flex: 1; width: 100%; border: 1px solid var(--line); background: var(--ground); }
 body.viewing.beside main { padding: 10px 12px 30px; }
 body.viewing.beside h1, body.viewing.beside .view-head > .what { display: none; }

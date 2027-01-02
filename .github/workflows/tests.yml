@@ -4,13 +4,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:  # from release.yml
 
 permissions:
   contents: read
 
-# A newer push to the same branch replaces a run that is still going.
+# A newer push to the same branch replaces a run that is still going, but not the tests of a release.
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
