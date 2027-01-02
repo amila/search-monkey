@@ -170,6 +170,7 @@ For the menu of Search Monkey and that of a monkey:
 - The menu of a monkey is the same on all its pages. Only **Monitor and improve** opens, to show its parts, while it or one of them is open.
 - A heading is hidden by itself for people who see nothing below it.
 - At its end, in the bottom corner, are who is signed in and which version this is, with **Check for updates** for administrators.
+  A newer version is told in a window of its own, in a playful tone, with the button to get it. It opens by itself once for each version, and never over something that people are doing. Amila asked for it in January 2027, since a bar at the top of the page was missed.
 
 ## On every page
 

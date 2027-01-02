@@ -879,6 +879,12 @@
     <div id="addon-window-key" hidden><label><span id="addon-key-label"></span><input id="addon-key" type="password" maxlength="2000" autocomplete="off"></label><p class="note"><a id="addon-key-help" target="_blank" rel="noopener noreferrer">Where do I find it?</a></p></div>
     <p id="addon-window-untried" class="note"></p><p id="addon-window-problem" class="bad" role="alert"></p>
     <div class="actions"><button id="addon-yes" class="primary"></button><button id="addon-no" type="button">Cancel</button></div></form></dialog>
+  <dialog id="update-window" aria-labelledby="update-title"><img class="mark" src="/static/monkey.png" alt=""><h2 id="update-title" tabindex="-1" autofocus></h2>
+    <p id="update-text" role="status"></p><progress id="update-window-far" aria-label="Getting the new version"></progress>
+    <div id="update-by-hand"><p id="update-where"></p><pre id="update-command" class="kept"></pre>
+      <p><a id="update-help" target="_blank" rel="noopener noreferrer">More about updating</a></p></div>
+    <p id="update-problem" class="bad" role="alert"></p>
+    <div class="actions"><button id="update-yes" type="button" class="primary"></button><button id="update-later" type="button"></button></div></dialog>
   <dialog id="small" aria-labelledby="small-title"><form id="small-form"><h2 id="small-title"></h2>
     <label><span id="small-label"></span><input id="small-field" required maxlength="100" autocomplete="off"></label>
     <p id="small-note" class="note"></p><p id="small-problem" class="bad" role="alert"></p>

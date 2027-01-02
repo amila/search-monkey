@@ -5396,6 +5396,7 @@ async function poll() {
   try {
     if (!document.hidden && !asking) {
       await refresh();
+      tellOfUpdate();
       if (lost) say($("problem"), "");
       lost = false;
     }
@@ -5482,16 +5483,39 @@ $("version-look").onclick = async () => {
 async function lookForUpdate() {
   const { newer, ready } = await api("/api/update/look", "POST", {});
   say($("version-said"), !newer ? "You have the newest version."
-    : ready ? `Version ${newer} is out. See the top of the page.`
+    : ready ? `Version ${newer} is out.`
     : `Version ${newer} is out, but its app is not there yet. Try again later.`);
-  if (ready) await refresh();
+  if (!ready) return;
+  await refresh();
+  offerUpdate();
 }
+
+const TOLD = "search-monkey-told-version"; // the version that the window told about, so that it opens by itself only once
+
+/** Says in a window of its own that there is a newer version. Closed with Later, the bar above the page stays. */
+function offerUpdate() {
+  if (!me.update || $("update-window").open) return;
+  try { localStorage.setItem(TOLD, me.update.version); } catch { /* it tells again next time */ }
+  $("update-window").showModal();
+}
+/** Without being asked, it never covers something that people are in the middle of. */
+function tellOfUpdate() {
+  let told = toldNow;
+  try { told = localStorage.getItem(TOLD) ?? told; } catch { /* as above */ }
+  const typing = document.activeElement?.matches("input, textarea, select");
+  if (!me.update || me.update.state !== "idle" || told === me.update.version || typing || waited || unsaved()
+    || view().name === "welcome" || document.querySelector("dialog[open]")) return;
+  toldNow = me.update.version;
+  offerUpdate();
+}
+let toldNow = null;
+$("update-later").onclick = () => $("update-window").close();
 
 /** A newer version, above every page. Only the app can put it in place by itself. */
 function drawUpdate() {
   const found = me.update;
   $("update-bar").hidden = !found;
-  if (!found) return;
+  if (!found) return $("update-window").close();
   const { version, itself, state, done, total, said } = found;
   const getting = state === "getting" || state === "closing";
   $("update-said").textContent = state === "failed" ? said
@@ -5501,16 +5525,34 @@ function drawUpdate() {
     : `A new version of Search Monkey is out: ${version}. It is installed by hand${me.desktop ? "" : " on the server"}. Your monkeys and documents stay.`;
   $("update-how").hidden = itself;
   $("update-how").href = HOW_TO_UPDATE + (me.desktop ? "get-started/this-computer/#a-newer-version-from-the-source" : "deploy/maintenance/");
-  $("update-far").hidden = !getting;
-  if (state === "getting" && total) Object.assign($("update-far"), { max: total, value: done });
-  else $("update-far").removeAttribute("value");
+  for (const far of [$("update-far"), $("update-window-far")]) {
+    far.hidden = !getting;
+    if (state === "getting" && total) Object.assign(far, { max: total, value: done });
+    else far.removeAttribute("value");
+  }
   $("update-now").hidden = getting || !itself;
   $("update-now").textContent = state === "failed" ? "Try again" : "Update now";
-  $("update-now").onclick = () => attempt($("problem"), async () => {
-    await api("/api/update", "POST", {});
-    poll();
-  });
+  $("update-now").onclick = () => startUpdate($("problem"));
+
+  $("update-title").textContent = state === "failed" ? "Oops, that one slipped" : getting ? "Swinging over to the new version…" : "Ooh-ooh! A fresh Search Monkey!";
+  $("update-text").textContent = state === "failed" || getting ? $("update-said").textContent
+    : `Version ${version} is ripe and ready to pick. You have ${me.version}. Your monkeys and documents stay right where they are.`;
+  $("update-by-hand").hidden = itself;
+  $("update-where").textContent = me.desktop ? "To get it, close Search Monkey and run this in its folder:" : "To get it, run this on the server, in the folder of Search Monkey:";
+  $("update-command").textContent = me.desktop ? "git pull && .venv/bin/python -m pip install '.[app]'" : "git pull && ./monkey up";
+  $("update-help").href = $("update-how").href;
+  $("update-yes").hidden = getting;
+  if (itself) $("update-yes").textContent = $("update-now").textContent;
+  else if (!$("update-yes").textContent) $("update-yes").textContent = "Copy the command";
+  $("update-yes").onclick = itself ? () => startUpdate($("update-problem")) : () => copy($("update-yes"), $("update-command").textContent);
+  $("update-later").hidden = state === "closing";
+  $("update-later").textContent = getting ? "Go on without waiting" : "Later";
 }
+
+const startUpdate = (problem) => attempt(problem, async () => {
+  await api("/api/update", "POST", {});
+  await refresh();
+});
 
 /** The download of the model, above every page until it is here. */
 function drawModel() {
