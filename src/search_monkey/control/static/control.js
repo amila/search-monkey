@@ -5475,6 +5475,10 @@ function drawVersion() {
   $("version").hidden = !me.version;
   $("version-is").textContent = `Version ${me.version}`;
   $("version-look").hidden = !atLeast("admin");
+  const quiet = me.update && !me.desktop; // whoever runs a server plans its updates, so nothing there presses for one
+  $("version-how").hidden = !quiet;
+  $("version-how").href = `${HOW_TO_UPDATE}deploy/maintenance/`;
+  if (quiet) $("version-said").textContent = `Version ${me.update.version} is out.`;
 }
 $("version-look").onclick = async () => {
   await attempt($("version-said"), lookForUpdate);
@@ -5492,9 +5496,9 @@ async function lookForUpdate() {
 
 const TOLD = "search-monkey-told-version"; // the version that the window told about, so that it opens by itself only once
 
-/** Says in a window of its own that there is a newer version. Closed with Later, the bar above the page stays. */
+/** On one's own computer: says in a window of its own that there is a newer version. Closed with Later, the bar above the page stays. */
 function offerUpdate() {
-  if (!me.update || $("update-window").open) return;
+  if (!me.update || !me.desktop || $("update-window").open) return;
   try { localStorage.setItem(TOLD, me.update.version); } catch { /* it tells again next time */ }
   $("update-window").showModal();
 }
@@ -5503,7 +5507,7 @@ function tellOfUpdate() {
   let told = toldNow;
   try { told = localStorage.getItem(TOLD) ?? told; } catch { /* as above */ }
   const typing = document.activeElement?.matches("input, textarea, select");
-  if (!me.update || me.update.state !== "idle" || told === me.update.version || typing || waited || unsaved()
+  if (!me.update || !me.desktop || me.update.state !== "idle" || told === me.update.version || typing || waited || unsaved()
     || view().name === "welcome" || document.querySelector("dialog[open]")) return;
   toldNow = me.update.version;
   offerUpdate();
@@ -5511,9 +5515,9 @@ function tellOfUpdate() {
 let toldNow = null;
 $("update-later").onclick = () => $("update-window").close();
 
-/** A newer version, above every page. Only the app can put it in place by itself. */
+/** A newer version on one's own computer, above every page and in the window. Only the app can put it in place by itself. */
 function drawUpdate() {
-  const found = me.update;
+  const found = me.desktop && me.update;
   $("update-bar").hidden = !found;
   if (!found) return $("update-window").close();
   const { version, itself, state, done, total, said } = found;
@@ -5522,9 +5526,9 @@ function drawUpdate() {
     : state === "closing" ? "Search Monkey closes and opens again in a moment."
     : getting ? `Getting version ${version}${total ? `: ${Math.round(done / 1e6)} of ${Math.round(total / 1e6)} MB` : ""}. Search Monkey then closes and opens again.`
     : itself ? `A new version of Search Monkey is ready: ${version}. Your monkeys and documents stay.`
-    : `A new version of Search Monkey is out: ${version}. It is installed by hand${me.desktop ? "" : " on the server"}. Your monkeys and documents stay.`;
+    : `A new version of Search Monkey is out: ${version}. It is installed by hand. Your monkeys and documents stay.`;
   $("update-how").hidden = itself;
-  $("update-how").href = HOW_TO_UPDATE + (me.desktop ? "get-started/this-computer/#a-newer-version-from-the-source" : "deploy/maintenance/");
+  $("update-how").href = `${HOW_TO_UPDATE}get-started/this-computer/#a-newer-version-from-the-source`;
   for (const far of [$("update-far"), $("update-window-far")]) {
     far.hidden = !getting;
     if (state === "getting" && total) Object.assign(far, { max: total, value: done });
@@ -5538,8 +5542,6 @@ function drawUpdate() {
   $("update-text").textContent = state === "failed" || getting ? $("update-said").textContent
     : `Version ${version} is ripe and ready to pick. You have ${me.version}. Your monkeys and documents stay right where they are.`;
   $("update-by-hand").hidden = itself;
-  $("update-where").textContent = me.desktop ? "To get it, close Search Monkey and run this in its folder:" : "To get it, run this on the server, in the folder of Search Monkey:";
-  $("update-command").textContent = me.desktop ? "git pull && .venv/bin/python -m pip install '.[app]'" : "git pull && ./monkey up";
   $("update-help").href = $("update-how").href;
   $("update-yes").hidden = getting;
   if (itself) $("update-yes").textContent = $("update-now").textContent;

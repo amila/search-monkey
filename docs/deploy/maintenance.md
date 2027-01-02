@@ -3,7 +3,7 @@
 ## New versions of search-monkey
 
 The version you have is at the bottom of the menu. There an administrator can press **Check for updates**, which asks GitHub whether a newer one is out.
-A server asks only then, and sends nothing about you or your documents. It does not update itself: a window shows the command to run. To install the new version, run this in the folder of Search Monkey:
+A server asks only then, and sends nothing about you or your documents. It does not update itself, and only says so below the button, so that you can plan it. To install the new version, run this in the folder of Search Monkey:
 
 ```bash
 git pull
