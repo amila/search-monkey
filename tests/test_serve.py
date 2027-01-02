@@ -203,7 +203,7 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
     found = call(url + "/api/questions?q=LEAVE&limit=1&offset=1")[1]
     assert found["total"] == 2 and [q["source"] for q in found["questions"]] == ["rest"]
     assert not (tmp_path / "out/logs/questions.jsonl").exists()  # they are in the history
-    assert (tmp_path / "monkey.history.db").stat().st_mode & 0o077 == 0
+    assert sys.platform == "win32" or (tmp_path / "monkey.history.db").stat().st_mode & 0o077 == 0  # Windows has no such bits
 
     assert call(url + "/api/documents")[1]["documents"][0]["path"] == "docs/leave.pdf"
     assert call(url + "/api/agent")[1]["model"] == "fake"
@@ -213,8 +213,10 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
     assert call(url + "/api/ask", {"question": "explode"})[0] == 502
 
     process.terminate()
-    assert process.wait(10) == 0
-    assert not (tmp_path / "out/server.json").exists()
+    ended = process.wait(10)
+    if sys.platform != "win32":  # where this ends a program at once, with no time to tidy up
+        assert ended == 0
+        assert not (tmp_path / "out/server.json").exists()
 
 
 def test_two_agents_at_once_but_not_one_twice(tmp_path, model, serve):

@@ -4486,6 +4486,7 @@ async function refresh() {
   for (const group of $("nav").children) group.hidden = !group.querySelector("a:not([hidden])"); // no heading without anything below it
   drawNotices(me.notices);
   drawModel();
+  drawUpdate();
   $("signed-out").hidden = true;
   $("plane").hidden = false;
   // Until the first monkey is made, the front page is the next step of the first start.
@@ -4595,6 +4596,28 @@ let firstQuestion = ""; // asked before the monkey could answer
 
 const gigabytes = (bytes) => (bytes / 1e9).toFixed(1);
 const firstRun = (data) => api("/api/first-run", "POST", data);
+
+/** A newer version of the app, above every page. */
+function drawUpdate() {
+  const found = me.update;
+  $("update-bar").hidden = !found;
+  if (!found) return;
+  const { version, state, done, total, said } = found;
+  const getting = state === "getting" || state === "closing";
+  $("update-said").textContent = state === "failed" ? said
+    : state === "closing" ? "Search Monkey closes and opens again in a moment."
+    : getting ? `Getting version ${version}${total ? `: ${Math.round(done / 1e6)} of ${Math.round(total / 1e6)} MB` : ""}. Search Monkey then closes and opens again.`
+    : `A new version of Search Monkey is ready: ${version}. Your monkeys and documents stay.`;
+  $("update-far").hidden = !getting;
+  if (state === "getting" && total) Object.assign($("update-far"), { max: total, value: done });
+  else $("update-far").removeAttribute("value");
+  $("update-now").hidden = getting || !atLeast("admin");
+  $("update-now").textContent = state === "failed" ? "Try again" : "Update now";
+  $("update-now").onclick = () => attempt($("problem"), async () => {
+    await api("/api/update", "POST", {});
+    poll();
+  });
+}
 
 /** The download of the model, above every page until it is here. */
 function drawModel() {

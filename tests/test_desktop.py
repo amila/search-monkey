@@ -28,6 +28,9 @@ APP = """
 import sys
 from pathlib import Path
 from search_monkey.control import desktop
+if sys.platform == "win32":  # where a test cannot send Ctrl-C to one program, so closing its input stops it
+    from search_monkey.control.processes import end_with_stdin
+    end_with_stdin()
 def show(link):
     new = Path(sys.argv[2] + ".new")
     new.write_text(link)
@@ -57,7 +60,7 @@ class App:
         self.link.unlink(missing_ok=True)
         environment = os.environ | {"ANTHROPIC_API_KEY": "not for agents"}
         process = subprocess.Popen([sys.executable, "-c", APP, self.folder, self.link], env=environment,
-                                   stderr=subprocess.PIPE, text=True)
+                                   stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             link = until(lambda: self.link.exists() and self.link.read_text())
         except AssertionError:
@@ -78,7 +81,10 @@ class App:
 
     def close(self, how=signal.SIGINT):
         if self.process and self.process.poll() is None:
-            self.process.send_signal(how)
+            if sys.platform == "win32":
+                self.process.stdin.close()
+            else:
+                self.process.send_signal(how)
             self.process.wait(30)
 
 
@@ -215,7 +221,7 @@ def test_passwords_are_in_a_file_that_the_key_opens(tmp_path):
     vault.delete("a")
     again = SealedFile(path, box)
     assert again.read("a") is None and again.read("b") == "two"
-    assert b"two" not in path.read_bytes() and path.stat().st_mode & 0o077 == 0
+    assert b"two" not in path.read_bytes() and (sys.platform == "win32" or path.stat().st_mode & 0o077 == 0)
     with pytest.raises(VaultError):  # and it is not written over
         SealedFile(path, Fernet(Fernet.generate_key())).save("c", "three")
     assert again.read("b") == "two"

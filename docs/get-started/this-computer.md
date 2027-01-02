@@ -1,11 +1,11 @@
 # On your own computer
 
-Search Monkey can run on your Mac for you alone, without Docker, accounts or a server. Your monkeys, documents and answers stay on your computer.
+Search Monkey can run on your Mac or Windows computer for you alone, without Docker, accounts or a server. Your monkeys, documents and answers stay on your computer.
 
 To share monkeys with other people, [install it on a server](install.md) instead.
 
 !!! note
-    This is an early version. The Mac app is not signed with Apple yet, so macOS asks before it opens it, and it does not update itself.
+    This is an early version. The apps are not signed yet, so your computer asks before it opens them the first time.
 
 ## The Mac app
 
@@ -16,16 +16,29 @@ For a Mac with an Apple processor and macOS 13 or later. It needs no terminal.
 3. Open it. macOS says that it cannot check the app. Choose **Done**, then open **System Settings, Privacy & Security**, scroll down and choose **Open Anyway**.
    This is asked once for each new version.
 
-Search Monkey then has its own window, and closing it stops everything. To update, download it again. Your monkeys stay, also those you made with `search-monkey app`.
+## The Windows app
+
+For Windows 10 or 11 with an Intel or AMD processor. It needs no terminal and no administrator.
+
+1. Download [Search-Monkey-Setup.exe](https://github.com/amila/search-monkey/releases/download/windows-latest/Search-Monkey-Setup.exe). It is the newest build from `main`.
+2. Open it. When Windows says that it protected your PC, choose **More info** and then **Run anyway**.
+3. Follow the installer. Search Monkey is then in the Start menu.
+
+## Using and updating the app
+
+Search Monkey has its own window, and closing it stops everything.
+
+When there is a newer version, a bar at the top of the page says so. Press **Update now**: it is downloaded, and Search Monkey closes and opens again.
+Your monkeys and documents stay. To find newer versions, the app asks GitHub for the newest release a few times a day. It sends nothing about you or your documents.
 
 The next three parts are for running it from the source instead.
 
 ## What you need
 
-- A Mac with an Apple processor and macOS 13 or later. Linux works too. Windows does not yet.
+- A Mac with an Apple processor and macOS 13 or later. Linux and Windows work too; on Windows, write `.venv\Scripts\` where this page has `.venv/bin/`.
 - [Python](https://www.python.org/downloads/) 3.11 or later.
 - 8 GB of memory or more to run the AI model on the computer itself. With less, a free or paid key from an online service.
-- On Linux, to run the model yourself: [Ollama](https://ollama.com). On a Mac, Search Monkey fetches it.
+- On Linux, to run the model yourself: [Ollama](https://ollama.com). On a Mac and on Windows, Search Monkey fetches it.
 
 ## Install it
 
@@ -68,9 +81,9 @@ If you closed only the page, run the same command again to get it back.
 
 ## Where everything is
 
-In the folder `Library/Application Support/Search Monkey` of your home folder, or on Linux in `~/.local/share/search-monkey`. `--folder DIR` chooses another one.
+In the folder `Library/Application Support/Search Monkey` of your home folder, on Linux in `~/.local/share/search-monkey`, or on Windows in `%LOCALAPPDATA%\search-monkey`. `--folder DIR` chooses another one.
 
-The key that protects your saved passwords is in your Mac's keychain, under the name Search Monkey. A copy of the folder on another computer has your monkeys and
+The key that protects your saved passwords is in your Mac's keychain, under the name Search Monkey; on Windows it is a file that only your account can open. A copy of the folder on another computer has your monkeys and
 documents, but not that key, so Search Monkey does not open it there.
 
 To remove everything, delete that folder, and the entry Search Monkey in the app Keychain Access.

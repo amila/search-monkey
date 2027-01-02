@@ -1,0 +1,125 @@
+name: Windows app
+
+# Builds the app with a window of its own, from desktop/, installs it and starts it. On main, the installer then replaces the
+# one of the release "windows-latest". When a version is released, the installer is added to that release, which is where
+# the app looks for newer versions of itself.
+on:
+  pull_request:
+    paths: [desktop/**, pyproject.toml, src/search_monkey/control/desktop.py, src/search_monkey/control/windows.py,
+            src/search_monkey/control/updates.py, .github/workflows/windows-app.yml]
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-app-${{ github.ref }}
+  # On main a run is left to finish, so that a release is never half replaced.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and start the Windows app
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install uv==0.9.*
+      - name: Build
+        shell: pwsh
+        run: ./desktop/build-windows.ps1
+      - name: Install it and start it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Start-Process -FilePath desktop\dist\Search-Monkey-Setup.exe -ArgumentList '/S' -Wait
+          $app = "$env:LOCALAPPDATA\Search Monkey"
+          & "$app\python\python.exe" -c "import lancedb, pypdfium2, tantivy, unstructured_ingest, search_monkey; from search_monkey.control.updates import installed; import sys; assert installed(sys.executable, sys.platform)"
+          $window = Start-Process "$app\search-monkey.exe" -PassThru
+          $port = "$env:LOCALAPPDATA\search-monkey\port"
+          $up = $false
+          foreach ($i in 1..120) {
+            if (Test-Path $port) {
+              try { Invoke-WebRequest "http://127.0.0.1:$(Get-Content $port)/" -UseBasicParsing | Out-Null; $up = $true; break } catch {}
+            }
+            Start-Sleep 1
+          }
+          if (-not $up) { throw "The page did not answer" }
+          Start-Sleep 10
+          function python-app { Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object { $_.CommandLine -match 'search_monkey.cli app --window' } }
+          if (-not (python-app)) { throw "Search Monkey does not run" }
+          $window.CloseMainWindow() | Out-Null
+          foreach ($i in 1..30) { if (-not (python-app)) { break }; Start-Sleep 1 }
+          if (python-app) { throw "It was left running" }
+      - name: Update it as the app does itself
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $app = "$env:LOCALAPPDATA\Search Monkey"
+          $port = "$env:LOCALAPPDATA\search-monkey\port"
+          Copy-Item desktop\dist\Search-Monkey-Setup.exe $env:TEMP\new-setup.exe
+          & "$app\python\python.exe" -c "import sys; from search_monkey.control import updates; open(sys.argv[1], 'w', encoding='utf-8-sig').write(updates.PS1)" "$env:TEMP\update.ps1"
+          $window = Start-Process "$app\search-monkey.exe" -PassThru
+          Start-Sleep 20
+          $updater = Start-Process powershell -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$env:TEMP\update.ps1`" -Window $($window.Id) -Setup `"$env:TEMP\new-setup.exe`" -Folder `"$app`""
+          Start-Sleep 3
+          $window.CloseMainWindow() | Out-Null
+          if (-not $updater.WaitForExit(600000)) { throw "The update did not end" }
+          $up = $false
+          foreach ($i in 1..120) {
+            try { Invoke-WebRequest "http://127.0.0.1:$(Get-Content $port)/" -UseBasicParsing | Out-Null; $up = $true; break } catch { Start-Sleep 1 }
+          }
+          if (-not $up) { throw "It did not open again" }
+          if (Test-Path "$env:TEMP\new-setup.exe") { throw "The installer was left behind" }
+          Get-Process search-monkey | ForEach-Object { $_.CloseMainWindow() | Out-Null }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-logs
+          path: ~\AppData\Local\io.github.amila.searchmonkey\logs\
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Search-Monkey-for-Windows
+          path: desktop/dist/Search-Monkey-Setup.exe
+          retention-days: 30
+
+  release:
+    name: Release the Windows app
+    needs: build  # so that only an app that started is released
+    if: github.event_name == 'release' || (github.ref == 'refs/heads/main' && github.event_name != 'pull_request')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Search-Monkey-for-Windows
+      - name: Put it in the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -n "$TAG" ]; then
+            gh release upload "$TAG" Search-Monkey-Setup.exe --clobber
+            exit
+          fi
+          notes="The newest build of the Windows app, from commit $GITHUB_SHA. For Windows 10 or 11 with an Intel or AMD processor.
+          It is not signed yet: when Windows says it protected your PC, choose More info and then Run anyway."
+          if gh release view windows-latest >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/windows-latest" -f sha="$GITHUB_SHA" -F force=true
+            gh release upload windows-latest Search-Monkey-Setup.exe --clobber
+            gh release edit windows-latest --notes "$notes"
+          else
+            # A pre-release, so that the newest version stays the one that GitHub calls latest.
+            gh release create windows-latest Search-Monkey-Setup.exe --prerelease --target "$GITHUB_SHA" --title "Search Monkey for Windows" --notes "$notes"
+          fi

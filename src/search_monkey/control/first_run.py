@@ -12,10 +12,12 @@ import sys
 import tarfile
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 import httpx
 
+from . import windows
 from .db import Database
 from .settings import ControlSettings
 
@@ -23,7 +25,7 @@ from .settings import ControlSettings
 MODELS = ((16, "qwen3.5:9b", 6.6), (8, "qwen3.5:4b", 3.3))
 OLLAMA_VERSION = "0.40.26"
 OLLAMA_RELEASE = f"https://github.com/ollama/ollama/releases/download/v{OLLAMA_VERSION}"
-OLLAMA_FILE = "ollama-darwin.tgz"
+OLLAMA_FILES = {"darwin": "ollama-darwin.tgz", "win32": "ollama-windows-amd64.zip"}  # others install it themselves
 START_WAIT = 60
 
 
@@ -36,6 +38,8 @@ class Failed(Exception):
 
 
 def memory_gb() -> int:
+    if sys.platform == "win32":
+        return round(windows.memory_bytes() / 2**30)
     try:
         return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30)
     except (ValueError, OSError):
@@ -49,6 +53,8 @@ def suggested(gigabytes: int) -> tuple[str, float] | None:
 
 def _installed_program() -> str | None:
     places = ("/Applications/Ollama.app/Contents/Resources/ollama", "/opt/homebrew/bin/ollama", "/usr/local/bin/ollama")
+    if sys.platform == "win32" and (local := os.environ.get("LOCALAPPDATA")):
+        places = (str(Path(local) / "Programs" / "Ollama" / "ollama.exe"),)
     return shutil.which("ollama") or next((place for place in places if os.access(place, os.X_OK)), None)
 
 
@@ -151,7 +157,7 @@ class FirstRun:
             self.download.update(state="paused")
         except Failed as exc:
             self.download.update(state="failed", said=str(exc))
-        except (httpx.HTTPError, OSError, ValueError, tarfile.TarError) as exc:
+        except (httpx.HTTPError, OSError, ValueError, tarfile.TarError, zipfile.BadZipFile) as exc:
             print(f"the model could not be fetched: {exc!r}", file=sys.stderr, flush=True)
             self.download.update(state="failed", said="It could not be downloaded. Check the internet connection, and try again.")
 
@@ -171,7 +177,8 @@ class FirstRun:
         address = httpx.URL(self.url)
         self._server = subprocess.Popen(
             [program, "serve"], env=os.environ | {"OLLAMA_HOST": f"{address.host}:{address.port}"},
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=windows.NO_WINDOW if sys.platform == "win32" else 0)
         until = time.monotonic() + START_WAIT
         while not self._answers(local):
             if stop.wait(0.2):
@@ -181,20 +188,21 @@ class FirstRun:
 
     def _fetched(self, stop: threading.Event) -> str:
         """Ollama's own program, fetched once into the app's folder."""
-        program = self.place / "ollama"
+        program = self.place / ("ollama.exe" if sys.platform == "win32" else "ollama")
         if program.exists():
             return str(program)
-        if sys.platform != "darwin":
+        name = OLLAMA_FILES.get(sys.platform)
+        if not name:
             raise Failed("Install Ollama from ollama.com/download first, then try again.")
         new = self.place.with_name("ollama.new")
         shutil.rmtree(new, ignore_errors=True)
         new.mkdir(parents=True)
-        packed = new / OLLAMA_FILE
+        packed = new / name
         with httpx.Client(follow_redirects=True, timeout=60) as web:
             sums = web.get(f"{OLLAMA_RELEASE}/sha256sum.txt").raise_for_status().text
-            wanted = next((line.split()[0] for line in sums.splitlines() if line.endswith(OLLAMA_FILE)), None)
+            wanted = next((line.split()[0] for line in sums.splitlines() if line.endswith(name)), None)
             found = hashlib.sha256()
-            with web.stream("GET", f"{OLLAMA_RELEASE}/{OLLAMA_FILE}") as reply, open(packed, "wb") as file:
+            with web.stream("GET", f"{OLLAMA_RELEASE}/{name}") as reply, open(packed, "wb") as file:
                 reply.raise_for_status()
                 self.download.update(done=0, total=int(reply.headers.get("content-length", 0)), said="program")
                 for piece in reply.iter_bytes(1 << 20):
@@ -205,8 +213,12 @@ class FirstRun:
                     self.download["done"] += len(piece)
         if found.hexdigest() != wanted:
             raise Failed("The download arrived damaged. Try again.")
-        with tarfile.open(packed) as tar:
-            tar.extractall(new, filter="data")
+        if name.endswith(".zip"):
+            with zipfile.ZipFile(packed) as unpacked:
+                unpacked.extractall(new)  # which keeps all of it inside the folder
+        else:
+            with tarfile.open(packed) as tar:
+                tar.extractall(new, filter="data")
         packed.unlink()
         shutil.rmtree(self.place, ignore_errors=True)
         new.rename(self.place)

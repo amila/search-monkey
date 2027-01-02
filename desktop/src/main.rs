@@ -1,4 +1,4 @@
-//! The window of the Mac app. It starts `search-monkey app`, with the Python that is inside the app, and shows its page.
+//! The window of the app for the Mac and for Windows. It starts `search-monkey app`, with the Python that is inside the app, and shows its page.
 //! Closing the window closes the pipe that Search Monkey reads, and it stops, with its monkeys.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -17,6 +17,8 @@ use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, Webvie
 
 /// Begins the line with which Search Monkey says where its page is. The same is in control/desktop.py.
 const LINK: &str = "search-monkey-page ";
+/// The line with which it asks for the window to close, so that a newer version can take its place.
+const QUIT: &str = "search-monkey-quit";
 const STOPPING: Duration = Duration::from_secs(20);
 
 /// Search Monkey, while it runs.
@@ -26,7 +28,7 @@ struct Running(Mutex<Option<(Child, Option<ChildStdin>)>>);
 fn python(app: &AppHandle) -> tauri::Result<PathBuf> {
     Ok(match std::env::var_os("SEARCH_MONKEY_PYTHON") {
         Some(found) => found.into(),
-        None => app.path().resource_dir()?.join("python/bin/python3"),
+        None => app.path().resource_dir()?.join(if cfg!(windows) { "python/python.exe" } else { "python/bin/python3" }),
     })
 }
 
@@ -34,7 +36,10 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
     let logs = app.path().app_log_dir()?;
     fs::create_dir_all(&logs)?;
     let log = logs.join("search-monkey.log");
-    let mut child = Command::new(python(app)?)
+    let mut command = Command::new(python(app)?);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
+    let mut child = command
         .args(["-m", "search_monkey.cli", "app", "--window"])
         // Nothing is written into the app, which would break its signature.
         .envs([("PYTHONDONTWRITEBYTECODE", "1"), ("PYTHONUTF8", "1"), ("PYTHONSAFEPATH", "1")])
@@ -49,14 +54,25 @@ fn start(app: &AppHandle) -> tauri::Result<()> {
     *app.state::<Running>().0.lock().unwrap() = Some((child, stdin));
     let app = app.clone();
     thread::spawn(move || {
+        let mut page = false;
         for line in said.lines().map_while(Result::ok) {
+            if line == QUIT {
+                app.exit(0);
+                return;
+            }
             if let Some(link) = line.strip_prefix(LINK).and_then(|link| Url::parse(link).ok()) {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.navigate(link);
+                    page = true;
                 }
             }
         }
-        // It has ended. If the window is still there, that was not asked for.
+        // It has ended. If Search Monkey was open already, it only said where the page is, which another window keeps up.
+        let ended = app.state::<Running>().0.lock().unwrap().as_mut().and_then(|(child, _)| child.wait().ok());
+        if page && ended.is_some_and(|status| status.success()) {
+            return;
+        }
+        // If the window is still there, that was not asked for.
         let mut text = String::new();
         let _ = fs::File::open(&log).and_then(|mut file| file.read_to_string(&mut text));
         let last: Vec<&str> = text.lines().rev().take(12).collect();
@@ -104,8 +120,12 @@ fn stop(app: &AppHandle) {
 /// In the browser or mail program of the computer.
 fn outside(url: &Url) {
     if matches!(url.scheme(), "http" | "https" | "mailto") {
-        let with = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-        let _ = Command::new(with).arg(url.as_str()).spawn();
+        let (with, first): (&str, &[&str]) = match std::env::consts::OS {
+            "macos" => ("open", &[]),
+            "windows" => ("rundll32", &["url.dll,FileProtocolHandler"]),
+            _ => ("xdg-open", &[]),
+        };
+        let _ = Command::new(with).args(first).arg(url.as_str()).spawn();
     }
 }
 

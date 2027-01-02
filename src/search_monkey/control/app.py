@@ -1243,6 +1243,13 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise ValueError("Send where, as here or online with its provider, or pause or done.")
         return first_run.state()
 
+    def update(call: Call) -> dict:
+        """Gets the newer version of the app, after which it closes and opens again."""
+        if settings.updates is None:
+            raise Problem(404, "Only the Search Monkey app updates itself.")
+        settings.updates.install()
+        return {"update": settings.updates.state()}
+
     def this_folder(call: Call) -> dict:
         """A folder of this computer, so that a monkey can read it. Without a path, the person is asked with the computer's own window."""
         if not settings.desktop:
@@ -1251,7 +1258,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         if set(call.data) - {"path"} or not (path is None or isinstance(path, str) and len(path) <= 1000):
             raise ValueError("Send path, as text, or nothing.")
         if path is None:
-            if sys.platform != "darwin":
+            if sys.platform not in ("darwin", "win32"):
                 raise ValueError("Type the full path of the folder.")
             path = pick_folder()
             if not path:
@@ -1276,8 +1283,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         notices = {"notices": _notices(p)} if p.at_least("admin") and settings.issuer else {}
         trouble = next((part.problem for part in (caretaker, directories) if part and part.problem), "") if p.at_least("admin") else ""
         problem = {"problem": trouble} if trouble else {}
-        first = {"first_run": first_run.state(), "picks_folders": sys.platform == "darwin"} if first_run else {}
-        return notices | problem | first | {
+        first = {"first_run": first_run.state(), "picks_folders": sys.platform in ("darwin", "win32")} if first_run else {}
+        newer = {"update": settings.updates.state()} if settings.updates else {}
+        return notices | problem | first | newer | {
                 "user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
                 "tools_client_id": TOOLS_CLIENT if settings.issuer else "", "accounts": bool(settings.issuer),
                 "desktop": settings.desktop}
@@ -1734,6 +1742,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/me", "GET", "viewer", me),
         api("/api/first-run", "POST", "admin", set_first_run),
         api("/api/this-folder", "POST", "admin", this_folder),
+        api("/api/update", "POST", "admin", update, 202),
         api("/api/notices", "PUT", "admin", see_notices),
         api("/api/agents", "GET", "viewer", list_agents),
         api("/api/agents", "POST", "operator", create, 201),
@@ -1860,8 +1869,12 @@ async def serve(settings: ControlSettings, driver: Driver | None = None, agent_a
             if not public.should_exit:
                 await run_in_threadpool(ready)
 
+        loop = asyncio.get_running_loop()
         for name in (signal.SIGTERM, signal.SIGINT):
-            asyncio.get_running_loop().add_signal_handler(name, leave)
+            if sys.platform == "win32":  # whose loop has no handlers of its own
+                signal.signal(name, lambda *_: loop.call_soon_threadsafe(leave))
+            else:
+                loop.add_signal_handler(name, leave)
         caretaker.begin()
         alerts.begin()
         supervisor.begin()

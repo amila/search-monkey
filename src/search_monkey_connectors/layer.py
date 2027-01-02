@@ -38,7 +38,7 @@ def _in_time(seconds: float):
     def ring(*_):
         raise Late
 
-    if threading.current_thread() is not threading.main_thread():
+    if threading.current_thread() is not threading.main_thread() or not hasattr(signal, "SIGALRM"):  # Windows has no alarm
         yield
         return
     before = signal.signal(signal.SIGALRM, ring)

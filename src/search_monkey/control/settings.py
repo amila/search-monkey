@@ -41,6 +41,7 @@ class ControlSettings:
     )
     ollama_url: str = "http://host.docker.internal:11434"
     desktop: bool = False  # for one person on their own computer; see desktop.py
+    updates: object = field(default=None, repr=False)  # of the app with a window; see updates.py
 
     @property
     def secure(self) -> bool:

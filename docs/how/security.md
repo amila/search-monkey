@@ -20,8 +20,11 @@ service account that the control plane has at Keycloak can manage people, so who
 - The page and the agents answer only to this computer, at `127.0.0.1`. The page needs a sign-in, which opening Search Monkey gives, and lasts a year. Agents answer only to the
   control plane, with a secret that is new at each start.
 - Agents still do not get a provider's key, nor the settings of the program that starts them.
-- Saved passwords are in one encrypted file. Its key is in the Mac's keychain, and on Linux in a file that only you can read. It protects copies and backups of the folder, but not from
+- Saved passwords are in one encrypted file. Its key is in the Mac's keychain; on Windows in a file that
+  Windows seals to your account; and on Linux in a file that only you can read. It protects copies and backups of the folder, but not from
   other programs that you run.
+- The app replaces itself with the newest release on GitHub when you press **Update now**. It checks the download against the checksum that GitHub has for it.
+  The apps are not signed, so whoever can publish a release of Search Monkey can put a program on your computer.
 
 The rest of this page is about servers.
 

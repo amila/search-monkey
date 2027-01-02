@@ -8,6 +8,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 |---|---|---|
 | `config.py` | Settings from `.env`, and the default model of each provider | `test_llm.py` |
 | `extract.py` | A PDF to text, page by page. `READERS` chooses by file extension, and `place` says where a page is | `test_extract.py`, `test_formats.py` |
+| `filelock.py` | A lock on a file, on Windows as elsewhere | `test_serve.py`, `test_store.py` |
 | `formats.py` | Text, Markdown and web pages, and how files without pages are divided into parts | `test_formats.py` |
 | `office.py` | Word and PowerPoint | `test_formats.py` |
 | `old_word.py` | Word files of the older kind, `.doc` | `test_old_word.py` |
@@ -72,9 +73,11 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `supervisor.py` | Makes what runs match what is wanted; upgrades and going back | `test_control_supervisor.py`, `test_control_daily.py` |
 | `launcher.py` | The `Driver` that others implement, the one for Docker, and the launcher's socket | `test_control.py`, `test_stores.py` |
 | `kube_launcher.py` | The driver for Kubernetes | `test_kube_launcher.py` |
-| `desktop.py` | `search-monkey app`: all of it on one's own computer, and the key in the Mac's keychain | `test_desktop.py` |
+| `desktop.py` | `search-monkey app`: all of it on one's own computer, and the key in the Mac's keychain or sealed by Windows | `test_desktop.py` |
 | `first_run.py` | The first start of the app: choosing where the model runs, and fetching Ollama and the model | `test_first_run.py` |
-| `../../../desktop/` | The Mac app: a window around `search-monkey app`, and `build.sh` that makes its disk image | `test_desktop.py`, the Mac app workflow |
+| `updates.py` | The app gets newer versions from the releases on GitHub | `test_updates.py` |
+| `windows.py` | What `desktop.py` needs of Windows: sealing the key, memory, choosing a folder | the Windows job of the tests |
+| `../../../desktop/` | The app for the Mac and Windows: a window around `search-monkey app`. `build.sh` makes the disk image, `build-windows.ps1` the installer | `test_desktop.py`, the Mac app and Windows app workflows |
 | `processes.py` | The driver that runs agents and connectors without containers, for `desktop.py` | `test_desktop.py` |
 | `gateway.py` | What agents reach: heartbeat, model, files | `test_control.py`, `test_stores.py` |
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |
