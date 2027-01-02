@@ -52,6 +52,8 @@ PAGES = {
     "/static/app.js": "app.js",
     "/static/flow.js": "flow.js",
     "/static/style.css": "style.css",
+    "/static/atkinson.woff2": "atkinson.woff2",
+    "/static/bricolage.woff2": "bricolage.woff2",
     "/static/monkey.png": "monkey.png",
     "/view": "view.html",
     "/static/view.js": "view.js",
@@ -63,14 +65,14 @@ PAGE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     # Even if document text slipped into the page as markup, it could not run or load anything.
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
-    "img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+    "img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; "
     "frame-src 'self'; frame-ancestors 'none'",
 }
 # The page that shows a document. A Word file is drawn with styles and pictures of its own, which come from
 # inside it. It still can run nothing and load nothing from elsewhere. Our own pages show it beside an answer.
 VIEW_HEADERS = PAGE_HEADERS | {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+    "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
     "frame-ancestors 'self'",
 }
 CLOSED = (

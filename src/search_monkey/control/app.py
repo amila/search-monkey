@@ -80,6 +80,8 @@ PAGES = {
     "/static/app.js": AGENT_STATIC / "app.js",
     "/static/style.css": AGENT_STATIC / "style.css",
     "/static/monkey.png": AGENT_STATIC / "monkey.png",
+    "/static/atkinson.woff2": AGENT_STATIC / "atkinson.woff2",
+    "/static/bricolage.woff2": AGENT_STATIC / "bricolage.woff2",
 }
 # Where a sign-in may lead back to, besides the front page. Nothing that leads to another site fits.
 DOCUMENT_PAGE = re.compile(r"/agents/[A-Za-z0-9_-]+/view\?[A-Za-z0-9._~%+*=&-]*")

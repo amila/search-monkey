@@ -1,20 +1,19 @@
 /* What the control plane adds to the agent page's own look, in style.css. */
-#plane { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 100vh; }
-#new-link { justify-content: center; margin: 14px 0 0; padding: 10px 12px; font-size: 15px; }
+#plane { display: grid; grid-template-columns: 256px minmax(0, 1fr); min-height: 100vh; }
 #plane #nav { margin-top: 10px; }
 #nav [role=group] + [role=group] { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-#nav p { padding: 0 10px 4px; font-size: 16px; font-weight: 700; }
-#nav [role=group] a { margin-left: 8px; padding: 6px 10px; font-size: 14px; }
+#nav p { padding: 0 12px 2px; color: var(--side-soft); font-size: 14px; font-weight: 600; }
+#nav [role=group] a { min-height: 38px; padding-block: 5px; }
 /* The menu of one monkey */
 #monkey-nav { flex-direction: column; flex-wrap: nowrap; }
 #monkey-nav p { padding: 0 10px; }
-#monkey-nav .monkey-name { margin-top: 8px; font-size: 21px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+#monkey-nav .monkey-name { margin-top: 8px; font-family: var(--display); font-size: 21px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 #monkey-nav .back { padding: 0 10px; color: var(--accent); }
 #monkey-nav .monkey-name + p { margin-bottom: 10px; }
-#monkey-nav a:not(.back), #monkey-nav .off { display: block; padding: 8px 10px; border-left: 3px solid transparent; }
+#monkey-nav a:not(.back), #monkey-nav .off { display: block; padding: 8px 12px; border-radius: 10px; }
 #monkey-nav .off { color: var(--soft); opacity: .6; }
-#monkey-nav a:not(.back):hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
-#monkey-nav a[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+#monkey-nav a:not(.back):hover { background: color-mix(in srgb, var(--side-on) 60%, transparent); }
+#monkey-nav a[aria-current] { background: var(--side-on); font-weight: 650; }
 /* A panel at the side of a monkey's home, which stays in sight behind it */
 .drawer { position: fixed; z-index: 5; top: 0; right: 0; bottom: 0; width: min(580px, 100%); overflow: auto; padding: 18px 20px 40px; background: var(--ground); border-left: 1px solid var(--edge); box-shadow: 0 0 0 100vmax rgb(13 31 51 / .28); }
 .drawer-title { font-size: 21px; }
@@ -22,13 +21,11 @@
 .about > div:first-child { flex: 1; min-width: 0; }
 .about h2 { font-size: 13px; font-weight: 400; color: var(--soft); }
 .about .value { font-size: 16px; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-#ask-box .adding { grid-template-columns: minmax(0, 1fr) auto; }
+#ask-box .adding { grid-template-columns: minmax(0, 1fr) auto; padding: 5px 5px 5px 20px; border: 4px solid var(--action); border-radius: 999px; outline: 1.5px solid var(--action-edge); }
+#ask-box .adding:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+#ask-box .adding input { border: 0; outline: 0; padding-inline: 0; background: transparent; }
+#ask-box .adding button { border-radius: 999px; padding-inline: 24px; }
 #home-cards > .panel, #ask-not > .panel { margin-top: 12px; }
-/* So that the whole menu fits on a laptop */
-@media (max-height: 860px) and (min-width: 901px) {
-  #plane .brand { display: flex; align-items: center; font-size: 18px; }
-  #plane .brand .mark { width: 44px; height: 44px; }
-}
 #who { display: grid; gap: 6px; margin-top: auto; padding: 14px 8px 0; overflow-wrap: anywhere; }
 #who button { justify-self: start; }
 main > .panel, main > form > .panel, main > div > .panel { margin-top: 12px; }
@@ -38,8 +35,17 @@ main > .head { min-height: 40px; }
 #agent-view > .head { margin: 6px 0; }
 #agent-view > .tabs { margin-top: 18px; }
 
-#cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(520px, 100%), 1fr)); gap: 14px; margin-top: 14px; align-items: start; }
-#cards .note { margin-bottom: 10px; }
+/* The monkeys, one list: a lens for each, gold when it can be asked. */
+#cards { margin-top: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
+#cards:empty { display: none; }
+#cards > section { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 0 18px; margin: 0; padding: 18px 24px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
+#cards > section:first-child { border-top: 0; }
+#cards .head { margin: 0 0 4px; padding: 0; border: 0; min-height: 44px; }
+#cards > section > * { grid-column: 2; min-width: 0; }
+#cards > section > .disc { grid-column: 1; grid-row: 1 / span 4; }
+#cards .note { margin-bottom: 6px; }
+.disc { display: grid; place-items: center; width: 52px; height: 52px; border: 4px solid var(--action); border-radius: 50%; background: var(--tint); font-family: var(--display); font-size: 21px; font-weight: 700; }
+.disc.off { border: 2px dashed var(--edge); background: var(--panel); color: var(--soft); }
 .state::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: currentColor; }
 .state.off { color: var(--soft); }
 .state.off::before { background: none; box-shadow: inset 0 0 0 2px currentColor; }
@@ -85,10 +91,10 @@ legend { padding: 0; color: var(--soft); }
 .moves { align-items: center; margin-top: 16px; }
 .moves button { min-height: 44px; padding: 9px 20px; }
 .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 8px; margin-top: 16px; }
-.steps button { width: 100%; padding: 8px 0; border: 0; border-top: 4px solid var(--line); border-radius: 0; color: var(--soft); }
+.steps button { width: 100%; padding: 8px 0; border: 0; border-top: 5px solid var(--line); border-radius: 0; background: none; color: var(--soft); }
 .steps button:disabled { opacity: 1; }
-.steps .done button, .steps [aria-current] { border-color: var(--accent); }
-.steps [aria-current] { color: var(--ink); font-weight: 600; }
+.steps .done button { border-color: var(--accent); color: var(--ink); }
+.steps [aria-current] { border-color: var(--action); color: var(--ink); font-weight: 650; }
 .source, .group { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--line); }
 .group { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 2fr) auto; }
 .ticks { display: flex; flex-wrap: wrap; gap: 4px 18px; padding: 8px 0; }
@@ -132,14 +138,14 @@ main form > .panel, main form > div > .panel { margin-top: 12px; }
 .grant { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
 .grant:first-child { border: 0; }
 .grant strong { overflow-wrap: anywhere; }
-button.plain { padding: 0; border: 0; }
+button.plain { min-height: 0; padding: 0; border: 0; background: none; color: var(--accent); }
 button.plain:hover:not(:disabled) { background: none; text-decoration: underline; }
 .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px; }
 .kinds ~ h3 { margin-top: 24px; }
-.kind { position: relative; display: block; min-width: 0; padding: 12px 14px; border: 1px solid var(--edge); border-radius: 4px; color: var(--ink); cursor: pointer; }
+.kind { position: relative; display: block; min-width: 0; padding: 12px 14px; border: 1.5px solid var(--edge); border-radius: 14px; color: var(--ink); cursor: pointer; }
 .kind input { position: absolute; opacity: 0; }
 .kind .note { display: block; }
-.kind:has(:checked) { box-shadow: 0 0 0 2px var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.kind:has(:checked) { box-shadow: 0 0 0 3px var(--action); border-color: var(--action-edge); }
 .kind:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 4px; }
 
 /* Adding a document store: places to pick, what to do there, and what was found. */
@@ -227,7 +233,7 @@ td .actions { flex-wrap: nowrap; justify-content: flex-end; }
 thead th { border: 0; }
 tbody tr:first-child > * { border-top: 1px solid var(--line); }
 
-dialog { width: min(460px, 92vw); padding: 18px 20px; border: 1px solid var(--line); border-top: 3px solid var(--accent); background: var(--panel); color: var(--ink); }
+dialog { width: min(460px, 92vw); padding: 24px 28px; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 50px rgb(43 26 17 / .25); background: var(--panel); color: var(--ink); }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 /* What people wait for. It locks the page at once, but is seen only if the work takes longer than a moment. */
@@ -261,7 +267,6 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
   #nav p { width: 98px; margin-left: -98px; padding: 9px 0; }
   #nav [role=group] a { padding: 9px 7px; }
   #nav [role=group] .icon { display: none; }
-  #new-link { margin: 0 0 0 auto; padding: 7px 14px; }
   #who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: 100%; margin: 0; padding: 6px 0; }
   #who button { margin-left: auto; }
 }
@@ -316,7 +321,7 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 .danger-heading { margin: 22px 0 8px; color: var(--bad); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; }
 #delete-panel .panel { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; border: 2px solid var(--bad); }
 #delete-panel h2 { color: var(--bad); }
-button.danger.solid { background: var(--bad); color: var(--panel); }
+button.danger.solid { background: var(--bad); color: var(--on-bad); }
 button.danger.solid:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 85%, black); }
 #doom { border-top: 8px solid var(--bad); }
 #doom h2 { color: var(--bad); }
@@ -340,3 +345,4 @@ button.danger.solid:hover:not(:disabled) { background: color-mix(in srgb, var(--
 .choice .note { display: block; }
 .warned { max-width: 90ch; margin: 12px 0; padding: 12px 14px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--ink); }
 #addon-window { width: min(600px, calc(100% - 24px)); }
+#plane .brand span { white-space: nowrap; font-size: 20px; }

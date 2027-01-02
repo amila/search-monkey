@@ -3,6 +3,15 @@
 How the control plane's pages look and behave, so that a new one feels like the rest. It is in `control/static/`: `index.html`, `control.js` and
 `control.css`. Read this before you add or change anything that people see.
 
+## The look
+
+Amila chose the Magnifier look with one list in January 2027. Colors and fonts are the variables at the top of `server/static/style.css`, for light and dark.
+
+- **Gold marks the one thing to press on a page** (`primary`, and the ring around the question box). Use it once. Other buttons are plain.
+- Sky blue is the menu, brown is the text. Links and progress use `--accent`.
+- Text is Atkinson Hyperlegible Next and headings are Bricolage Grotesque, both served by the site itself.
+- Buttons are at least 44px high and fields 48px.
+
 ## Guided flows
 
 **If setting something up takes more than one step, make it a guided flow: one question at a time, like New monkey.** Do not put the steps below each
@@ -79,7 +88,7 @@ in January 2027, because the chat was easy to miss.
 - It is in the column on the right of what it draws, **last**, below every other box there.
 - It is a panel of its own with the classes `panel chatbar`: framed and tinted in the accent colour. No other panel looks like that.
 - Its heading begins **Say what you want**. One line under it says what the model reads, and that the person checks the result.
-- A large text box with an example as its placeholder, then **Send** as a primary button, and **Undo** once something changed.
+- A large text box with an example as its placeholder, then **Send** as a plain button, and **Undo** once something changed.
 - It is an offer and never the only way.
 
 ## While people wait
