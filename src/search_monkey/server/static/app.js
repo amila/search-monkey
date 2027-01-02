@@ -604,7 +604,7 @@ function drawFile(file, old) {
 const PAGE = 50;
 const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "learned", "notes", "test", "job"];
 const FOR_ALL = ["test", "questions", "learned", "job"]; // the rest is for those who manage the agent
-const WITHIN = { compare: "runs", question: "checks", pair: "checks", drafts: "checks", tune: "checks" }; // views without a link of their own in the header
+const WITHIN = { compare: "runs", question: "checks", pair: "checks", drafts: "checks", improvement: "checks" }; // views without a link of their own in the header
 
 function view() {
   const [name, query] = location.hash.slice(1).split("?");
@@ -651,6 +651,7 @@ const runLink = (run, question) => address("runs", { run, question });
 let shownAs = null; // the address last shown, to notice arriving at another one
 
 function showView() {
+  if (location.hash === "#tune") history.replaceState(history.state, "", improveLink()); // from before there was a tab for it
   const now = view();
   const arrived = shownAs !== location.hash;
   shownAs = location.hash;
@@ -918,7 +919,7 @@ async function refresh() {
   }
   const refreshByView = {
     overview: refreshOverview, runs: refreshRuns, checks: refreshPairs,
-    questions: refreshQuestions, files: refreshFiles, learned: refreshLearned, notes: refreshNotes, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, tune: refreshTune,
+    questions: refreshQuestions, files: refreshFiles, learned: refreshLearned, notes: refreshNotes, test: refreshTests, try: refreshTry, compare: refreshCompare, question: refreshQuestion, pair: refreshPair, drafts: refreshDrafts, improvement: refreshImprovement,
   };
   const refreshHandler = Object.hasOwn(refreshByView, now.name) ? refreshByView[now.name] : null;
   if (typeof refreshHandler === "function") {
@@ -1056,7 +1057,7 @@ function drawSkill({ skill, editable, many, score }) {
   const item = element("li");
   const words = element("div");
   const meta = element("p", "meta");
-  meta.append(element("span", "", skill.approved ? `Suggested by the monkey, approved by ${skill.who || "a person"}` : `Written by ${skill.who || "a person"}`));
+  meta.append(element("span", "", skill.proved ? `Found by the monkey and proven on test questions, ${skill.who ? `applied by ${skill.who}` : "not read by a person yet"}` : skill.approved ? `Suggested by the monkey, approved by ${skill.who || "a person"}` : `Written by ${skill.who || "a person"}`));
   if (many) meta.append(element("span", "", helps(skill.sources)));
   words.append(element("p", "asked", skill.name), element("p", "", skill.when), meta);
   if (!skill.fits) words.append(element("p", "bad", "Not used: there is no room for so many skills. Shorten or delete some."));
@@ -1605,7 +1606,8 @@ async function refreshOverview() {
   $("pair-heads").hidden = $("all-pairs").hidden = !pairs.length;
   $("no-top-pairs").hidden = pairs.length > 0;
   $("first-pair").hidden = !state.editable;
-  $("to-tune").hidden = !pairs.length;
+  $("to-improve").hidden = !about.improvements;
+  setText("to-improve", `${plural(about.improvements || 0, "improvement")} ${about.improvements === 1 ? "waits" : "wait"} for you`);
   $("first-drafts").hidden = !state.editable || pairs.length > 0;
   setLabel($("all-pairs"), state.editable ? `See and edit all ${pairs.length}` : `See all ${pairs.length}`);
 
@@ -2239,8 +2241,9 @@ function drawPair(pair) {
   const how = element(pair.result ? "a" : "span", tone, word);
   if (pair.result) how.href = questionLink(pair.result.id);
   const skill = checks?.skills?.[pair.skill];
+  const own = pair.origin === "agent";
   const outcome = element("p", "meta");
-  outcome.append(how, ...(skill ? [element("span", "chip", `Tests the skill “${skill}”`)] : []));
+  outcome.append(how, ...(own ? [element("span", "chip", "Added by the monkey, read by nobody yet")] : []), ...(skill ? [element("span", "chip", `Tests the skill “${skill}”`)] : []));
   text.append(outcome);
   item.append(text);
   if (pair.editable) {
@@ -2293,16 +2296,27 @@ async function refreshPairs(now = view()) {
   $("add-pair").hidden = $("to-drafts").hidden = !state.editable;
   $("to-drafts").classList.toggle("primary", !pairs.length); // the easy way to begin
   $("add-pair").classList.toggle("primary", pairs.length > 0);
-  const timing = now.tab === "schedule";
-  $("checks-list").hidden = timing;
+  const improving = now.tab === "improvements", timing = now.tab === "schedule";
+  $("checks-list").hidden = timing || improving;
   $("checks-schedule").hidden = !timing;
-  drawLinks("checks-tabs", [["#checks", `Questions (${pairs.length})`, !timing], [address("checks", { tab: "schedule" }), "When and how", timing]]);
+  $("checks-improve").hidden = !improving;
+  drawCheckTabs(now.tab, about.improvements);
+  if (improving) { // that has a main button of its own
+    for (const id of ["add-pair", "to-drafts"]) $(id).classList.remove("primary");
+    await refreshImprovements(now);
+  }
   setText("pairs-note", state.editable ? "Changes count from the next check."
     : "Changes from this page are turned off. Edit the file named above, or set server.page_edits in the monkey's file.");
 }
 
-const origins = ({ user, drafted, written }) => [user && `${user} really asked by users`, drafted && `${drafted} drafted by a model`,
-  written && `${written} written by hand`].filter(Boolean).join(", ") || "None yet";
+function drawCheckTabs(tab, waiting) {
+  drawLinks("checks-tabs", [["#checks", `Questions (${checks.questions.length})`, !["schedule", "improvements"].includes(tab)],
+    [improveLink(), waiting ? `Improvements (${waiting})` : "Improvements", tab === "improvements"],
+    [address("checks", { tab: "schedule" }), "When and how", tab === "schedule"]]);
+}
+
+const origins = ({ user, drafted, written, agent }) => [user && `${user} really asked by users`, drafted && `${drafted} drafted by a model`,
+  written && `${written} written by hand`, agent && `${agent} added by the monkey itself`].filter(Boolean).join(", ") || "None yet";
 
 // Drafts, decided on one at a time beside the pages they are from.
 const DRAFT_KINDS = {
@@ -2444,7 +2458,6 @@ $("draft-form").addEventListener("submit", (event) => {
 });
 $("stop-drafts").addEventListener("click", () => changeDrafting("/api/checks/drafts/stop", {}));
 
-// The tuner: what it found, and whether to use it.
 const percent = (value) => `${Math.abs(value)}% ${value < 0 ? "fewer" : "more"}`;
 // What to do about wrong answers that another way of searching does not help.
 const ADVICE = {
@@ -2454,19 +2467,6 @@ const ADVICE = {
   invented: "Most often it answered although the documents do not say. A clearer prompt or a stronger AI model may help: see Try a change.",
   other: "Say which pages hold the answers of your test questions, and tuning can tell you more.",
 };
-
-async function refreshTune() {
-  let state;
-  try {
-    state = await api("/api/tuner");
-  } catch (error) {
-    if (!error.message.endsWith(": 404")) throw error;
-    $("tune-start").hidden = true;
-    return setText("tune-problem", "This monkey runs an earlier version, which cannot tune. Upgrade it first.");
-  }
-  await readTuneLog();
-  if (location.hash === shownAs) drawTune(state);
-}
 
 // Only what is new is fetched, since a tuning can have many hundred lines.
 function follower(path, id) {
@@ -2492,11 +2492,11 @@ function follower(path, id) {
     if (atEnd && (added.length || again)) list.scrollTop = list.scrollHeight;
   };
 }
-const readTuneLog = follower("/api/tuner/log", "tune-log");
+const readLookLog = follower("/api/improvements/log", "look-log");
 const readNotesLog = follower("/api/notes/test/log", "notes-log");
 
 function drawLogged({ at, text, tone, question, id, run }) {
-  const item = element("li", tone === "step" ? "step" : "");
+  const item = element("li", tone === "step" ? "begins" : "");
   const words = element("div");
   words.append(element("p", tone === "step" ? "" : tone, text));
   if (question) {
@@ -2511,107 +2511,331 @@ function drawLogged({ at, text, tone, question, id, run }) {
   return item;
 }
 
-function drawTune(state) {
-  const { running, report, missing, estimate, editable } = state;
-  $("tune-start").hidden = Boolean(running) || !editable || Boolean(missing);
-  $("tune-start").classList.toggle("primary", !state.can_apply); // then Apply is what comes next
-  $("tune-stop").hidden = !running || !editable;
-  $("tune-stop").disabled = Boolean(running?.stopping);
-  $("tune-missing").hidden = Boolean(running) || !missing;
-  setText("tune-missing-text", missing);
-  const takes = [estimate.tokens && `${estimate.tokens.toLocaleString()} tokens`, estimate.seconds && duration(estimate.seconds)].filter(Boolean);
-  setText("tune-cost", !editable ? "Changes from this page are turned off, tuning too. Set server.page_edits in the monkey's file to allow them."
-    : running || missing ? "" : `Asks up to ${plural(estimate.questions, "question")}${takes.length ? `, which takes about ${takes.join(" and ")}` : ""}. It stops by itself if it needs much more than that.`);
-  $("tune-running").hidden = !running;
-  if (running) {
-    const asking = checks?.running;
-    setText("tune-step", running.stopping ? "Stopping after this question"
-      : `${running.step}${running.waiting || asking?.waiting ? ", waiting for users' questions or new files to finish" : asking ? `, question ${Math.max(1, asking.position)} of ${asking.total}` : ""}`);
-    if (asking) $("tune-bar").value = Math.max(0, asking.position - 1) / asking.total;
-    else $("tune-bar").removeAttribute("value");
+// --- improvements: three steps in their order, what waits, and what was tried
+
+const improveLink = (page) => address("checks", { tab: "improvements", page });
+const attemptLink = (id) => address("improvement", { of: id });
+const TRIED = { // by status: tone and word
+  running: ["", "Under way"], waiting: ["warn", "Waits for you"], applied: ["good", "In use"], none: ["", "Not used"], done: ["", "Done"],
+  dismissed: ["", "Dismissed"], replaced: ["", "Out of date"], undone: ["warn", "Taken back"], failed: ["bad", "No result"], stopped: ["", "Stopped"],
+};
+const numbers = ({ correct, total }) => `${correct} of ${total} right`;
+const share = ({ correct, total }) => correct / total;
+
+/** What the press does is said on the button until the answer is there, and it cannot be pressed twice. */
+async function press(node, words, line, work) {
+  const text = node.textContent;
+  node.disabled = true;
+  node.textContent = words;
+  problem(line);
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof NeedsToken) poll();
+    else problem(line, error.message);
+  } finally {
+    node.textContent = text;
+    node.disabled = false;
   }
-  $("tune-result").hidden = Boolean(running) || !report;
-  if (report && !running) drawTuned(state);
-  $("tune-now").hidden = Boolean(running) || !(state.tuned || state.can_undo);
-  setText("tune-present", `${state.now}.${state.applied_at ? ` Since ${time(state.applied_at)}.` : ""}`);
-  $("tune-undo").hidden = !state.can_undo || !editable;
 }
 
-function drawTuned({ report, can_apply: canApply, editable, now, tuned }) {
-  const version = JSON.stringify([report, canApply, editable, now]);
-  $("tune-apply").hidden = !canApply || !editable;
-  if ($("tune-result").dataset.version === version) return;
-  $("tune-result").dataset.version = version;
-  setText("tune-when", time(report.finished_at || report.started_at));
-  const { verdict, proof } = report;
-  const won = report.status === "done" && (verdict === "better" || verdict === "maybe");
-  $("tune-compare").hidden = !proof;
-  if (proof) $("tune-compare").href = compareLink(report.run, proof.run);
-  $("tune-verdict").className = `verdict ${verdict === "better" ? "good" : ""}`;
-  setText("tune-verdict", report.status !== "done" ? "It ended without a result"
-    : won ? `${verdict === "better" ? "Found a better way" : "Found a way that may be better"}: ${proof.before} → ${proof.after} of ${proof.questions} right`
-      : verdict === "nothing_wrong" ? "Nothing to improve: every answer that it looked at was right" : "No improvement found");
-  const words = [];
-  const add = (text, tone) => words.push(element("p", tone, text));
-  if (report.status !== "done") add(report.error || "It was stopped. Nothing was changed.");
-  if (won) {
-    const applied = tuned && report.text === now;
-    if (applied) add("Applied. This is how the monkey searches now.", "good");
-    add(`What ${applied ? "changed" : "would change"}: ${report.text}.`);
-    add(`These ${proof.questions} questions were held back until the end, so the result is not just made to fit. ${plural(proof.better, "answer")} got better and ${proof.worse || "none"} got worse.`);
-    const costs = [report.cost.avg_tokens && `${percent(report.cost.avg_tokens)} tokens`, report.cost.avg_seconds && `${percent(report.cost.avg_seconds)} time`].filter(Boolean);
-    add(costs.length ? `Each question takes ${costs.join(" and ")}.` : "Each question costs about the same.");
-    if (verdict === "maybe") add("This could be chance: the same monkey asked twice can differ this much. You can try it and go back later. More test questions would make it surer.", "warn");
-  } else if (verdict === "none" && report.status === "done") {
-    add(proof ? "One way looked better at first, but not on the questions held back until the end. So the monkey stays as it is."
-      : "The monkey already searches as well as the other ways that were tried. This is a normal result, and nothing was changed.");
-    const [most] = [...report.causes].sort((a, b) => b.count - a.count);
-    if (most) add(ADVICE[most.cause]);
+const decideOn = (id, decision) => api(`/api/improvements/${encodeURIComponent(id)}`, { method: "POST", body: JSON.stringify({ decision }) });
+const DECISIONS = { apply: ["Apply", "Applying…"], dismiss: ["Dismiss", "Dismissing…"], undo: ["Go back", "Going back…"] };
+function decideButton(id, decision, className = "") {
+  const [text, words] = DECISIONS[decision];
+  const node = button(text, () => press(node, words, "improve-problem", async () => drawImprovements(await decideOn(id, decision), view())), className);
+  return node;
+}
+
+async function refreshImprovements(now) {
+  let state;
+  try {
+    state = await api("/api/improvements");
+  } catch (error) {
+    if (!error.message.endsWith(": 404")) throw error;
+    for (const part of [...$("checks-improve").children]) part.hidden = part.id !== "improve-problem";
+    return problem("improve-problem", "This monkey runs an earlier version, which cannot improve itself. Upgrade it first.");
   }
-  $("tune-words").replaceChildren(...words);
+  await readLookLog();
+  if (now.page) Object.assign(state, await api(`/api/improvements/past?limit=${PAGE}&offset=${now.page * PAGE}`).then(({ attempts, total }) => ({ past: attempts, total })));
+  if (location.hash === shownAs) drawImprovements(state, now);
+}
+
+function drawImprovements(state, now) {
+  const { missing, running, editable, approved, needed, drafts, first, now: score, own, estimate, looked, mode, causes, used_up: usedUp } = state;
+  const asking = checks?.running, measuring = Boolean(!running && (asking && !asking.trial || checks?.requested && !asking));
+  const at = missing || "improve";
+  for (const step of ["questions", "measure", "improve"]) {
+    $(`step-${step}`).classList.toggle("now", step === at);
+    $(`step-${step}`).classList.toggle("later", step === "improve" ? Boolean(missing) : step === "measure" && missing === "questions");
+  }
+  const say = (id, text, tone = "note") => { setText(id, text); $(id).className = tone; };
+  const done = missing !== "questions";
+  say("questions-state", done ? `Done: ${approved} approved` : `You are here: ${approved} of ${needed} approved`, done ? "good" : "warn");
+  $("improve-drafts").hidden = !editable;
+  $("improve-drafts").textContent = drafts ? `Read ${plural(drafts, "draft")}` : "Draft questions";
+  $("improve-drafts").classList.toggle("primary", !done);
+  setText("questions-more", usedUp ? `The same questions have proven many changes, and a question that is used again and again proves less each time. About ${2 * usedUp} new ones would help.` : "");
+
+  say("measure-state", measuring ? "Measuring" : first ? "Done" : done ? "You are here" : "After step 1", first && !measuring ? "good" : done ? "warn" : "note");
+  $("measure").disabled = !done || Boolean(asking || checks?.requested || running);
+  $("measure").textContent = measuring ? "Measuring…" : first ? "Measure again" : "Measure now";
+  $("measure").classList.toggle("primary", missing === "measure");
+  $("measure-bar").hidden = !measuring;
+  if (measuring && asking) $("measure-bar").value = Math.max(0, asking.position - 1) / asking.total;
+  else $("measure-bar").removeAttribute("value");
+  const moved = first && score && score.run !== first.run;
+  setText("measure-score", !first ? "" : moved ? `Now ${numbers(score)}. The first time it was ${numbers(first)}.` : `${numbers(first)}. This first score stays here, to see what comes of it.`);
+  const risen = own?.first && share(own.now) > share(own.first) && moved && share(score) <= share(first);
+  setText("measure-own", own ? `Questions that the monkey added by itself count apart: ${numbers(own.now)}.${risen ? " Only these have risen, which says little. Trust the score of yours." : ""}` : "");
+  const list = element("dl", "groups");
+  for (const { count, text } of causes) list.append(element("dt", "", String(count)), element("dd", "", text));
+  const top = [...causes].sort((a, b) => b.count - a.count)[0];
+  const see = score && linkTo(runLink(score.run), "See every answer");
+  $("measure-causes").replaceChildren(...first && causes.length ? [element("h3", "", "Why answers were wrong"), list, element("p", "note", ADVICE[top.cause])] : [], ...first && see ? [see] : []);
+
+  const words = { off: "Off", ask: "On: it asks you first", self: "On: it improves by itself" };
+  say("improve-state", missing === "questions" ? "After steps 1 and 2" : missing ? "After step 2" : running ? "Looking" : words[mode], missing || mode === "off" && !running ? "note" : "good");
+  for (const choice of $("improve-modes").querySelectorAll("input")) {
+    if (!choosing) choice.checked = choice.value === mode;
+    choice.disabled = Boolean(missing) || !editable || choosing;
+  }
+  $("look").hidden = Boolean(running);
+  $("look").disabled = Boolean(missing) || !editable;
+  $("look-stop").hidden = !running || !editable;
+  $("look-stop").disabled = Boolean(running?.stopping);
+  $("looking").hidden = !running;
+  if (running) {
+    setText("look-step", running.stopping ? "Stopping after this question"
+      : `${running.step}${running.waiting || asking?.waiting ? ", waiting for users' questions or new files to finish" : asking ? `, question ${Math.max(1, asking.position)} of ${asking.total}` : ""}`);
+    if (asking) $("look-bar").value = Math.max(0, asking.position - 1) / asking.total;
+    else $("look-bar").removeAttribute("value");
+  }
+  setText("look-last", looked && !running ? `Last looked ${time(looked.at)}. ${looked.result}` : "");
+  const takes = [estimate.tokens && `${estimate.tokens.toLocaleString()} tokens`, estimate.seconds && duration(estimate.seconds)].filter(Boolean);
+  setText("look-cost", !editable ? "Changes from this page are turned off. Set server.page_edits in the monkey's file to allow them."
+    : missing || running ? "" : `One look asks up to ${plural(estimate.questions, "question")}${takes.length ? `, which takes up to ${takes.join(" and ")}` : ""}. Most take far less.`);
+
+  $("improve-waiting").hidden = !state.waiting.length;
+  drawList($("waiting-list"), state.waiting.map((one, i) => ({ one, editable, busy: Boolean(running), main: !i })), ({ one }) => one.id, drawWaiting);
+  $("improve-gaps").hidden = !state.gaps.length;
+  drawList($("gap-list"), state.gaps.map((gap) => ({ gap, editable })), ({ gap }) => gap.questions.map((one) => one.id).join(" "), drawGap);
+  $("improve-past").hidden = !state.total;
+  drawList($("past-list"), state.past, (one) => one.id, drawTried);
+  drawPager("past-pager", state.total, now, improveLink);
+  drawCheckTabs("improvements", state.waiting.length);
+}
+
+const proven = ({ before, after, questions, better, worse }) => `${before} → ${after} of ${questions} right. ${better ? `${better} got better` : "None got better"}, ${worse || "none"} got worse.`;
+
+function drawWaiting({ one, editable, busy, main }) {
+  const item = element("li");
+  const words = element("div");
+  const name = element("p", "asked");
+  const drafted = one.kind === "questions";
+  name.append(drafted ? one.title : linkTo(attemptLink(one.id), one.title));
+  words.append(name, element("p", "", drafted ? one.result : proven(one.proof)));
+  const doubt = one.proof?.could_be_chance ? "This could be chance. You can try it and go back later." : one.proof?.weaker ? "It was asked twice. The proof is weaker than for a way of searching, since the skill was made from one of these questions." : "";
+  if (doubt) words.append(element("p", "note", doubt));
+  const meta = element("p", "meta");
+  meta.append(element("span", "", time(one.at)), element("span", "", one.why.join("; ")));
+  words.append(meta);
+  item.append(words);
+  const buttons = [];
+  if (drafted && editable) {
+    const read = buttonTo("#drafts", "Read them");
+    read.classList.toggle("primary", main); // one gold button on a page
+    buttons.push(read);
+  } else if (editable) {
+    const apply = decideButton(one.id, "apply", main ? "primary" : "");
+    apply.disabled = busy; // a change now would spoil what it compares
+    buttons.push(apply);
+  }
+  if (!drafted) buttons.push(buttonTo(attemptLink(one.id), "See the proof"));
+  if (editable) buttons.push(decideButton(one.id, "dismiss"));
+  item.append(bar(...buttons));
+  return item;
+}
+
+function drawGap({ gap, editable }) {
+  const item = element("li");
+  const words = element("div");
+  const count = gap.questions.length;
+  words.append(element("p", "asked", gap.topic), element("p", "note", count > 1 ? `Asked ${count} times, and the monkey found no answer.` : "Asked once, and the monkey found no answer."));
+  const more = element("details");
+  more.append(element("summary", "", "What was asked"), ...gap.questions.map(({ question }) => {
+    const line = element("p");
+    line.append(linkTo(address("questions", { q: question }), question));
+    return line;
+  }));
+  words.append(more);
+  item.append(words);
+  if (editable) {
+    const node = button("Dealt with", () => press(node, "Saving…", "improve-problem", async () => drawImprovements(
+      await api("/api/improvements/gaps", { method: "POST", body: JSON.stringify({ questions: gap.questions.map((one) => one.id) }) }), view())));
+    item.append(bar(node));
+  }
+  return item;
+}
+
+const byWhom = ({ who, by_itself: itself }) => (itself ? "by the monkey itself" : who ? `by ${who}` : "by a person");
+
+// In one line, what came of it.
+function cameOf(one) {
+  if (one.status === "undone" && one.undone) return `Taken back ${byWhom(one.undone)}. ${one.undone.why}`;
+  if (one.error) return one.error;
+  if (one.status === "applied" && one.later?.questions) return `Since then ${one.later.before} → ${one.later.after} of ${one.later.questions} right.`;
+  return one.result || (one.proof ? proven(one.proof) : "");
+}
+
+function drawTried(one) {
+  const item = element("li");
+  const words = element("div");
+  const name = element("p", "asked");
+  name.append(linkTo(attemptLink(one.id), one.title));
+  const meta = element("p", "meta");
+  const [tone, word] = TRIED[one.status];
+  meta.append(element("span", tone, word), element("span", "", time(one.at)), ...one.decided ? [element("span", "", `Decided ${byWhom(one.decided)}`)] : []);
+  words.append(name, meta);
+  if (cameOf(one)) words.append(element("p", "note", cameOf(one)));
+  item.append(words);
+  if (one.can_undo) item.append(bar(decideButton(one.id, "undo")));
+  return item;
+}
+
+async function refreshImprovement(now) {
+  let one;
+  try {
+    one = await api(`/api/improvements/${encodeURIComponent(now.of)}`);
+  } catch (error) {
+    if (error instanceof NeedsToken || error instanceof TypeError) throw error;
+  }
+  if (location.hash !== shownAs) return;
+  for (const part of [...$("improvement").children].slice(3)) part.hidden = !one;
+  for (const name of ["apply", "dismiss", "undo"]) $(`tried-${name}`).hidden = true;
+  if (!one) return setText("tried-title", "This is not here any more");
+  drawImprovement(one);
+}
+
+function table(heads, rows) {
+  const node = element("table");
+  for (const [n, cells] of [heads, ...rows].entries()) {
+    const row = element("tr");
+    row.append(...cells.map((text, i) => {
+      const cell = element(n && i ? "td" : "th", "", text);
+      if (!(n && i)) cell.scope = n ? "row" : "col";
+      return cell;
+    }));
+    node.append(row);
+  }
+  return node;
+}
+
+function drawImprovement(one) {
+  const { status, kind, proof, report, change, decided, undone, later } = one;
+  const waits = status === "waiting" && kind !== "questions" && checks?.editable;
+  $("tried-apply").hidden = $("tried-dismiss").hidden = !waits;
+  $("tried-undo").hidden = !one.can_undo || !checks?.editable;
+  const version = JSON.stringify(one);
+  if ($("improvement").dataset.version === version) return;
+  $("improvement").dataset.version = version;
+  setText("tried-title", one.title);
+  const [tone, word] = TRIED[status];
+  $("tried-verdict").className = `verdict ${tone}`;
+  setText("tried-verdict", word);
+  const words = [];
+  const add = (text, tone = "") => text && words.push(element("p", tone, text));
+  add(cameOf(one));
+  if (proof?.could_be_chance) add("This could be chance: the same monkey asked twice can differ this much. You can try it and go back later. More test questions would make it surer.", "warn");
+  if (proof?.weaker) add("A question counts only if it changed both times. The proof is weaker than for a way of searching, since the skill was made from one of these questions.", "note");
+  if (report?.proof && report.verdict !== "none") add(`The ${plural(report.proof.questions, "question")} that decided were held back until the end, so the result is not just made to fit.`, "note");
+  if (report?.cost) {
+    const costs = [report.cost.avg_tokens && `${percent(report.cost.avg_tokens)} tokens`, report.cost.avg_seconds && `${percent(report.cost.avg_seconds)} time`].filter(Boolean);
+    add(costs.length ? `Each question takes ${costs.join(" and ")}.` : "Each question costs about the same.", "note");
+  }
+  const most = status === "none" && [...report?.causes || []].sort((a, b) => b.count - a.count)[0];
+  if (most) add(ADVICE[most.cause], "note");
+  $("tried-words").replaceChildren(...words);
+
+  const changes = [];
+  if (one.new) {
+    changes.push(element("h3", "", "New skill"), element("p", "asked", one.new.name), element("h3", "", "When to use it"), element("p", "", one.new.when), element("h3", "", "Steps"), element("p", "answer", one.new.steps));
+  } else if (change) changes.push(element("h3", "", "Before"), element("p", "", change.before), element("h3", "", "With it"), element("p", "", change.after));
+  if (one.added) changes.push(element("h3", "", "Added"), ...one.added.map((question) => {
+    const line = element("p");
+    line.append(linkTo(pairLink(question), question));
+    return line;
+  }));
+  $("tried-change").hidden = !changes.length;
+  $("tried-changes").replaceChildren(...changes);
+
   const found = [];
-  if (report.causes?.length) {
+  if (proof) found.push(element("p", "", proven(proof)));
+  if (report?.causes?.length) {
     const list = element("dl", "groups");
     for (const { count, text } of report.causes) list.append(element("dt", "", String(count)), element("dd", "", text));
     found.push(element("h3", "", `Why ${report.wrong} of ${plural(report.practised, "answer")} were wrong`), list);
   }
-  const table = (title, heads, rows) => {
-    const node = element("table");
-    for (const [n, cells] of [heads, ...rows].entries()) {
-      const row = element("tr");
-      row.append(...cells.map((text, i) => {
-        const cell = element(n && i ? "td" : "th", "", text);
-        if (!(n && i)) cell.scope = n ? "row" : "col";
-        return cell;
-      }));
-      node.append(row);
-    }
-    found.push(element("h3", "", title), node);
-  };
-  if (report.tried?.length) {
-    table("Ways of searching that were tried", ["Way", "Found the page with the answer"],
-      report.tried.map((t) => [t.text + (t.present ? " (as now)" : ""), `${t.found} of ${t.questions}`]));
+  if (report?.tried?.length) {
+    found.push(element("h3", "", "Ways of searching that were tried"), table(["Way", "Found the page with the answer"],
+      report.tried.map((t) => [t.text + (t.present ? " (as then)" : ""), `${t.found} of ${t.questions}`])));
   }
-  if (report.confirmed?.length) {
-    table("The best of them, with full answers", ["Way", "Right before", "Right after"],
-      report.confirmed.map((c) => [c.text, `${c.before} of ${c.questions}`, `${c.after} of ${c.questions}`]));
+  if (report?.confirmed?.length) {
+    found.push(element("h3", "", "The best of them, with full answers"), table(["Way", "Right before", "Right after"],
+      report.confirmed.map((c) => [c.text, `${c.before} of ${c.questions}`, `${c.after} of ${c.questions}`])));
   }
-  $("tune-details").hidden = !found.length;
-  $("tune-found").replaceChildren(...found);
+  $("tried-proof").hidden = !found.length;
+  $("tried-found").replaceChildren(...found);
+  const compared = (runs, text) => buttonTo(compareLink(...runs), text);
+  $("tried-runs").replaceChildren(...proof ? [compared(proof.runs, "See the answers"), ...proof.again ? [compared([proof.runs[0], proof.again], "The second time")] : []] : []);
+
+  factList($("tried-facts"), [["Why it looked", one.why.join("; ")], ["Began", time(one.at)],
+    one.by_hand && ["Asked for", one.asked_by ? `by ${one.asked_by}` : "by a person"],
+    one.question && ["Made from", one.question], one.seconds && ["Took", duration(one.seconds)], one.tokens && ["Tokens", one.tokens.toLocaleString()],
+    decided && [status === "dismissed" ? "Dismissed" : "Applied", `${byWhom(decided)}, ${time(decided.at)}`],
+    later?.questions && ["Checked since", `${later.before} → ${later.after} of ${later.questions} right, ${later.better} better and ${later.worse} worse`],
+    undone && ["Taken back", `${byWhom(undone)}, ${time(undone.at)}`]].filter(Boolean));
+  $("tried-logged").hidden = !one.log?.length;
+  $("tried-log").replaceChildren(...(one.log || []).map(drawLogged));
 }
 
-for (const [id, path] of [["tune-start", ""], ["tune-stop", "/stop"], ["tune-apply", "/apply"], ["tune-undo", "/undo"]]) {
-  $(id).addEventListener("click", async () => {
-    setText("tune-problem", "");
-    try {
-      drawTune(await api(`/api/tuner${path}`, { method: "POST" }));
-      if (id === "tune-start") expect("tuning", "#tune");
-    } catch (error) {
-      setText("tune-problem", error.message);
-    }
-    poll();
-  });
+for (const decision of ["apply", "dismiss", "undo"]) {
+  $(`tried-${decision}`).addEventListener("click", () => press($(`tried-${decision}`), DECISIONS[decision][1], "tried-problem", async () => {
+    await decideOn(view().of, decision);
+    await refreshImprovement(view());
+  }));
 }
+$("measure").addEventListener("click", async () => {
+  await press($("measure"), "Measuring…", "improve-problem", async () => {
+    const was = await mark("testing");
+    checks = await api("/api/checks/run", { method: "POST" });
+    expect("testing", improveLink(), { was });
+  });
+  poll();
+});
+$("look").addEventListener("click", async () => {
+  await press($("look"), "Starting…", "improve-problem", async () => {
+    drawImprovements(await api("/api/improvements", { method: "POST" }), view());
+    expect("improving", improveLink());
+  });
+  poll();
+});
+$("look-stop").addEventListener("click", () => press($("look-stop"), "Stopping…", "improve-problem",
+  async () => drawImprovements(await api("/api/improvements/stop", { method: "POST" }), view())));
+let choosing = false; // while it is being saved, so that what was chosen stays
+$("improve-modes").addEventListener("change", async (event) => {
+  choosing = true;
+  problem("improve-problem");
+  let state;
+  try {
+    state = await api("/api/improvements", { method: "PUT", body: JSON.stringify({ mode: event.target.value }) });
+  } catch (error) {
+    problem("improve-problem", `Not saved. ${error.message}`);
+  }
+  choosing = false;
+  if (state) drawImprovements(state, view());
+  else poll();
+});
 
 async function saveChecks(version, changes) {
   checks = await api("/api/checks", { method: "PUT", body: JSON.stringify({ version, ...changes }) });
@@ -2711,7 +2935,7 @@ $("pair-form").addEventListener("submit", async (event) => {
     const pair = missing
       ? { question: $("pair-question").value, not_in_documents: true }
       : { question: $("pair-question").value, expected: $("pair-expected").value, sources: readSources($("pair-sources").value) };
-    pair.origin = editing.origin;
+    pair.origin = editing.origin === "agent" ? "drafted" : editing.origin; // a person has read it now
     if ($("pair-skill").value) pair.skill = $("pair-skill").value;
     const questions = [...editing.questions];
     if (editing.index < 0) questions.push(pair);

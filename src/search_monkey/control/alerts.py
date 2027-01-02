@@ -1,4 +1,4 @@
-"""Tells people through webhooks when an agent fails or its health drops, and when it is well again.
+"""Tells people through webhooks when an agent fails or its health drops, when it is well again, and when it has found an improvement.
 
 What was told last is kept with the agent, so that a restart of the control plane says nothing twice.
 Only the agent's name and what happened are sent: errors can hold text from documents.
@@ -27,6 +27,11 @@ TROUBLE = {
     "crashed": "keeps failing and is not started again",
     "not responding": "runs, but does not respond",
 }
+IMPROVED = {  # the last thing that came of a night, at most one each
+    "waiting": ("improvement_waiting", "has found an improvement, which waits for you under Monitor and improve"),
+    "applied": ("improvement_applied", "has improved itself. What it changed is under Monitor and improve"),
+    "undone": ("improvement_undone", "took back a change of its own, as more answers went wrong after it"),
+}
 
 
 def news(told: dict, status: dict) -> tuple[dict, list[tuple[str, str]]]:
@@ -54,7 +59,15 @@ def news(told: dict, status: dict) -> tuple[dict, list[tuple[str, str]]]:
         elif level == "healthy" and WORSE.get(health, 0):
             said.append(("health_recovered", f"is healthy again{score}"))
         health = level
-    return {"trouble": now, "health": health}, said
+    known = told.get("improvement", 0)
+    found = status["report"].get("improvements", {}) if state == "running" else {}
+    number = found.get("number")
+    if number is not None and number != known:
+        # A lower number is from an agent whose history was lost, and no news.
+        if number > known and found.get("event") in IMPROVED:
+            said.append(IMPROVED[found["event"]])
+        known = number
+    return {"trouble": now, "health": health} | ({"improvement": known} if known else {}), said
 
 
 class Alerts:

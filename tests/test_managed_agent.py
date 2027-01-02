@@ -90,9 +90,11 @@ def test_heartbeat(tmp_path, monkeypatch, control):
             return dict.fromkeys(("status", "current", "position", "total", "error", "meaning_error", "missing", "unsupported",
                                   "files", "next_check_at"))
 
+        def news(self): return {"waiting": 1, "number": 2, "event": "waiting"}
+
     config = make(tmp_path, monkeypatch, control.url)
-    Heartbeat(config, Part(), Part(), Part())._send()
+    Heartbeat(config, Part(), Part(), Part(), Part())._send()
     path, headers, body = control.asked[0]
     assert path == "/heartbeat" and headers["authorization"] == "Bearer hush"
     assert body["health"]["status"] == "healthy" and body["questions"]["running"] == 1
-    assert "next_check_at" not in body["ingest"]
+    assert "next_check_at" not in body["ingest"] and body["improvements"]["waiting"] == 1

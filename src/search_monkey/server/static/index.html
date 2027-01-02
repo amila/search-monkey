@@ -67,7 +67,7 @@
         <dl id="facts"></dl>
       </section>
       <section class="panel" id="health" aria-labelledby="health-title">
-        <div class="head"><h2 id="health-title">Health</h2><p id="next-check" class="note" aria-live="polite"></p><div class="actions"><a id="to-tune" class="button" href="#tune">Tune this monkey</a><button type="button" class="run-now primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button></div></div>
+        <div class="head"><h2 id="health-title">Health</h2><p id="next-check" class="note" aria-live="polite"></p><div class="actions"><a id="to-improve" class="button" href="#checks?tab=improvements" hidden></a><button type="button" class="run-now primary"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button></div></div>
         <p class="note what">How well the monkey answers questions whose answers you already know. A falling score means that something should be looked at.</p>
         <p class="run-problem bad" role="alert"></p>
         <div id="health-parts">
@@ -242,7 +242,7 @@
 
     <main id="checks" hidden>
       <div class="head"><h1 tabindex="-1">Monitor and improve</h1>
-        <div class="actions"><button type="button" class="run-now"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button><a class="button" href="#tune">Tune this monkey</a><a id="to-drafts" class="button" href="#drafts">Draft questions</a><a id="add-pair" class="button primary" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a></div>
+        <div class="actions"><button type="button" class="run-now"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button><a id="to-drafts" class="button" href="#drafts">Draft questions</a><a id="add-pair" class="button primary" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a></div>
       </div>
       <p class="note what">Questions whose right answers you know. Testing the monkey with them, again and again, tells you whether it can still be trusted.</p>
       <details id="why" class="panel">
@@ -283,6 +283,63 @@
         <p id="tell-problem" class="bad" role="alert"></p>
         <p id="tell-saved" class="good" role="status"></p>
       </section>
+      <div id="checks-improve" hidden>
+        <p class="note what">The monkey can look for ways to do better: how it searches, new skills and new test questions. Each one has to prove itself on your test questions. It takes three steps, in this order.</p>
+        <p id="improve-problem" class="alert" role="alert" hidden></p>
+        <ol id="ladder" aria-label="The three steps">
+          <li id="step-questions" class="panel">
+            <div class="head"><h2><span class="rung" aria-hidden="true">1</span>Questions</h2><p id="questions-state"></p><div class="actions"><a id="improve-drafts" class="button" href="#drafts">Draft questions</a></div></div>
+            <p class="what">Approve at least 20 questions, so that we know what a right answer is. The monkey can write them for you, and you read each beside its page.</p>
+            <p id="questions-more" class="note"></p>
+          </li>
+          <li id="step-measure" class="panel">
+            <div class="head"><h2><span class="rung" aria-hidden="true">2</span>Measure</h2><p id="measure-state"></p><div class="actions"><button id="measure" type="button">Measure now</button></div></div>
+            <p class="what">See how good your monkey is today. Without this, nobody can tell whether a change helped.</p>
+            <progress id="measure-bar" max="1" aria-label="Questions asked" hidden></progress>
+            <p id="measure-score" class="verdict"></p>
+            <p id="measure-own" class="note"></p>
+            <div id="measure-causes"></div>
+          </li>
+          <li id="step-improve" class="panel">
+            <div class="head"><h2><span class="rung" aria-hidden="true">3</span>Improve</h2><p id="improve-state"></p><div class="actions"><button id="look" type="button">Look for improvements now</button><button id="look-stop" type="button" hidden>Stop</button></div></div>
+            <p class="what">Let the monkey try changes and keep what is proven. It looks at night, and only when something has changed or an answer was marked as wrong. Your documents, the AI model and who may ask are never changed.</p>
+            <fieldset id="improve-modes">
+              <legend>What may it do when it finds something better?</legend>
+              <label class="tick"><input type="radio" name="improving" value="off"><span><b>Off</b><br>It only looks when you press the button.</span></label>
+              <label class="tick"><input type="radio" name="improving" value="ask"><span><b>Ask me first</b> (suggested)<br>It looks at night and tells you. Nothing changes until you choose Apply.</span></label>
+              <label class="tick"><input type="radio" name="improving" value="self"><span><b>Improve by itself</b><br>What is proven is used at once: ways of searching, skills and new test questions. Nobody reads the skills and questions first. If more answers go wrong after it, it goes back by itself. You can always go back too.</span></label>
+            </fieldset>
+            <div id="looking" hidden>
+              <p id="look-step" aria-live="polite"></p>
+              <progress id="look-bar" max="1" aria-label="Questions asked in this step"></progress>
+              <p class="note">This can take a while, and you can close this page. People can go on asking the monkey, and their questions go first.</p>
+            </div>
+            <p id="look-last" class="note"></p>
+            <p id="look-cost" class="note"></p>
+          </li>
+        </ol>
+        <section id="improve-waiting" class="panel" aria-labelledby="waiting-title" hidden>
+          <div class="head"><h2 id="waiting-title">Waits for you</h2></div>
+          <p class="note what">What the monkey found. Nothing of this is in use until you apply it.</p>
+          <ol id="waiting-list" class="tries"></ol>
+        </section>
+        <section id="improve-gaps" class="panel" aria-labelledby="gaps-title" hidden>
+          <div class="head"><h2 id="gaps-title">What is missing</h2></div>
+          <p class="note what">What people asked, and the monkey found no answer to. If no document says it, add one. That helps more than any setting.</p>
+          <ol id="gap-list" class="tries"></ol>
+        </section>
+        <section id="improve-past" class="panel" aria-labelledby="tries-title" hidden>
+          <div class="head"><h2 id="tries-title">History</h2></div>
+          <p class="note what">Everything that was tried, newest first. Open one for its proof and its whole log.</p>
+          <ol id="past-list" class="tries"></ol>
+          <div class="pager" id="past-pager" hidden><button type="button">Newer</button><p class="note"></p><button type="button">Older</button></div>
+        </section>
+        <section class="panel" aria-labelledby="look-log-title" hidden>
+          <div class="head"><h2 id="look-log-title">Log of the last look</h2></div>
+          <p class="note what">Everything that the monkey does while it looks, step by step, with the newest at the bottom.</p>
+          <ol id="look-log" class="steps" tabindex="0" aria-label="Steps of the last look"></ol>
+        </section>
+      </div>
     </main>
 
     <main id="pair" hidden>
@@ -352,38 +409,34 @@
       </section>
     </main>
 
-    <main id="tune" hidden>
-      <p class="crumb"><a href="#checks">Monitor and improve</a> <span class="note">› Tune</span></p>
-      <div class="head"><h1 tabindex="-1">Tune this monkey</h1>
-        <div class="actions"><button id="tune-start" type="button" class="primary">Start tuning</button><button id="tune-stop" type="button" hidden>Stop</button></div>
+    <main id="improvement" hidden>
+      <p class="crumb"><a href="#checks?tab=improvements">Improvements</a> <span class="note">› What was tried</span></p>
+      <div class="head"><h1 id="tried-title" tabindex="-1"></h1>
+        <div class="actions"><button id="tried-apply" type="button" class="primary">Apply</button><button id="tried-dismiss" type="button">Dismiss</button><button id="tried-undo" type="button">Go back</button></div>
       </div>
-      <p class="note what">Get more right answers without knowing how search works. The monkey tries other ways of searching its documents, and your test questions show whether one of them is really better. Nothing changes until you choose <b>Apply</b>.</p>
-      <p id="tune-problem" class="bad" role="alert"></p>
-      <div id="tune-missing" class="panel" hidden><p id="tune-missing-text"></p><p><a class="button primary" href="#drafts">Draft questions</a></p></div>
-      <p id="tune-cost" class="note"></p>
-      <section id="tune-running" class="panel" aria-labelledby="tune-running-title" hidden>
-        <div class="head"><h2 id="tune-running-title">Tuning</h2></div>
-        <p class="note what">This can take a while, and you can close this page. People can go on asking the monkey, and their questions go first.</p>
-        <p id="tune-step" aria-live="polite"></p>
-        <progress id="tune-bar" max="1" aria-label="Questions asked in this step"></progress>
+      <p class="note what">All that the monkey did here: why it looked, what it changed or would change, and the proof.</p>
+      <p id="tried-problem" class="bad" role="alert"></p>
+      <p id="tried-verdict" class="verdict"></p>
+      <div id="tried-words"></div>
+      <section id="tried-change" class="panel" aria-labelledby="tried-change-title">
+        <div class="head"><h2 id="tried-change-title">What changes</h2></div>
+        <p class="note what">How it is without this, and how it is with it.</p>
+        <div id="tried-changes"></div>
       </section>
-      <section id="tune-result" class="panel" aria-labelledby="tune-result-title" hidden>
-        <div class="head"><h2 id="tune-result-title">Result</h2><p id="tune-when" class="note"></p>
-          <div class="actions"><button id="tune-apply" type="button" class="primary">Apply</button><a id="tune-compare" class="button">See the answers</a></div></div>
-        <p class="note what">What the last tuning found, and how sure that is.</p>
-        <p id="tune-verdict" class="verdict"></p>
-        <div id="tune-words"></div>
-        <details id="tune-details"><summary>How it was found</summary><div id="tune-found"></div></details>
+      <section id="tried-proof" class="panel" aria-labelledby="tried-proof-title">
+        <div class="head"><h2 id="tried-proof-title">The proof</h2><div class="actions" id="tried-runs"></div></div>
+        <p class="note what">How your test questions were answered before and with this change.</p>
+        <div id="tried-found"></div>
       </section>
-      <section id="tune-now" class="panel" aria-labelledby="tune-now-title" hidden>
-        <div class="head"><h2 id="tune-now-title">How it searches now</h2><div class="actions"><button id="tune-undo" type="button">Go back</button></div></div>
-        <p class="note what">What tuning has changed. Go back brings the way of searching from before, from the next question on.</p>
-        <p id="tune-present"></p>
+      <section id="tried-facts-box" class="panel" aria-labelledby="tried-facts-title">
+        <div class="head"><h2 id="tried-facts-title">Details</h2></div>
+        <p class="note what">When it was, what it took, and who decided.</p>
+        <dl id="tried-facts" class="facts"></dl>
       </section>
-      <section id="tune-logged" class="panel" aria-labelledby="tune-log-title" hidden>
-        <div class="head"><h2 id="tune-log-title">Log</h2></div>
-        <p class="note what">Everything that the tuning does, step by step, with the newest at the bottom. Choose a question to see how it was answered, once that step has ended.</p>
-        <ol id="tune-log" class="steps" tabindex="0" aria-label="Steps of the tuning"></ol>
+      <section id="tried-logged" class="panel" aria-labelledby="tried-log-title">
+        <div class="head"><h2 id="tried-log-title">Log</h2></div>
+        <p class="note what">Every step, oldest first. Choose a question to see its whole answer.</p>
+        <ol id="tried-log" class="steps" tabindex="0" aria-label="Steps of this try"></ol>
       </section>
     </main>
 

@@ -76,16 +76,14 @@ const notify = (() => {
       done: (item, { runs: [run] }) => (!run || run.id === item.was || run.outcome === "running" ? null
         : { ...tested(item, run), title: run.outcome === "finished" ? `Your change to ${item.name} was tried` : `Trying your change to ${item.name} ended early` }),
     },
-    tuning: {
-      url: ({ base }) => `${base}/api/tuner`,
-      on: ["tune"],
-      done({ name }, { running, report }) {
+    improving: {
+      url: ({ base }) => `${base}/api/improvements`,
+      on: ["checks"],
+      done({ name }, { running, waiting, past }) {
         if (running) return null;
-        if (!report) return "forget";
-        if (report.status !== "done") return { title: `Tuning ${name} ended without a result`, text: "Nothing was changed.", bad: true };
-        return ["better", "maybe"].includes(report.verdict)
-          ? { title: `Tuning found a better way for ${name} to search`, text: "Nothing changes until you choose Apply." }
-          : { title: `${name} is tuned`, text: "No other way of searching did better, so nothing was changed." };
+        if (waiting.length) return { title: `${name} has found ${plural(waiting.length, "improvement")}`, text: "Nothing changes until you choose Apply." };
+        if (["failed", "stopped"].includes(past[0]?.status)) return { title: `${name} stopped looking for improvements`, text: "There is no result.", bad: true };
+        return { title: `${name} has looked for improvements`, text: past[0]?.status === "applied" ? "It has improved. See what changed." : "Nothing did better, so nothing was changed." };
       },
     },
     drafting: {

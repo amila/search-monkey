@@ -16,7 +16,7 @@ If the model could not write a skill that someone suggested, you can write it yo
 ## Review a draft
 
 **What it knows** shows how many drafts wait. **Review** has the draft, with the question and the answer that it came from. Change what you like, check that it holds nothing private, and **Approve**.
-**No draft is used before someone approves it.** The skill then says who did, and who changed it last. **Dismiss** one that is wrong.
+**No draft is used before someone approves it**, unless you chose [**Improve by itself**](checks.md#improving), which uses a skill once the test questions prove it. The skill then says who did, and who changed it last. **Dismiss** one that is wrong.
 
 ## Who can do what
 

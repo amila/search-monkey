@@ -172,7 +172,7 @@ Trials now cover only the model and the prompt, so they need to cover search set
 - "No improvement found" is a normal result, and is said plainly.
 - Applying by itself comes later, as an option, and only after proposals have proved reliable.
 
-**Then keep it good:** when health drops or many documents change, the tuner offers to run again.
+**Then keep it good:** built in January 2027 as [Improving](docs/agents/checks.md#improving), which also tries skills and writes test questions.
 
 **Done when** starting from default settings, on two sets it has not seen, it gets a gain on the held-back questions that is unlikely to be chance, without
 anyone touching a setting.
@@ -307,5 +307,5 @@ These were not planned here, and were built in December 2026:
 |---|---|---|
 | Elasticsearch itself, or keep Tantivy? | Keep Tantivy. It ranks by keyword relevance as Elasticsearch does, without a server to run. Search an existing Elasticsearch later, if a user has one | Phase 4 |
 | Is *Both* a kind of its own? | Yes. It costs little once the other two exist, and suits people who do not know which to choose | Phase 4 |
-| Does the tuner apply changes by itself? | No. It proposes and a person clicks | Phase 5 |
+| Does the tuner apply changes by itself? | Only if someone chose **Improve by itself** for that agent. Otherwise it proposes and a person clicks | Phase 5 |
 | Who may create connectors? | Operators, as built, for any public site. An administrator could allow each site first, which is safer and one more step. Logins and own code: administrators only, as built for services | 6f |

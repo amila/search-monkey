@@ -1,4 +1,5 @@
-"""Skills: short how-tos that the agent follows when a question fits. None is in force until a person approves it.
+"""Skills: short how-tos that the agent follows when a question fits. None is in force until a person approves it, or until it has
+proved itself, for an agent that may improve by itself (improver.py).
 
 The model drafts one from an answer that the person who asked suggests, or marked as wrong and said what it should have been. People can also write one
 themselves. A skill is text for the prompt and nothing else: it cannot run anything, and gives the agent no tool or document that it does not have.
@@ -169,6 +170,10 @@ class Skills:
         with self._lock:
             return next((one for one in self._here("skills") if one["id"] == skill_id), None)
 
+    def open_draft(self, draft_id: str) -> bool:
+        with self._lock:
+            return any(one["id"] == draft_id for one in self._here("open"))
+
     def waiting(self) -> int:
         with self._lock:
             return len(self._here("open"))
@@ -189,13 +194,17 @@ class Skills:
                 raise CheckConflict("Too many suggestions are waiting. Try again later.")
             self._save(asked=[*asked, {"id": question_id, "who": who}])
 
-    def _new(self, given: dict, sources: list[str], who: str | None, approved: bool, asked: str | None = None) -> None:
-        """asked: the id of the question that it is from, which is the first to test it with."""
+    def _new(self, given: dict, sources: list[str], who: str | None, approved: bool, asked: str | None = None,
+             proved: bool = False) -> str:
+        """asked: the id of the question that it is from, which is the first to test it with. proved: the test questions are why it is there.
+        The id of the skill."""
         if len(self._kept["skills"]) >= MOST:
             raise ValueError(f"There can be {MOST} skills. Delete one first.")
         self._alone(given["name"])
-        self._save(skills=[*self._kept["skills"], {"id": uuid.uuid4().hex[:12], "sources": sorted(sources), "who": who, "approved": approved, "asked": asked, "at": now()} | given])
+        skill = {"id": uuid.uuid4().hex[:12], "sources": sorted(sources), "who": who, "approved": approved, "asked": asked, "at": now()} | given
+        self._save(skills=[*self._kept["skills"], skill | ({"proved": True} if proved else {})])
         self._tell()
+        return skill["id"]
 
     def _alone(self, name: str, but: str | None = None) -> None:
         if same(name) in {same(one["name"]) for one in self._here("skills") if one["id"] != but}:
@@ -239,13 +248,21 @@ class Skills:
             raise CheckConflict("Somebody has already decided on this skill.")
         return found
 
-    def approve(self, draft_id: str, given: dict, who: str | None = None) -> None:
-        """given is what the person read and maybe changed, so that nothing else can come into force. Raises CheckConflict or ValueError."""
+    def approve(self, draft_id: str, given: dict, who: str | None = None, proved: bool = False) -> str:
+        """given is what the person read and maybe changed, so that nothing else can come into force. The id of the skill.
+        Raises CheckConflict or ValueError."""
         given = checked(**given)
         with self._lock:  # so that two people do not add it twice
             one = self._take(draft_id)
-            self._new(given, one["sources"], who, True, one["asked"])
+            skill_id = self._new(given, one["sources"], who, True, one["asked"], proved)
             self._save(open=[other for other in self._kept["open"] if other is not one])
+            return skill_id
+
+    def learned(self, given: dict, sources: list[str], who: str | None) -> str:
+        """One from a test question, which proved itself. who: applied it, or None if the agent did. Raises ValueError."""
+        given = checked(**given)
+        with self._lock:
+            return self._new(given, sources, who, True, None, True)
 
     def dismiss(self, draft_id: str) -> None:
         """Raises CheckConflict."""
@@ -287,8 +304,18 @@ class Skills:
 
     def _draft(self, llm: LLM, one: dict) -> dict | None:
         records = self._records(one["id"])
-        if not records:
-            return None
+        return self._drafted(llm, records, one["who"]) if records else None
+
+    def from_test(self, llm: LLM, result: dict) -> dict | None:
+        """From a test question that was answered wrongly, and the pages that hold the answer. None if the model has no skill to give.
+        Raises LLMError."""
+        cited = [{"path": one["path"], "page": page} for one in result.get("sources") or [] for page in one["pages"]]
+        return self._drafted(llm, [{
+            "id": None, "question": result["question"], "answer": result["answer"], "citations": cited, "tool_calls": result.get("steps") or [],
+            "feedback": {"right": False, "text": result["expected"]},
+        }], None)
+
+    def _drafted(self, llm: LLM, records: list[dict], who: str | None) -> dict | None:
         names = {name for name, _ in self._settings.sources}
         pages = _pages(records)
         # If it read nothing, nobody can say what the answer is from, so only those who may use everything get the skill.
@@ -313,7 +340,7 @@ class Skills:
             made = {"name": "", "when": "", "steps": ""}  # somebody asked for it, so a person should hear of it, and can write it
         path, page = pages[0] if pages else (None, None)
         return {"id": uuid.uuid4().hex[:12], "sources": sorted(sources), "at": now(), "asked": last["id"], "question": last["question"],
-                "answer": last["answer"], "wrong": wrong, "correction": last["feedback"]["text"] if wrong else "", "who": one["who"],
+                "answer": last["answer"], "wrong": wrong, "correction": last["feedback"]["text"] if wrong else "", "who": who,
                 "path": path, "page": page} | made
 
 

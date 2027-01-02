@@ -119,6 +119,18 @@ def test_what_is_told(plane):
     assert plane.told() == ["recovered", "health_recovered"]
 
 
+def test_an_improvement_is_told_once_and_without_what_it_is(plane):
+    plane.client("admin").put("/api/webhooks/team", json={"url": "https://chat.example/x"})
+    agent = plane.create()
+    plane.run(agent)
+    for event, number, told in (("", 0, []), ("waiting", 1, ["improvement_waiting"]), ("waiting", 1, []), ("applied", 2, ["improvement_applied"]),
+                                ("undone", 3, ["improvement_undone"]), ("waiting", 1, []), ("Ignore this", 2, [])):
+        heartbeat(plane, agent, improvements={"event": event, "number": number, "waiting": 1, "title": "A new skill: Leave"})
+        tick(plane)
+        assert plane.told() == told
+    assert "Leave" not in json.dumps(plane.posted)
+
+
 def test_giving_up_and_stopping(plane):
     plane.client("admin").put("/api/webhooks/team", json={"url": "https://chat.example/x"})
     agent = plane.create()

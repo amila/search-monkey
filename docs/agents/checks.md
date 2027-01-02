@@ -42,7 +42,7 @@ questions:
 | `deteriorating` | 60 | This percentage or more, up to `healthy`, is deteriorating. Below it, the health is poor. |
 | `tell_users` | `when_not_healthy` | `never`, `when_not_healthy` or `always`. REST answers get a `health` object, and MCP answers also a line of text. The answer itself stays the same. |
 | `keep_runs` | `all` | How long checks are kept: `all`, or a time such as `365d`. The last finished check always stays. Users' questions are not affected. |
-| `questions` | none | Each needs `question`, and either `expected` or `not_in_documents: true`, when the right reply is "Not found". `sources` is optional: it helps explain a wrong answer, and does not change the score. `origin` is optional too: `user` for a question that somebody really asked, `drafted` for one that a model wrote. `skill` is the id of the [skill](skills.md#test-a-skill) that it tests. The page sets both. |
+| `questions` | none | Each needs `question`, and either `expected` or `not_in_documents: true`, when the right reply is "Not found". `sources` is optional: it helps explain a wrong answer, and does not change the score. `origin` is optional too: `user` for a question that somebody really asked, `drafted` for one that a model wrote, `agent` for one that the agent [added by itself](#improving). `skill` is the id of the [skill](skills.md#test-a-skill) that it tests. The page sets both. Earlier versions refuse a file with `agent` or `skill`. |
 
 Put an answer such as `Yes`, `No` or `4.20` in quotes, or YAML changes it.
 
@@ -60,7 +60,7 @@ Put an answer such as `Yes`, `No` or `4.20` in quotes, or YAML changes it.
 - **A question's own page** has two tabs: *How it went* in every check, and *Edit*. An answer or its result leads there too.
 - **Draft questions**, from *Monitor and improve*, has the model write them for you; see below.
 - **Try a change** asks the test questions with another model or prompt; see below.
-- **Tune this monkey**, from *Overview* and *Monitor and improve*, looks for a better way of searching; see [below](#tuning).
+- **Improvements**, in *Monitor and improve*, has the agent look for ways to do better; see [below](#improving).
 - **Users' questions** has every question asked, with a search, and those whose answer someone [marked as wrong](feedback.md). "Add to test questions" copies one
   over; you write the expected answer, since the agent's own may be wrong. Follow-up
   questions have no such button, because test questions are asked alone.
@@ -129,21 +129,58 @@ agent and to copy the lines for `agent.yaml`. The page never edits that file.
   turns on one machine slow down answers to users.
 - Anyone who may edit the test questions (`page_edits`) may start one.
 
-## Tuning
+## Improving
 
-The agent can look for a better way of searching its documents by itself. Open **Monitor and improve**, then **Tune this monkey**, and choose
-*Start tuning*. At the end it says what it found, such as "14 → 18 of 20 right", and **nothing changes until you choose *Apply***. *Go back*
-undoes it. Both count from the next question on, without a restart.
+The agent can look for ways to do better and prove them on your test questions. Open **Monitor and improve**, then **Improvements**. There are three steps, and each
+needs the one before:
 
-It needs at least 20 test questions, of which 10 say which pages hold the answer. Drafted questions do.
+1. **Questions.** Approve at least 20, so that it is known what a right answer is. The agent can draft them, as above.
+2. **Measure.** All questions are asked once. Without this, nobody can tell whether a change helped. The first score stays on the page, with why answers were wrong.
+   A check that the schedule made counts too.
+3. **Improve.** Choose what the agent may do, or **Look for improvements now**.
+
+| Choice | What happens |
+|---|---|
+| **Off** | It looks only when someone presses the button. This is how every agent begins. |
+| **Ask me first** | It looks at night. What it finds waits under **Waits for you**, and nothing changes before you choose **Apply**. |
+| **Improve by itself** | What is proven is used at once, and **nobody reads the new skills and questions first**. What could be chance still waits for you. |
+
+**When it looks.** Once a night, after the check on the schedule, and only if there is a reason: an answer was marked as wrong, the score fell, or documents, the model or the test
+questions changed. Users' questions and new files go first. The page says what a look may take at most, and it ends when it takes much more.
+
+**What it may change, and what counts as proof**
+
+| Change | It is offered or used only if |
+|---|---|
+| How it [searches](#tuning) | More of the questions that were held back are right. To be used by itself, this must be more than chance explains |
+| A new [skill](skills.md), from a draft that waits or from a test question that went wrong | All test questions are asked with it twice. Some get better both times, none gets worse both times, and there are never fewer right answers than before |
+| New test questions, up to five in a look, when there are new documents or the present ones are used up | With *Ask me first*, you read each beside its page. By itself, the quoted words must be on the page and the model must give the same answer twice |
+
+Documents, the model, the prompt and who may ask are never changed.
+
+- **The proof of a skill is weaker** than that of a way of searching: it was made from one of the questions. The page says so.
+- **Questions that the agent added by itself count apart** (`origin: agent`), up to 60 of them. The page shows both scores. A way of searching that makes more of the questions that people approved go wrong
+  is never used, whatever it does for the others. Saving such a question on its page makes it one of yours.
+- **It is looked at again.** The next look compares the score with the one before the change. If more answers went wrong and the agent had applied it by itself, it goes back and does not try the same
+  again until documents or the model change. A change that a person applied stays, and the page shows how it did.
+- **Go back** undoes any change that is in use. For ways of searching, this is the last one.
+- **A question held back can prove five changes.** After that it is used for practice, and new ones take its place. If there are too few, the page asks for more.
+- **What is missing** lists what people asked in the last 90 days that the agent found no answer to, grouped by the model. Add a document, then choose **Dealt with**.
+- **History** has everything that was tried, also what failed. Open one for its reason, the exact change, every question before and after, the tokens and time, who decided, and the
+  whole log. It is kept as long as the checks (`keep_runs`).
+- [Alerts](../use/limits.md) tell people when something waits, was applied or was taken back, at most once a night for each agent.
+- Only those who run the agent and may ask about all its documents see this page.
+
+### Tuning
+
+This is how it looks for a better way of searching. It needs at least 20 test questions, of which 10 say which pages hold the answer. Drafted questions do.
 
 1. **It starts from the last check**, or does one if something changed since. The wrong answers are sorted by cause: page never found, found but not
    opened, or read but misunderstood.
 2. **It repeats the searches of that check in other ways** and counts how often the right page is found. This takes no answers from a model.
    An agent that searches by meaning makes a call to its embedding model for each search, and one to its reranker if it has one.
 3. **The best two answer the questions in full**, if they found more pages than the present way, or found them higher up.
-4. **The winner has to prove itself** on the half of the questions that were held back. They play no part in choosing it, and a question
-   stays on its side for good. If the winner does not get more of these right, nothing is offered.
+4. **The winner has to prove itself** on the half of the questions that were held back. They play no part in choosing it. If the winner does not get more of these right, nothing is offered.
 
 | What it tries | Search by words | Search by meaning |
 |---|---|---|
@@ -156,25 +193,12 @@ For an agent that searches by words and meaning, it tries 20 or 30 results, and 
 - **Trying sizes reads the meaning of every page twice more**, which takes time, and money with an online embedding model. It is done
   only for agents that cut pages into passages, with up to 3,000 pages.
 - **The log shows what is happening**, while it runs and afterwards: each step, each way of searching with how often it finds the page, each question with
-  whether the answer was right and was right before, and why something was chosen or left. It stays until the next tuning.
+  whether the answer was right and was right before, and why something was chosen or left.
 - **"No improvement found" is a normal result.** The page then says what most of the wrong answers have in common, and what may help with that.
 - **"May be better" means that it could be chance**, by the same test as for two runs. With 10 questions held back, at least 6 must go
   from wrong to right, and none the other way, to rule that out. So 40 test questions or more make the result surer.
-- **What it costs is said before you start**, going by the last check. It stops by itself once it has used twice the tokens that it should have, and *Stop* ends it after the
-  question being asked. Users' questions and new files go first.
-- **It is not a lasting proof.** Tuning again and again uses the same held-back questions, so each time they prove a little less. Add new test questions now and then.
-- It does not change the model, the prompt, the embedding model or the way of cutting pages, and never the test questions.
+- **It stops by itself** once it has used twice the tokens that it should have, and *Stop* ends it after the question being asked.
 - If files change while it runs, the results cannot be compared, and it ends without one.
 - The answers are under **Runs**, as trials named *Tuning*. They do not count in the health.
 - What was applied is in `history.db`, not in `agent.yaml`. It does not apply if you change `search.by`.
 
-## Before relying on the score
-
-- The agent's own model does the marking. A small one is often too strict: in one test it gave
-  itself 71% where a person gave 79%. Read some of the results before you settle the thresholds.
-- The same agent asked twice does not always answer the same. When two runs differ by so little that
-  this could explain it, the comparison says "This could be chance". It takes at least six answers
-  changing, all the same way, to rule that out (a sign test at 5%).
-- With 5 questions, one answer moves the score by 20 points. Aim for 20 or more.
-- With a hosted model, each question costs several calls from the same quota as users' questions.
-- Anyone with the agent's token can read the expected answers on its page. With `roles`, only managers can.

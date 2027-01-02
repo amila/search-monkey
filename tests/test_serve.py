@@ -485,12 +485,12 @@ def test_checks_can_be_closed_to_changes(tmp_path, model, serve):
     assert call(url + "/api/checks/try", {"model": "m", "meta_prompt": ""})[0] == 403
     assert call(url + "/api/checks/try/stop", {})[0] == 403
     assert call(url + "/api/checks/run", {})[0] == 409  # no questions
-    assert call(url + "/api/tuner")[1]["editable"] is False
-    for action in ("", "/stop", "/apply", "/undo"):
-        assert call(url + "/api/tuner" + action, {})[0] == 403
+    assert call(url + "/api/improvements")[1]["editable"] is False
+    for action in ("", "/stop", "/gaps", "/x"):
+        assert call(url + "/api/improvements" + action, {})[0] == 403
 
 
-def test_tuning_over_http(tmp_path, model, serve):
+def test_improving_over_http(tmp_path, model, serve):
     path = make_agent(tmp_path, model)
     # What was applied before a restart is in force again.
     history = History(load_agent(path).history_path)
@@ -498,16 +498,21 @@ def test_tuning_over_http(tmp_path, model, serve):
                                "previous": {"results": 0, "widen": "fill"}, "at": "2026-12-28T00:00:00+00:00"})
     history.close()
     _, url = serve(path)
-    status, state = call(url + "/api/tuner")
-    assert status == 200 and state["tuned"] and "20 pages" in state["now"] and state["report"] is None
-    status, refused = call(url + "/api/tuner", {})
+    at = url + "/api/improvements"
+    status, state = call(at)
+    assert status == 200 and "20 pages" in state["search"] and state["missing"] == "questions" and state["mode"] == "off"
+    status, refused = call(at, {})
     assert status == 409 and "at least 20 test questions" in refused["error"]
-    assert call(url + "/api/tuner/apply", {})[0] == 409
-    assert call(url + "/api/tuner/log")[1] == {"started_at": None, "entries": [], "total": 0}
-    status, state = call(url + "/api/tuner/undo", {})
-    assert "Went back" in call(url + "/api/tuner/log")[1]["entries"][0]["text"]
-    assert call(url + "/api/tuner/log?after=1")[1]["entries"] == []
-    assert status == 202 and not state["tuned"] and call(url + "/api/tuner/undo", {})[0] == 409
+    assert change(at, {"mode": "self"})[0] == 409 and change(at, {"mode": "on"})[0] == 400 and change(at, {"mode": "off"})[0] == 202
+    assert call(at + "/log")[1] == {"started_at": None, "entries": [], "total": 0}
+    one = state["past"][0]
+    assert one["can_undo"] and call(f"{at}/{one['id']}")[1]["log"] == [] and call(at + "/none")[0] == 404
+    assert call(f"{at}/{one['id']}", {"decision": "other"})[0] == 400 and call(f"{at}/{one['id']}", {"decision": "apply"})[0] == 409
+    status, state = call(f"{at}/{one['id']}", {"decision": "undo"})
+    assert status == 202 and "20 pages" not in state["search"] and state["past"][0]["status"] == "undone"
+    assert "Went back" in call(at + "/log")[1]["entries"][0]["text"] and call(at + "/log?after=1")[1]["entries"] == []
+    assert call(f"{at}/{one['id']}", {"decision": "undo"})[0] == 409 and call(at + "/past")[1]["total"] == 1
+    assert call(at + "/gaps", {"questions": [1]})[0] == 400 and call(at + "/gaps", {"questions": ["a"]})[0] == 202
 
 
 def test_a_wrong_checks_file_stops_the_start(tmp_path, model):
@@ -691,7 +696,7 @@ def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, s
                    ("/api/view", "GET"),
                    ("/api/recipes", "GET"), ("/api/recipes/{id}/runs", "POST"), ("/api/recipe-runs/{id}", "GET")}
     closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
-    assert len(closed) == 49 and open_to_all <= routes
+    assert len(closed) == 52 and open_to_all <= routes
 
     _, url = serve(path)
     for place, method in closed:

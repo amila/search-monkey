@@ -112,7 +112,7 @@ def test_a_history_from_before_trials_is_brought_up_to_date(tmp_path):
     history.add_run({"id": "r1", "started_at": "1", "outcome": "finished", "provider": "p", "model": "m", "total": 0}, [])
     history._db.executescript(
         "ALTER TABLE runs DROP COLUMN trial; ALTER TABLE questions DROP COLUMN owner; "
-        "ALTER TABLE questions DROP COLUMN datasources; DROP TABLE drafts; PRAGMA user_version = 1;"
+        "ALTER TABLE questions DROP COLUMN datasources; DROP TABLE drafts; DROP TABLE attempts; PRAGMA user_version = 1;"
     )
     history.close()
     for _ in range(2):
@@ -120,3 +120,19 @@ def test_a_history_from_before_trials_is_brought_up_to_date(tmp_path):
         assert [(r["id"], r["trial"]) for r in history.runs()] == [("r1", False)]
         assert history.drafts("open") == [] and history.draft_counts() == {"open": 0, "good": 0, "dropped": 0}
         history.close()
+
+
+def test_attempts_are_kept_and_forgotten(tmp_path):
+    history = History(tmp_path / "h.db")
+    history._db.executescript("DROP TABLE attempts; PRAGMA user_version = 4;")  # from the version before
+    history.close()
+    history = History(tmp_path / "h.db")
+    for number, status in enumerate(("none", "waiting", "applied"), start=1):
+        history.add_attempt({"id": str(number), "at": f"2026-01-0{number}", "status": status, "log": [{"text": "x"}], "title": "é"})
+    found, total = history.attempts(limit=2)
+    assert total == 3 and [one["id"] for one in found] == ["3", "2"] and "log" not in found[0]
+    assert history.attempts("waiting", "none", offset=1)[0][0]["id"] == "1"
+    history.change_attempt("1", status="done", result="fine")
+    assert history.attempt("1") == {"id": "1", "at": "2026-01-01", "status": "done", "log": [{"text": "x"}], "title": "é", "result": "fine"}
+    history.delete_attempts("2026-01-03")
+    assert [one["id"] for one in history.attempts()[0]] == ["3", "2"] and history.attempt("1") is None  # what waits stays
