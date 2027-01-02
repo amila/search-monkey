@@ -61,8 +61,18 @@ HOW_BY_MEANING = """\
 """
 
 
+HOW_BY_BOTH = """\
+- search finds pages by their words and by what they mean. Describe what you need in a short phrase, with the
+  company, period or subject if you know it. Try at least three different phrasings before concluding that
+  something is not there.
+- search can return pages that do not fit, so read before you rely on one. For exact figures, codes, IDs and
+  section numbers, use search with exact set to true.
+"""
+
+
 def system_prompt(search: str) -> str:
-    return SYSTEM_PROMPT.replace(HOW_BY_WORDS, HOW_BY_MEANING) if search == "meaning" else SYSTEM_PROMPT
+    how = {"meaning": HOW_BY_MEANING, "both": HOW_BY_BOTH}.get(search)
+    return SYSTEM_PROMPT.replace(HOW_BY_WORDS, how) if how else SYSTEM_PROMPT
 
 
 AGENT_INSTRUCTIONS = (

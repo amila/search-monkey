@@ -227,9 +227,9 @@ def _search(raw, llm: dict, llm_provider: str, llm_key: str, env: dict[str, str]
     if by not in SEARCHES:
         raise ConfigError(f"search.by must be one of: {', '.join(SEARCHES)}")
     if by == "words":
-        if len(section) > ("by" in section):
-            raise ConfigError("search: provider, model and the rest are only for by: meaning")
-        return {}
+        if set(section) - {"by", "rerank"}:
+            raise ConfigError("search: provider, model and chunks are only for by: meaning or both")
+        return _rerank(section.get("rerank"), env)
     chunks = _text(section, "chunks", "passages").lower()
     if chunks not in CHUNKS:
         raise ConfigError(f"search.chunks must be one of: {', '.join(CHUNKS)}")
@@ -386,7 +386,7 @@ def load_agent(path: Path | str) -> AgentConfig:
         pdf_dir=sources[0][1],
         sources=sources,
         catalogue_path=workspace / "catalogue.json",
-        index_path=f"{LANCEDB}{workspace / 'lancedb'}" if search else str(workspace / "index"),
+        index_path=f"{LANCEDB}{workspace / 'lancedb'}" if search.get("search") == "meaning" else str(workspace / "index"),
         log_path=workspace / "logs" / "questions.jsonl",
         data_dir=workspace,
         provider=provider,

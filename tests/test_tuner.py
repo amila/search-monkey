@@ -403,6 +403,8 @@ def test_search_by_meaning_has_its_own_ways(make, monkeypatch):
     class ByMeaning:
         """The right page is the fifteenth."""
 
+        words = False
+
         def pages(self, conn, query, doc_id, limit):
             rows = [{"doc_id": n, "title": "", "page": 1, "snippet": ""} for n in range(2, 16)]
             return (rows + [{"doc_id": 1, "title": "", "page": 1, "snippet": ""}])[:limit], []

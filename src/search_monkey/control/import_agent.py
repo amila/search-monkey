@@ -85,7 +85,7 @@ def definition(config: AgentConfig, provider: str, names: dict[str, str], folder
     search = {
         "search": settings.search, "embedding_provider": embedding_provider, "embedding_model": settings.embedding_model,
         "chunks": settings.chunks, "rerank_provider": rerank_provider, "rerank_model": settings.rerank_model,
-    } if settings.search == "meaning" else {}
+    } if settings.search != "words" else {"rerank_provider": rerank_provider, "rerank_model": settings.rerank_model}
     usual_context = PROVIDERS[settings.provider][1]
     return {
         "name": config.name[:100],
@@ -177,7 +177,7 @@ def bring(config: AgentConfig, plane: Plane, provider: str = "", folders: dict[s
     names = source_names(config)
     settings = config.settings
     provider = choose_provider(plane, settings.provider, provider)
-    if settings.search == "meaning":
+    if settings.search != "words":
         if not embedding_provider and settings.embedding_provider == settings.provider:
             embedding_provider = provider
         embedding_provider = choose_provider(

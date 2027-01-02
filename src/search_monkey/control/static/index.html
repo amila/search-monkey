@@ -293,7 +293,8 @@
               <p><button id="form-more" type="button" class="plain" aria-controls="part-finer part-model part-limits"></button></p>
             </section>
             <section id="part-finer" class="panel form" aria-labelledby="part-finer-title"><div class="head"><h2 id="part-finer-title">Finer search settings</h2></div>
-              <p class="note what">How search by meaning works inside. The usual values suit most documents.</p>
+              <p class="note what">How the search works inside. The usual values suit most documents.</p>
+              <div id="f-meaning-finer">
               <div class="pairs">
                 <label>Provider of the embedding model<select id="f-embedding_provider"></select></label>
                 <label>Embedding model<select id="f-embedding_model"></select></label>
@@ -301,6 +302,7 @@
               <h3 id="f-chunks-title">How should it cut up the pages?</h3>
               <p class="note">Each piece is compared with the question. The monkey then reads the whole page the best ones are on.</p>
               <div id="f-chunks" class="kinds" role="radiogroup" aria-labelledby="f-chunks-title"></div>
+              </div>
               <h3>Should a second model re-sort the results?</h3>
               <p class="note">A reranking model reads the question beside each of the 30 best pages and puts the best ones first. It often helps, and makes each search a bit slower.</p>
               <div class="pairs">
@@ -404,7 +406,7 @@
               </div>
               <div id="provider-rerank" class="purpose">
                 <h3>Puts the best pages first</h3>
-                <p class="note">Optional. A second look at the pages that search by meaning found. Also called a reranking model.</p>
+                <p class="note">Optional. A second look at the pages that a search found. Also called a reranking model.</p>
                 <ol id="rerank-models"></ol>
                 <p id="rerank-none" class="empty" hidden>None yet.</p>
                 <div id="rerank-installed" class="ready"></div>

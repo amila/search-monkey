@@ -727,7 +727,8 @@ def test_a_second_model_that_re_sorts(tmp_path):
     other = plane.create(search="meaning", rerank_provider="open")
     secrets = {one: plane.run(one) for one in (plain, words, sorting, other)}
     told = {one: yaml.safe_load((tmp_path / "agents" / one / "config/agent.yaml").read_text()).get("search", {}) for one in secrets}
-    assert "rerank" not in told[plain] and not told[words]
+    assert "rerank" not in told[plain]
+    assert told[words] == {"by": "words", "rerank": {"provider": "cohere", "model": "rerank-v5.0-fast", "base_url": ""}}
     assert told[sorting]["rerank"] == {"provider": "cohere", "model": "rerank-v5.0-fast", "base_url": ""}
     assert told[other]["rerank"]["base_url"] == "http://gpu.lan/v1"
     gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
@@ -740,13 +741,13 @@ def test_a_second_model_that_re_sorts(tmp_path):
     assert asked[0].headers["authorization"] == "Bearer cohere-secret"
     assert 1000 <= plane.db.tokens_on(sorting, today()) < 1100
     assert call(other, "rerank/rerank").status_code == 200
-    for agent, path in ((plain, "rerank/v2/rerank"), (words, "rerank/v2/rerank"), (sorting, "rerank/v2/chat"),
+    for agent, path in ((plain, "rerank/v2/rerank"), (words, "embedding/v2/embed"), (sorting, "rerank/v2/chat"),
                         (sorting, "main/v2/rerank"), (other, "main/rerank")):
         assert call(agent, path).status_code == 403, path
 
     # What is in use stays.
     shown = {p["name"]: p["used_by"] for p in admin.get("/api/providers").json()["providers"]}
-    assert shown["cohere"] == [{"id": sorting, "name": "HR", "model": "rerank-v5.0-fast", "for": "rerank"}]
+    assert sorted(one["id"] for one in shown["cohere"]) == sorted([words, sorting])
     assert admin.delete("/api/providers/cohere").status_code == 409
     assert admin.put("/api/providers/cohere", json={"rerank_models": ["rerank-v3.5"]}).status_code == 409
 

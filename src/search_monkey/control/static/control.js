@@ -709,7 +709,7 @@ function whatGoes({ datasources, folders: from, search }) {
   return [
     "You are about to delete everything this monkey has:",
     ...(datasources.some((name) => !from[name]) ? ["• The documents that were uploaded to it"] : []),
-    `• What it made from its documents to search them: ${search === "meaning" ? "the text of the pages and all embeddings" : "the text of the pages and the index"}`,
+    `• What it made from its documents to search them: ${search !== "words" ? "the text of the pages and all embeddings" : "the text of the pages and the index"}`,
     "• All questions people asked it, with the answers",
     "• Its test questions and their results",
     "• Its settings, the earlier versions of them, and who may ask it",
@@ -831,7 +831,7 @@ function learningBar({ position, total }, off = "") {
 
 /** What it can answer meanwhile, by what it is busy with. */
 function canAnswer({ status }, search) {
-  if (status === "converting" && search === "meaning") return "Next it learns what the pages mean. Only then can it answer from them.";
+  if (status === "converting" && search !== "words") return "Next it learns what the pages mean. Only then can it answer from them.";
   if (status === "summarising") return "You can ask it already. This step helps it to pick the right document.";
   if (status === "picturing") return "You can ask it already. This step adds what the pictures show.";
   if (status === "designing") return "You can ask it already. This step looks for a better way to search these documents.";
@@ -958,7 +958,7 @@ function homeCards(agent) {
     aboutCard("What it reads", count === undefined || count === null ? plural(places.length, "place") : plural(count, "document"), `From ${places.join(", ")}`,
       link("Change", `#agent/${agent.id}/documents`)),
     aboutCard("How it answers", d.meta_prompt || "With no instructions of its own",
-      `${d.model || "The provider's usual model"}, from ${d.provider}. It searches by ${d.search === "meaning" ? "meaning" : "words"}.`,
+      `${d.model || "The provider's usual model"}, from ${d.provider}. It searches by ${{ words: "words", meaning: "meaning", both: "words and meaning" }[d.search]}.`,
       link("Change", `#edit/${agent.id}`)),
     ...(me.desktop ? [] : [aboutCard("Who can ask", who.length ? who.join(", ") : "Nobody yet", "Only these get answers from it.", link("Change", `#agent/${agent.id}/access`))]),
     aboutCard("Is it answering well?", healthText(agent.report), "Questions with known answers show this.",
@@ -1038,7 +1038,7 @@ const uploads = {}; // by agent and datasource: what is being uploaded, and what
 
 /** Leads to the pieces, on the monkey's own page. They are document text, so they need access. */
 function drawLearnedPanel(agent) {
-  $("learned-panel").hidden = agent.definition.search !== "meaning";
+  $("learned-panel").hidden = agent.definition.search === "words";
   const off = agent.state !== "running" ? "You can look at them while the monkey is running." : agent.may_ask.length ? ""
     : "They show what is in the documents, so you need access to those first. See the tab Access.";
   $("learned-off").textContent = off;
@@ -2072,9 +2072,10 @@ async function refreshSettings(agent, arrived) {
   $("settings-version").textContent = `Version ${agent.version}${agent.running_version ? `, running version ${agent.running_version}` : ""}`;
   facts($("settings"), [
     ["Name in addresses", agent.id],
-    ["Searches", d.search === "meaning" ? `By meaning, with ${d.embedding_model || "the usual model"} of ${d.embedding_provider}` : "By words"],
-    ...(d.search === "meaning" ? [["Cuts pages into", CHUNKS[d.chunks][0]],
-      ["Re-sorts results", d.rerank_provider ? `With ${d.rerank_model} of ${d.rerank_provider}` : "No"]] : []),
+    ["Searches", d.search !== "words" ? `${SEARCHES[d.search][0]}, with ${d.embedding_model || "the usual model"} of ${d.embedding_provider}` : "By words"],
+    ...(d.search !== "words" ? [["Cuts pages into", CHUNKS[d.chunks][0]]] : []),
+    ...(d.rerank_provider ? [
+      ["Re-sorts results", `With ${d.rerank_model} of ${d.rerank_provider}`]] : []),
     ["Provider", d.provider], ["Model", d.model || "The provider's usual one"], ["Thinking", yes(d.think)],
     ["Reads scans with", d.vision_model || "No model"],
     ["Datasources", d.datasources.map((name) => (d.folders[name] ? `${name} (from ${d.folders[name]})` : name)).join(", ")],
@@ -2099,7 +2100,7 @@ const RANK = (rank) => (rank ? `${rank}.` : "Not in 10");
 /** What the monkey worked out for its documents. All of it comes from the monkey, and is shown as text. */
 async function refreshChunking(agent) {
   const d = agent.definition;
-  const shown = d.search === "meaning" && d.chunks === "custom" && agent.state === "running" && agent.may_ask.length === d.datasources.length; // it shows questions about the documents
+  const shown = d.search !== "words" && d.chunks === "custom" && agent.state === "running" && agent.may_ask.length === d.datasources.length; // it shows questions about the documents
   const found = shown && await api(`/agents/${agent.id}/api/chunking`).catch(() => null);
   $("chunking-panel").hidden = !found || found.chunks !== "custom";
   if ($("chunking-panel").hidden || view().id !== agent.id) return;
@@ -2143,7 +2144,7 @@ const beginsLater = (agent) => (agent.wanted === "running" ? "This begins when y
 /** What to say before a change that has all documents embedded again, or null if this one does not.
     when: a sentence on when that begins. */
 function embedsAgain(before, after, when) {
-  if (before.search !== "meaning" || after.search !== "meaning") return null;
+  if (before.search === "words" || after.search === "words") return null;
   const kind = (name) => providers.find((one) => one.name === name)?.kind ?? name; // the agent knows only the kind
   const model = before.embedding_model !== after.embedding_model || kind(before.embedding_provider) !== kind(after.embedding_provider);
   if (!model && before.chunks === after.chunks) return null;
@@ -2214,6 +2215,7 @@ const NEW = {
 const SEARCHES = {
   words: ["By words", "Finds the exact words of a question. Best for names, codes and numbers. Like: “What does invoice 4471 say?”"],
   meaning: ["By meaning", "Finds pages that say the same in other words. Best for policies and manuals. Like: “Can I work from home?”"],
+  both: ["Words and meaning", "Does both at once, so it misses the least. Each search is a little slower."],
 };
 const CHUNKS = {
   passages: ["Passages", "About 1,200 characters each, a little of it shared with the next. A good start for most documents."],
@@ -2231,10 +2233,10 @@ const agentFlow = guided($("agent-form"), "form", {
   tabs: { name: ["Name", "part-name"], sources: ["Documents", "part-sources"], search: ["Search", "part-search", "part-finer"],
     model: ["Model", "part-model"], limits: ["Limits", "part-limits"] },
   finer: ["part-finer", "part-model", "part-limits"],
-  hides: () => (chosenKind("f-search") === "meaning" ? [] : ["part-finer"]),
+  hides: () => (chosenKind("f-search") !== "words" || $("f-rerank_provider").options.length > 1 ? [] : ["part-finer"]),
   checks: { where: () => [null, chosenKind("f-where") === "folder" && !wherefrom() ? "Choose a folder, or choose to upload." : chosenKind("f-where") === "connector" && !$("f-connector").value ? "There is no connector yet. Set one up first, or choose another place." : ""],
-    search: () => [null, chosenKind("f-search") === "meaning" && !$("f-embedding_provider").options.length
-    ? "Search by meaning needs an embedding model, and no provider here has one. Choose By words, or have an administrator add one under Model providers." : ""] },
+    search: () => [null, chosenKind("f-search") !== "words" && !$("f-embedding_provider").options.length
+    ? "This way of searching needs an embedding model, and no provider here has one. Choose By words, or have an administrator add one under Model providers." : ""] },
   lines() {
     const from = folders.find((one) => one.name === wherefrom());
     const model = $("f-model").value;
@@ -2425,7 +2427,8 @@ function drawAnswerers(chosen = "") {
 $("f-provider").onchange = () => drawAnswerers();
 
 function suitSearch() {
-  const byMeaning = chosenKind("f-search") === "meaning";
+  const byMeaning = chosenKind("f-search") !== "words";
+  $("f-meaning-finer").hidden = !byMeaning;
   $("f-embedding_provider").required = byMeaning; // empty if no provider has such models
   const finder = providers.find((one) => one.name === $("f-embedding_provider").value);
   const model = $("f-embedding_model").value;

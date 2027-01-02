@@ -183,8 +183,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "docs":
             print(tools.run_tool(conn, "list_docs", {}).text)
             return 0
-        if by_meaning := meaning.build_search(settings):
-            if args.exact:
+        by_meaning = meaning.build_search(settings)
+        if by_meaning and not (by_meaning.words and args.exact):
+            if args.exact and not by_meaning.words:
                 raise tools.ToolError("--exact is for search by words, and this one searches by meaning")
             hits, remark = tools.search_meaning(conn, by_meaning, args.query, args.doc, args.limit)
         else:
@@ -238,7 +239,7 @@ def _new(args: argparse.Namespace) -> int:
         steps.append(f"Put your key after {variable}= in {folder / '.env'}")
     else:
         steps.append(f"Get the model: ollama pull {MODELS[args.provider]}")
-    if search == "meaning":
+    if search != "words":
         steps.append(f"Get the embedding model: ollama pull {EMBEDDING_MODELS['ollama']}")
     edit = "the model, description and meta_prompt" if args.provider == "openai" else (
         "the description and meta_prompt")
@@ -362,7 +363,7 @@ def _ingest(
 
 
 def _prepare(conn: store.Store, settings: Settings) -> dict[str, str]:
-    if settings.search != "meaning":
+    if settings.search == "words":
         return {}
     return meaning.prepare(conn, settings, build_embedder(settings), _progress)
 

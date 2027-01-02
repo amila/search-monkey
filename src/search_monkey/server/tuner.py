@@ -37,6 +37,7 @@ WAYS = {
         Finding(results=20, widen="empty"), Finding(results=20),
     ),
     "meaning": (Finding(), Finding(results=20), Finding(results=30)),
+    "both": (Finding(), Finding(results=20), Finding(results=30)),
 }
 WIDEN = {  # "fill" is what a new monkey does, so it goes without saying
     "": "show only pages that have all the words",
@@ -78,7 +79,7 @@ def settled(settings: Settings, history: History) -> Settings:
         return settings
     try:
         finding = Finding(**kept["finding"])
-        if settings.search == "meaning":  # it has no words to widen
+        if settings.search != "words":  # only search by words widens to widen
             finding = replace(finding, widen=Finding().widen)
         return replace(settings, finding=finding)
     except TypeError:  # from another version
@@ -417,7 +418,7 @@ class Tuner:
         """What there is to try, beside the present way."""
         present = self._settings.finding
         ways = [replace(way, size=present.size) for way in WAYS[self._settings.search]]
-        if self._settings.search == "meaning" and self._settings.chunks == "passages":
+        if self._settings.search != "words" and self._settings.chunks == "passages":
             if sum(doc["page_count"] for doc in store.list_documents(conn)) <= MOST_PAGES_TO_CUT:
                 ways += [replace(present, size=size) for size in SIZES if size != present.size]
         return ways
@@ -447,7 +448,7 @@ class Tuner:
                 self._give_way()
                 if way.size != present.size:
                     self._cut(conn, way)
-                if self._settings.search == "meaning":
+                if by_meaning:
                     by_meaning = meaning.build_search(replace(self._settings, finding=way))
                 scores.append(score := search_score.score(search_score.again(conn, results, by_meaning, way)))
                 if score:

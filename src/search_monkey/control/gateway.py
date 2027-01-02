@@ -314,9 +314,9 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
                 found = db.row("SELECT * FROM providers WHERE name = 'ollama' AND kind = 'ollama'")
         else:
             if which in ("embedding", "rerank"):
-                if definition["search"] != "meaning":
+                if which == "embedding" and definition["search"] == "words":
                     return None
-                name = definition[f"{which}_provider"]
+                name = definition[f"{which}_provider"]  # empty for rerank unless it is chosen, so nothing is found
             found = db.row("SELECT * FROM providers WHERE name = ?", name)
         if found is None:
             return None

@@ -236,7 +236,7 @@ def create_app(
         """For what an agent that searches by meaning has learned. Each person sees only what is in their datasources."""
         def shown(request: Request, *given) -> JSONResponse:
             principal = who(request)
-            if settings.search != "meaning":
+            if settings.search == "words":
                 return _error(404, "This monkey searches by words, so it has no pieces to show.")
             if access:
                 access.audit.write(f"{request.method} {request.url.path}", principal)

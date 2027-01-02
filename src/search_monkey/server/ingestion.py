@@ -45,7 +45,7 @@ class Ingestion:
         self._process: subprocess.Popen | None = None
         self._summaries_due = True
         self._pictures_due = True
-        self._by_meaning = config.settings.search == "meaning"
+        self._by_meaning = config.settings.search != "words"
         self._vectors_due = self._by_meaning
         self._redesign = False  # asked for by a person
         self._design_error: str | None = None

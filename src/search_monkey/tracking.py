@@ -37,10 +37,10 @@ def parameters(
         "documents": len(corpus),
         "corpus_sha": _digest(*sorted(corpus)),
         # Left out for search by words, so that such runs compare with those from before there was a choice.
-        **({"search": f"meaning, {meaning.model_id(settings)}"} if settings.search == "meaning" else {}),
+        **({"search": f"{settings.search}, {meaning.model_id(settings)}"} if settings.search != "words" else {}),
         # The same for these, which only the tuner changes.
         **({"results": settings.finding.results} if settings.finding.results else {}),
-        **({"size": settings.finding.size} if settings.finding.size and settings.search == "meaning" else {}),
+        **({"size": settings.finding.size} if settings.finding.size and settings.search != "words" else {}),
         # What the agent knows about its subject, in full, so that a comparison can show it.
         **({"about": settings.about} if settings.about else {}),
         **({"notes": "\n".join(text for _, text in settings.notes)} if settings.notes else {}),
