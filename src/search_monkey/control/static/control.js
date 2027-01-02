@@ -1007,11 +1007,18 @@ function drawMonkeyNav(agent, tab) {
 
 /** One thing about a monkey, and where it is changed or seen. */
 function aboutCard(title, value, note, ...act) {
-  return element("section", "panel about", element("div", "", element("h2", "", title), element("p", "value", value), element("p", "note", note)),
+  return element("div", "setting", element("h3", "", title), element("div", "", element("p", "value", value), element("p", "note", note)),
     element("div", "actions", ...act));
 }
 
+/** The settings of a monkey are the rows of one panel, under one heading. */
 function homeCards(agent) {
+  const rows = homeRows(agent);
+  const title = atLeast("operator") ? "How it is set up" : "Use it elsewhere";
+  return [element("section", "panel", element("div", "head", element("h2", "", title)), ...rows)];
+}
+
+function homeRows(agent) {
   const connect = aboutCard("Use it from other programs", "Claude Code and other AI tools", "Ask this monkey from a script or an AI tool.",
     link("Connect", `#agent/${agent.id}/connect`));
   if (!atLeast("operator")) return [connect];
