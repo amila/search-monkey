@@ -133,7 +133,7 @@ An agent that searches by words has no pieces, and no such page.
 
 ## Changing it later
 
-It is a setting like the others, under **How it answers → Change** on the agent's page, or [`search`](../agents/settings.md#search-how-it-finds-pages) in `agent.yaml`. After a change to
+It is a setting like the others, under **How it answers → Search** on the agent's page, or [`search`](../agents/settings.md#search-how-it-finds-pages) in `agent.yaml`. After a change to
 search by meaning, to another embedding model or to another way of cutting up pages, the agent goes through all documents again at its next restart. Until the first are done it answers no questions. After that, it says which
 documents it could not search yet.
 
