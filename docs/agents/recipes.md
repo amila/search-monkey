@@ -7,7 +7,7 @@ steps are followed by code, so none is skipped. A model judges inside each step.
 
 The web page calls a recipe a **job**. On a monkey's page, choose **Jobs**.
 
-- **Use** a job: choose the documents it asks for, then **Run**. Keep the page open while it works. You see only documents that you may use.
+- **Use** a job: choose the documents it asks for, then **Run**. You can leave the page while it works, and [a notice](../get-started/first-monkey.md#when-something-takes-a-while) tells you when it is done. You see only documents that you may use.
   The result is kept until you run another job or the monkey restarts.
 - **New job** (those who manage the monkey): give it a name, and under **Say what you want** describe it. The monkey's model writes it on the canvas.
   Write again to change it, or press **Undo**. The model gets what you write and the job, no documents. Check it, then try it before you save.

@@ -654,9 +654,13 @@ const HEALTH = { healthy: ["good", "Healthy"], deteriorating: ["warn", "Deterior
 const stateName = (agent) => agent.state[0].toUpperCase() + agent.state.slice(1);
 const WORK = { checking: "Looking for changes", converting: "Reading", embedding: "Learning the meaning of", summarising: "Describing", picturing: "Reading pictures in", designing: "Working out how to cut up the pages:" };
 
+/** Tells people when this monkey has learned its documents, if they are elsewhere by then. more: what notify.expect() takes besides. */
+const expectLearning = ({ id, name }, more = {}) => notify.expect("learning", { name, base: `/agents/${id}`, link: `/#agent/${id}/documents`, ...more });
+
 async function order(agent, action) {
   await attempt($("problem"), async () => {
     await api(`/api/agents/${agent.id}/${action}`, "POST");
+    if (["start", "restart", "upgrade"].includes(action)) expectLearning(agent, { start: true });
     await refresh();
   });
 }
@@ -1198,6 +1202,7 @@ async function send(agent, source, files) {
 }
 
 async function sendAll(agent, source, files, key, failed, tell) {
+  const before = notify.mark("learning", { base: `/agents/${agent.id}` });
   for (const [i, file] of files.entries()) {
     uploads[key] = { now: `Uploading ${file.name}, ${i + 1} of ${files.length}`, failed };
     tell({ text: `${file.name}, ${i + 1} of ${files.length}. Keep Search Monkey open until they are all there.`, far: [i, files.length] });
@@ -1214,6 +1219,8 @@ async function sendAll(agent, source, files, key, failed, tell) {
     }
   }
   uploads[key] = { now: "", failed };
+  if (failed.length < files.length && agents.some(({ id, state }) => id === agent.id && ["running", "starting"].includes(state))) expectLearning(agent, { was: await before });
+  if (failed.length && view().id !== agent.id) notify.tell({ title: `${plural(failed.length, "document")} could not be added to ${agent.name}`, text: "", link: `/#agent/${agent.id}/documents`, bad: true });
   await refresh();
 }
 
@@ -2208,8 +2215,9 @@ function drawDesign(design, working) {
 
 $("design-again").onclick = async () => {
   const { id } = view();
+  const { name } = agents.find((one) => one.id === id);
   if (!await confirmed("Work it out again?", "The model reads samples of the documents of now. If it finds another way, all documents are embedded again.", "Work it out")) return;
-  await attempt($("chunking-problem"), async () => { await api(`/agents/${id}/api/chunking`, "POST"); await refresh(); });
+  await attempt($("chunking-problem"), async () => { await api(`/agents/${id}/api/chunking`, "POST"); expectLearning({ id, name }, { was: await notify.mark("learning", { base: `/agents/${id}` }) }); await refresh(); });
 };
 
 const beginsLater = (agent) => (agent.wanted === "running" ? "This begins when you next restart the monkey." : "This begins when you next start the monkey.");
@@ -2600,7 +2608,10 @@ async function save(restart) {
     if (editing) {
       const data = formData();
       await api(`/api/agents/${editing.id}`, "PUT", { ...data, version: editing.version });
-      if (restart || (editing.wanted === "running" && movesDocuments(editing.definition, data))) await api(`/api/agents/${editing.id}/restart`, "POST");
+      if (restart || (editing.wanted === "running" && movesDocuments(editing.definition, data))) {
+        await api(`/api/agents/${editing.id}/restart`, "POST");
+        expectLearning({ id: editing.id, name }, { start: true });
+      }
       go(`#agent/${editing.id}`);
     } else {
       const made = await api("/api/agents", "POST", formData());
@@ -2608,7 +2619,8 @@ async function save(restart) {
       let problem = null;
       if (start) {
         tell({ at: 1 });
-        await api(`/api/agents/${made.id}/start`, "POST").catch((error) => { problem = { text: error.message, bad: true }; });
+        await api(`/api/agents/${made.id}/start`, "POST").then(() => expectLearning({ id: made.id, name }, { start: true }))
+          .catch((error) => { problem = { text: error.message, bad: true }; });
       }
       go(`#agent/${made.id}/documents`, problem);
     }
@@ -3137,10 +3149,12 @@ $("provider-form").onsubmit = async (event) => {
     try {
       const answer = await askModel(name, what, model);
       if (here()) tested(said, "#models", { text: `${name} is saved. ${answer}`, key: name });
+      else notify.tell({ title: `${name} works`, text: "Its default model answered.", link: `/#models/${encodeURIComponent(name)}` });
     } catch (error) {
       if (error.status === 401) throw error;
       // It has a page of its own by now, where everything typed is still there.
       if (here()) tested(said, `#models/${name}`, { text: `${name} is saved, but its default model, ${model}, did not answer. ${error.message}`, bad: true }, true);
+      else notify.tell({ title: `${name} did not answer`, text: "It is saved. Press Test beside a model to see why.", link: `/#models/${encodeURIComponent(name)}`, bad: true });
     }
   }, { title: `Saving ${chosenName}` });
 };
@@ -3741,8 +3755,13 @@ function failures({ failed = {}, failures: count = 0 }, what = "could not be rea
   return [box];
 }
 
+/** was: when it last collected, before this. */
+const expectDocuments = ({ name, title }, was = null) => notify.expect("collecting", { id: name, name: title, was, link: `/#connectors/${encodeURIComponent(name)}` });
+
 const collectNow = (body) => attempt($("connector-problem"), async () => {
+  const was = connector.last_at ?? null;
   connector = await api(`/api/connectors/${encodeURIComponent(connector.name)}/collect`, "POST", body);
+  expectDocuments(connector, was);
   drawConnectorNow();
 });
 
@@ -4220,6 +4239,7 @@ $("connector-form").onsubmit = async (event) => {
       const now = await api(`/api/connectors/${encodeURIComponent(connector.name)}/access`, "PUT", shared);
       if (!now.open) return go("#connectors", { text: `${one.title} is saved, and no longer shared with you.` });
     }
+    if (!connector) expectDocuments(one);
     if (!connector && draft) return go(`#new/${encodeURIComponent(one.name)}`, { text: `${one.title} is set up, and collects its first documents now. Your monkey is as you left it.` });
     go(`#connectors/${one.name}`, { text: connector ? `${one.title} is saved.` : `${one.title} is set up, and collects its first documents now.`, key: one.name }, !connector);
   });
@@ -4388,9 +4408,11 @@ $("store-form").onsubmit = async (event) => {
     try {
       const said = await testStore(one);
       if (here()) tested(node, "#folders", { text: `${one.name} is saved. ${said}`, key: one.name });
+      else notify.tell({ title: `${one.name} works`, text: "Its documents can be read.", link: `/#folders/${encodeURIComponent(one.name)}` });
     } catch (error) {
       if (error.status === 401) throw error;
       if (here()) tested(node, `#folders/${one.name}`, { text: `${one.name} is saved, but it cannot be read yet. ${error.message}`, bad: true }, true);
+      else notify.tell({ title: `${one.name} cannot be read yet`, text: "It is saved. Press Test now to see why.", link: `/#folders/${encodeURIComponent(one.name)}`, bad: true });
     }
     if (here()) $("store-test").disabled = false;
   }, { title: `Saving ${chosenName}` });
@@ -4662,6 +4684,7 @@ async function refresh() {
   const [who, found] = [await api("/api/me"), await api("/api/agents")];
   me = who;
   agents = found.agents;
+  notify.of(me.user);
   $("user").textContent = me.user;
   $("role").textContent = `Role: ${me.role}`;
   for (const node of document.querySelectorAll("[data-role]")) node.hidden = !atLeast(node.dataset.role);
@@ -4751,7 +4774,11 @@ addEventListener("hashchange", async () => {
 });
 addEventListener("beforeunload", (event) => { if (unsaved()) event.preventDefault(); });
 
-$("sign-out").onclick = () => attempt($("problem"), async () => { location.assign((await api("/auth/sign-out", "POST")).go); });
+$("sign-out").onclick = () => attempt($("problem"), async () => {
+  const { go: to } = await api("/auth/sign-out", "POST");
+  notify.clear();
+  location.assign(to);
+});
 // --- the first start of the app: where the model runs, the first monkey, the first question
 
 // Who can run the model online. name is the provider's name here; steps say how to get a key.
@@ -4979,6 +5006,7 @@ $("welcome-monkey").onsubmit = (event) => {
     }
     tell({ at: steps.length - 1, text: "", far: null, stop: undefined });
     await api(`/api/agents/${made.id}/start`, "POST");
+    expectLearning({ id: made.id, name: $("welcome-name").value.trim() }, { start: true });
     firstFiles = [];
     $("welcome-chosen").replaceChildren();
     await firstRun({ done: true });

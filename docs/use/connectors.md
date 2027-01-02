@@ -6,7 +6,7 @@ administrators set them up under **Connectors**, without writing code.
 1. Choose **New connector**. The canvas has a start, *every Monday at 03:00*, and a storage, *Search Monkey*, already.
 2. Click **Website** or **List of links**, or drag it onto the canvas, and enter the address. The lines to and from it draw themselves.
 3. **See what is there** shows what it would collect and how it would name it, and collects nothing yet.
-4. Make sure you're allowed to use the documents, tick the box to confirm, and choose **Start collecting**. You can leave the page.
+4. Make sure you're allowed to use the documents, tick the box to confirm, and choose **Start collecting**. You can leave the page, and a notice tells you when the documents are there.
 5. **Create a monkey from these** opens the form for a new monkey with the connector chosen.
 
 **Set up a new connector** in the form for a new monkey keeps what you filled in, and brings you back to it.
