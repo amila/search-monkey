@@ -1,6 +1,6 @@
 # The image of connectors, which collect documents. Agents and the control plane have another, ../Dockerfile.
 # The two share no code but src/search_monkey_connectors, which the control plane has as well.
-FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 COPY deploy/connectors/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --disable-pip-version-check -r /tmp/requirements.txt \

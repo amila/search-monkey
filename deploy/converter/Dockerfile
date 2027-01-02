@@ -1,6 +1,6 @@
 # The image that turns documents into Markdown, for the step "Convert to Markdown". It is large, so only ./monkey up --with-converter
 # makes it. It has everything inside, since it runs without a network.
-FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a
 
 COPY deploy/converter/requirements.txt deploy/converter/models.py /tmp/
 # The usual builds of torch come with 4 GB for graphics cards. These are for the processor alone.
