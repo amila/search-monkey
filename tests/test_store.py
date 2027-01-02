@@ -262,7 +262,7 @@ def test_the_index_of_an_earlier_version_is_converted(tmp_path, monkeypatch):
     assert [one["page"] for one in store.search_pages(conn, "Netflix revenue", None, 10)] == [1]
     assert store.file_records(conn)["a.pdf"]["size"] == 3 and len(store.list_documents(conn)) == 1
     conn.close()
-    assert not (tmp_path / "index.old").exists()
+    assert not (tmp_path / "index.new").exists()
 
 
 def test_word_forms_of_other_languages_typos_and_words_close_together(tmp_path):

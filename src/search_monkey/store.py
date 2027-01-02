@@ -5,6 +5,7 @@ them in LanceDB, which is in lance.py, and has no Tantivy index. In both, the th
 that a single commit replaces a document and its pages. Both can always be rebuilt from the original files.
 """
 
+import contextlib
 import json
 import re
 import shutil
@@ -315,9 +316,8 @@ def _convert(path: Path) -> None:
             found = view.search(Query.term_query(schema, "kind", kind), limit=max(1, view.num_docs), count=False)
             return [view.doc(address) for _, address in found.hits]
 
-        made, done = path.parent / f"{path.name}.new", path.parent / f"{path.name}.old"
+        made = path.parent / f"{path.name}.new"
         shutil.rmtree(made, ignore_errors=True)
-        shutil.rmtree(done, ignore_errors=True)
         made.mkdir()
         new = tantivy.Index(SCHEMA, path=str(made))
         _register(new)
@@ -335,10 +335,21 @@ def _convert(path: Path) -> None:
                       page.get_first("content"), _about(document))
         writer.commit()
         writer.wait_merging_threads()
-        del old, view, new, writer  # Windows does not rename a folder with files that are still open
-        path.rename(done)
-        made.rename(path)
-        shutil.rmtree(done, ignore_errors=True)
+        _move_into(made, path)
+
+
+def _move_into(made: Path, path: Path) -> None:
+    """Puts the index in made in place of the one in path. File by file, as Windows does not rename a folder in which
+    a file is open. meta.json, which says what the index holds, goes last, so that it is whole at every moment."""
+    before = {file.name for file in path.iterdir() if file.is_file()}
+    new = sorted((file for file in made.iterdir() if not file.name.endswith(".lock")), key=lambda f: f.name == "meta.json")
+    for file in new:
+        file.replace(path / file.name)
+    for name in before - {file.name for file in new}:
+        if not name.endswith(".lock"):
+            with contextlib.suppress(OSError):  # still open somewhere; it takes room and does no harm
+                (path / name).unlink()
+    shutil.rmtree(made, ignore_errors=True)
 
 
 def _open(index_path: str, **options) -> Store:
