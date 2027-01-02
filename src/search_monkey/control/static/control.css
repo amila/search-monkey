@@ -322,3 +322,6 @@ button.danger.solid:hover:not(:disabled) { background: color-mix(in srgb, var(--
 #doom h2 { color: var(--bad); }
 #doom p { white-space: pre-line; }
 #doom input { width: 100%; margin: 6px 0 16px; }
+
+/* A service that is not added yet, among the buttons of a connector's sources. */
+.part.offer { border-style: dashed; border-width: 2px; }

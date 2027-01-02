@@ -58,7 +58,7 @@ An agent can also [read a service directly](documents.md#services), without a co
 
 To add one, as an administrator:
 
-1. Under **Document stores**, choose **Add a store**, then the service.
+1. On a connector, click **+ SharePoint** or another service beside the sources, or **More services…**. Or, under **Document stores**, choose **Add a store**, then the service.
 2. Follow the steps. Each says where to go and what to press there, and has the field for what you find. If someone else looks after the service, **Copy the message** gives you
    these steps to send. Let the account or key only read, and only what monkeys should know.
 3. Press **Connect and look inside**. You see how many documents there are and the names of some. Nothing is saved before you press **Add store**.
