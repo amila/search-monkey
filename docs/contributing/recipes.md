@@ -48,6 +48,12 @@ The services that connectors collect from are those of [Unstructured Ingest](htt
    Put its logo in `control/static/logos/KIND.svg`, from a collection that may be used freely, such as [Simple Icons](https://simpleicons.org).
 4. In that environment, `PYTHONPATH=src python -m pytest -q --noconftest tests/test_layer.py`. The usual tests skip this file, since they do without the library.
 
+## Add an add-on to the list
+
+1. Find it in the [catalog of ToolHive](https://github.com/stacklok/toolhive-catalog). Its company must run it, over `streamable-http`. Leave it out if it opens any web page, or has an `oauth_config`, which means that it lets in only programs it knows.
+2. Add it to `control/add_ons.json`, with a `text` that begins with "Look up". `need` is `none`, `key` (with the `header` it goes in, and `key_help`) or `account`. Never take a name out or use it for another service, as agents have it in their settings.
+3. Turn it on with a real account, ask an agent something with it, and set `tried` to `true`.
+
 ## Store a password or key
 
 1. A column that holds bytes. `passwords.keep(text)` gives what goes into it, and `passwords.open(held)` the text again.

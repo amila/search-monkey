@@ -23,6 +23,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `links.py` | Which web addresses an answer may have | `test_links.py` |
 | `keywords.py` | Extra search terms. Off by default | `test_keywords.py` |
 | `llm.py` | The only code that talks to a model, for answers, embeddings or re-sorting results | `test_llm.py`, `test_providers.py`, `test_meaning.py` |
+| `add_ons.py` | Services that an agent looks things up in, as the control plane passes them on | `test_add_ons.py` |
 | `remote.py` | Documents that the control plane fetches | `test_stores.py`, `test_managed_agent.py` |
 | `evaluate.py`, `tracking.py` | Scoring, and MLflow | `test_evaluate.py` |
 | `cli.py` | The `search-monkey` command | in most of them |
@@ -80,12 +81,13 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `windows.py` | What `desktop.py` needs of Windows: sealing the key, memory, choosing a folder | the Windows job of the tests |
 | `../../../desktop/` | The app for the Mac and Windows: a window around `search-monkey app`. `build.sh` makes the disk image, `build-windows.ps1` the installer | `test_desktop.py`, the Mac app and Windows app workflows |
 | `processes.py` | The driver that runs agents and connectors without containers, for `desktop.py` | `test_desktop.py` |
-| `gateway.py` | What agents reach: heartbeat, model, files | `test_control.py`, `test_stores.py` |
+| `gateway.py` | What agents reach: heartbeat, model, files, add-ons | `test_control.py`, `test_stores.py` |
 | `bodies.py` | What an agent may send to its model | `test_bodies.py` |
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |
 | `stores.py` | S3 buckets, SMB and NFS shares | `test_stores.py` |
 | `services.py` | Services that agents and connectors read, such as SharePoint: their settings, keys and groups | `test_services.py` |
 | `feeds.py` | Agents that read a service straight: its list, and the container that fetches for them, also what connectors left at its source | `test_feeds.py`, `test_left.py` |
+| `control/add_ons.py`, `add_ons.json` | Add-ons: the list, signing in there, and the calls for agents | `test_add_ons.py` |
 | `connectors.py` | When connectors collect, checks what they left, and puts it on the disk or in a bucket. Also whose they are, and the list of what was left at its source | `test_connectors.py`, `test_connector_owners.py`, `test_connector_starts.py`, `test_left.py` |
 | `draw.py` | What a model is told so that it draws a flow, and what is made of its reply | `test_draw.py` |
 | `alerts.py` | Webhooks, also when someone who runs agents gives themselves access | `test_control_daily.py` |

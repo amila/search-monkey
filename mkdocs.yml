@@ -58,6 +58,7 @@ nav:
       - Model providers: use/models.md
       - By words or by meaning: use/search.md
       - Connectors: use/connectors.md
+      - Add-ons: use/add-ons.md
       - Document stores: use/documents.md
       - Limits and alerts: use/limits.md
       - Move an agent in: use/import.md

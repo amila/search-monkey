@@ -14,6 +14,7 @@ What must stay true. If a change seems to need an exception, ask first.
 These are for servers. `search-monkey app` runs agents as ordinary programs for one person, so there nothing but their own code keeps them from the network. All else holds there too, and [it listens only on 127.0.0.1](../how/security.md#on-your-own-computer).
 
 - **Agents reach only port 8100 of the control plane.** No new way out: no DNS, no internet, no other agent.
+- **Add-ons are asked by the control plane, never by the agent.** It passes on only tools that an administrator left on and that the agent was given, and never one that says it changes something. The addresses are those in `control/add_ons.json`, and no address comes from an agent. Put none there that opens any web page it is told to.
 - **Connectors reach public sites, and one server in a private network only if an administrator allowed it.** They get the keys of the services in their own flow and no others, in a file that is gone once it is read. They never get a document that they did not fetch, and the control plane checks what they leave. What converts documents reaches nothing at all.
 - **Agents never get a provider's key**, a store's password or anyone's session. The gateway adds keys, and removes them from replies. It passes on only what `control/bodies.py` knows, to the models that the agent may use. Never open a provider's own tools or addresses of files there.
 - **Only the launcher starts containers.** Whoever asks it can choose memory and CPU within bounds. Image, mounts, user and rights are its own.

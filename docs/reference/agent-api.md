@@ -42,7 +42,7 @@ in the `agent_workspace`.
 
 | Address | What it does |
 |---|---|
-| `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. A citation has the `path` and `page`, `place`, which says it in words, such as `p. 3`, `slide 3` or `part 3: Leave > Holidays`, the `address` of a [saved web page](../agents/formats.md#web-pages), and a `link` that [opens the cited document](../agents/formats.md#opening-a-cited-document). With `?wait=false` it returns an id at once. `"follows": "<id>"` asks a [follow-up question](#follow-up-questions). |
+| `POST /api/ask` | `{"question": "..."}` returns the answer, citations, warnings and `add_ons`, the [add-ons](../use/add-ons.md) that it says something is from. A citation has the `path` and `page`, `place`, which says it in words, such as `p. 3`, `slide 3` or `part 3: Leave > Holidays`, the `address` of a [saved web page](../agents/formats.md#web-pages), and a `link` that [opens the cited document](../agents/formats.md#opening-a-cited-document). With `?wait=false` it returns an id at once. `"follows": "<id>"` asks a [follow-up question](#follow-up-questions). |
 | `GET /api/questions`, `/api/questions/{id}` | Users' questions, newest first, with their status and tool calls. Takes `q`, `limit` and `offset`, and `mine=true` leaves out those of others. `POST /api/questions` is how the web page asks. |
 | `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
 | `GET /api/files` | Every file and its status. A file that was read but cannot be found by meaning yet has `"learned": false`. Takes `q`, `status`, `sort`, `limit` and `offset`. While one is being learned or waits for it, `"doing"` says `now` or `waiting`. |

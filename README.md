@@ -61,6 +61,7 @@ OpenAI, Anthropic or another service. [Install](docs/get-started/install.md) goe
 - **Accounts built in**, with a page to manage people, and sign-in with Microsoft, Google and others. Agents can be given to the [groups of your company](docs/deploy/sign-in.md#groups-from-microsoft) at Microsoft.
 - **Documents from where they are**: uploads, S3 buckets, [SharePoint, Google Drive, Slack and other services](docs/use/documents.md#services), and with Docker also SMB and NFS shares and folders of the server. Most services have not been tried with a real account yet.
 - **Connectors** that [collect documents from websites and services](docs/use/connectors.md) and keep them up to date. Draw one, or describe it in words.
+- **Add-ons**: agents can also [look things up in Jira, Notion and other services](docs/use/add-ons.md) while they answer. Most have not been tried with a real account yet.
 - **Monitor and improve**, with test questions that an agent can draft from its own documents for you to approve, to show whether it still answers well. With enough of them, it can [look for a better way of searching](docs/agents/checks.md#tuning) by itself.
 - **Daily token limits, and alerts** to a webhook.
 
@@ -75,7 +76,7 @@ OpenAI, Anthropic or another service. [Install](docs/get-started/install.md) goe
 |---|---|
 | [Install](docs/get-started/install.md), [on your own computer](docs/get-started/this-computer.md), [your first monkey](docs/get-started/first-monkey.md) | From nothing to an answer |
 | [With Docker](docs/deploy/docker.md), [on Kubernetes](docs/deploy/kubernetes.md), [accounts and sign-in](docs/deploy/sign-in.md), [upgrades and backups](docs/deploy/maintenance.md) | Running it |
-| [Access](docs/use/access.md), [models](docs/use/models.md), [how it searches](docs/use/search.md), [connectors](docs/use/connectors.md), [document stores](docs/use/documents.md) | Using it |
+| [Access](docs/use/access.md), [models](docs/use/models.md), [how it searches](docs/use/search.md), [connectors](docs/use/connectors.md), [add-ons](docs/use/add-ons.md), [document stores](docs/use/documents.md) | Using it |
 | [Agent settings](docs/agents/settings.md), [who may use what](docs/agents/access.md) | Agents that run by themselves |
 | [Checks](docs/agents/checks.md), [Monkey's Notes](docs/agents/notes.md), [right or wrong answers](docs/agents/feedback.md) | Keeping an agent good |
 | [monkey](docs/reference/monkey.md), [search-monkey](docs/reference/cli.md), [control plane API](docs/reference/control-api.md), [agent API](docs/reference/agent-api.md) | Reference |

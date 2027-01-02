@@ -404,6 +404,7 @@ def load_agent(path: Path | str) -> AgentConfig:
         gateway=f"{control_url}/llm" if control_url else "",
         gateway_secret=control_secret if control_url else "",
         documents_url=f"{control_url}/documents" if control_url else "",
+        add_ons_url=f"{control_url}/add-ons" if control_url else "",
         remote=_remote(data["datasources"], sources, control_url),
         **search,
     )

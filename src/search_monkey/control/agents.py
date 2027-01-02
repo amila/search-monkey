@@ -17,6 +17,7 @@ from urllib.parse import quote
 
 import yaml
 
+from .add_ons import KNOWN as KNOWN_ADD_ONS
 from ..config import CHUNKS, KNOWN_ANSWER_MODELS, KNOWN_EMBEDDING_MODELS, KNOWN_RERANK_MODELS, PROVIDERS, SEARCHES
 from ..extract import KINDS, READERS
 from ..server.agent_config import CONTROL_SECRET, ConfigError, load_agent
@@ -59,8 +60,9 @@ DEFAULTS = {
     "memory_mb": 1024,
     "cpus": 2,
     "daily_tokens": None,  # the most that its model may read and write in a day; None: no limit
+    "add_ons": [],  # services that it may look things up in; see add_ons.py
 }
-LIVE = ("access", "people", "daily_tokens")  # these apply at once, and all others at the next restart
+LIVE = ("access", "people", "daily_tokens", "add_ons")  # these apply at once, and all others at the next restart
 
 
 class BadDefinition(ValueError):
@@ -174,6 +176,12 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
 
     limit = found["daily_tokens"]
     need(limit is None or type(limit) is int and 0 < limit < 10**12, "daily_tokens must be a whole number above 0")
+
+    chosen = found["add_ons"]
+    need(isinstance(chosen, list) and all(isinstance(name, str) for name in chosen) and len(set(chosen)) == len(chosen),
+         "add_ons must be a list of names")
+    for name in chosen:  # also one that is off now, so that a monkey can be changed after an administrator turned it off
+        need(name in KNOWN_ADD_ONS, f"There is no add-on called {name}")
 
     # The agent has the last word on its own settings.
     with tempfile.TemporaryDirectory() as folder:

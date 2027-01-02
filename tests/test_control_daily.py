@@ -439,7 +439,7 @@ def test_a_database_from_the_first_version(tmp_path):
         assert db.definition("a-1", 1) == {
                 "name": "A", "folders": {}, "daily_tokens": None, "people": {},
                 "search": "words", "embedding_provider": "ollama", "embedding_model": "", "chunks": "passages",
-                "rerank_provider": "", "rerank_model": ""}
+                "rerank_provider": "", "rerank_model": "", "add_ons": []}
         db.count_tokens("a-1", "2026-01-01", 1, 2)
     assert db.tokens_on("a-1", "2026-01-01") == 6
     assert db.rows("SELECT * FROM changed") == [] and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
@@ -546,6 +546,17 @@ def test_a_database_from_before_editors_of_connectors(tmp_path):
                           "PRAGMA user_version = 21;")
     found = Database(path).row("SELECT people, editor_people, editor_groups FROM connectors")
     assert dict(found) == {"people": '["ben"]', "editor_people": "[]", "editor_groups": "[]"}  # who used it still does, and no more
+
+
+def test_a_database_from_before_add_ons(tmp_path):
+    path = tmp_path / "control.db"
+    Database(path).close()
+    with closing(sqlite3.connect(path)) as old:
+        old.executescript("DROP TABLE add_ons; INSERT INTO agents (id, version, created_at, created_by) VALUES ('a-1', 1, 0, 'x'); "
+                          "INSERT INTO versions VALUES ('a-1', 1, '{\"name\": \"A\"}', 0, 'x'); PRAGMA user_version = 22;")
+    db = Database(path)
+    assert db.rows("SELECT * FROM add_ons") == [] and db.row("PRAGMA user_version")["user_version"] == SCHEMA_VERSION
+    assert db.definition("a-1", 1)["add_ons"] == []
 
 
 def test_a_database_from_before_services(tmp_path):

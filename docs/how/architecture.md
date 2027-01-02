@@ -23,7 +23,7 @@ flowchart LR
 
 | Part | What it does | What it may reach |
 |---|---|---|
-| **Control plane** | Web page, API, sign-in, agents' settings, model keys, daily limits. Port 8000 is for people, 8100 for agents | Agents, model providers, buckets, Keycloak, the vault, and Microsoft if its groups are used |
+| **Control plane** | Web page, API, sign-in, agents' settings, model keys, daily limits. Port 8000 is for people, 8100 for agents | Agents, model providers, [add-ons](../use/add-ons.md), buckets, Keycloak, the vault, and Microsoft if its groups are used |
 | **Launcher** | Starts and stops agents and connectors, on a Unix socket that only the control plane shares | Docker, or the Kubernetes API for pods and services of one namespace |
 | **Vault** | [OpenBao](security.md#passwords-and-keys). Keeps the keys of model providers, passwords of document stores and webhooks | Nothing |
 | **Keycloak** | Accounts, passwords, two-step verification, and sign-in with other services | Its database, and those services |

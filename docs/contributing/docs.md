@@ -14,6 +14,7 @@ A change is finished when the pages that describe it are right. The site is plai
 | A route in `control/app.py` | `reference/control-api.md` |
 | Roles, accounts or sign-in: `control/auth.py`, `people.py`, `directory.py`, `keycloak.py`, `set_up_accounts.py` | `deploy/sign-in.md`, `use/access.md` |
 | `control/stores.py`, `control/services.py`, `control/feeds.py` | `use/documents.md`, `use/connectors.md`, `how/security.md` |
+| `add_ons.py`, `control/add_ons.py`, `control/add_ons.json` | `use/add-ons.md`, `how/security.md` |
 | Model providers: `control/gateway.py`, the page **Model providers** | `use/models.md` |
 | `control/alerts.py` | `use/limits.md` |
 | `control/passwords.py`, `deploy/vault/` | `how/security.md` |

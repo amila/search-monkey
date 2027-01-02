@@ -17,6 +17,7 @@ from starlette.routing import Route
 
 from ..config import PROVIDERS
 from . import agents, bodies
+from .add_ons import AddOnError, AddOns
 from .connectors import left_out, reader
 from .db import Database
 from .feeds import Feed, Feeds
@@ -29,6 +30,8 @@ MAX_HEARTBEAT = 64 * 1024
 MAX_BODY = 48 * 1024 * 1024  # pages as pictures are large
 TIMEOUT = 900
 MAX_FETCHES = 4
+MAX_LOOKUPS = 4  # in add-ons, at once for each agent
+MAX_ARGS = 32 * 1024
 MAX_CALLS = 16  # at once for each agent, so that one cannot use up the gateway
 
 # The provider's usual address, what an agent may call there, and how the key is sent.
@@ -301,11 +304,13 @@ def tidy(report: dict) -> dict:
 
 
 def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervisor,
-                   http: httpx.AsyncClient, feeds: Feeds | None = None) -> Starlette:
+                   http: httpx.AsyncClient, feeds: Feeds | None = None, add_ons: AddOns | None = None) -> Starlette:
     calls: Counter[str] = Counter()  # under way, by agent
     fetching: Counter[str] = Counter()
+    looking: Counter[str] = Counter()
     passwords = Passwords(settings.vault, db, settings.box)
     stores = Stores(passwords, db, http)
+    add_ons = add_ons or AddOns(passwords, db, settings.public_url)
 
     def caller(request: Request) -> dict | None:
         given = (
@@ -462,7 +467,46 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             if not handed_over:
                 fetching[agent["id"]] -= 1
 
+    def chosen(agent: dict) -> list[str]:
+        """The add-ons that the newest settings of this agent name, so a change counts from the next question on."""
+        return db.definition(agent["id"], agent["version"])["add_ons"]
+
+    async def list_add_ons(request: Request) -> Response:
+        agent = await run_in_threadpool(caller, request)
+        if agent is None:
+            return _error(401, "Not known.")
+        return JSONResponse({"add_ons": await run_in_threadpool(lambda: add_ons.offered(chosen(agent)))})
+
+    async def look_up(request: Request) -> Response:
+        """One question to an add-on. The sign-in is added here and never leaves."""
+        agent = await run_in_threadpool(caller, request)
+        if agent is None:
+            return _error(401, "Not known.")
+        name, tool = request.path_params["name"], request.path_params["tool"]
+        if not await run_in_threadpool(lambda: name in chosen(agent) and add_ons.may_call(name, tool)):
+            return _error(403, "This monkey may not use that.")
+        if looking[agent["id"]] >= MAX_LOOKUPS:
+            return _error(429, "This monkey is looking up too much at once.")
+        looking[agent["id"]] += 1
+        try:
+            args = json.loads(await read_body(request, MAX_ARGS))
+            if not isinstance(args, dict):
+                raise ValueError
+            return JSONResponse(await add_ons.call(name, tool, args))
+        except TooLarge as exc:
+            return _error(413, str(exc))
+        except (ValueError, RecursionError):
+            return _error(400, "Not understood.")
+        except VaultError as exc:
+            return _error(503, str(exc))
+        except AddOnError as exc:
+            return _error(502, str(exc))
+        finally:
+            looking[agent["id"]] -= 1
+
     return Starlette(routes=[
+        Route("/add-ons", list_add_ons),
+        Route("/add-ons/{name}/{tool:path}", look_up, methods=["POST"]),
         Route("/documents/{source}", documents),
         Route("/documents/{source}/{name:path}", documents),
         Route("/heartbeat", heartbeat, methods=["POST"]),

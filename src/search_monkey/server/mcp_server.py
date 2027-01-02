@@ -36,7 +36,7 @@ def _result(job: Job, health: dict | None, base: str) -> CallToolResult:
         f"- {c['path']}, {c['place'] or 'p. ' + str(c['page'])}" + (f", {c['address']}" if c["address"] else "")
         + f", open: {c['link']}"
         for c in data["citations"] if c["path"]
-    )
+    ) | dict.fromkeys(f"- the add-on {title}" for title in data["add_ons"])
     if sources:
         lines += ["", "Sources:", *sources]
     lines += [f"\nWARNING: {warning}" for warning in data["warnings"]]

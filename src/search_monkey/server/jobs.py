@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import agent, store
+from .. import add_ons, agent, store
 from ..config import Settings
 from ..llm import LLM, LLMError
 from .access import UNRESTRICTED, Access, Principal
@@ -75,6 +75,7 @@ class Job:
             "citations": [
                 asdict(c) | {"path": self.paths.get(c.doc_id)} for c in answer.citations
             ] if done else [],
+            "add_ons": list(answer.add_ons) if done else [],
             "warnings": list(answer.flags),
             "tool_calls": agent.steps(list(answer.tool_calls), self.paths),
             "tokens": answer.prompt_tokens + answer.completion_tokens,
@@ -313,6 +314,7 @@ class Questions:
             settings = self._settings
             if allowed is not None:  # the model never gets the notes on what the person may not see
                 settings = replace(settings, notes=tuple(note for note in settings.notes if note[0] in allowed))
-            agent.ask(conn, self._llm, job.answer.question, settings, job.answer, self._earlier(job))
+            agent.ask(conn, self._llm, job.answer.question, settings, job.answer, self._earlier(job),
+                      add_ons.load(settings))
         finally:
             conn.close()

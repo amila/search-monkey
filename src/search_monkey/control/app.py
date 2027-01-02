@@ -37,6 +37,7 @@ from ..extract import READERS, check_start
 from ..server import oidc
 from ..server.app import PAGE_HEADERS, VIEW_HEADERS
 from . import agents, draw, keycloak, proxy
+from .add_ons import CALLBACK, AddOnError, AddOns
 from .alerts import Alerts
 from .auth import LOCAL, Auth, Person, SignInError
 from .connectors import SHARED, Connectors, left_out, may_change, may_open
@@ -110,13 +111,14 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                alerts: Alerts | None = None, people: People | None = None,
                connectors: Connectors | None = None, caretaker: Caretaker | None = None,
                feeds: Feeds | None = None, first_run: FirstRun | None = None,
-               directories: Directories | None = None) -> Starlette:
+               directories: Directories | None = None, add_ons: AddOns | None = None) -> Starlette:
     host = urlsplit(settings.public_url).netloc
     files = agents.Folders(settings.data_dir)
     alerts = alerts or Alerts(settings, db)
     passwords = Passwords(settings.vault, db, settings.box)
     stores = Stores(passwords, db, http)
     services = Services(passwords, db)
+    add_ons = add_ons or AddOns(passwords, db, settings.public_url)
     connectors = connectors or Connectors(settings, db, driver, stores, services, alerts)
     feeds = feeds or Feeds(settings, driver, services)
     connectors.others = feeds.busy
@@ -188,6 +190,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
                 return JSONResponse({"error": str(exc)}, 503, API_HEADERS)
             except AccountsError as exc:
                 return JSONResponse({"error": str(exc)}, exc.status, API_HEADERS)
+            except AddOnError as exc:
+                return JSONResponse({"error": str(exc)}, 502, API_HEADERS)
 
         return Route(path, endpoint, methods=[method])
 
@@ -1109,6 +1113,74 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         except NoReply as exc:
             raise Problem(502, str(exc)) from None
 
+    # --- add-ons, which monkeys look things up in
+
+    def _with_add_on(name: str) -> list[dict]:
+        found = ((agent, db.definition(agent["id"], agent["version"])) for agent in db.agents())
+        return [{"id": agent["id"], "name": definition["name"]} for agent, definition in found if name in definition["add_ons"]]
+
+    def list_add_ons(call: Call) -> dict:
+        """Who turned one on, and which monkeys use it, is for administrators. Others only choose among them."""
+        found = add_ons.all()
+        if call.person.at_least("admin"):
+            found = [one | {"used_by": _with_add_on(one["name"])} for one in found]
+        else:
+            found = [{name: one[name] for name in ("name", "title", "text", "need", "logo", "on")} for one in found if one["on"]]
+        return {"add_ons": found, "can_sign_in": add_ons.can_sign_in}
+
+    def _add_on(name: str) -> dict:
+        try:
+            return add_ons.get(name)
+        except KeyError:
+            raise Problem(404, "There is no such add-on.") from None
+
+    async def set_add_on(request: Request, person: Person) -> Response:
+        """Turns it on, looks again at what it can do, or chooses what of that monkeys may use."""
+        name, data = request.path_params["name"], json.loads(await read_body(request, MAX_BODY) or b"{}")
+        before = await run_in_threadpool(_add_on, name)
+        if not isinstance(data, dict) or set(data) not in (set(), {"key"}, {"tools"}) or not isinstance(data.get("key", ""), str):
+            raise ValueError("Send key, as text, or tools, as a list, or nothing.")
+        if (tools := data.get("tools")) is not None:
+            if not isinstance(tools, list) or not all(isinstance(tool, str) for tool in tools):
+                raise ValueError("tools must be a list of names.")
+            if not before["on"]:
+                raise Problem(409, "Turn it on first.")
+            found = await run_in_threadpool(add_ons.choose, name, tools)
+            await run_in_threadpool(db.log, person.name, "change add-on", None, f"{name}: {', '.join(sorted(tools)) or 'nothing'}")
+        else:
+            found = await add_ons.turn_on(name, person.name, data.get("key", "").strip())
+            await run_in_threadpool(db.log, person.name, "look again at add-on" if before["on"] else "turn on add-on", None, name)
+        return JSONResponse(found | {"used_by": await run_in_threadpool(_with_add_on, name)}, headers=API_HEADERS)
+
+    async def delete_add_on(request: Request, person: Person) -> Response:
+        """At once, also while monkeys use it: they only stop looking there."""
+        name = request.path_params["name"]
+        if not (await run_in_threadpool(_add_on, name))["on"]:
+            raise Problem(409, "It is not on.")
+        await add_ons.turn_off(name)
+        await run_in_threadpool(db.log, person.name, "turn off add-on", None, name)
+        return JSONResponse({"turned_off": name}, headers=API_HEADERS)
+
+    async def sign_in_add_on(request: Request, person: Person) -> Response:
+        """Where to go to let Search Monkey in there. The browser that asks is the one that has to come back."""
+        name = request.path_params["name"]
+        await run_in_threadpool(_add_on, name)
+        if person.token or not (session := request.cookies.get(auth.cookie)):
+            raise Problem(403, "This works only on the web page, as the service sends the browser back to it.")
+        return JSONResponse({"go": await add_ons.sign_in(name, session)}, headers=API_HEADERS)
+
+    async def signed_in_add_on(request: Request) -> Response:
+        """Back from the service. Only the browser that began it can finish it."""
+        try:
+            person = await _person(request, "admin")
+            found = await add_ons.signed_in(request.url.path, request.url.query, request.cookies.get(auth.cookie, ""), person.name)
+        except Problem as exc:
+            return _page(str(exc), exc.status)
+        except (AddOnError, VaultError, ValueError) as exc:
+            return _page(str(exc), 502)
+        await run_in_threadpool(db.log, person.name, "sign in to add-on", None, found["name"])
+        return RedirectResponse(f"/#addons/{found['name']}", 303, API_HEADERS)
+
     # --- the model that a monkey searches by meaning with
 
     downloads: dict[tuple[str, str], dict] = {}  # by provider and model, since this control plane started
@@ -1811,6 +1883,11 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/providers/{name}", "DELETE", "admin", delete_provider),
         route("/api/providers/{name}/test", "POST", "admin", try_provider),
         route("/api/providers/{name}/installed", "GET", "admin", installed),
+        api("/api/add-ons", "GET", "operator", list_add_ons),
+        route("/api/add-ons/{name}", "PUT", "admin", set_add_on),
+        route("/api/add-ons/{name}", "DELETE", "admin", delete_add_on),
+        route("/api/add-ons/{name}/sign-in", "POST", "admin", sign_in_add_on),
+        Route(CALLBACK, signed_in_add_on),
         api("/api/people", "GET", "admin", list_people),
         api("/api/people", "POST", "admin", add_person, 201),
         api("/api/people/{person}", "PUT", "admin", change_person),
@@ -1867,6 +1944,7 @@ async def serve(settings: ControlSettings, driver: Driver | None = None, agent_a
     passwords = Passwords(settings.vault, db, settings.box)
     caretaker = Caretaker(settings.vault, passwords)
     services = Services(passwords, db)
+    add_ons = AddOns(passwords, db, settings.public_url)  # one for both ports, as a sign-in is renewed by one at a time
     people = People(settings) if settings.issuer else None
     directories = Directories(db, people, auth, passwords, alerts) if people else None
     collecting, feeds = Connectors(settings, db, driver, Stores(passwords, db, None), services, alerts), Feeds(settings, driver, services)
@@ -1876,9 +1954,9 @@ async def serve(settings: ControlSettings, driver: Driver | None = None, agent_a
                    "host": "0.0.0.0", "timeout_graceful_shutdown": 5}
         public = uvicorn.Server(uvicorn.Config(
             only_people(create_app(settings, db, driver, auth, supervisor, http, agent_address, alerts=alerts, people=people, connectors=collecting, caretaker=caretaker,
-                                   feeds=feeds, first_run=first_run, directories=directories), settings.agent_subnets), port=PORT, **options))
+                                   feeds=feeds, first_run=first_run, directories=directories, add_ons=add_ons), settings.agent_subnets), port=PORT, **options))
         internal = uvicorn.Server(uvicorn.Config(
-            create_gateway(settings, db, supervisor, http, feeds), port=INTERNAL_PORT, **options))
+            create_gateway(settings, db, supervisor, http, feeds, add_ons), port=INTERNAL_PORT, **options))
         for server in (public, internal):  # one handler for the two of them, instead of each its own
             server.capture_signals = contextlib.nullcontext
 

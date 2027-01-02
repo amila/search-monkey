@@ -4,15 +4,15 @@
 const POLL_MS = 3000;
 const ROLES = ["viewer", "operator", "admin"];
 const VIEWS = ["welcome", "agents", "agent-view", "form-view", "people", "person-view", "group-view", "company", "service-view", "access", "access-view", "models", "provider-view",
-  "connectors", "connector-view", "folders", "store-view", "tokens", "token-view", "alerts", "webhook-view", "audit"];
+  "connectors", "connector-view", "folders", "store-view", "tokens", "token-view", "addons", "addon-view", "alerts", "webhook-view", "audit"];
 const LATER = VIEWS.filter((name) => name.includes("-")); // shown once what they show is there
 // The view of one thing: the list it is in, which is marked in the menu.
 const WITHIN = { welcome: "", "agent-view": "agents", "form-view": "", "person-view": "people", "group-view": "people", "service-view": "company", "access-view": "access",
-  "provider-view": "models", "store-view": "folders", "connector-view": "connectors", "token-view": "tokens", "webhook-view": "alerts" };
+  "provider-view": "models", "store-view": "folders", "connector-view": "connectors", "token-view": "tokens", "webhook-view": "alerts", "addon-view": "addons" };
 const NEEDS = { people: "admin", "person-view": "admin", "group-view": "admin", company: "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "admin", "provider-view": "admin",
-  connectors: "operator", "connector-view": "operator", folders: "operator", "store-view": "operator", alerts: "admin", "webhook-view": "admin", audit: "admin" };
+  connectors: "operator", "connector-view": "operator", folders: "operator", "store-view": "operator", alerts: "admin", "webhook-view": "admin", addons: "admin", "addon-view": "admin", audit: "admin" };
 // Addresses: #people/ana is one of a list, #add-person a new one. The tabs of a list have addresses of their own.
-const ONE_OF = { people: "person-view", groups: "group-view", "company-sign-in": "service-view", models: "provider-view", connectors: "connector-view", folders: "store-view", alerts: "webhook-view" };
+const ONE_OF = { people: "person-view", groups: "group-view", "company-sign-in": "service-view", models: "provider-view", connectors: "connector-view", folders: "store-view", alerts: "webhook-view", addons: "addon-view" };
 const ADDING = { "add-person": "person-view", "add-service": "service-view", "add-access": "access-view", "add-provider": "provider-view",
   "add-connector": "connector-view", "add-store": "store-view", "add-webhook": "webhook-view", "add-token": "token-view" };
 const LISTS_OF = {
@@ -28,8 +28,8 @@ const PARTS = {
   "store-view": { settings: "Settings", monkeys: "Monkeys" },
 };
 let partCounts = {}; // how many there are behind a tab
-// The parts of the page of one monkey. documents, access and connect are panels at the side of its home.
-const TABS = { home: "Home", documents: "What it reads", access: "Who can ask", connect: "Use it from other programs", history: "History and logs" };
+// The parts of the page of one monkey. documents, access, addons and connect are panels at the side of its home.
+const TABS = { home: "Home", documents: "What it reads", access: "Who can ask", addons: "Add-ons", connect: "Use it from other programs", history: "History and logs" };
 const EARLIER_TABS = { overview: "home", settings: "history", logs: "history" };
 const $ = (id) => document.getElementById(id);
 
@@ -1018,6 +1018,8 @@ function homeCards(agent) {
     aboutCard("How it answers", d.meta_prompt || "With no instructions of its own",
       `${d.model || "The provider's usual model"}, from ${d.provider}. It searches by ${{ words: "words", meaning: "meaning", both: "words and meaning" }[d.search]}.`,
       link("Change", `#edit/${agent.id}`)),
+    ...(d.add_ons.length || addOns.some((one) => one.on) || atLeast("admin") ? [aboutCard("Add-ons", d.add_ons.map(addOnTitle).join(", ") || "None", "Services it can look things up in while it answers.",
+      link("Change", `#agent/${agent.id}/addons`))] : []),
     ...(me.desktop ? [] : [aboutCard("Who can ask", who.length ? who.join(", ") : "Nobody yet", "Only these get answers from it.", link("Change", `#agent/${agent.id}/access`))]),
     aboutCard("Is it answering well?", healthText(agent.report), "Questions with known answers show this.",
       ...(runs(agent) ? [link("See", `/agents/${agent.id}/#checks`)] : [])),
@@ -1033,7 +1035,7 @@ function drawHome(agent) {
     if (agent.state === "running") return [];
     return [element("p", "panel", element("strong", "", `This monkey is ${agent.state}.`), " You can ask it questions once it is running.")];
   });
-  paint($("home-cards"), [agent.id, agent.state, agent.definition ?? null, agent.report?.ingest?.files?.ingested, agent.report?.health ?? null], () => homeCards(agent));
+  paint($("home-cards"), [agent.id, agent.state, agent.definition ?? null, agent.report?.ingest?.files?.ingested, agent.report?.health ?? null, addOns], () => homeCards(agent));
 }
 
 $("ask-box").onsubmit = (event) => {
@@ -1058,6 +1060,7 @@ async function refreshAgent({ id, tab }, arrived) {
   $("change-places").href = `#edit/${id}/sources`;
   drawMonkeyNav(agent, tab);
   drawConnect(agent);
+  if (arrived && atLeast("operator")) ({ add_ons: addOns } = await api("/api/add-ons"));
   drawHome(agent);
   $("delete-agent").onclick = () => remove(agent);
   const operator = atLeast("operator");
@@ -1070,6 +1073,7 @@ async function refreshAgent({ id, tab }, arrived) {
   await refreshSearchModel(agent);
   if (tab === "documents") await refreshDocuments(agent);
   if (tab === "access" && arrived) openAccess(agent);
+  if (tab === "addons" && arrived) openUse(agent);
   if (tab !== "history") return;
   paint($("agent-facts"), [agent.report, agent.heard_at && ago(agent.heard_at), agent.tokens_today, agent.definition.daily_tokens], () => statusFacts(agent));
   await refreshUsage(agent, arrived);
@@ -2616,6 +2620,158 @@ $("agent-form").onsubmit = (event) => {
 $("save").onclick = () => { if (agentFlow.right()) save(false); };
 $("save-restart").onclick = () => { if (agentFlow.right()) save(true); };
 $("f-model").onchange = agentFlow.redraw;
+
+// --- add-ons: services that monkeys look things up in
+
+let addOns = []; // those that an administrator turned on. Administrators get all there are
+let addOn = null; // the one that is open
+const addOnTitle = (name) => addOns.find((one) => one.name === name)?.title ?? name;
+const addOnAt = (name, what = "") => `/api/add-ons/${encodeURIComponent(name)}${what}`;
+const WANTS = { account: "Needs an account there", key: "Needs a key from there", none: "No account needed" };
+
+function addOnLogo({ logo, title }) {
+  if (logo) return logoOf({ kind: logo, title });
+  const node = element("span", "logo", title.slice(0, 1));
+  node.setAttribute("aria-hidden", "true");
+  return node;
+}
+
+/** A tick with a title and a line on what it means. */
+function choice({ value, title, note, on, off = false }) {
+  const box = element("input");
+  Object.assign(box, { type: "checkbox", value, checked: on, disabled: off });
+  return element("label", "choice", box, element("span", "", element("strong", "", title), element("span", "note", note)));
+}
+
+async function openAddOns() {
+  const found = await api("/api/add-ons");
+  addOns = found.add_ons;
+  $("addons-address").hidden = found.can_sign_in;
+  const on = addOns.filter((one) => one.on);
+  $("addons-on").hidden = !on.length;
+  drawRows($("addon-list"), ["Name", "What monkeys look up", "State", "Used by"], on.map((one) => ({ key: one.name, href: `#addons/${one.name}`,
+    cells: [one.title, one.text, element("span", `state ${one.problem ? "bad" : "good"}`, one.problem ? "Needs attention" : "On"), monkeys(one.used_by.length)] })));
+  $("addon-find").value = "";
+  drawAddOns();
+}
+
+/** What can still be turned on, or what of it fits the words typed. */
+function drawAddOns() {
+  const words = $("addon-find").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const left = addOns.filter((one) => !one.on && words.every((word) => `${one.title} ${one.text} ${one.kind}`.toLowerCase().includes(word)));
+  $("addon-cards").replaceChildren(...[...new Set(left.map((one) => one.kind))].flatMap((kind) => [element("h3", "", kind),
+    element("div", "addons", ...left.filter((one) => one.kind === kind).map((one) => {
+      const act = button("Turn on", "", () => offerAddOn(one));
+      act.setAttribute("aria-label", `Turn on ${one.title}`);
+      return element("article", "addon", element("h4", "", addOnLogo(one), one.title), element("p", "", one.text),
+        element("div", "", element("span", "note", WANTS[one.need]), act));
+    }))]));
+  $("addon-none").hidden = left.length > 0 || !words.length;
+}
+$("addon-find").oninput = drawAddOns;
+
+/** Asks before an add-on is turned on, and for its key. Also to replace the key or the account of one that is on. */
+function offerAddOn(one) {
+  const { title, need, on } = one;
+  $("addon-window-title").textContent = on ? (need === "key" ? `Enter another key for ${title}` : `Sign in to ${title} again`) : `Turn on ${title}`;
+  $("addon-window-text").textContent = on ? "What monkeys may look up there stays as it is." : `${one.text} Once it is on, you can choose it in any monkey.`;
+  facts($("addon-window-facts"), [
+    ["Who runs it", one.site],
+    ["What monkeys can do", "Look things up. They cannot add, change or delete anything there."],
+    ["What leaves here", `The words a monkey searches for, which can come from a question or a document. They go to ${title}.`],
+    ...(need === "none" ? [] : [["Who sees what", `Everyone who can ask a monkey with this add-on can get answers from all that the ${need} sees. Use one that sees only what they may see.`]]),
+  ]);
+  $("addon-window-key").hidden = need !== "key";
+  $("addon-key-label").textContent = `Your key from ${title}`;
+  $("addon-key").value = "";
+  $("addon-key").required = need === "key";
+  $("addon-key-help").href = one.key_help || "";
+  $("addon-window-untried").textContent = one.tried || on ? "" : `Nobody has tried ${title} with Search Monkey yet, so try a question with it before others use it.`;
+  $("addon-yes").textContent = need === "account" ? `Sign in to ${title}` : on ? "Save key" : "Turn on";
+  say($("addon-window-problem"), "");
+  $("addon-on").onsubmit = async (event) => {
+    event.preventDefault();
+    await attempt($("addon-window-problem"), async () => {
+      if (need === "account") return void location.assign((await api(addOnAt(one.name, "/sign-in"), "POST")).go);
+      await api(addOnAt(one.name), "PUT", need === "key" ? { key: $("addon-key").value.trim() } : {});
+      $("addon-window").close();
+      go(`#addons/${one.name}`, { text: on ? "The new key works." : `${title} is on. To use it, open a monkey, and press Change beside Add-ons.`, key: one.name });
+    }, { title: `Connecting to ${title}`, text: need === "account" ? `The page of ${title} opens next. Say there that Search Monkey may look things up.` : "Search Monkey asks it what monkeys can look up there." });
+  };
+  $("addon-window").showModal();
+}
+$("addon-no").onclick = () => $("addon-window").close();
+
+async function openAddOn({ id }) {
+  ({ add_ons: addOns } = await api("/api/add-ons"));
+  addOn = addOns.find((one) => one.name === id && one.on);
+  if (!addOn) return say($("problem"), "This add-on is not on."), false;
+  const { title, need, tools, used_by: users } = addOn;
+  $("addon-crumb").textContent = `› ${title}`;
+  $("addon-title").textContent = title;
+  say($("addon-problem"), addOn.problem);
+  $("addon-again").hidden = need === "none";
+  $("addon-again").textContent = need === "key" ? "Enter another key" : "Sign in again";
+  facts($("addon-facts"), [["Run by", addOn.site], ["Used by", inARow(users.map((one) => one.name)) || "No monkey yet. Open a monkey, and press Change beside Add-ons."],
+    ["Last used", addOn.used_at ? date(addOn.used_at) : "Never"], ["Turned on by", addOn.added_by]]);
+  const says = { yes: "Changes things there, so monkeys cannot use it. ", unsaid: `${title} does not say whether this changes anything there. Tick it only if you are sure that it does not. `, no: "" };
+  $("addon-tools").replaceChildren(...["no", "unsaid", "yes"].flatMap((kind) => tools.filter((tool) => tool.changes === kind))
+    .map((tool) => choice({ value: tool.name, title: tool.title, note: `${says[tool.changes]}${tool.about.split(/(?<=[.!?:])\s/)[0].slice(0, 200)}`, on: tool.on, off: tool.changes === "yes" })));
+  watch($("addon-form"));
+}
+$("addon-again").onclick = () => offerAddOn(addOn);
+$("addon-look").onclick = () => attempt($("addon-problem"), async () => {
+  const before = addOn.tools.map((tool) => tool.name);
+  const found = await api(addOnAt(addOn.name), "PUT", {});
+  const fresh = found.tools.filter((tool) => !before.includes(tool.name)).length;
+  go(location.hash, { text: fresh ? `Found ${plural(fresh, "new thing")}. Tick what monkeys may use.` : "Nothing is new." });
+}, { title: `Asking ${addOn.title}`, text: "Search Monkey asks it what monkeys can look up there." });
+$("addon-form").onsubmit = (event) => {
+  event.preventDefault();
+  attempt($("addon-problem"), async () => {
+    await api(addOnAt(addOn.name), "PUT", { tools: ticked($("addon-tools")) });
+    go(location.hash, { text: "Saved. It counts from the next question on." });
+  });
+};
+$("addon-off").onclick = async () => {
+  const { name, title, used_by: users } = addOn;
+  const who = users.length ? `${inARow(users.map((one) => one.name))} can no longer look anything up there. ` : "";
+  if (!await confirmed(`Turn off ${title}?`, `${who}The key or sign-in is deleted here. Monkeys that have it chosen use it again if you turn it on again.`, "Turn off")) return;
+  await attempt($("addon-problem"), async () => {
+    await api(addOnAt(name), "DELETE");
+    go("#addons", { text: `${title} is off.` }, true);
+  }, { title: `Turning off ${title}` });
+};
+
+/** The add-ons of one monkey, at the side of its home. One that was turned off for all stays ticked, and can be taken out. */
+function openUse(agent) {
+  opened = agent;
+  const chosen = agent.definition.add_ons;
+  const offered = addOns.filter((one) => one.on || chosen.includes(one.name));
+  const gone = chosen.filter((name) => !offered.some((one) => one.name === name));
+  say($("use-problem"), "");
+  $("use-old").hidden = !agent.newer;
+  $("use-list").replaceChildren(...offered.map((one) => choice({ value: one.name, title: one.title, note: `${one.on ? "" : "Turned off by an administrator. "}${one.text}`, on: chosen.includes(one.name) })),
+    ...gone.map((name) => choice({ value: name, title: name, note: "Turned off by an administrator.", on: true })),
+    ...(offered.length + gone.length ? [] : [element("p", "empty", "No add-on is turned on yet.")]));
+  $("use-save").hidden = !offered.length && !gone.length;
+  $("use-more").replaceChildren(...(atLeast("admin") ? ["Turn it on under ", link("Add-ons", "#addons", "", ""), " first."] : ["An administrator can turn on more."]));
+  tellUse();
+  watch($("tab-addons"));
+}
+function tellUse() {
+  const own = ticked($("use-list")).filter((name) => ["account", "key"].includes(addOns.find((one) => one.name === name)?.need)).map(addOnTitle);
+  $("use-who").hidden = !own.length;
+  $("use-who").textContent = `Everyone who can ask this monkey can get answers from what the account in ${inARow(own)} sees.`;
+}
+$("use-list").onchange = tellUse;
+$("tab-addons").onsubmit = (event) => {
+  event.preventDefault();
+  attempt($("use-problem"), async () => {
+    await api(`/api/agents/${opened.id}`, "PUT", { add_ons: ticked($("use-list")), version: opened.version });
+    go(`#agent/${opened.id}`, { text: "The add-ons are saved. They count from the next question on." });
+  });
+};
 
 // --- providers and document stores
 
@@ -4486,7 +4642,7 @@ const DRAW = { welcome: refreshWelcome, agents: refreshAgents, access: refreshAc
 const OPEN = {
   "form-view": openForm, people: openPeople, company: openCompany, "person-view": openPerson, "group-view": openGroup, "service-view": openService, "access-view": openGrant,
   models: openModels, "provider-view": openProvider, connectors: openConnectors, "connector-view": openConnector, folders: openFolders, "store-view": openStore,
-  tokens: openTokens, "token-view": openToken, alerts: openAlerts, "webhook-view": openWebhook, audit: openAudit,
+  tokens: openTokens, "token-view": openToken, alerts: openAlerts, "webhook-view": openWebhook, audit: openAudit, addons: openAddOns, "addon-view": openAddOn,
 };
 const LIVE = { "person-view": drawMayAsk, "group-view": drawGroupMayAsk, "provider-view": drawProviderUsers, "store-view": drawStoreUsers,
   connectors: followConnectors, "connector-view": followConnectors }; // drawn again as agents change

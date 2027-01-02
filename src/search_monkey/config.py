@@ -109,6 +109,7 @@ class Settings:
     gateway: str = ""
     gateway_secret: str = field(default="", repr=False)
     documents_url: str = ""  # where the control plane gives out the documents of remote sources
+    add_ons_url: str = ""  # where it passes on questions to add-ons
     remote: frozenset[str] = frozenset()  # the sources whose files are not in a folder here
 
 
