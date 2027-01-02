@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import secrets
+import sys
 import time
 from dataclasses import dataclass
 from urllib.parse import urlencode
@@ -24,6 +25,7 @@ from .supervisor import hash_of
 
 SESSION = 8 * 3600
 CHECK_EVERY = 300  # how soon a blocked account loses its session
+ASK_AGAIN = 30  # the same for someone who had no account
 SIGN_IN_TIME = 600
 LINK_TIME = 600
 LOCAL = "local"  # who a link signs in
@@ -79,6 +81,8 @@ class Auth:
         )
         # Opening the app on one's own computer is what signs in, so a page that stays open goes on working.
         self.arrived = lambda user: False  # told who signs in; whether that changed their groups, see directory.py
+        self.as_now = None  # asks Keycloak about someone, see people.py
+        self._looked: dict[str, tuple[float, bool]] = {}  # until when that counts, and whether there was an account
         self.lasts = 365 * 86400 if settings.desktop else SESSION
         self._again = "Open Search Monkey again" if settings.desktop else "Make a new one: ./monkey sign-in"
         self.cookie = "__Host-monkey" if settings.secure else "monkey"
@@ -351,6 +355,7 @@ class Auth:
             owner.user, role, json.dumps(sorted(owner.groups)),
             None if agents is None else json.dumps(sorted(set(agents))), now, now + days * 86400,
         )
+        self._looked[owner.user] = now + CHECK_EVERY, True  # they are signed in, which is checked as often
         return token, self.tokens(token_id=token_id)[0]
 
     def tokens(self, owner: str | None = None, token_id: str | None = None) -> list[dict]:
@@ -360,11 +365,41 @@ class Auth:
         )
         return [row | {"agents": json.loads(row["agents"]) if row["agents"] else None} for row in rows]
 
+    def _owner_is_there(self, user: str, now: float) -> bool:
+        """Asks Keycloak every few minutes, as for a session: an account can be changed there too. A token of someone who was
+        blocked, or has no role any more, is revoked. Without an account it only does not count, since accounts may be added again."""
+        if self.as_now is None or user == LOCAL:
+            return True
+        until, was_there = self._looked.get(user, (0, True))
+        if now < until:
+            return was_there
+        self._looked[user] = now + CHECK_EVERY, was_there  # first, so that of several requests at once only one asks
+        try:
+            found = self.as_now(user)
+        except Exception as exc:  # Keycloak's trouble, not theirs
+            print(f"  tokens: {type(exc).__name__} while asking about {user}", file=sys.stderr, flush=True)
+            return was_there
+        self._looked[user] = now + (CHECK_EVERY if found else ASK_AGAIN), found is not None
+        if found is None:
+            return False
+        blocked, role, groups = found
+        if blocked or role is None:
+            self.person_gone(user)
+            self._db.log(user, "revoke tokens", detail="the account is blocked" if blocked else "the account has no role")
+            return False
+        if any(ROLES.index(row["role"]) > ROLES.index(role) or json.loads(row["groups"]) != sorted(groups)
+               for row in self._db.rows("SELECT role, groups FROM tokens WHERE owner = ?", user)):
+            self.person_changed(user, role, groups)
+        return True
+
     def token(self, given: str) -> Person | None:
         if not given.startswith(TOKEN_PREFIX):
             return None
         now = self._clock()
         row = self._db.row("SELECT * FROM tokens WHERE hash = ? AND expires_at > ?", hash_of(given), now)
+        if row is None or not self._owner_is_there(row["owner"], now):
+            return None
+        row = self._db.row("SELECT * FROM tokens WHERE id = ?", row["id"])  # with what they may do now
         if row is None:
             return None
         if not row["used_at"] or now - row["used_at"] > 60:

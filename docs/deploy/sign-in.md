@@ -19,7 +19,7 @@ administrators look after people on the page **People**. Nobody has to open Keyc
 | Change what they may do | Click them in the list, and choose another role or other groups. It counts at their next request, and **Undo** takes it back |
 | See what they may ask | Their tab *May ask*, which also says through which group |
 | Help with a lost password or phone | On their tab *Account*: **New password**, or **Reset** beside two-step verification |
-| Keep someone out | **Block**, on the same tab. It ends their sessions and revokes their API tokens at once. Unblocking does not bring the tokens back |
+| Keep someone out | **Block**, on the same tab. It ends their sessions and revokes their API tokens at once. Unblocking does not bring the tokens back. Blocking someone in Keycloak itself does the same within five minutes |
 | Delete an account | **Remove**, on the same tab. Their personal access goes too, so that someone new with the same name does not get it |
 
 You cannot change, block or remove yourself. That takes another administrator.

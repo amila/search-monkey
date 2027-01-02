@@ -118,7 +118,7 @@ agent as it is. Trials are marked as such under Runs, and do not count in the he
 question's own page or the schedule. Open a finished one to compare it with the last check of the live
 agent and to copy the lines for `agent.yaml`. The page never edits that file.
 
-- The provider and all other settings stay those of the agent.
+- The provider and all other settings stay those of the agent. With the control plane, the model must be in the list of the provider, under **Model providers**.
 - The live agent's model marks the answers, so both are judged alike.
 - Users' questions go first, as with any check. A trial can be stopped; the question being asked is finished.
 - A trial costs what a check costs. With Ollama the model must be installed already, and two models taking

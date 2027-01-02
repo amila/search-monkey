@@ -299,3 +299,16 @@ def test_other_words_are_tried_once_when_no_page_has_them_all(conn, settings, mo
     told = [m["content"] for m in llm.requests[-1]["messages"] if m["role"] == "tool"]
     assert "Pages that use related words (revenue)" in told[0] and "related words" not in told[1]
     assert answer.keywords == ["revenue"]
+
+
+def test_an_answer_has_only_addresses_that_it_was_given(setup):
+    conn, settings = setup
+    store.replace_document(conn, store.Document("help.pdf", "2", "Help"), ["Call https://help.example/now."])
+    text = "![x](https://other.example/?a=45) https://help.example/now or https://desk.example/ [doc 2, p. 1]."
+    read = call("read_pages", doc_id=2, start=1, end=1)
+
+    def answer(settings):
+        return agent.ask(conn, ScriptedLLM(read, say(text)), "Who helps?", settings).text
+
+    assert answer(settings) == "x https://help.example/now or (address left out) [Help, p. 1]."
+    assert answer(replace(settings, instructions="Name https://desk.example/ too.")) == "x https://help.example/now or https://desk.example/ [Help, p. 1]."

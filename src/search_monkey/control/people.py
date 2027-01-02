@@ -251,6 +251,16 @@ class People:
             raise AccountsError("That is a program's account, not a person's.", 404)
         return self._account(found)
 
+    def as_now(self, user: str) -> tuple[bool, str | None, list[str]] | None:
+        """Whether someone is blocked, and their role and groups. None if there is no such account. Raises AccountsError."""
+        try:
+            account, _ = self.came_from(user)
+            return account.blocked, *self.standing(account.id)
+        except AccountsError as exc:
+            if exc.status == 404:
+                return None
+            raise
+
     def standing(self, person_id: str) -> tuple[str | None, list[str]]:
         """Someone's role and groups, as they are now."""
         roles = [ROLE_NAMES[r["name"]] for r in self._ask("GET", f"/users/{person_id}/role-mappings/realm/composite")

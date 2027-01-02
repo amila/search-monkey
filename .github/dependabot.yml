@@ -1,0 +1,18 @@
+# One pull request a month for each kind, with newer versions of what is pinned here. They are only merged by a person.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: monthly}
+    cooldown: {default-days: 7} # a bad one is mostly found within days
+    groups: {actions: {patterns: ["*"]}}
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule: {interval: monthly}
+    cooldown: {default-days: 7} # a bad one is mostly found within days
+    groups: {images: {patterns: ["*"]}}
+  - package-ecosystem: docker
+    directories: [/deploy, /deploy/connectors, /deploy/converter, /deploy/kubernetes]
+    schedule: {interval: monthly}
+    cooldown: {default-days: 7} # a bad one is mostly found within days
+    groups: {images: {patterns: ["*"]}}

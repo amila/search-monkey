@@ -167,6 +167,13 @@ def test_a_token_for_some_agents(plane):
     assert client.post(f"/api/agents/{one}/start").status_code == 202
     assert client.post(f"/api/agents/{two}/start").status_code == 404
     assert client.post("/api/agents", json={"name": "x"}).status_code == 403
+    client = plane.client("admin", agents=[one])
+    assert client.get("/api/me").status_code == client.get(f"/api/agents/{one}/versions").status_code == 200
+    for method, path in (("GET", "audit"), ("GET", "tokens"), ("GET", "webhooks"), ("PUT", "webhooks/x"), ("DELETE", "webhooks/x"), ("GET", "providers"),
+                         ("PUT", "providers/x"), ("POST", "upgrade"), ("GET", "connectors"), ("GET", "known-names"), ("PUT", "notices"), ("DELETE", "tokens/x")):
+        reply = client.request(method, f"/api/{path}", json={})
+        assert reply.status_code == 403 and "only for some monkeys" in reply.json()["error"], path
+    assert client.get(f"/api/agents/{two}/versions").status_code == 404
 
 
 def test_a_cookie_only_works_from_our_own_pages(plane):
@@ -534,8 +541,6 @@ def test_who_uses_which_model(plane):
                    (own, "HR", "see", "pictures"), (hosted, "Tax", "see", "pictures")},
         "gemini": {(hosted, "Tax", "gemini-3.8-flash", "answers")},
     }
-    # A token for some agents does not tell of the others.
-    assert {one[0] for one in used(plane.client("operator", agents=[own]))["ollama"]} == {own}
 
 
 # --- to agents and back
@@ -603,19 +608,19 @@ def test_the_gateway_adds_the_key_and_allows_only_the_model(tmp_path):
     agent_id = plane.create(provider="gemini", vision_model="see")
     secret = plane.run(agent_id)
     gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
-    path = "/llm/main/v1beta/models/m-1:generateContent"
+    path = "/llm/main/v1beta/models/m:generateContent"
     assert gateway.post(path).status_code == 401
     assert gateway.post(path, headers={"x-goog-api-key": "AIza-secret"}).status_code == 401
     mine = {"x-goog-api-key": secret}
-    reply = gateway.post(path, json={"a": 1}, headers=mine | {"X-Other": "1"})
+    reply = gateway.post(path, json={"contents": []}, headers=mine | {"X-Other": "1"})
     assert reply.status_code == 400 and "AIza" not in reply.text
-    assert str(asked[0].url) == "https://generativelanguage.googleapis.com/v1beta/models/m-1:generateContent"
+    assert str(asked[0].url) == "https://generativelanguage.googleapis.com/v1beta/models/m:generateContent"
     assert asked[0].headers["x-goog-api-key"] == "AIza-secret" and "x-other" not in asked[0].headers
     for bad in ("main/v1beta/models", "main/v1beta/files", "main/v1beta/models/m:generateContent/x", "other/api/chat",
                 "main/v1beta/models/..%2f..%2fx:generateContent"):
         assert gateway.post(f"/llm/{bad}", headers=mine).status_code == 403, bad
     # Pictures go to Ollama, without the key of the other provider.
-    gateway.post("/llm/vision/api/chat", json={}, headers={"Authorization": f"Bearer {secret}"})
+    gateway.post("/llm/vision/api/chat", json={"model": "see"}, headers={"Authorization": f"Bearer {secret}"})
     assert str(asked[1].url) == "http://host.docker.internal:11434/api/chat"
     assert "AIza" not in str(asked[1].headers) and secret not in str(asked[1].headers)
     # The secret goes with a restart.
@@ -654,7 +659,7 @@ def test_search_by_meaning_has_a_provider_of_its_own(tmp_path):
     path = "/llm/embedding/v1beta/models/gemini-embedding-2:batchEmbedContents"
     assert gateway.post(path, json={}, headers={"x-goog-api-key": by_words}).status_code == 403
     mine = {"x-goog-api-key": secret}
-    body = {"requests": ["x" * 4000]}
+    body = {"requests": [{"model": "models/gemini-embedding-2", "content": {"parts": [{"text": "x" * 4000}]}}]}
     assert gateway.post(path, json=body, headers=mine).status_code == 200
     assert str(asked[0].url).endswith("/v1beta/models/gemini-embedding-2:batchEmbedContents")
     assert asked[0].headers["x-goog-api-key"] == "gemini-secret"
@@ -688,7 +693,7 @@ def test_searches_with_cohere(tmp_path):
     agent_id = plane.create(search="meaning", embedding_provider="cohere")
     mine = {"Authorization": f"Bearer {plane.run(agent_id)}"}
     gateway = TestClient(create_gateway(plane.settings, plane.db, plane.supervisor, plane.http))
-    assert gateway.post("/llm/embedding/v2/embed", json={"texts": ["x" * 4000]}, headers=mine).status_code == 200
+    assert gateway.post("/llm/embedding/v2/embed", json={"model": "embed-v5.0-fast", "texts": ["x" * 4000]}, headers=mine).status_code == 200
     assert asked[1].headers["authorization"] == "Bearer cohere-secret"
     assert plane.db.tokens_on(agent_id, today()) == 7  # as Cohere counts them
     for bad in ("embedding/v2/rerank", "embedding/v2/chat", "main/v2/embed", "rerank/v2/embed"):
@@ -741,10 +746,10 @@ def test_a_second_model_that_re_sorts(tmp_path):
         return gateway.post(f"/llm/{path}", json=body or {}, headers={"Authorization": f"Bearer {secrets[agent]}"})
 
     asked.clear()
-    assert call(sorting, "rerank/v2/rerank", {"documents": ["x" * 4000]}).status_code == 200
+    assert call(sorting, "rerank/v2/rerank", {"model": "rerank-v5.0-fast", "documents": ["x" * 4000]}).status_code == 200
     assert asked[0].headers["authorization"] == "Bearer cohere-secret"
     assert 1000 <= plane.db.tokens_on(sorting, today()) < 1100
-    assert call(other, "rerank/rerank").status_code == 200
+    assert call(other, "rerank/rerank", {"model": "bge"}).status_code == 200
     for agent, path in ((plain, "rerank/v2/rerank"), (words, "embedding/v2/embed"), (sorting, "rerank/v2/chat"),
                         (sorting, "main/v2/rerank"), (other, "main/rerank")):
         assert call(agent, path).status_code == 403, path
@@ -939,12 +944,21 @@ def test_set_up(tmp_path):
     assert "client_secret" not in repr(found) and "vault" not in repr(found)
     assert found.issuer == "https://m.example.com/keycloak/realms/search-monkey"
     assert load_settings(good | {"KEYCLOAK_URL": ""}).issuer == ""
-    for change in ({"PUBLIC_URL": "http://m.example.com"}, {"PUBLIC_URL": "https://m.example.com/x"},
+    assert found.agent_subnets is None and str(load_settings(good | {"AGENT_SUBNETS": "10.5.0.0/16"}).agent_subnets) == "10.5.0.0/16"
+    for change in ({"AGENT_SUBNETS": "10.5.0.1/16"}, {"PUBLIC_URL": "http://m.example.com"}, {"PUBLIC_URL": "https://m.example.com/x"},
                    {"MASTER_KEY_FILE": ""}, {"OIDC_ISSUER": "https://id.example.com"},
                    {"KEYCLOAK_CLIENT_SECRET_FILE": ""}, {"MASTER_KEY_FILE": str(tmp_path / "none")},
                    {"KEYCLOAK_URL": "keycloak:8080"}, {"VAULT_URL": ""}, {"VAULT_PASSWORD_FILE": ""}):
         with pytest.raises(SetupError):
             load_settings(good | change)
+
+
+def test_the_page_is_not_for_agents(plane):
+    import ipaddress
+
+    app = control.only_people(plane.app, ipaddress.ip_network("10.222.0.0/16"))
+    assert [TestClient(app, base_url=URL, client=(address, 1)).get("/health").status_code for address in ("172.18.0.2", "10.222.3.4", "127.0.0.1")] == [200, 403, 200]
+    assert control.only_people(plane.app, None) is plane.app
 
 
 def test_one_agent_cannot_use_up_the_gateway(tmp_path, monkeypatch):
@@ -965,7 +979,7 @@ def test_one_agent_cannot_use_up_the_gateway(tmp_path, monkeypatch):
     async def many():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://control") as client:
             def ask():
-                return client.post("/llm/main/api/chat", json={}, headers={"Authorization": f"Bearer {secret}"})
+                return client.post("/llm/main/api/chat", json={"model": "m"}, headers={"Authorization": f"Bearer {secret}"})
             first = [r.status_code for r in await asyncio.gather(*(ask() for _ in range(3)))]
             return sorted(first), (await ask()).status_code
 

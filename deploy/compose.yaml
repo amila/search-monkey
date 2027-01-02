@@ -41,6 +41,7 @@ services:
       KEYCLOAK_CLIENT_SECRET_FILE: /run/secrets/keycloak_client_secret
       VAULT_URL: http://vault:8200
       VAULT_PASSWORD_FILE: /run/secrets/vault_password
+      AGENT_SUBNETS: ${AGENT_SUBNETS:-10.222.0.0/16} # as the launcher has it. Nothing from there may open the web page
     secrets: [master_key, keycloak_client_secret, vault_password]
     volumes:
       - data:/data
@@ -165,7 +166,7 @@ services:
   # Only with ./monkey up --with-ollama. One that you run yourself can use your graphics card.
   ollama:
     profiles: [ollama]
-    image: ollama/ollama:latest
+    image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
     container_name: monkey-ollama
     restart: unless-stopped
     cap_drop: [ALL]

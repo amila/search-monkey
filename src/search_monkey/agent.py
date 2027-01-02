@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import figures, keywords, meaning, store, tools
+from . import figures, keywords, links, meaning, store, tools
 from .config import Settings
 from .extract import place
 from .llm import LLM, LLMError, Reply
@@ -481,7 +481,15 @@ def ask(
             def text_of(doc_id: int, page: int) -> str:
                 return "".join(row["content"] for row in store.page_range(conn, doc_id, page, page))
 
-            return check_citations(text, documents, set(answer.pages_read), text_of)
+            def given() -> list[str]:
+                return [
+                    question, settings.instructions, settings.about, *(note for _, note in settings.notes),
+                    *(said for pair in earlier for said in pair), *(doc.get("address") or "" for doc in documents),
+                    *(text_of(*page) for page in answer.pages_read),
+                ]
+
+            text, citations = check_citations(text, documents, set(answer.pages_read), text_of)
+            return links.clean(text, given), citations
 
         raw = conversation.reply()
         if _gave_up(raw, answer):

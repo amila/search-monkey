@@ -20,6 +20,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `ingest.py` | Finds changed files, reads them, writes the catalogue | `test_ingest.py` |
 | `tools.py` | What the model can call: `list_docs`, `search`, `read_pages` | `test_tools.py` |
 | `agent.py` | The system prompt, the question loop, the citation check | `test_agent.py` |
+| `links.py` | Which web addresses an answer may have | `test_links.py` |
 | `keywords.py` | Extra search terms. Off by default | `test_keywords.py` |
 | `llm.py` | The only code that talks to a model, for answers, embeddings or re-sorting results | `test_llm.py`, `test_providers.py`, `test_meaning.py` |
 | `remote.py` | Documents that the control plane fetches | `test_stores.py`, `test_managed_agent.py` |
@@ -80,6 +81,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `../../../desktop/` | The app for the Mac and Windows: a window around `search-monkey app`. `build.sh` makes the disk image, `build-windows.ps1` the installer | `test_desktop.py`, the Mac app and Windows app workflows |
 | `processes.py` | The driver that runs agents and connectors without containers, for `desktop.py` | `test_desktop.py` |
 | `gateway.py` | What agents reach: heartbeat, model, files | `test_control.py`, `test_stores.py` |
+| `bodies.py` | What an agent may send to its model | `test_bodies.py` |
 | `proxy.py` | Passes people's requests on to agents | `test_control.py` |
 | `stores.py` | S3 buckets, SMB and NFS shares | `test_stores.py` |
 | `services.py` | Services that agents and connectors read, such as SharePoint: their settings, keys and groups | `test_services.py` |

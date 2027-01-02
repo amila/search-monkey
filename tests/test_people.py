@@ -252,6 +252,47 @@ def test_blocking(plane, realm):
     assert realm.users[person["id"]]["enabled"] is True
 
 
+def test_tokens_follow_the_account_in_keycloak(plane, realm):
+    """Also when it is changed there, and not on our page."""
+    person = add(plane, "operator-1", "operator")
+    there, script = realm.users[person["id"]], plane.client("operator", ["old"])
+
+    def later(seconds=301):
+        plane.clock.now += seconds
+        return script.get("/api/me")
+
+    assert script.get("/api/me").json()["groups"] == ["old"]  # not yet
+    assert later().json()["groups"] == []
+    there["roles"] = ["monkey-viewer"]
+    assert later().json()["role"] == "viewer"
+    asked = len(realm.asked)
+    assert script.get("/api/me").status_code == 200 and len(realm.asked) == asked
+
+    realm.broken = httpx.ConnectError("away")
+    assert later().status_code == 200
+    realm.broken = None
+    del realm.users[person["id"]]  # may be added again, as when Keycloak is set up anew
+    assert later().status_code == 401 and script.get("/api/me").status_code == 401
+    realm.broken = httpx.ConnectError("away")
+    assert later().status_code == 401
+    realm.broken = None
+    realm.users[person["id"]] = there
+    assert later().status_code == 200
+    there["enabled"] = False
+    assert later().status_code == 401
+    there["enabled"] = True
+    assert later().status_code == 401 and plane.auth.tokens("operator-1") == []
+
+
+@pytest.mark.parametrize("roles", [[], ["something-else"]])
+def test_tokens_end_with_the_role(plane, realm, roles):
+    person, script = add(plane, "viewer-1"), plane.client("viewer")
+    realm.users[person["id"]]["roles"] = roles
+    plane.clock.now += 301
+    assert script.get("/api/me").status_code == 401 and plane.auth.tokens("viewer-1") == []
+    assert plane.db.row("SELECT detail FROM audit WHERE action = 'revoke tokens'")["detail"] == "the account has no role"
+
+
 def test_removing_takes_the_access_along(plane, realm):
     person = add(plane)
     agent = plane.create_long_ago(people={"ana": ["documents"], "bob": ["documents"]}, access={"ana": ["documents"]})

@@ -15,6 +15,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from ..config import PROVIDERS
+from . import agents, bodies
 from .connectors import left_out, reader
 from .db import Database
 from .feeds import Feed, Feeds
@@ -47,7 +49,6 @@ EMBEDDING_PATHS = {
 }
 # And for the one that re-sorts what was found.
 RERANK_PATHS = {"cohere": re.compile(r"v2/rerank"), "openai": re.compile(r"rerank")}
-PASSED_ON = ("anthropic-version", "anthropic-beta")
 TEST_TIMEOUT = 120  # Ollama may have to load the model first
 HOSTED_TEST_TIMEOUT = 30  # a company that runs models answers in seconds, or something is wrong
 
@@ -348,6 +349,15 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             return None
         return found | {"key": passwords.open(found["key"])}
 
+    def models(agent: dict, which: str, provider: dict) -> set[str]:
+        """Those that the agent may ask for: its own, and for a trial in its checks those that the provider's list offers."""
+        found = set()
+        for version in (agent["launched_version"], agent["version"]):  # a trial may have begun before or after a change
+            definition = db.definition(agent["id"], version)
+            named = {"main": "model"}.get(which, f"{which}_model")
+            found.add(definition[named].strip() or (PROVIDERS[provider["kind"]][0] if which == "main" else ""))
+        return (found | set(agents.answer_models(provider) if which == "main" else ())) - {""}
+
     async def model(request: Request) -> Response:
         agent = await run_in_threadpool(caller, request)
         if agent is None:
@@ -356,6 +366,7 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
         known = which in ("main", "vision", "embedding", "rerank")
         try:
             provider = await run_in_threadpool(target, agent, which) if known else None
+            may = await run_in_threadpool(models, agent, which, provider) if provider else set()
         except VaultError as exc:
             return _error(503, str(exc))
         if provider is None:
@@ -366,10 +377,11 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
         path = request.path_params["path"]
         if not allowed or not allowed.fullmatch(path):
             return _error(403, "Monkeys may only ask the model.")
-        headers = {"content-type": "application/json"} | {
-            name: request.headers[name] for name in PASSED_ON
-            if name in request.headers and provider["kind"] == "anthropic"
-        }
+        headers = {"content-type": "application/json"}
+        if provider["kind"] == "anthropic":
+            headers["anthropic-version"] = request.headers.get("anthropic-version", "2023-06-01")
+            if (beta := request.headers.get("anthropic-beta")) in bodies.ANTHROPIC_BETAS:
+                headers["anthropic-beta"] = beta
         key = provider["key"]
         headers |= _with_key(provider["kind"], key)
         limit = (await run_in_threadpool(db.definition, agent["id"], agent["version"]))["daily_tokens"]
@@ -380,13 +392,16 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             return _error(429, "This monkey has too many calls to its model under way.")
         calls[agent["id"]] += 1
         try:
-            body = await read_body(request, MAX_BODY)
+            body = await run_in_threadpool(
+                bodies.checked, which, provider["kind"], path, await read_body(request, MAX_BODY), may)
             response = await http.post(
                 f"{(provider['base_url'] or usual).rstrip('/')}/{path}", content=body, headers=headers,
                 timeout=httpx.Timeout(TIMEOUT, connect=10),
             )
         except TooLarge as exc:
             return _error(413, str(exc))
+        except bodies.NotAllowed as exc:
+            return _error(403, str(exc))
         except httpx.HTTPError as exc:
             # 502 makes the agent try again, as it would with the provider itself.
             return _error(502, f"Cannot reach {provider['name']}: {type(exc).__name__}")

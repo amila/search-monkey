@@ -27,8 +27,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - run: python -m pip install uv==0.9.*
@@ -80,12 +81,12 @@ jobs:
           if (Test-Path "$env:TEMP\new-setup.exe") { throw "The installer was left behind" }
           Get-Process search-monkey | ForEach-Object { $_.CloseMainWindow() | Out-Null }
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-logs
           path: ~\AppData\Local\io.github.amila.searchmonkey\logs\
           if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: Search-Monkey-for-Windows
           path: desktop/dist/Search-Monkey-Setup.exe
@@ -100,7 +101,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: Search-Monkey-for-Windows
       - name: Put it in the release

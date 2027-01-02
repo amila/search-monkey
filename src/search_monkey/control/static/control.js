@@ -1128,7 +1128,7 @@ function drawSource(agent, source, about, all) {
   panel.append(head);
   if (source.folder) {
     head.append(element("p", "note", `From ${source.folder}, which is kept elsewhere`));
-    const all = agent.may_ask.length === agent.definition.datasources.length;
+    const all = !agent.not_yours.length;
     if (all) head.append(element("div", "actions", link("See its files", `/agents/${agent.id}/#files`)));
     panel.append(element("p", "note", `The monkey reads these documents where they are kept. ${all ? "They are listed on the monkey's page while it runs." : "Those with access to all its documents see the list on the monkey's page."}`));
     return panel;
@@ -1264,6 +1264,9 @@ function openAccess(agent) {
     Object.entries(agent.definition[setting]).map(([who, sources]) => drawWho(setting, who, sources))));
   $("no-groups").hidden = $("groups").children.length > 0;
   tellWhere($("access-where"));
+  const before = agent.may_ask.length ? agent.not_yours.filter((source) => !agent.definition.datasources.includes(source)) : [];
+  $("access-before").hidden = !before.length;
+  $("access-before").textContent = `This monkey once had ${before.join(" and ")}, which you were not given. It keeps what people asked then, so you see only your own questions. To see everyone's, add it again under Settings and give yourself access to it here.`;
   attempt($("access-problem"), offerNames);
   watch($("tab-access"));
 }
@@ -2164,7 +2167,7 @@ const RANK = (rank) => (rank ? `${rank}.` : "Not in 10");
 /** What the monkey worked out for its documents. All of it comes from the monkey, and is shown as text. */
 async function refreshChunking(agent) {
   const d = agent.definition;
-  const shown = d.search !== "words" && d.chunks === "custom" && agent.state === "running" && agent.may_ask.length === d.datasources.length; // it shows questions about the documents
+  const shown = d.search !== "words" && d.chunks === "custom" && agent.state === "running" && !agent.not_yours.length; // it shows questions about the documents
   const found = shown && await api(`/agents/${agent.id}/api/chunking`).catch(() => null);
   $("chunking-panel").hidden = !found || found.chunks !== "custom";
   if ($("chunking-panel").hidden || view().id !== agent.id) return;
