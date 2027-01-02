@@ -6,8 +6,7 @@ name: Mac app
 on:
   pull_request:
     paths: [desktop/**, pyproject.toml, src/search_monkey/control/desktop.py, src/search_monkey/control/updates.py, .github/workflows/mac-app.yml]
-  push:
-    branches: [main]
+  workflow_call:  # from app-releases.yml, after a pause in merges to main
   release:
     types: [published]
   workflow_dispatch:

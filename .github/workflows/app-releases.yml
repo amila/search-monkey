@@ -1,0 +1,37 @@
+name: App releases
+
+# Builds the Mac and Windows apps from main and releases them, once no merge has landed for 30 minutes. Each merge starts the
+# wait again. To build now, start this by hand: Actions, App releases, Run workflow.
+# The workflows "Mac app" and "Windows app" do the work. They also run by themselves for pull requests and released versions.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wait:
+    name: Wait for a pause in merges
+    # Only the wait is replaced by a newer merge. A build that has started is left to finish.
+    concurrency:
+      group: app-releases-wait-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - if: github.event_name == 'push'
+        run: sleep 30m
+
+  mac:
+    name: Mac
+    needs: wait
+    permissions: {contents: write}
+    uses: ./.github/workflows/mac-app.yml
+
+  windows:
+    name: Windows
+    needs: wait
+    permissions: {contents: write}
+    uses: ./.github/workflows/windows-app.yml

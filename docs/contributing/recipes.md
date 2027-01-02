@@ -105,3 +105,9 @@ three mounts, no way out but port 8100, no root and a read-only system. Then add
 2. `deploy/docker.sh`, `deploy/kubernetes/cluster.sh` or both.
 3. Running `up` again without the option must keep what was set.
 4. `tests/test_deploy.py`, then a real run in a throwaway Docker or cluster.
+
+## Release the Mac and Windows apps
+
+- **From `main`**: nothing to do. The workflow "App releases" builds both apps once no merge has landed for 30 minutes, and each merge starts the wait again. It replaces the files of the releases `mac-latest` and `windows-latest`.
+- **Now**: on GitHub, open **Actions**, **App releases**, and choose **Run workflow**. This also ends a wait that is going on.
+- **A version**: publish a release on GitHub. Both apps are built at once and added to it.
