@@ -159,6 +159,7 @@ and who can ask, and **Change** opens a panel at the side (class `drawer`) with 
 
 - A new page goes under the heading that says what people come to do. What only administrators set up goes under **Administration**, with `data-role="admin"`.
 - An item is named for what people do or have, in their words: **Connect AI tools**, not *API tokens*.
+- The menu of a monkey is the same on all its pages. Only **Monitor and improve** opens, to show its parts, while it or one of them is open.
 - A heading is hidden by itself for people who see nothing below it.
 - At its end, in the bottom corner, are who is signed in and which version this is, with **Check for updates** for administrators.
 
