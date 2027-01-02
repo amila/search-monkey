@@ -308,7 +308,7 @@ def ingest(
                 doc = replace(doc, address=web_address(path) or _told_address(file.source))
                 if isinstance(file.source, RemoteFile) and not entry and (title := remote.title_of(path)):
                     doc = replace(doc, title=title)
-                if settings.vision_model and is_pdf(rel_path):
+                if settings.vision_model and has_pictures(rel_path):
                     reader = figures.reader_id(settings)
                     pages = figures.merge(pages, readings.get(file.sha256), reader)
                 store.replace_document(conn, doc, pages)
@@ -490,6 +490,10 @@ def summarise(
 GIVE_UP_AFTER = 2  # failures in a row: the model server is down, or lacks the model
 
 
+def has_pictures(path: str) -> bool:
+    return is_pdf(path) or path.lower().endswith(figures.OFFICE)
+
+
 def read_pictures(
     conn: store.Store,
     settings: Settings,
@@ -508,8 +512,8 @@ def read_pictures(
     todo: list[tuple[dict, Path | RemoteFile, figures.Figure]] = []
     progress("looking for pictures")
     for doc in store.list_documents(conn):
-        if not is_pdf(doc["path"]):
-            continue  # pictures are found by drawing the page, which needs a PDF
+        if not has_pictures(doc["path"]):
+            continue  # a web page or a text file has none inside it
         path, sha256 = files.get(doc["path"]), doc["sha256"]
         if figures.is_complete(entries.get(sha256), reader):
             _add_readings(conn, doc, entries[sha256], reader)
@@ -531,7 +535,8 @@ def read_pictures(
 
     in_a_row = 0
     for position, (doc, path, figure) in enumerate(todo, start=1):
-        place = f"{doc['path']} p. {figure.page}"
+        word = "slide" if doc["path"].lower().endswith(".pptx") else "part" if figure.files else "p."
+        place = f"{doc['path']} {word} {figure.page}"
         progress(f"reading pictures {position} of {len(todo)}: {place}")
         events({"event": "picture", "path": place, "position": position, "total": len(todo)})
         try:

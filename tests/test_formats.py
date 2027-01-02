@@ -253,3 +253,59 @@ def test_uploads_are_what_their_name_says(name, start, good):
     else:
         with pytest.raises(ValueError):
             check_start(name, start)
+
+
+C = ('xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" '
+     'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"')
+R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+
+
+def points(values) -> str:
+    return "".join(f'<c:pt idx="{at}"><c:v>{value}</c:v></c:pt>' for at, value in enumerate(values))
+
+
+CHART = f"""<c:chartSpace {C}><c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>Units sold</a:t></a:r></a:p></c:rich></c:tx></c:title>
+<c:plotArea><c:barChart><c:ser><c:tx><c:strRef><c:strCache>{points(["North"])}</c:strCache></c:strRef></c:tx>
+<c:cat><c:strRef><c:strCache>{points(["Q1", "Q2"])}</c:strCache></c:strRef></c:cat>
+<c:val><c:numRef><c:numCache>{points([10, 0.30000000000000004])}</c:numCache></c:numRef></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"""
+
+
+def picture(width: int, height: int) -> bytes:
+    from PIL import Image
+
+    out = io.BytesIO()
+    Image.new("RGB", (width, height), "white").save(out, "PNG")
+    return out.getvalue()
+
+
+def illustrated_docx() -> bytes:
+    drawing = (f'<w:p><w:r><w:drawing {R} {C}><c:chart r:id="c"/><a:blip r:embed="p"/><a:blip r:embed="i"/>'
+               "</w:drawing></w:r></w:p>")
+    return packed({
+        "_rels/.rels": rels(a="officeDocument word/document.xml"),
+        "word/_rels/document.xml.rels": rels(c="chart charts/chart1.xml", p="image media/big.png", i="image media/icon.png"),
+        "word/charts/chart1.xml": CHART, "word/media/big.png": picture(400, 300), "word/media/icon.png": picture(40, 40),
+        "word/document.xml": f"<w:document {W}><w:body>{para('Sales by region')}{drawing}</w:body></w:document>",
+    })
+
+
+def test_the_numbers_of_a_chart_are_read_from_the_file(tmp_path):
+    page = read(tmp_path, "a.docx", illustrated_docx())[0]
+    assert "Units sold  |  North\nQ1  |  10\nQ2  |  0.3" in page
+
+
+def test_pictures_inside_a_word_file_are_read_by_a_model(tmp_path, monkeypatch):
+    from search_monkey import figures
+
+    (tmp_path / "a.docx").write_bytes(illustrated_docx())
+    found = figures.find_figures(tmp_path / "a.docx", 100)
+    assert [(one.page, one.files) for one in found] == [(1, ("word/media/big.png",))]  # the icon is too small
+    assert figures.picture(tmp_path / "a.docx", found[0])
+    settings = Settings(pdf_dir=tmp_path, index_path=str(tmp_path / "index"), catalogue_path=tmp_path / "c.json",
+                        vision_model="eyes")
+    conn = store.connect(settings.index_path)
+    ingest(conn, settings, extract)
+    monkeypatch.setattr(figures, "read", lambda llm, path, figure: "A map of the regions")
+    assert read_pictures(conn, settings, None) == {}
+    assert "A map of the regions" in store.page_range(conn, store.list_documents(conn)[0]["doc_id"], 1, 1)[0]["content"]
+    conn.close()

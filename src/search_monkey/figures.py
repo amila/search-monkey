@@ -7,12 +7,14 @@ the model. On a page they stand after the page's own text, below NOTE.
 import base64
 import io
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pypdfium2
 import pypdfium2.raw as pdfium
+from PIL import Image
 
+from . import office
 from .config import Settings
 from .llm import LLM
 
@@ -26,6 +28,9 @@ LONG_SIDE = 1700  # pixels
 SMALLER_SIDE = 768  # for a second try, when a small model loses its place in a large picture
 COUNTING = 15  # lines that each count one up from the one before: more than this and it is making them up
 MAX_SCALE = 4
+MIN_SIDE = 150  # pixels; a picture inside a Word or PowerPoint file that is smaller is an icon
+MAX_PIXELS = 50_000_000
+OFFICE = (".docx", ".pptx")  # whose pictures are files of their own inside them
 MAX_TITLE = 200  # letters; anything longer is a paragraph
 
 NOTE = (
@@ -67,6 +72,7 @@ class Figure:
     above: float = 0
     # The page has little text of its own, so its title may be part of the picture.
     ask_title: bool = False
+    files: tuple[str, ...] = ()  # the pictures inside a Word or PowerPoint file; page is then its slide or part
 
 
 def reader_id(settings: Settings) -> str:
@@ -98,6 +104,12 @@ def merge(pages: list[str], entry: dict | None, reader: str) -> list[str]:
 
 def find_figures(path: Path, min_page_chars: int) -> list[Figure]:
     """The pages worth showing to the model. PDFium is not thread-safe."""
+    if path.suffix.lower() in OFFICE:
+        found = (
+            Figure(number, False, files=tuple(name for name in names if _open(path, name)))
+            for number, names in sorted(office.pictures(path).items())
+        )
+        return [figure for figure in found if figure.files]
     pdf = pypdfium2.PdfDocument(path)
     try:
         return [f for n in range(len(pdf)) if (f := _figure(pdf, n, min_page_chars))]
@@ -170,6 +182,10 @@ def _whole_lines(
 
 def picture(path: Path, figure: Figure, side: int = LONG_SIDE) -> str:
     """The figure as a base64 PNG."""
+    if figure.files:
+        image = _open(path, figure.files[0])
+        image.thumbnail((side, side))
+        return _png(image)
     pdf = pypdfium2.PdfDocument(path)
     try:
         page = pdf[figure.page - 1]
@@ -178,15 +194,40 @@ def picture(path: Path, figure: Figure, side: int = LONG_SIDE) -> str:
         bitmap = page.render(
             scale=min(side / long_side, MAX_SCALE), crop=(0, figure.below, 0, figure.above)
         )
-        out = io.BytesIO()
-        bitmap.to_pil().convert("RGB").save(out, "PNG")
-        return base64.b64encode(out.getvalue()).decode()
+        return _png(bitmap.to_pil())
     finally:
         pdf.close()
 
 
+def _png(image: Image.Image) -> str:
+    out = io.BytesIO()
+    image.convert("RGB").save(out, "PNG")
+    return base64.b64encode(out.getvalue()).decode()
+
+
+def _open(path: Path, name: str) -> Image.Image | None:
+    """A picture inside a file, if it is one that can be drawn and large enough to say something."""
+    data = office.picture_bytes(path, name)
+    if data is None:
+        return None
+    try:
+        image = Image.open(io.BytesIO(data))  # says its size before it is unpacked
+        if min(image.size) < MIN_SIDE or image.width * image.height > MAX_PIXELS:
+            return None
+        image.load()
+        if image.mode in ("RGBA", "LA", "P"):  # see-through parts would turn black
+            image = image.convert("RGBA")
+            return Image.alpha_composite(Image.new("RGBA", image.size, "white"), image)
+        return image
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None  # a drawing of a kind that is not opened, such as EMF
+
+
 def read(llm: LLM, path: Path, figure: Figure) -> str:
     """What the pictures show, or nothing for a logo or decoration. Raises LLMError."""
+    if len(figure.files) > 1:
+        readings = (read(llm, path, replace(figure, files=(name,))) for name in figure.files)
+        return "\n\n".join(text for text in readings if text)
     image = picture(path, figure)
     if "paddleocr" in llm.model.lower():
         return _read_paddle(llm, path, figure, image)

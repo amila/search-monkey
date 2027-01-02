@@ -13,8 +13,10 @@ from pathlib import Path
 from xml.etree import ElementTree
 from xml.etree.ElementTree import Element
 
-from .formats import Block, NoText, parts, rows
+from .formats import GAP, Block, NoText, parts, rows
 
+MAX_PICTURE = 20 * 1024**2  # bytes unpacked
+REPEATED = 3  # a picture on this many pages is a logo or a background
 MAX_XML = 64 * 1024**2  # bytes unpacked, of one file inside: a small zip can hold a great deal
 MAX_TOTAL = 256 * 1024**2
 
@@ -81,6 +83,14 @@ class _Package:
             for one in found if _get(one, "TargetMode") != "External"
         ]
 
+    def picture(self, name: str) -> "bytes | None":  # the method bytes hides the type here
+        """A picture inside, or nothing if it is too large to open."""
+        try:
+            about = self._zip.getinfo(name)
+        except KeyError:
+            return None
+        return None if about.file_size > MAX_PICTURE else self._zip.read(about)
+
     def first(self, kind: str, name: str = "") -> str | None:
         return next((target for _, found, target in self.related(name) if found == kind), None)
 
@@ -88,6 +98,59 @@ class _Package:
         if (name := self.first("officeDocument")) is None:
             raise ValueError("The file is damaged")
         return name
+
+
+# --- charts, whose numbers are kept in the file, so that nothing has to be read from a drawing
+
+
+def _chart(element: Element | None) -> list[list[str]]:
+    """The rows of a chart: its title, and then a table with a column for each series."""
+    if element is None:
+        return []
+    title = next((" ".join(_paragraphs(_child(one, "title"))) for one in element if _name(one) == "chart"), "")
+    names, columns, places = [], [], {}
+    for series in (one for one in element.iter() if _name(one) == "ser"):
+        parts_of = {_name(one): one for one in series}
+        labels = _points(parts_of.get("cat", parts_of.get("xVal")))
+        values = _points(parts_of.get("val", parts_of.get("yVal")))
+        column = {}
+        for at, value in values.items():
+            label = labels.get(at, str(at + 1))
+            places.setdefault(label, None)
+            column[label] = _number(value)
+        names.append(" ".join(_points(_child(series, "tx")).values()) or "Value")
+        columns.append(column)
+    if not places:
+        return []
+    table = [[title or "Chart", *names]]
+    table += [[label, *(column.get(label, "") for column in columns)] for label in places]
+    return table
+
+
+def _points(element: Element | None) -> dict[int, str]:
+    """The stored values of a series, by their place."""
+    found = {}
+    for one in element.iter() if element is not None else ():
+        value = _child(one, "v")
+        if _name(one) == "pt" and value is not None and value.text:
+            place = _get(one, "idx")
+            found[int(place) if place.isdigit() else len(found)] = " ".join(value.text.split())
+        elif _name(one) == "v" and one.text and not found:
+            found[0] = " ".join(one.text.split())  # a name written into the chart itself
+    return found
+
+
+def _number(text: str) -> str:
+    """Without the tail that storing leaves on a number, such as 0.30000000000000004."""
+    try:
+        number = float(text)
+    except ValueError:
+        return text
+    return str(int(number)) if number.is_integer() and abs(number) < 1e15 else f"{number:.12g}"
+
+
+def _table_text(table: list[list[str]]) -> str:
+    return "\n".join(GAP.join(row).rstrip() for row in table)
 
 
 # --- Word
@@ -125,6 +188,9 @@ class _Word:
         }
         self._noted: list[str] = []  # those of the present paragraph
         self._count = 0
+        self._related = {key: (kind, target) for key, kind, target in package.related(self._main)}
+        self.pictures: list[tuple[str, str]] = []  # the name of each, and the text before it
+        self._before = ""
 
     def _styles(self) -> tuple[dict[str, int], dict[str, tuple[str, str]]]:
         """The heading level of each style, below the title's, and its list with the level there. A style can take them from another."""
@@ -175,6 +241,7 @@ class _Word:
         elif kind == "tbl":
             yield from rows([list(self._row(row)) for row in self._within(element, "tr")])
             yield from self._notes_here()
+            yield from self._drawings(element)
         elif kind in ("sdt", "sdtContent", "customXml", "ins", "moveTo", "smartTag"):
             for one in element:
                 yield from self._block(one)
@@ -204,8 +271,20 @@ class _Word:
         if text:  # Word counts only those that have some
             mark = self._lists.next(number, depth)
             text = f"{mark} {text}" if mark and not (level and mark == "-") else text
+            self._before = text
             yield Block(" ".join(text.split()) if level else text, level)
         yield from self._notes_here()
+        yield from self._drawings(element)
+
+    def _drawings(self, element: Element) -> Iterator[Block]:
+        """The charts of a paragraph, as tables. Its pictures are noted for a model to read."""
+        for one in element.iter():
+            kind, target = self._related.get(_get(one, "id") or _get(one, "embed"), ("", ""))
+            if _name(one) == "chart" and kind == "chart":
+                if table := _chart(self._package.xml(target)):
+                    yield from rows(table)
+            elif _name(one) == "blip" and kind == "image":
+                self.pictures.append((target, self._before))
 
     def _notes_here(self) -> Iterator[Block]:
         for note in self._noted:
@@ -323,15 +402,7 @@ def read_pptx(path: Path) -> list[str]:
     """One text for each slide, by its place in the file, with the speaker's notes."""
     package = _Package(path)
     try:
-        main = package.main()
-        listed = _child(package.xml(main), "sldIdLst")
-        # The entry has an id of its own too, so the one that names a file is told by its value.
-        files = {key: target for key, kind, target in package.related(main) if kind == "slide"}
-        slides = [
-            _slide(package, files[value])
-            for one in (listed if listed is not None else ())
-            for key, value in one.attrib.items() if key.endswith("}id") and value in files
-        ]
+        slides = [_slide(package, name) for name in _slide_names(package)]
     finally:
         package.close()
     if not any(slides):
@@ -339,10 +410,24 @@ def read_pptx(path: Path) -> list[str]:
     return slides
 
 
+def _slide_names(package: _Package) -> list[str]:
+    main = package.main()
+    listed = _child(package.xml(main), "sldIdLst")
+    # The entry has an id of its own too, so the one that names a file is told by its value.
+    files = {key: target for key, kind, target in package.related(main) if kind == "slide"}
+    return [
+        files[value]
+        for one in (listed if listed is not None else ())
+        for key, value in one.attrib.items() if key.endswith("}id") and value in files
+    ]
+
+
 def _slide(package: _Package, name: str) -> str:
     said = list(_shapes(package.xml(name)))
     for _, kind, target in package.related(name):
-        if kind == "diagramData":  # the text of a SmartArt drawing
+        if kind == "chart":
+            said += [_table_text(table)] if (table := _chart(package.xml(target))) else []
+        elif kind == "diagramData":  # the text of a SmartArt drawing
             said += _paragraphs(package.xml(target))
         elif kind == "notesSlide":
             notes = list(_shapes(package.xml(target), only="body"))
@@ -374,3 +459,45 @@ def _paragraphs(element: Element | None) -> Iterator[str]:
                 "\n" if _name(run) == "br" else run.text or "" for run in one.iter() if _name(run) in ("t", "br"))
             if text.strip():
                 yield text.strip()
+
+
+# --- pictures, for a model to read
+
+
+def pictures(path: Path) -> dict[int, list[str]]:
+    """The names of the pictures inside, by the slide or part that they are on."""
+    package = _Package(path)
+    try:
+        if path.suffix.lower() == ".pptx":
+            found = [
+                (number, target)
+                for number, name in enumerate(_slide_names(package), start=1)
+                for _, kind, target in package.related(name) if kind == "image"
+            ]
+        else:
+            word = _Word(package)
+            pages = [" ".join(page.split()) for page in parts(word.blocks())]
+            found, at = [], 0
+            for target, before in word.pictures:
+                # The part with the text before it. Parts are in order, so the search goes on from the last.
+                sought = " ".join(before.split())[:60]
+                at = next((n for n in range(at, len(pages)) if sought in pages[n]), at)
+                found.append((at + 1, target))
+    finally:
+        package.close()
+    on: dict[str, set[int]] = defaultdict(set)
+    for number, name in found:
+        on[name].add(number)
+    result: dict[int, list[str]] = defaultdict(list)
+    for number, name in found:
+        if len(on[name]) < REPEATED and name not in result[number]:
+            result[number].append(name)
+    return dict(result)
+
+
+def picture_bytes(path: Path, name: str) -> bytes | None:
+    package = _Package(path)
+    try:
+        return package.picture(name)
+    finally:
+        package.close()

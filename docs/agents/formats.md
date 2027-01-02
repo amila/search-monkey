@@ -41,8 +41,9 @@ named by page, such as in [test questions](checks.md), the number of the part go
 - **Word:** tables, footnotes and the numbers of clauses and lists are read too. Headers, footers, comments and removed text are not.
 - **Older Word (`.doc`):** text, tables and footnotes are read. Headings are not told apart from other text, and the numbers of lists are left out.
   Files with a password, or from before Word 97, are not read. Save the file as `.docx` for a better result. It opens as text when cited.
-- **PowerPoint:** tables and the speaker's notes are read too. Charts are not.
-- Pictures in these files are not read. Save the file as a PDF for that, and see [below](#pictures-in-pdfs).
+- **PowerPoint:** tables and the speaker's notes are read too.
+- **Charts** made in Word (`.docx`) or PowerPoint are read as tables of their numbers, from the file itself. No model is needed.
+- **Pictures** in `.docx` and `.pptx` files are read by a model, as [those in PDFs](#pictures-in-pdfs) are. Small ones such as icons, logos that are on three or more pages, and drawings of kinds such as EMF are left out.
 
 **Markdown with pages.** If a line `<!-- search-monkey-page: 1 -->` stands before the text of each page, or `search-monkey-slide`, the file is divided there and cited by page. The step
 [Convert to Markdown](../use/connectors.md#convert-to-markdown) of a connector writes them.
@@ -73,6 +74,8 @@ ingest:
 ```
 
 For the [commands without an agent](../reference/cli.md#command-line-without-an-agent), it is `SEARCH_MONKEY_VISION_MODEL` in `.env`.
+
+The same model reads the pictures inside Word (`.docx`) and PowerPoint files.
 
 - The model always runs in Ollama, so no page image is sent to a hosted service. Use the same name
   as your answering model if that is a local one, so that only one is loaded.
