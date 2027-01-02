@@ -121,7 +121,7 @@ An agent that searches by meaning keeps its pages and vectors in LanceDB, in its
 
 ## See what it learned
 
-Open the agent, choose **What it learned**, and look inside its vector database. On the control plane there is also a link under **Documents**.
+Open the agent, choose **Monitor and improve**, then **What it learned**, and look inside its vector database. On the control plane there is also a link under **Documents**.
 
 - **Try a search** shows the pieces that come closest to a question, without an answer. If the page with the answer is not among them, the agent can miss it
   too. Each search is one call to the embedding model, and one to the reranker if there is one.

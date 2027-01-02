@@ -70,6 +70,7 @@ header nav a:hover, header nav a[aria-current] { color: var(--ink); }
 #agent.plane #nav .icon { display: none; }
 #agent.plane #ask, #agent.plane #job-link { justify-content: flex-start; margin: 0; font-size: inherit; }
 #agent.plane #nav a.under { margin-left: 14px; padding-block: 5px; font-size: 13px; }
+#agent.plane #nav.folded a.under { display: none; }
 #ask { justify-content: center; margin: 14px 0; font-size: 16px; }
 #ask[aria-current] { outline: 2px solid var(--action-edge); outline-offset: 2px; }
 #agent.plane #ask[aria-current] { outline: 0; font-weight: 650; }

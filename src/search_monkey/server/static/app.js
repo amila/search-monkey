@@ -603,6 +603,7 @@ function drawFile(file, old) {
 // Each view has an address, such as #files?q=...&status=..., so links and Back work.
 const PAGE = 50;
 const VIEWS = ["overview", "runs", "checks", "try", "questions", "files", "learned", "notes", "test", "job"];
+const PARTS = ["overview", "runs", "try", "learned"]; // of Monitor and improve, in the menu under a control plane
 const FOR_ALL = ["test", "questions", "learned", "job"]; // the rest is for those who manage the agent
 const WITHIN = { compare: "runs", question: "checks", pair: "checks", drafts: "checks", tune: "checks" }; // views without a link of their own in the header
 
@@ -661,6 +662,8 @@ function showView() {
     if (link.dataset.view === tab) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
+  // The parts of Monitor and improve are in the menu only while one of them is open. Who cannot open it keeps What it learned in sight.
+  $("nav").classList.toggle("folded", Boolean(about?.manage) && !["checks", ...PARTS].includes(tab));
   $("run-list").hidden = Boolean(now.run);
   $("run-page").hidden = !now.run;
   $("learned-all").hidden = Boolean(now.doc);
@@ -3527,7 +3530,7 @@ function useMonkeyMenu() {
     return node;
   };
   const view = (name) => document.querySelector(`#nav [data-view=${name}]`);
-  const below = ["overview", "runs", "try", "learned"].map(view); // they are parts of Monitor and improve
+  const below = PARTS.map(view);
   for (const node of below) node.classList.add("under");
   setLabel(view("overview"), "Health");
   for (const [id, text] of [["ask", "Ask"], ["job-link", "Jobs"]]) {
