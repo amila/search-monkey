@@ -593,7 +593,7 @@ function showNews({ name }) {
   forgetPassword();
   const { text, bad, act } = said ?? {};
   const after = $(name).querySelector(".tabs:not([hidden])") ?? $(name).querySelector(".head");
-  if (said) after.after($("saved"), $("password-made"), $("token-made"));
+  if (said) after.after($("password-made"), $("token-made"));
   $("saved").hidden = !text;
   $("saved").className = bad ? "bad" : "";
   $("saved-text").textContent = text ?? "";
@@ -651,7 +651,7 @@ async function copy(node, text) {
 
 const STATE = { running: "good", starting: "warn", stopping: "warn", crashed: "bad", "not responding": "bad", stopped: "off" };
 const HEALTH = { healthy: ["good", "Healthy"], deteriorating: ["warn", "Deteriorating"], poor: ["bad", "Poor"], unknown: ["", "Not checked"] };
-const stateName = (agent) => agent.state[0].toUpperCase() + agent.state.slice(1);
+const stateName = (agent) => (agent.state === "running" ? "Ready to ask" : agent.state[0].toUpperCase() + agent.state.slice(1));
 const WORK = { checking: "Looking for changes", converting: "Reading", embedding: "Learning the meaning of", summarising: "Describing", picturing: "Reading pictures in", designing: "Working out how to cut up the pages:" };
 
 /** Tells people when this monkey has learned its documents, if they are elsewhere by then. more: what notify.expect() takes besides. */
@@ -994,7 +994,8 @@ function drawMonkeyNav(agent, tab) {
   };
   paint($("monkey-nav"), [agent.id, agent.name, agent.state, tab, operator, mayAskIt(agent)], () => [
     link("‹ All monkeys", "#", "", "back"),
-    element("p", "monkey-name", agent.name), element("p", "", stateText(agent)),
+    element("p", "monkey-name", agent.name),
+    element("p", "", element("span", `status-pill ${STATE[agent.state] || ""}`, stateName(agent))),
     here("Home", "home"),
     ...(mayAskIt(agent) ? [own("Ask", "test")] : []),
     ...(operator ? [own("Jobs", "job"), own("What it knows", "notes"), own("Monitor and improve", "checks")] : []),

@@ -690,8 +690,6 @@ function showView() {
   just = news.question;
   if (now.name === "drafts") {
     draftShown = null;
-    $("draft-count").options[0].hidden = !now.skill;
-    $("draft-count").value = now.skill ? "5" : "40";
     $("drafts-crumb").replaceChildren(...now.skill ? [linkTo("#notes", "What it knows"), element("span", "note", " › Test a skill")]
       : [linkTo("#checks", "Monitor and improve"), element("span", "note", " › Draft questions")]);
   }
@@ -801,7 +799,8 @@ function statusText(state) {
 
 function drawIngestion(state) {
   const working = ["converting", "embedding", "summarising", "picturing", "designing"].includes(state.status);
-  setText("state", working ? "learning" : "online");
+  setText("state", working ? "Learning" : "Ready to ask");
+  $("state").classList.toggle("busy", Boolean(working));
   const text = statusText(state);
   for (const node of document.querySelectorAll(".ingest-status")) if (node.textContent !== text) node.textContent = text;
   for (const bar of document.querySelectorAll(".ingest-progress")) {
@@ -909,7 +908,8 @@ async function refresh() {
     drawChecking(found);
   } else {
     checks = null;
-    setText("state", "online");
+    setText("state", "Ready to ask");
+    $("state").classList.remove("busy");
   }
   $("agent").hidden = false; // shown before drawing, so that charts know their width
   const now = view();
@@ -2328,6 +2328,25 @@ const DRAFT_KINDS = {
 };
 let draftShown = null; // the draft on the page, which is not drawn again while someone changes it
 
+/** How many questions to write: a few to pick from, one already picked. The button says the number. */
+function offerCounts(counts, usual) {
+  $("draft-counts").replaceChildren(...counts.map((count) => {
+    const pick = element("input");
+    pick.type = "radio";
+    pick.name = "draft-count";
+    pick.value = count;
+    pick.checked = count === usual;
+    pick.addEventListener("change", sayCount);
+    const label = element("label");
+    label.append(pick, element("span", "", String(count)));
+    return label;
+  }));
+  sayCount();
+}
+
+const pickedCount = () => Number($("draft-counts").querySelector(":checked").value);
+const sayCount = () => setText("write-drafts", `Write ${pickedCount()} questions`);
+
 const tests = (skill) => checks?.questions.filter((pair) => pair.skill === skill).length || 0;
 
 async function refreshDrafts() {
@@ -2340,7 +2359,14 @@ async function drawDrafts(state) {
   const { running, counts } = state;
   const skill = view().skill, name = checks?.skills?.[skill];
   const drafts = skill ? state.drafts.filter((d) => d.skill === skill) : state.drafts;
-  setText("drafts-title", skill ? `Test the skill${name ? ` “${name}”` : ""}` : "Draft questions");
+  const offered = skill ? "skill" : "all";
+  if ($("draft-counts").dataset.for !== offered) {
+    $("draft-counts").dataset.for = offered;
+    offerCounts(skill ? [3, 5, 10, 20] : [10, 20, 40], skill ? 5 : 40);
+  }
+  setText("drafts-title", skill ? "Test a skill" : "Draft questions");
+  setText("drafts-skill-name", name ?? "");
+  $("drafts-skill-name").hidden = !skill || !name;
   $("drafts-what").hidden = Boolean(skill);
   $("drafts-skill-what").hidden = !skill;
   $("drafts-leave").hidden = !skill || Boolean(running);
@@ -2348,7 +2374,7 @@ async function drawDrafts(state) {
   $("drafts-leave").href = tests(skill) || drafts.length ? skillLink(skill) : "#notes";
   problem("drafts-problem", !state.editable ? "Changes from this page are turned off, drafts too. Set server.page_edits in the monkey's file to allow them." : state.error);
   $("draft-form").hidden = !state.editable;
-  $("write-drafts").hidden = $("draft-count").hidden = $("draft-count").labels[0].hidden = Boolean(running);
+  $("write-drafts").hidden = $("draft-count").hidden = Boolean(running);
   $("stop-drafts").hidden = !running;
   const now = running && (running.waiting ? `Written ${running.written} of ${running.wanted}, waiting for users' questions or a check to finish`
     : `Writing, ${running.written} of ${running.wanted} done`);
@@ -2457,7 +2483,7 @@ async function changeDrafting(path, body) {
 }
 $("draft-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  changeDrafting("/api/checks/drafts", { count: Number($("draft-count").value), ...(view().skill && { skill: view().skill }) });
+  changeDrafting("/api/checks/drafts", { count: pickedCount(), ...(view().skill && { skill: view().skill }) });
 });
 $("stop-drafts").addEventListener("click", () => changeDrafting("/api/checks/drafts/stop", {}));
 

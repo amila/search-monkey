@@ -279,6 +279,13 @@ const notify = (() => {
     box.id = "notices-box";
     box.setAttribute("aria-label", "Work that is done");
     document.body.append(box);
+    // What the page itself says was done, such as "Saved", is a notice in the same corner.
+    for (const said of document.querySelectorAll("[data-said]")) {
+      const close = press("×", () => { said.hidden = true; });
+      close.className = "close";
+      close.setAttribute("aria-label", "Close");
+      box.prepend(element("div", "said", said, close));
+    }
     read();
     draw();
     addEventListener("hashchange", () => draw());
