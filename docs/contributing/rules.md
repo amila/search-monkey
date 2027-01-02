@@ -15,7 +15,7 @@ These are for servers. `search-monkey app` runs agents as ordinary programs for 
 
 - **Agents reach only port 8100 of the control plane.** No new way out: no DNS, no internet, no other agent.
 - **Connectors reach public sites, and one server in a private network only if an administrator allowed it.** They get the keys of the services in their own flow and no others, in a file that is gone once it is read. They never get a document that they did not fetch, and the control plane checks what they leave. What converts documents reaches nothing at all.
-- **Agents never get a provider's key**, a store's password or anyone's session. The gateway adds keys, and removes them from replies.
+- **Agents never get a provider's key**, a store's password or anyone's session. The gateway adds keys, and removes them from replies. It passes on only what `control/bodies.py` knows, to the models that the agent may use. Never open a provider's own tools or addresses of files there.
 - **Only the launcher starts containers.** Whoever asks it can choose memory and CPU within bounds. Image, mounts, user and rights are its own.
 - **Every API route names the role it needs.** A route without one must be in `OPEN` in `tests/test_control.py`, with a good reason.
 - **What an agent sends is data.** The control plane checks each field, and passes on only JSON and event streams.
@@ -27,7 +27,7 @@ These are for servers. `search-monkey app` runs agents as ordinary programs for 
 - **Passwords and keys for other services go through `control/passwords.py`** into the vault, and the database has only their name. Its own secrets are encrypted with the master key,
   or hashed if they only have to be recognised. None of them may be in logs, errors, the audit log, process
   lists or Git.
-- **Model output is not trusted.** Tools return an error text for bad arguments, and the page never shows text as markup.
+- **Model output is not trusted.** An answer has only the web addresses that `links.py` finds in what the agent was given. Tools return an error text for bad arguments, and the page never shows text as markup.
 
 ## People's data
 

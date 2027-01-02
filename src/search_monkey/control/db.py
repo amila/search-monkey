@@ -373,6 +373,13 @@ class Database:
                 "ORDER BY version DESC LIMIT ?", agent_id, most)
         ]
 
+    def had_before(self, agent_id: str, version: int) -> dict[str, dict]:
+        """For each datasource that the agent had and has no more in this version: the definition that had it last."""
+        now = self.definition(agent_id, version)["datasources"]
+        return {row["source"]: self.definition(agent_id, row["last"]) for row in self.rows(
+            "SELECT value AS source, max(version) AS last FROM versions, json_each(definition, '$.datasources') "
+            "WHERE agent = ? AND version <= ? GROUP BY value", agent_id, version) if row["source"] not in now}
+
     def add_agent(self, agent_id: str, definition: dict, who: str) -> None:
         now = time.time()
         with self._lock, self._conn:

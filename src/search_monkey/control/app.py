@@ -7,6 +7,7 @@ for signing in.
 
 import asyncio
 import contextlib
+import ipaddress
 import os
 import json
 import re
@@ -53,6 +54,7 @@ from .settings import KEYCLOAK_PATH, ROLES, TOOLS_CLIENT, ControlSettings, Setup
 from .stores import StoreError, Stores, share_of
 from .supervisor import Supervisor
 
+OF_ONE_AGENT = re.compile(r"(/api)?/agents/.")  # what a token that is only for some agents may open; _find looks whether it is one of those
 PORT = 8000
 MAX_BODY = 256 * 1024
 UPKEEP_ONLY = "upkeep"
@@ -124,6 +126,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         directories = Directories(db, people, auth, passwords, alerts)
     if directories:
         auth.arrived = directories.arrived
+        auth.as_now = people.as_now
 
     # --- who is asking
 
@@ -152,6 +155,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         person = await run_in_threadpool(_identify, request)
         if person is None:
             raise Problem(401, "Sign in, or send an API token as 'Authorization: Bearer <token>'.")
+        if person.agents is not None and not OF_ONE_AGENT.match(request.url.path) and (
+                request.method not in ("GET", "HEAD") or request.url.path not in ("/api/me", "/api/agents")):
+            raise Problem(403, "This token is only for some monkeys, so it cannot be used for anything else.")
         if request.method not in ("GET", "HEAD") and not _same_site(request):
             raise Problem(403, "Requests from other web sites are not allowed.")
         if not person.at_least(role):
@@ -215,6 +221,16 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             return set(definition["datasources"])
         return agents.may_ask(definition, person.user, person.groups)
 
+    def _not_theirs(person: Person, agent: dict, definition: dict) -> list[str]:
+        """The datasources that the agent has or had, and that this person was not given. What was asked then is still there,
+        so one that was taken out counts as it was when it was last in. One that still runs counts in any case."""
+        if not settings.issuer:
+            return []
+        runs = db.definition(agent["id"], agent["launched_version"] or agent["version"])
+        left_out = {*definition["datasources"], *runs["datasources"]} - _may_ask(person, definition)
+        before = db.had_before(agent["id"], agent["version"])
+        return sorted(left_out | {source for source, had in before.items() if source not in _may_ask(person, had)})
+
     def _tell_of_gain(before: Person, was: dict, now_is: Person, agent_id: str, definition: dict) -> None:
         """If someone who runs agents made a change that lets themselves ask about more, the others hear of it.
 
@@ -249,6 +265,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         return about | status | {
             "version": agent["version"],
             "may_ask": sorted(_may_ask(person, definition)),
+            "not_yours": _not_theirs(person, agent, definition),  # as long as there is any, they do not see what others asked
             "running_version": agent["launched_version"] if agent["wanted"] == "running" else None,
             "restart_needed": _restart_needed(agent, definition),
             "tokens_today": db.tokens_on(agent["id"], today()),
@@ -283,8 +300,6 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         return [*_folders(), *stores.names(), *mine, *(one["name"] for one in _usable(person)), *(before["folders"].values() if before else ())]
 
     def create(call: Call) -> dict:
-        if call.person.agents is not None:
-            raise Problem(403, "This token is only for some monkeys, so it cannot create others.")
         definition = agents.check(call.data, _providers(), _places(call.person))
         _only_known(call, definition)
         agent_id = agents.new_id(definition["name"])
@@ -1280,7 +1295,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
 
     def me(call: Call) -> dict:
         p = call.person
-        notices = {"notices": _notices(p)} if p.at_least("admin") and settings.issuer else {}
+        notices = {"notices": _notices(p)} if p.at_least("admin") and settings.issuer and p.agents is None else {}
         trouble = next((part.problem for part in (caretaker, directories) if part and part.problem), "") if p.at_least("admin") else ""
         problem = {"problem": trouble} if trouble else {}
         first = {"first_run": first_run.state(), "picks_folders": sys.platform in ("darwin", "win32")} if first_run else {}
@@ -1607,14 +1622,11 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         """Whether to ask as one who manages the agent, who sees all that is in it: True, False or UPKEEP_ONLY."""
         if not person.at_least("operator"):
             return False
-        mine = _may_ask(person, definition)
-        # What runs may still have a datasource that the newest version has not.
-        runs = db.definition(agent["id"], agent["launched_version"] or agent["version"])
-        if mine >= {*definition["datasources"], *runs["datasources"]}:
+        if not _not_theirs(person, agent, definition):
             return True
         if path in proxy.UPKEEP:
             return UPKEEP_ONLY
-        if not mine:
+        if not _may_ask(person, definition):
             raise Problem(403, "You can run this monkey, but were not given access to its documents. "
                                "See the tab Access of the monkey.")
         return False
@@ -1831,6 +1843,16 @@ def add_ollama(settings: ControlSettings, db: Database) -> None:
         db.write("INSERT INTO providers (name, kind, base_url) VALUES ('ollama', 'ollama', ?)", settings.ollama_url)
 
 
+def only_people(app, subnets):
+    """Docker has no rules for single ports, so what comes from the agents' networks is refused here. Agents have a port of their own."""
+    async def refuse(scope, receive, send):
+        if scope["type"] == "http" and ipaddress.ip_address(scope["client"][0]) in subnets:
+            return await JSONResponse({"error": "This port is for people."}, 403, API_HEADERS)(scope, receive, send)
+        return await app(scope, receive, send)
+
+    return refuse if subnets else app
+
+
 async def serve(settings: ControlSettings, driver: Driver | None = None, agent_address=proxy.agent_address,
                 sockets: tuple[socket.socket, socket.socket] | None = None, ready=lambda: None) -> None:
     """sockets: for people and for agents, if not at the usual ports of all addresses. ready is called once both answer."""
@@ -1853,8 +1875,8 @@ async def serve(settings: ControlSettings, driver: Driver | None = None, agent_a
         options = {"log_level": "warning", "access_log": False, "server_header": False, "proxy_headers": False,
                    "host": "0.0.0.0", "timeout_graceful_shutdown": 5}
         public = uvicorn.Server(uvicorn.Config(
-            create_app(settings, db, driver, auth, supervisor, http, agent_address, alerts=alerts, people=people, connectors=collecting, caretaker=caretaker,
-                       feeds=feeds, first_run=first_run, directories=directories), port=PORT, **options))
+            only_people(create_app(settings, db, driver, auth, supervisor, http, agent_address, alerts=alerts, people=people, connectors=collecting, caretaker=caretaker,
+                                   feeds=feeds, first_run=first_run, directories=directories), settings.agent_subnets), port=PORT, **options))
         internal = uvicorn.Server(uvicorn.Config(
             create_gateway(settings, db, supervisor, http, feeds), port=INTERNAL_PORT, **options))
         for server in (public, internal):  # one handler for the two of them, instead of each its own

@@ -103,6 +103,20 @@ do:
         ("new.md", "90 days", True), ("rules.md", "30 days", True)]
 
 
+def test_an_expression_opens_no_file(tmp_path, monkeypatch):
+    (tmp_path / "x.json").write_text('{"found": 1}')
+    (tmp_path / "x.jq").write_text('def f: {"found": 1};')
+    place = '{search: "%s"}' % tmp_path
+    for start in ("", '# "\n', '# \\\n" \n', '"" as $a | # "\n'):
+        for program in (f'{start}import "x" as $x {place}; $x::x', f'{start}include "x" {place}; f'):
+            with pytest.raises(expressions.ExpressionError):
+                expressions.evaluate(program, {}, {})
+    monkeypatch.setattr(expressions, "FILES", expressions.re.compile("(?!)"))  # and if a word slips through
+    with pytest.raises(expressions.ExpressionError):
+        expressions.evaluate(f'import "x" as $x {place}; $x::x', {}, {})
+    assert expressions.evaluate('"import # this" # a note\n| length', {}, {}) == 13
+
+
 @pytest.mark.parametrize("program", ["while(true; .)", 'import "a" as $a; .', "env.HOME"])
 def test_an_expression_cannot_hang_read_files_or_see_secrets(program, monkeypatch):
     monkeypatch.setattr(expressions, "SECONDS", 1)

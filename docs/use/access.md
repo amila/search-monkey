@@ -13,6 +13,9 @@ them ask it, or read questions and answers.
 | Some of them | Also ask about those, and see their own questions |
 | All of them | Also open everything on the agent's page: files, checks and what everyone asked |
 
+An agent keeps old questions and answers when a datasource is taken out of it. So "all of them" counts the datasources that it had before, with the access
+they had last. Someone who was not given one of those sees only their own questions, and the tab *Access* says so. Adding the datasource again, with access for them, changes that.
+
 They can give themselves access, with **Give me access** on the agent or under **Access**. That is not hidden: it is in the audit log, every other administrator sees it at the top of the web page
 until they choose *Seen*, and it is sent to the [webhooks](limits.md). The same happens when someone resets another person's password or two-step verification, since they could then sign in as them.
 What this cannot stop is in [How agents are kept apart](../how/security.md#who-can-get-at-the-documents).

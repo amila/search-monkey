@@ -1,5 +1,6 @@
 """How this control plane is set up: the environment, and files for what is secret."""
 
+import ipaddress
 import os
 import re
 from dataclasses import dataclass, field
@@ -40,6 +41,7 @@ class ControlSettings:
         default_factory=lambda: {f"monkey-{role}": role for role in ROLES}
     )
     ollama_url: str = "http://host.docker.internal:11434"
+    agent_subnets: ipaddress.IPv4Network | None = None  # with Docker: where agents are, and people are not
     desktop: bool = False  # for one person on their own computer; see desktop.py
     updates: object = field(default=None, repr=False)  # of the app with a window; see updates.py
 
@@ -90,6 +92,10 @@ def load_settings(env=os.environ) -> ControlSettings:
     secret = _secret_file(env, "KEYCLOAK_CLIENT_SECRET")
     if keycloak_url and not secret:
         raise SetupError("KEYCLOAK_URL is set, so KEYCLOAK_CLIENT_SECRET_FILE must name a file with the secret")
+    try:
+        subnets = ipaddress.IPv4Network(env["AGENT_SUBNETS"]) if env.get("AGENT_SUBNETS") else None
+    except ValueError as exc:
+        raise SetupError(f"AGENT_SUBNETS must be like 10.222.0.0/16: {exc}") from None
     given = {
         name: env[variable]
         for name, variable in (("launcher_socket", "LAUNCHER_SOCKET"), ("ollama_url", "OLLAMA_URL"))
@@ -99,7 +105,7 @@ def load_settings(env=os.environ) -> ControlSettings:
         public_url=url, data_dir=Path(env.get("DATA_DIR", "/data")),
         db_path=Path(env.get("CONTROL_DB", "/control/control.db")), box=box,
         vault=Remembered(OpenBao(vault_url, vault_password)),
-        keycloak_url=keycloak_url, client_secret=secret, **given,
+        keycloak_url=keycloak_url, client_secret=secret, agent_subnets=subnets, **given,
     )
 
 

@@ -14,7 +14,7 @@ SECONDS = 5
 MEMORY = 512 * 1024 * 1024
 LARGEST = 4 * 1024 * 1024  # of a result
 TEXTS = re.compile(r'"(?:\\.|[^"\\])*"')
-FILES = re.compile(r"\b(import|include|modulemeta)\b")
+FILES = re.compile(r"\b(import|include|modulemeta)\b", re.ASCII)
 
 WORKER = """
 import json, sys
@@ -22,6 +22,7 @@ import jq
 try:
     import resource
     resource.setrlimit(resource.RLIMIT_AS, (%d, %d))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (3, 3))  # so that nothing more can be opened
 except (ImportError, ValueError, OSError):
     pass
 program, data, names = json.load(sys.stdin)
@@ -40,8 +41,10 @@ class ExpressionError(ValueError):
 
 def evaluate(program: str, data, names: dict):
     """The first result of program for data. names: the variables, such as context for $context."""
-    # Words inside quotes are only words, unless the quotes work something out.
-    code = program if "\\(" in program else TEXTS.sub('""', program)
+    # Words inside quotes are only words, unless the quotes work something out, or a comment makes it unclear which are inside.
+    code = TEXTS.sub('""', program)
+    if "\\(" in program or "#" in code:
+        code = program
     if FILES.search(code):
         raise ExpressionError("An expression may not load modules")
     try:

@@ -26,7 +26,7 @@ spec:
       securityContext: {seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: ollama
-          image: ollama/ollama:latest
+          image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
           ports: [{containerPort: 11434}]
           readinessProbe: {httpGet: {path: /, port: 11434}}
           resources: {requests: {memory: 1Gi, cpu: 500m}}

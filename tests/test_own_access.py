@@ -73,6 +73,26 @@ def test_a_datasource_that_still_runs_counts(shown):
     assert operator.get(f"/agents/{agent}/api/questions").json() == {"groups": "person:operator-1"}
 
 
+def test_a_datasource_that_was_taken_out_counts(shown):
+    agent = shown.create(datasources=["hr", "law"], people={"operator-1": ["law"], "ana": ["hr"]})
+    path, operator, asks = f"/api/agents/{agent}", shown.client("operator"), f"/agents/{agent}/api/questions"
+    assert operator.put(path, json={"version": 1, "datasources": ["law"], "people": {"operator-1": ["law"]}}).status_code == 200
+    shown.run(agent)  # with only what they may ask about
+    about = operator.get(path).json()
+    assert about["may_ask"] == about["definition"]["datasources"] == ["law"] and about["not_yours"] == ["hr"]
+    assert operator.get(asks).json() == {"groups": "person:operator-1"}
+    operator.put(f"{path}/access", json={"version": 2, "people": {"operator-1": ["law"], "ana": ["law"]}})
+    assert operator.get(asks).json() == {"groups": "person:operator-1"}
+
+    # It is open to them once they were given it, which the others hear of, and stays so.
+    both = {"operator-1": ["hr", "law"]}
+    operator.put(path, json={"version": 3, "datasources": ["hr", "law"], "people": both})
+    assert taken(shown)[-1][1:] == (agent, "hr")
+    operator.put(path, json={"version": 4, "datasources": ["law"], "people": {"operator-1": ["law"]}})
+    shown.run(agent)
+    assert operator.get(path).json()["not_yours"] == [] and operator.get(asks).json() == {"groups": "role:managers"}
+
+
 def test_viewers_are_as_before(shown):
     agent = shown.create(people={"viewer-1": ["documents"]})
     shown.run(agent)

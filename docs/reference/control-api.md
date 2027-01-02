@@ -4,7 +4,7 @@ Send `Authorization: Bearer <token>` with each request.
 
 | Request | What it does |
 |---|---|
-| `GET /api/agents`, `GET /api/agents/{id}` | The agents and their state. `report.ingest` says how far a running one is with its documents, and `learning` how far one was that was stopped before it was done |
+| `GET /api/agents`, `GET /api/agents/{id}` | The agents and their state. `may_ask` has the datasources that you may ask about, and `not_yours` those it has or had that you may not. `report.ingest` says how far a running one is with its documents, and `learning` how far one was that was stopped before it was done |
 | `POST /api/agents` | Create one; it needs only a `name` |
 | `PUT /api/agents/{id}` | Change settings. Send the `version` you are changing. Applies at the next restart |
 | `PUT /api/agents/{id}/access` | Who may use which datasource: `access` for groups, `people` for single people. What you leave out stays. A new name must be a group or account that is there. Applies at once. `may_ask` in an agent says which datasources you were given: an operator or administrator needs access too, to ask it |
@@ -46,7 +46,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/sign-in-services`, `PUT` and `DELETE /api/sign-in-services/{name}` | Microsoft, Google and other services to sign in with. For the [groups of a company](../deploy/sign-in.md#groups-from-microsoft), send `company_groups` with their IDs instead of `groups` and `role`, and if needed `enter` (whether everyone in them may come in) and `ends` (the day on which the secret ends). `directory` in the reply says who is in them |
 | `POST /api/sign-in-services/{name}/test`, `find` | Try a connection to Microsoft, and `find` groups by a part of their name. Send what `PUT` takes; without `client_secret`, the one that is kept is used |
 | `POST /api/sign-in-services/{name}/look`, `turn` | Read the groups of the company now. Turn the service `on` or off |
-| `GET`, `POST /api/tokens`, `DELETE /api/tokens/{id}` | API tokens |
+| `GET`, `POST /api/tokens`, `DELETE /api/tokens/{id}` | API tokens. One made with `agents`, a list of their IDs, opens only `/api/me`, `/api/agents` and what begins with `/api/agents/{id}` or `/agents/{id}` for those |
 | `GET /api/audit` | Who did what |
 | `POST /agents/{id}/api/ask`, `/agents/{id}/mcp` | Ask an agent, by REST or MCP |
 

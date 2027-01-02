@@ -3,7 +3,8 @@
 Each agent runs without root or any special rights, on a read-only system, with limits on memory, CPU and
 processes. It can write only to its own state folder, and not change its documents. Its private network leads to the control
 plane alone: not to the internet, this machine or other agents. There it can do three things: report how it
-is, ask its own model, and fetch files from the buckets, services and connectors it was given.
+is, ask its own model, and fetch files from the buckets, services and connectors it was given. The control plane passes on a question to the model only if it
+is made of text, pictures and the agent's own tools, so an agent cannot make the provider fetch a page or use tools of its own.
 
 On Kubernetes, network policies do this instead of private networks, and `./monkey up kubernetes` tests that they work.
 
@@ -90,7 +91,7 @@ out before anything is searched or ranked.
 may use. The link holds no right of its own. A PDF is drawn by the agent, a page at a time. A Word file is sent to the reader's browser, which draws it under a policy that lets
 nothing in it run or load anything from elsewhere. Those who only look after an agent cannot open its documents.
 
-Operators and administrators [need access like anyone else](../use/access.md). The control plane tells an agent that someone manages it only if they were given all of its datasources. It is a rule
+Operators and administrators [need access like anyone else](../use/access.md). The control plane tells an agent that someone manages it only if they were given all of its datasources, those it had before too. It is a rule
 with witnesses, not a wall. Someone who runs agents can still:
 
 - give themselves access, or reset a password and sign in as someone else. The other administrators are told of both.
@@ -104,6 +105,12 @@ encrypt the indexes: an agent has to read them to answer, so whoever controls th
 - Give few people that right, and not those who are administrators here.
 - Encrypt the disk and the [backups](../deploy/maintenance.md#backups). That is for a disk or backup that gets lost, and not against someone with rights on the running machine.
 - Set a [webhook](../use/limits.md) to a place that administrators here do not control. Removing it is in the audit log.
+
+## Addresses in answers
+
+Programs that show an answer may load its pictures and turn its addresses into links. So an answer never has a picture, and it has a web address only if a page that
+the agent read, the question or the agent's settings have it too. Other addresses become "(address left out)". The links to cited documents are made by the agent's
+program, and not by the model.
 
 ## What this does not stop
 
