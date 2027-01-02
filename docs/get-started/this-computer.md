@@ -69,14 +69,17 @@ Then open it again. Your monkeys and documents stay.
 
 Your browser opens the page, and you are signed in. The first time, it takes you through these steps:
 
-1. **Where should the AI model run?** On this computer is free, and nothing leaves it. The model is downloaded once: 6.6 GB with 16 GB of memory or more,
+1. **Get the AI.** On this computer it is free, and nothing leaves it. The model is downloaded once: 6.6 GB with 16 GB of memory or more,
    3.3 GB with less. The smaller one makes more mistakes, so check its
    answers against the page they name. You can pause the download, and it goes on the next time.
-   Or choose **Google Gemini, free** or **Cohere, free**: the page shows how to get a key, which you paste there. A service you pay for works too.
+   An Ollama that you have already is used, if it has a model. Or press **Choose another** for [a company that runs the model online](../use/models.md#add-a-provider): the page shows how to get a key, which you paste there.
+   With too little memory or free space, the page leads you there.
    With an online service, your questions and the pages that monkeys read are sent to that company.
    Free plans may let it use them, so do not use one for private documents. Cohere's free key is for trying out: 1,000 calls a month.
-2. **Make your first monkey.** Give it a name and drop in your documents, or point it at a folder. You can do this while the model downloads.
+2. **Make your first monkey.** Give it a name and drop in your documents, take the example documents, or point it at a folder. You can do this while the model downloads.
 3. **Ask it.** A question that you ask early is sent as soon as the model is there.
+
+**Getting started** in the menu shows these steps again.
 
 You can add the others later, under **Model providers**, **Add a provider**: [Ollama is installed there with one button](../use/models.md#add-a-provider).
 

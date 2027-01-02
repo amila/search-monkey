@@ -44,6 +44,15 @@ First see whether good defaults can take away the extra steps. A flow makes seve
 
 Aim for two to four steps. If there are more, look for a default that saves one.
 
+### The guide for the first launch
+
+While no AI was set up and there is no monkey, administrators get a guide without a menu, `#welcome`. It is there so that nobody faces empty lists.
+
+- `setup` in `/api/me` decides. A server lists an Ollama from its first start, so that one counts only once it has answered a test question, or a monkey uses it.
+- It uses the same page as **Add a provider** (`view().guide`), so a change there reaches both.
+- The same steps are on **Monkeys** until there is one, and under **Getting started** in the menu, which Amila asked for in January 2027.
+- **No company is favored**: companies are in the order of their names, here and in **Add a provider**. Amila asked for that in January 2027.
+
 ### How to build one
 
 `guided()` in `control.js` does all of this for a form. New monkey, model providers, document stores, sign-in services and access use it, so a change

@@ -74,6 +74,7 @@ PAGES = {
     "/static/flow.js": STATIC / "flow.js",
     "/static/control.css": STATIC / "control.css",
     **{f"/static/logos/{file.name}": file for file in sorted((STATIC / "logos").glob("*.svg"))},
+    **{f"/static/examples/{file.name}": file for file in sorted((STATIC / "examples").glob("*.md"))},
     "/agents/{id}/": AGENT_STATIC / "index.html",
     "/agents/{id}/view": AGENT_STATIC / "view.html",
     "/static/view.js": AGENT_STATIC / "view.js",
@@ -1121,7 +1122,33 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             await ask_once(http, found, key, model, what)
         except NoReply as exc:
             raise Problem(502, str(exc)) from None
+        if found["kind"] == "ollama" and what == "answers":
+            await run_in_threadpool(_keep_answered, found["name"])
         return JSONResponse({"said": f"{model} answered."}, headers=API_HEADERS)
+
+    def _answered() -> list[str]:
+        """The Ollamas that answered a test question once. Every server lists one from the start, also where none runs."""
+        kept = db.row("SELECT value FROM choices WHERE name = 'ollama_answered'")
+        return json.loads(kept["value"]) if kept else []
+
+    def _keep_answered(name: str) -> None:
+        if name not in (known := _answered()):
+            db.write("INSERT INTO choices VALUES ('ollama_answered', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+                     json.dumps([*known, name]))
+
+    def _setup(person: Person) -> dict:
+        """What someone needs before they can ask: an AI, and a monkey. It is asked every few seconds, so no provider is asked here."""
+        chosen = first_run.state() if first_run else {}
+        # One that a monkey uses was set up too, perhaps before this was written down.
+        answered = {*_answered(), *(db.definition(agent["id"], agent["version"])["provider"] for agent in db.agents())}
+        able = [one["name"] for one in _providers().values() if (
+            one["name"] in answered or bool(chosen.get("runs")) and one["base_url"] == first_run.url if one["kind"] == "ollama"
+            else bool(agents.answer_models(one)))]
+        found = {"ai": bool(able), "monkeys": bool(db.agents())}
+        if not person.at_least("operator"):
+            return found
+        usual = next((one for one in (chosen.get("provider"), "ollama", *reversed(able)) if one in able), None)  # for a new monkey
+        return found | {"providers": len(able), "provider": usual}
 
     async def installed(request: Request, person: Person) -> Response:
         """The models that an Ollama has, so that nobody has to know and type their names."""
@@ -1451,10 +1478,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             first_run.pause()
         elif data == {"pause": False}:
             first_run.begin()
-        elif data == {"done": True}:
-            first_run.done()
         else:
-            raise ValueError("Send where, as here or online with its provider, or pause or done.")
+            raise ValueError("Send where, as here or online with its provider, or pause.")
         return first_run.state()
 
     def update(call: Call) -> dict:
@@ -1505,7 +1530,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         problem = {"problem": trouble} if trouble else {}
         first = {"first_run": first_run.state(), "picks_folders": sys.platform in ("darwin", "win32")} if first_run else {}
         newer = {"update": found} if p.at_least("admin") and (found := updates.state()) else {}
-        return notices | problem | first | newer | {
+        return notices | problem | first | newer | {"setup": _setup(p)} | {
                 "user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
                 "tools_client_id": TOOLS_CLIENT if settings.issuer else "", "accounts": bool(settings.issuer),
                 "desktop": settings.desktop, "version": updates.current}

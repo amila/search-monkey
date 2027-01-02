@@ -41,6 +41,7 @@
     <symbol id="i-markdown" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 17v-5l3 3 3-3v5"/></symbol>
     <symbol id="i-sort" viewBox="0 0 24 24"><path d="M4 12h6M10 12l5-6h5M10 12l5 6h5"/></symbol>
     <symbol id="i-addon" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v4a6 6 0 0 1-12 0zM12 18v3"/></symbol>
+    <symbol id="i-guide" viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 17h.01"/></symbol>
     <symbol id="i-next" viewBox="0 0 24 24"><path d="M4 12h15M13 6l6 6-6 6"/></symbol>
     <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 4H4v16h6M9 12h11M16 8l4 4-4 4"/></symbol>
   </svg>
@@ -59,6 +60,7 @@
         <div role="group" aria-labelledby="menu-use"><p id="menu-use">Use</p>
           <a href="#" data-view="agents"><svg class="icon" aria-hidden="true"><use href="#i-agents"/></svg><span>Monkeys</span></a>
           <a href="#tokens" data-view="tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>Connect AI tools</span></a>
+          <a href="#guide" data-view="guide"><svg class="icon" aria-hidden="true"><use href="#i-guide"/></svg><span>Getting started</span></a>
         </div>
         <div role="group" aria-labelledby="menu-documents"><p id="menu-documents">Documents</p>
           <a href="#connectors" data-view="connectors" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-connector"/></svg><span>Connectors</span></a>
@@ -108,27 +110,11 @@
       <section id="notices" class="alert" aria-label="Access to documents" hidden></section>
 
       <main id="welcome" hidden>
-        <div class="head"><img class="mark" src="/static/monkey.png" alt=""><h1 id="welcome-title" tabindex="-1"></h1></div>
+        <div class="head"><img class="mark" src="/static/monkey.png" alt=""><h1 id="welcome-title" tabindex="-1"></h1><div id="welcome-around" class="actions"><button type="button" class="around">Look around first</button></div></div>
         <p id="welcome-what" class="note what"></p>
+        <ol id="welcome-steps" class="steps" aria-label="Steps"></ol>
         <p id="welcome-problem" class="alert bad" role="alert" hidden></p>
-
-        <form id="welcome-where" class="panel form">
-          <h2 id="welcome-where-title">Where should the AI model run?</h2>
-          <p class="note what">The model is what reads your documents and writes the answers. You can change this later.</p>
-          <div id="welcome-places" class="kinds" role="radiogroup" aria-labelledby="welcome-where-title"></div>
-          <div class="moves actions"><button id="welcome-next" class="primary">Next</button></div>
-        </form>
-
-        <form id="welcome-key" class="panel form">
-          <label id="welcome-service-label">Which service?<select id="welcome-service"></select></label>
-          <p><a id="welcome-get" class="button" target="_blank" rel="noopener noreferrer"></a></p>
-          <ol id="welcome-steps"></ol>
-          <label>Your key<input id="welcome-secret" type="password" maxlength="2000" autocomplete="off" placeholder="Paste it here" required></label>
-          <p class="note">A key is like a password for programs. It is kept on this computer.</p>
-          <p id="welcome-warning" class="alert"></p>
-          <p id="welcome-testing" class="note" role="status"></p>
-          <div class="moves actions"><a class="button" href="#welcome/where">Back</a><button id="welcome-test" class="primary">Test it and go on</button></div>
-        </form>
+        <div id="welcome-start"></div>
 
         <form id="welcome-monkey" class="panel form">
           <label>What should it be called?<input id="welcome-name" maxlength="100" required autocomplete="off" placeholder="Our policies"></label>
@@ -136,28 +122,44 @@
           <div id="welcome-drop" class="drop"><span>Drop files here: PDF, Word, PowerPoint, web pages, Markdown or text</span>
             <button id="welcome-choose" type="button">Choose files</button>
             <input id="welcome-files" type="file" multiple hidden accept=".pdf,.docx,.doc,.pptx,.html,.htm,.md,.markdown,.txt" aria-labelledby="welcome-files-title"></div>
-          <ul id="welcome-chosen"></ul>
-          <p>Or point it at a folder. It reads the files where they are, and picks up new and changed ones by itself.</p>
-          <div class="adding"><input id="welcome-folder-path" aria-label="Full path of the folder" placeholder="Full path of the folder" autocomplete="off" spellcheck="false"><button id="welcome-folder-choose" type="button">Use a folder</button></div>
-          <p id="welcome-folder-chosen" class="note" role="status"></p>
+          <ul id="welcome-chosen" class="files-chosen"></ul>
+          <p class="note">No documents at hand? <button id="welcome-examples" type="button" class="plain">Use our example documents</button></p>
+          <div id="welcome-folder">
+            <p>Or point it at a folder. It reads the files where they are, and picks up new and changed ones by itself.</p>
+            <div class="adding"><input id="welcome-folder-path" aria-label="Full path of the folder" placeholder="Full path of the folder" autocomplete="off" spellcheck="false"><button id="welcome-folder-choose" type="button">Use a folder</button></div>
+            <p id="welcome-folder-chosen" class="note" role="status"></p>
+          </div>
+          <p class="note">Are your documents on a website or in a service such as SharePoint? <a href="#new">Make it step by step instead</a></p>
           <div class="moves actions"><button id="welcome-make" class="primary">Make this monkey</button></div>
         </form>
 
-        <form id="welcome-ask" class="panel form">
-          <label>Your question<textarea id="welcome-question" rows="3" maxlength="4000" required placeholder="How many days of leave do I get?"></textarea></label>
+        <form id="welcome-ask" class="panel">
+          <div class="head"><h2 id="welcome-asks"></h2></div>
+          <p class="note what">It answers from its documents, and says which page the answer is from.</p>
+          <div class="adding"><input id="welcome-question" aria-labelledby="welcome-asks" maxlength="4000" required autocomplete="off"><button id="welcome-send" class="primary"></button></div>
           <p class="note">Or try one of these</p>
-          <div id="welcome-examples" class="examples"></div>
+          <div id="welcome-ideas" class="chips"></div>
           <p id="welcome-waiting" class="note" role="status"></p>
-          <div class="moves actions"><button id="welcome-send" class="primary">Ask</button></div>
         </form>
+        <div id="welcome-end"></div>
       </main>
 
       <main id="agents" hidden>
         <div class="head"><h1 tabindex="-1">Monkeys</h1><p id="summary" class="note"></p><div id="all-actions" class="actions"></div>
           <a id="new-link" class="button primary" href="#new" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New monkey</span></a></div>
         <p class="note what">A monkey is a knowledge agent: it knows one set of documents and answers questions from them. Each answer names the page it came from. Open one to see how it is doing, or ask it something.</p>
+        <div id="begin" hidden></div>
         <div id="cards"></div>
         <p id="no-agents" class="empty" hidden></p>
+      </main>
+
+      <main id="guide" hidden>
+        <div class="head"><h1 tabindex="-1">Getting started</h1></div>
+        <p class="note what">How Search Monkey works, in three steps. Come back whenever you want to see it again.</p>
+        <div id="guide-steps"></div>
+        <div class="hint-box plain"><strong>What else can it do?</strong>
+          <p data-role="operator">Collect documents by itself and keep them up to date, with <a href="#connectors">Connectors</a>.</p>
+          <p>Answer inside Claude Code and other AI tools, with <a href="#tokens">Connect AI tools</a>.</p></div>
       </main>
 
       <main id="agent-view" hidden>
@@ -405,6 +407,11 @@
       </main>
 
       <main id="provider-view" hidden>
+        <div id="provider-guide" hidden>
+          <div class="head"><img class="mark" src="/static/monkey.png" alt=""><h1 id="provider-guide-title" tabindex="-1"></h1><div class="actions"><button type="button" class="around">Look around first</button></div></div>
+          <p id="provider-guide-what" class="note what"></p>
+          <ol id="provider-guide-steps" class="steps" aria-label="Steps of the guide"></ol>
+        </div>
         <p class="crumb"><a href="#models">Model providers</a> <span id="provider-crumb" class="note"></span></p>
         <form id="provider-form" novalidate>
           <div class="head"><h1 id="provider-title" tabindex="-1"></h1><p id="provider-about" class="note"></p><div class="actions save"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="provider-save" class="primary">Save and test</button><a class="button cancel" href="#models">Cancel</a></div></div>
@@ -414,7 +421,7 @@
           <div id="provider-view-settings">
             <section id="provider-kinds" class="panel"><div class="head"><h2>Who should run the AI?</h2></div><p class="note what">The AI reads your documents and writes the answers. Pick who runs it. You can add others later.</p>
               <div id="provider-places"></div>
-              <div class="hint-box plain"><strong>Not sure?</strong><p>For private documents, pick Ollama. To try things out quickly, pick Google Gemini.</p></div>
+              <div class="hint-box plain"><strong>Not sure?</strong><p>For private documents, pick Ollama. To try things out, pick any company with a free plan.</p></div>
               <details id="provider-more"><summary>More providers</summary><p class="note">They work the same way: you get a key on their page, and paste it here. Your questions, and the pages the AI reads, are sent to them.</p><div id="provider-others"></div></details></section>
             <section id="provider-setup" class="panel" aria-labelledby="provider-setup-title"><div class="head"><span id="provider-mark"></span><h2 id="provider-setup-title" tabindex="-1"></h2></div>
               <p id="provider-setup-what" class="note what"></p>
@@ -471,7 +478,7 @@
         <div id="provider-ready" hidden><ol id="provider-ready-steps" class="steps" aria-label="Steps"></ol>
           <section class="panel" aria-labelledby="provider-ready-title"><div class="head"><span id="provider-ready-mark"></span><h2 id="provider-ready-title" tabindex="-1"></h2></div><p id="provider-ready-what" class="note what"></p>
             <ul id="provider-ready-facts" class="facts-list"></ul>
-            <div class="actions"><a class="button primary" href="#new">Make a monkey</a><a class="button" href="#models">Back to model providers</a></div></section></div>
+            <div class="actions"><a id="provider-ready-next" class="button primary" href="#new">Make a monkey</a><a id="provider-ready-back" class="button" href="#models">Back to model providers</a></div></section></div>
       </main>
 
       <main id="connectors" hidden>

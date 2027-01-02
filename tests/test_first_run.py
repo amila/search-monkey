@@ -1,18 +1,24 @@
 """The first start of the app: where the model runs, and getting it."""
 
 import json
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
+import httpx
 import pytest
 from cryptography.fernet import Fernet
 
+from search_monkey.control import app as control
 from search_monkey.control import first_run
 from search_monkey.control.app import add_ollama
 from search_monkey.control.db import Database
 from search_monkey.control.passwords import SealedFile
 from search_monkey.control.settings import ControlSettings
+
+from control_fakes import Plane
 
 
 class Ollama(BaseHTTPRequestHandler):
@@ -97,7 +103,7 @@ def test_memory_decides_the_model():
 
 def test_the_model_is_fetched_with_progress_and_can_be_paused(start):
     run, db = start()
-    assert run.state()["needed"] and run.state()["where"] is None
+    assert run.state()["where"] is None
     run.here()
     until(run, "getting")
     ends = time.monotonic() + 10
@@ -111,8 +117,6 @@ def test_the_model_is_fetched_with_progress_and_can_be_paused(start):
     run.here()
     until(run, "done")
     assert db.row("SELECT answer_models FROM providers WHERE name = 'ollama'")["answer_models"] == '["qwen3.5:4b"]'
-    run.done()
-    assert not run.state()["needed"]
 
 
 def test_the_next_start_goes_on_and_needs_no_internet_for_a_model_that_is_there(start):
@@ -167,3 +171,70 @@ def test_another_model_takes_the_place_of_the_one_on_its_way(start):
     run.fetch("qwen3.5:4b")
     until(run, "done")
     assert "qwen3.5:4b" in Ollama.models and run.state()["chosen"] == "qwen3.5:4b"
+
+
+# --- what the guide for the first launch goes by
+
+
+def setup(plane, role="admin"):
+    return plane.client(role).get("/api/me").json()["setup"]
+
+
+def test_a_new_server_has_no_ai_until_one_answers(tmp_path):
+    """It lists an Ollama from the start, also where none runs."""
+    plane = Plane(tmp_path, upstream=lambda request: httpx.Response(200, json={"message": {"content": "yes"}, "done": True}))
+    assert setup(plane) == {"ai": False, "monkeys": False, "providers": 0, "provider": None}
+    assert setup(plane, "viewer") == {"ai": False, "monkeys": False}  # no more than they need
+    admin = plane.client("admin")
+    assert admin.post("/api/providers/ollama/test", json={"model": "qwen3.5:9b", "for": "answers"}).status_code == 200
+    assert setup(plane) == {"ai": True, "monkeys": False, "providers": 1, "provider": "ollama"}
+    plane.create()
+    assert setup(plane, "viewer") == {"ai": True, "monkeys": True}
+
+
+def test_an_ollama_that_does_not_answer_is_no_ai(tmp_path):
+    plane = Plane(tmp_path, upstream=lambda request: httpx.Response(500, json={"error": "no"}))
+    assert plane.client("admin").post("/api/providers/ollama/test", json={"model": "m"}).status_code == 502
+    assert not setup(plane)["ai"]
+
+
+def test_a_company_that_was_added_is_an_ai(tmp_path):
+    plane = Plane(tmp_path)
+    assert plane.client("admin").put("/api/providers/cohere", json={"kind": "cohere", "key": "k"}).status_code == 200
+    assert setup(plane) == {"ai": True, "monkeys": False, "providers": 1, "provider": "cohere"}
+
+
+def test_a_monkey_from_before_shows_that_its_ollama_was_set_up(tmp_path):
+    plane = Plane(tmp_path)
+    plane.create()
+    assert setup(plane) == {"ai": True, "monkeys": True, "providers": 1, "provider": "ollama"}
+
+
+def test_the_app_counts_a_model_on_its_way(tmp_path, monkeypatch):
+    monkeypatch.setattr(first_run, "memory_gb", lambda: 8)
+    monkeypatch.setattr(first_run.FirstRun, "_start", lambda self, model: self.download.update(state="getting"))
+    plane = Plane(tmp_path, first_run=first_run.FirstRun, desktop=True, ollama_url="http://127.0.0.1:11434")
+    assert not setup(plane)["ai"]
+    admin = plane.client("admin")
+    assert admin.post("/api/first-run", json={"where": "here"}).status_code == 200
+    assert setup(plane) == {"ai": True, "monkeys": False, "providers": 1, "provider": "ollama"}
+    admin.put("/api/providers/cohere", json={"kind": "cohere", "key": "k"})
+    admin.post("/api/first-run", json={"where": "online", "provider": "cohere"})
+    assert setup(plane)["provider"] == "cohere"
+
+
+def test_the_example_documents_are_there_for_the_page():
+    """Their names are in control.js, and the questions it suggests have their answers in them."""
+    static = Path(control.__file__).parent / "static"
+    named = re.findall(r'"([\w-]+\.md)"', re.search(r"^const EXAMPLES = \[(.*?)\]", (static / "control.js").read_text(), re.M)[1])
+    assert named and sorted(named) == sorted(file.name for file in (static / "examples").iterdir())
+    assert all(f"/static/examples/{name}" in control.PAGES for name in named)
+    text = " ".join((static / "examples" / name).read_text() for name in named)
+    assert "25 days of paid leave" in text and "140 dollars a night" in text
+
+
+def test_whoever_makes_the_first_monkey_can_ask_it(tmp_path):
+    """With accounts nobody may ask without access, so the guide gives it to them."""
+    plane = Plane(tmp_path, keycloak_url="http://keycloak:8080/keycloak")
+    made = plane.client("admin").post("/api/agents", json={"name": "HR", "model": "m", "datasources": ["documents"], "people": {"admin-1": ["documents"]}})
+    assert made.status_code == 201 and made.json()["may_ask"] == ["documents"]

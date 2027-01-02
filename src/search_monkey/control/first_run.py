@@ -83,7 +83,6 @@ class FirstRun:
     def state(self) -> dict:
         choice, found = self._choice(), suggested(self.memory)
         return {
-            "needed": not choice.get("done") and not self.db.agents(),
             "memory_gb": self.memory, "model": found and found[0], "size_gb": found and found[1],
             "runs": choice.get("where") == "here" or bool(choice.get("runs")), "chosen": choice.get("model"),
             "where": choice.get("where"), "provider": choice.get("provider"), "download": dict(self.download),
@@ -101,15 +100,12 @@ class FirstRun:
         self._start(model)
 
     def online(self, provider: str) -> None:
-        found = self.db.row("SELECT kind, key FROM providers WHERE name = ?", provider)
-        if not found or found["kind"] == "ollama" or not found["key"]:
+        found = self.db.row("SELECT kind, key, base_url FROM providers WHERE name = ?", provider)
+        if not found or found["kind"] == "ollama" or not (found["key"] or found["base_url"]):
             raise ValueError("Connect the online service with its key first.")
         self.pause()
         self.download.update(state="idle", said="")
         self._keep(where="online", provider=provider)
-
-    def done(self) -> None:
-        self._keep(done=True)
 
     def fetch(self, model: str) -> None:
         """For someone who adds Ollama later, under Model providers: gets it and the model, and has it run whenever the app does."""
