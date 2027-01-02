@@ -53,7 +53,6 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .empty { padding: 10px 0; color: var(--soft); max-width: 64ch; }
 .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
 p.bad:empty, .note:empty, #run-note:empty { display: none; }
-.alert { margin-top: 14px; padding: 10px 14px; border: 1px solid var(--wrong); background: var(--panel); overflow-wrap: anywhere; }
 
 header {
   position: sticky; top: 0; display: flex; flex-direction: column; align-self: start; gap: 4px; height: 100vh; padding: 22px 14px;
@@ -204,6 +203,18 @@ summary { cursor: pointer; }
 #talks li:first-child { border: 0; }
 .answer { font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 75ch; }
 
+
+/* A problem, wherever it is shown: see "When something goes wrong" in docs/contributing/design.md */
+.alert, .problem-box { border-radius: 14px; background: color-mix(in srgb, var(--wrong) 10%, var(--panel)); color: var(--ink); overflow-wrap: anywhere; }
+.alert { margin-top: 14px; padding: 12px 16px; }
+.problem-box { display: grid; gap: 10px; max-width: 75ch; margin: 8px 0; padding: 18px 20px; }
+.problem-box.warn { background: color-mix(in srgb, var(--action) 20%, var(--panel)); color: var(--ink); }
+.problem-box.plain { background: var(--tint); }
+.problem-box .title { font-family: var(--display); font-size: 18px; font-weight: 600; }
+.problem-box details { margin: 0; border: 0; background: transparent; }
+.problem-box summary { padding: 4px 0; color: var(--accent); cursor: pointer; }
+.problem-box summary:hover { background: transparent; text-decoration: underline; }
+.problem-box .actions { margin: 0; }
 
 /* What the agent did, step by step */
 .trace { border-left: 2px solid var(--line); margin: 6px 0; }

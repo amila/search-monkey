@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Protocol
 
+from . import trouble
 from .config import EMBEDDING_MODELS, KNOWN_RERANK_MODELS, Settings
 
 
@@ -24,10 +25,18 @@ class LLMError(RuntimeError):
     pass
 
 
-class _StatusError(LLMError):
-    def __init__(self, message: str, status: int | None):
-        super().__init__(message)
-        self.status = status
+class ServiceError(LLMError):
+    """A service that did not do what it was asked. It says what happened in plain words, then what the service said."""
+
+    def __init__(self, kind: str, name: str, detail: str = "", status: int | None = None, search: bool = False):
+        """kind: one of trouble.KINDS. search: it is the model that searches, not the one that answers."""
+        said = trouble.title(kind, name)
+        super().__init__(f"{said} ({detail})" if detail else said)
+        self.kind, self.name, self.detail, self.status, self.search = kind, name, detail, status, search
+
+
+def _no_reply(name: str, reason: str, blocked: bool) -> ServiceError:
+    return ServiceError("declined" if blocked else "empty", name, f"reason: {reason}" if reason else "")
 
 
 @dataclass(frozen=True)
@@ -45,6 +54,8 @@ class Reply:
     completion_tokens: int = 0
     # The provider's own form of the message, for providers that need it sent back unchanged.
     raw: dict | None = None
+    cut: bool = False  # it reached the most that it may write, so the rest is missing
+    why: str = ""  # an empty one is empty, if the provider says so
 
 
 class LLM(Protocol):
@@ -121,15 +132,16 @@ class OllamaLLM:
                 for c in message.get("tool_calls") or []
             ]
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode(errors="replace")[:300]
-            raise LLMError(f"Model server error {exc.code}: {detail}") from exc
+            body = exc.read().decode(errors="replace")
+            raise ServiceError(trouble.kind_of(exc.code, body), "Ollama", f"error {exc.code}: {trouble.said_in(body)}", exc.code) from exc
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise LLMError(f"Cannot use the model server at {self._url}: {exc}") from exc
+            raise ServiceError("away" if isinstance(exc, OSError) else "", "Ollama", f"at {self._url}: {exc}") from exc
         return Reply(
             message.get("content") or "",
             calls,
             data.get("prompt_eval_count", 0),
             data.get("eval_count", 0),
+            cut=data.get("done_reason") == "length",
         )
 
 
@@ -179,14 +191,26 @@ def _tls_context() -> ssl.SSLContext:
     return context
 
 
+def _asked_wait(error: urllib.error.HTTPError, said: str) -> float:
+    """The seconds that a service asks to wait, or 0."""
+    found = re.search(r"(?:retry|try again) in (?:(\d+)m)?([\d.]+)s", said)
+    try:
+        return int(found[1] or 0) * 60 + float(found[2]) if found else float(error.headers.get("retry-after") or 0)
+    except ValueError:  # a date
+        return 0
+
+
 class _HostedLLM:
     """A model behind an HTTPS API: pacing, retries and errors that never show the key."""
 
     NAME = "The model server"
     RETRY_WAITS = (5, 15, 30)
     RETRY_CODES = (429, 500, 502, 503, 529)
+    LIMIT_WAIT = 60  # once more after those, if too much was asked in a minute: then the minute is over
+    MOST_WAIT = 120  # longer than that, nobody waits
     TIMEOUT = 120
     RETRY_WHEN_SLOW = True
+    SEARCHES = False  # whether it is a model that searches
 
     def __init__(self, model: str, api_key: str, sleep=time.sleep, report=None, rpm: int = 0):
         self.model = model
@@ -205,7 +229,7 @@ class _HostedLLM:
         request = urllib.request.Request(
             url, json.dumps(body).encode(), {"Content-Type": "application/json"} | headers
         )
-        for wait in (*self.RETRY_WAITS, None):
+        for wait in (*self.RETRY_WAITS, self.LIMIT_WAIT, None):
             with self._pacing:
                 if (early := self._last + self._interval - time.monotonic()) > 0:
                     self._sleep(early)
@@ -216,21 +240,32 @@ class _HostedLLM:
                 ) as response:
                     return json.load(response)
             except urllib.error.HTTPError as exc:
-                detail = self._hide_key(exc.read().decode(errors="replace"))
-                problem = f"{self.NAME} error {exc.code}: {' '.join(detail.split())[:400]}"
-                retry, cause = exc.code in self.RETRY_CODES, exc
+                said = self._hide_key(exc.read().decode(errors="replace"))
+                kind, detail = trouble.kind_of(exc.code, said), f"error {exc.code}: {trouble.said_in(said)}"
+                retry, cause = exc.code in self.RETRY_CODES and kind != "used up", exc
+                if wait == self.LIMIT_WAIT and exc.code != 429:
+                    wait = None
                 # A quota error says how long to wait; retrying sooner fails again.
-                if wait is not None and (asked := re.search(r"retry in ([\d.]+)s", detail)):
-                    wait = max(wait, float(asked[1]) + 1)
+                if asked := _asked_wait(exc, said):
+                    if asked > self.MOST_WAIT:
+                        retry, kind = False, "used up" if kind == "limit" else kind
+                    elif wait:
+                        wait = max(wait, asked + 1)
             except (OSError, ValueError) as exc:
-                problem, retry, cause = f"Cannot reach {self.NAME}: {exc}", True, exc
+                kind, detail, retry, cause = "away", self._hide_key(str(exc)), True, exc
+                if wait == self.LIMIT_WAIT:
+                    wait = None
                 if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
                     retry = self.RETRY_WHEN_SLOW
-            if not retry or wait is None:
-                raise _StatusError(problem, getattr(cause, "code", None)) from cause
-            self._report(f"{problem}\n  trying again in {wait} s")
+            if not retry or not wait:
+                raise ServiceError(kind, self.NAME, detail, getattr(cause, "code", None), self.SEARCHES) from cause
+            self._report(f"{trouble.title(kind, self.NAME)} ({detail})\n  trying again in {wait} s")
+            trouble.tell(trouble.title(kind, self.NAME), detail, wait=wait)
             self._sleep(wait)
         raise AssertionError("unreachable")
+
+
+GEMINI_BLOCKED = ("SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII")
 
 
 class GeminiLLM(_HostedLLM):
@@ -258,6 +293,8 @@ class GeminiLLM(_HostedLLM):
         # The key goes in a header, never in the URL, so it does not end up in logs.
         data = self._post(self._url, {"x-goog-api-key": self._key}, body)
         try:
+            if blocked := (data.get("promptFeedback") or {}).get("blockReason"):
+                raise _no_reply(self.NAME, blocked, True)
             candidate = data["candidates"][0]
             content = candidate.get("content") or {}
             parts = content.get("parts") or []
@@ -268,6 +305,9 @@ class GeminiLLM(_HostedLLM):
                 if (c := p.get("functionCall"))
             ]
             usage = data.get("usageMetadata") or {}
+            reason = str(candidate.get("finishReason") or "")
+            if not text and not calls and reason in GEMINI_BLOCKED:
+                raise _no_reply(self.NAME, reason, True)
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise LLMError(f"Unexpected reply from Gemini: {str(data)[:300]}") from exc
         return Reply(
@@ -276,6 +316,8 @@ class GeminiLLM(_HostedLLM):
             usage.get("promptTokenCount", 0),
             usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0),
             content,
+            cut=reason == "MAX_TOKENS",
+            why="" if reason == "STOP" else reason,
         )
 
 
@@ -340,7 +382,7 @@ class OpenAILLM(_HostedLLM):
         headers = {"Authorization": f"Bearer {self._key}"} if self._key else {}
         try:
             data = self._post(self._url, headers, body)
-        except _StatusError as exc:
+        except ServiceError as exc:
             if not schema or exc.status != 400:
                 raise
             # Not every compatible server takes a schema; ask in words instead.
@@ -357,6 +399,7 @@ class OpenAILLM(_HostedLLM):
                 for c in message.get("tool_calls") or []
             ]
             usage = data.get("usage") or {}
+            reason = str(data["choices"][0].get("finish_reason") or "")
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise LLMError(f"Unexpected reply from the model server: {str(data)[:300]}") from exc
         return Reply(
@@ -364,6 +407,8 @@ class OpenAILLM(_HostedLLM):
             calls,
             usage.get("prompt_tokens", 0),
             usage.get("completion_tokens", 0),
+            cut=reason == "length",
+            why="" if reason == "stop" else reason,
         )
 
 
@@ -467,7 +512,7 @@ class AnthropicLLM(_HostedLLM):
         except (KeyError, TypeError, AttributeError) as exc:
             raise LLMError(f"Unexpected reply from Claude: {str(data)[:300]}") from exc
         if stop == "refusal":
-            raise LLMError("Claude declined to answer this request.")
+            raise ServiceError("declined", self.NAME)
         if stop == "schema_enforcement_failed" or (stop == "max_tokens" and calls):
             raise LLMError(f"Claude's reply was unusable (stopped: {stop}).")
         read = sum(
@@ -475,7 +520,7 @@ class AnthropicLLM(_HostedLLM):
             for name in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
         )
         raw = {"content": content, "tools": body.get("tools")}
-        return Reply(text, calls, read, usage.get("output_tokens") or 0, raw)
+        return Reply(text, calls, read, usage.get("output_tokens") or 0, raw, cut=stop == "max_tokens")
 
 
 def _worded(model: str, texts: list[str], query: bool) -> list[str]:
@@ -519,10 +564,11 @@ class OllamaEmbedder:
             with urllib.request.urlopen(request, timeout=900) as response:
                 found = json.load(response)["embeddings"]
         except urllib.error.HTTPError as exc:
-            detail = exc.read().decode(errors="replace")[:300]
-            raise LLMError(f"Embedding model error {exc.code}: {detail}") from exc
+            body = exc.read().decode(errors="replace")
+            raise ServiceError(
+                trouble.kind_of(exc.code, body), "Ollama", f"error {exc.code}: {trouble.said_in(body)}", exc.code, True) from exc
         except (OSError, ValueError, KeyError, TypeError) as exc:
-            raise LLMError(f"Cannot use the embedding model at {self._url}: {exc}") from exc
+            raise ServiceError("away" if isinstance(exc, OSError) else "", "Ollama", f"at {self._url}: {exc}", search=True) from exc
         return _vectors(found, len(texts))
 
 
@@ -530,6 +576,7 @@ class GeminiEmbedder(_HostedLLM):
     """Google's Gemini API. Document text is sent to Google."""
 
     NAME = "Gemini"
+    SEARCHES = True
     DIMENSIONS = 768  # a quarter of the usual, for little loss
 
     def __init__(self, model: str, api_key: str, url: str = "", **options):
@@ -554,6 +601,8 @@ class GeminiEmbedder(_HostedLLM):
 class OpenAIEmbedder(_HostedLLM):
     """OpenAI, or any server with the same embeddings API."""
 
+    SEARCHES = True
+
     def __init__(self, model: str, api_key: str, url: str = "", **options):
         super().__init__(model, api_key, **options)
         self._url = (url or OpenAILLM.URL).rstrip("/") + "/embeddings"
@@ -572,6 +621,7 @@ class CohereEmbedder(_HostedLLM):
     """Cohere's API. Document text is sent to Cohere."""
 
     NAME = "Cohere"
+    SEARCHES = True
     URL = "https://api.cohere.com"
     DIMENSIONS = 1024  # half of the usual or less, for little loss
 
@@ -622,6 +672,9 @@ class Reranker(_HostedLLM):
     NAME = "The reranking model"
     # Someone waits, and there is an answer without it: see meaning.Search.
     RETRY_WAITS = (2,)
+    LIMIT_WAIT = 0
+    MOST_WAIT = 20
+    SEARCHES = True
     TIMEOUT = 60
     RETRY_WHEN_SLOW = False  # a machine that is too slow would only have to do the same twice
 

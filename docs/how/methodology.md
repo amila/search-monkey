@@ -170,7 +170,16 @@ A bad call returns a short message to the model instead of raising.
 **Giving up too early, checked in code.** If the model chose a document to search, read none of the
 three best pages of any search there, and says "Not found", it is asked once to read them. After that
 its "Not found" stands. A search of all documents does not count: it also gives pages for a subject
-that no document is about.
+that no document is about. If it says "Not found" after fewer than three different searches, it is asked
+once to search in other ways. An empty reply, which some models send when a tool call goes wrong, is not
+taken as an answer: the model is asked to go on, and after three in a row the question fails.
+
+**What went wrong on the way, kept with the answer.** The same question can get a worse answer because
+something failed without ending it. So each of these is listed among the steps, with what the service said:
+waiting for a busy service or a limit on requests, search results that the second model could not re-sort,
+documents that were not ready, an answer that was cut off, and having no steps left. A limit on requests
+in a minute is waited out, for as long as the service asks, up to two minutes. Waiting does not help if
+the limit is for the day or the key is refused, so the question fails at once and says so.
 
 **Citation check, in code.** Every citation must be to a page that `read_pages` returned
 during that question. If one is not, or an answer has none, the model is asked once to

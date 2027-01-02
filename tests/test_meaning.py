@@ -506,7 +506,7 @@ def test_asking_a_reranker(monkeypatch):
             raise problem
 
         monkeypatch.setattr(llm.urllib.request, "urlopen", fails)
-        with pytest.raises(LLMError, match="Cannot reach"):
+        with pytest.raises(LLMError, match="cannot be reached"):
             llm.Reranker("m", "", "http://x/rerank", sleep=lambda s: None, report=lambda text: None).best("q", ["a", "b"], 1)
         assert tried == [60] * times
 

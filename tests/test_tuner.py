@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import pytest
 
-from search_monkey import store, tools
+from search_monkey import agent, store, tools
 from search_monkey.config import Finding, Settings
 from search_monkey.llm import LLMError, Reply, ToolCall
 from search_monkey.server import checks as checks_module
@@ -44,7 +44,7 @@ class Model:
             expected, answer = re.search(r"Expected answer: (.*)\n\nAnswer to grade: (.*)", text, re.S).groups()
             return Reply(json.dumps({"reason": "", "correct": expected in answer}))
         if last["role"] != "tool":
-            self.asked += 1
+            self.asked += last["content"] != agent.SEARCH_MORE
             query = f"{re.search(r'in (.*)[?]', text)[1]} {self.extra}"
             return Reply("", [ToolCall("search", {"query": query})], prompt_tokens=self.tokens)
         if last["name"] == "read_pages":
@@ -199,7 +199,7 @@ def test_finds_what_helps_and_proves_it(make):
     assert [(t["present"], t["found"]) for t in report["tried"]] == [(True, 0), (False, 12), (False, 12), (False, 0), (False, 12), (False, 12)]
     proof = report["proof"]
     assert (proof["before"], proof["after"], proof["better"], proof["worse"], proof["could_be_chance"]) == (0, 12, 12, 0, False)
-    assert model.asked == 24 + 2 * 12 + 12 and report["spent"] == 6000
+    assert model.asked == 24 + 2 * 12 + 12 and report["spent"] == 8400  # a third of it by asking to look further
 
     # Nothing is changed before someone says so, and the trials do not touch the health.
     assert state["can_apply"] and tuner._questions._settings.finding == STRICT

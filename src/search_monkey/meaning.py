@@ -19,7 +19,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from . import chunks as cutting
-from . import store
+from . import store, trouble
 from .config import LANCEDB, Settings
 from .extract import place
 from .lance import LIBRARY, Folder
@@ -37,6 +37,8 @@ GIVE_UP_AFTER = 2  # documents in a row: the model server is down, or lacks the 
 
 class NotReady(LLMError):
     """Nothing can be searched yet. It ends the question: an answer of "Not found" would be wrong."""
+
+    kind, name, search = "preparing", "", False  # for trouble.explain
 
 
 def model_id(settings: Settings) -> str:
@@ -351,6 +353,7 @@ class Search:
                 return self._reranker.best(query, texts, limit)
             except LLMError as exc:
                 print(f"The results were not re-sorted: {exc}", file=sys.stderr, flush=True)
+                trouble.tell("The pages it found could not be put in order, so it may have read others than usual", str(exc), matters=True)
                 self._reranker = None  # for the rest of this question, which would only wait again
         return list(range(len(texts)))[:limit]
 

@@ -21,7 +21,9 @@ PROGRESS_SECONDS = 5
 def _progress_text(job: Job) -> str:
     if job.status == "queued":
         return "waiting for earlier questions"
-    calls = list(job.answer.tool_calls)
+    calls, troubles = list(job.answer.tool_calls), list(job.answer.troubles)
+    if troubles and troubles[-1]["wait"] and troubles[-1]["at"] >= (calls[-1]["at"] if calls else 0):
+        return f"{troubles[-1]['said']}; trying again in {troubles[-1]['wait']} s"
     if not calls:
         return "reading the catalogue"
     args = ", ".join(str(value) for value in calls[-1]["args"].values())
@@ -40,6 +42,7 @@ def _result(job: Job, health: dict | None, base: str) -> CallToolResult:
     if sources:
         lines += ["", "Sources:", *sources]
     lines += [f"\nWARNING: {warning}" for warning in data["warnings"]]
+    lines += [f"\nWARNING: {one['said']}." for one in job.answer.troubles if one["matters"]]
     # Here too, as many clients show their model only the text.
     lines.append(f'\nTo ask a follow-up question about this answer, call ask with follows "{job.id}".')
     if health:
@@ -90,7 +93,8 @@ def build_mcp(
             await asyncio.sleep(POLL_SECONDS)
             silent += POLL_SECONDS
         if job.status == "failed":
-            raise ToolError(job.error or "The question failed.")
+            said = job.problem or {}
+            raise ToolError(f"{said['title']}. {said['text']} ({said['detail']})" if said else "The question failed.")
         base = viewing.base_of(ctx.request_context.request, config.public_url)
         return _result(job, await asyncio.to_thread(checks.notice), base)
 

@@ -133,6 +133,27 @@ Rules for the code:
 - In a guided flow, `tries` needs `tells`: what the window says meanwhile. `run()` takes the `about` of the window, and gives `tell()` to change it.
 - Try it with a slow answer, and press twice.
 
+## When something goes wrong
+
+**Whatever fails, people see it, where they were looking for the result, in plain words.** Amila chose this in January 2027, over a bar on every page and a window. It holds for
+every cause: a model service, a store, an add-on or our own mistake.
+
+| What happened | What people see | How to build it |
+|---|---|---|
+| Nothing came of it | A red box in place of the result | `problemBox("bad", …)` in `app.js` |
+| There is a result, but something was missing for it | A yellow box beside the result, which says what | `problemBox("warn", …)` |
+| It is being tried again | A blue box that says so, and that there is nothing to do | `problemBox("plain", …)` |
+| It was put right by itself | Nothing beside the result. It is listed under **What the monkey did**, whose name says how many problems there were | `trouble.tell()` |
+| A whole page or form is affected | A red line above it | The class `alert` |
+
+1. **The title says what happened and to which thing**: "Gemini did not accept the key", not "Error 400". The line below says what to do.
+2. **One button puts it right**, in gold, such as **Change the key**. Only people who may do that get it. The others read that it is not their fault and who can help, and can copy a message.
+3. **What the service itself said is folded away** under **Details**. It is never the first thing people read, and never has a key in it.
+4. **Nothing is typed again.** What people asked or filled in stays, with **Ask again** or the like.
+5. **Never go on in silence with less.** If something fails and the work goes on without it, tell it with `matters`.
+
+The words for model services are in `KINDS` in `trouble.py`, and a new kind of failure gets its words there. What was not foreseen still gets a plain sentence.
+
 ## The menu
 
 One list under headings: **Use**, **Documents**, **People** and **Administration**. Amila chose it in December 2026 over a short menu with a settings page, so that every page stays in sight.
