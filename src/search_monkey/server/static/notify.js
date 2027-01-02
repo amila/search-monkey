@@ -114,6 +114,16 @@ const notify = (() => {
       done: ({ name, job }, { status, results }) => (status === "running" ? null
         : status === "done" ? { title: `${job} is done`, text: `${name} has ${plural(results.length, "result")} for you.` } : { title: `${job} did not work`, text: `${name} says why.`, bad: true }),
     },
+    // The model of an Ollama that someone added.
+    fetching: {
+      url: () => "/api/ollama",
+      done(item, { doing }) {
+        if (!doing) return "forget";
+        if (["getting", "paused"].includes(doing.state)) return null;
+        return doing.state === "done" ? { title: "Ollama is ready", text: "The AI model is here. Your monkeys can use it now." }
+          : { title: "The AI model could not be downloaded", text: doing.said, link: "/#add-provider/ollama", bad: true };
+      },
+    },
     collecting: {
       url: () => "/api/connectors",
       done({ id, name, was }, { connectors }) {
@@ -136,6 +146,7 @@ const notify = (() => {
     if (document.hidden || stay) return false;
     if (page() === link || api.showing(notice)) return true;
     const [name, id, last] = location.hash.slice(1).split("?")[0].split("/");
+    if (kind === "fetching") return location.pathname === "/" && name === "add-provider";
     if (kind === "collecting") return location.pathname === "/" && name === "connectors" && !id;
     if (base === undefined) return false;
     if (kind === "learning" && location.pathname === "/") return (name === "agent" ? id : name === "welcome" && id === "ask" ? last : null) === monkeyOf(base);

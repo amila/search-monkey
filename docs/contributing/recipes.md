@@ -83,8 +83,12 @@ An older version refuses a newer database, so going back needs a backup.
 2. `llm.py`: a client that turns its replies into `Reply`, and `build_llm`.
 3. `control/gateway.py`: `KINDS`, with the only path that agents may call and the header for its key, and `tokens_of`, so that daily limits count. `control/bodies.py`: the fields that `llm.py` sends, since nothing else passes.
 4. If it has embedding models: `KNOWN_EMBEDDING_MODELS` in `config.py`, `build_embedder`, and `EMBEDDING_PATHS` in the gateway. If it has reranking models: `KNOWN_RERANK_MODELS`, `build_reranker` and `RERANK_PATHS`.
-5. The choices in `control/static/`, and `server/new_agent.py`.
-6. `tests/test_providers.py`: against a fake server.
+5. `control/newcomers.py`: how its models are listed, which also tells whether a key works.
+6. `VENDORS` in `control/static/control.js`: what people read before they pick it, and each step to get a key. Its logo goes in `control/static/logos/ID.svg`. And `server/new_agent.py`.
+7. `tests/test_providers.py` and `tests/test_newcomers.py`: against a fake server.
+
+A company that speaks OpenAI's language needs only an entry in `VENDORS`, with its `address` and `hosts`, its logo, and the models that suit a monkey in `SUITED` in `newcomers.py`.
+Walk through its page yourself if you can, and say what is free and what it may do with what people send.
 
 ## Read another kind of file
 

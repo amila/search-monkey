@@ -32,12 +32,14 @@ First see whether good defaults can take away the extra steps. A flow makes seve
 4. **Each step has a good answer already chosen** where there is one, and says what to keep if someone is not sure.
 5. **Say where an answer is found.** If people have to get something elsewhere, such as a key, the step says what to press there, links to the page, and has the field right below.
    See `steps` in `search_monkey_connectors/services.py`.
+   A key is checked as soon as it is pasted, and what is wrong is said right below it, as in **Add a provider**. The button can be pressed meanwhile: it waits for the check.
 6. **Only what is needed is asked.** The rest has a usual value, behind "Show the other settings" in the last step.
 7. **The last step sums up the answers**, each with a Change button that leads back to it. Its main button says what happens, such as "Create monkey",
    not "Finish".
 8. **Nothing is saved before that button.** Leaving earlier asks first, and leaves nothing half made. If a connection has to be tested, that button
    saves and tests it. If the test fails, the page of the new thing opens and says why, with everything that was typed still there. **Add a store** tests before it
    saves, which is better where the server can do it: the step where people filled something in says what is wrong, and the last step shows what was found instead of a summary.
+   **Add a provider** checks the key in the same way, and has nothing to sum up, so its last step (`then`) says that it works, and what it was set up with.
 9. **It ends where people go on**: a new monkey opens at its documents, ready for the first upload.
 
 Aim for two to four steps. If there are more, look for a default that saves one.
@@ -49,7 +51,7 @@ there reaches every flow. For a new one:
 
 1. `index.html`: a form with `novalidate` and a panel for each question, and a last panel for the summary. With `NAME` as a name of your own, it needs
    `NAME-problem`, `NAME-steps`, `NAME-chosen`, `NAME-moves`, `NAME-back` and `NAME-next`, and `NAME-more` if there are other settings to show.
-   Copy these from `provider-form`.
+   Copy these from `agent-form`, where NAME is `form`.
 2. `control.js`: call `guided()` with the steps, the lines of the summary and what the last button says. Its comment explains each part.
 3. Call `start(true)` when the form opens for something new, and `start(false)` for a change. When the form is sent, go on only if `done()` says so, and
    save inside `run()`.

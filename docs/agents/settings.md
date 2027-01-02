@@ -156,13 +156,13 @@ The same model answers the questions and writes the summaries. Pictures are read
 
 | Setting | Default | What it connects to |
 |---|---|---|
-| `provider` | `ollama` | `ollama`, `gemini`, `openai` (OpenAI or any server with the same API) or `anthropic`. With a hosted provider, questions and page text are sent to it. |
-| `model` | `qwen3.5:9b` (Ollama), `gemini-3.8-flash` (Gemini), `claude-opus-5-6` (Anthropic) | Required for `openai`. It must support tool calling. |
-| `api_key_env` | `GEMINI_API_KEY`, `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` | The **name** of the variable that holds the key. |
+| `provider` | `ollama` | `ollama`, `gemini`, `openai` (OpenAI or any server with the same API), `anthropic` or `cohere`. With a hosted provider, questions and page text are sent to it. |
+| `model` | `qwen3.5:9b` (Ollama), `gemini-3.8-flash` (Gemini), `claude-opus-5-6` (Anthropic), `command-a-plus-05-2026` (Cohere) | Required for `openai`. It must support tool calling. |
+| `api_key_env` | `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `COHERE_API_KEY` | The **name** of the variable that holds the key. |
 | `api_key` | none | The key itself. Prefer `api_key_env`, which keeps it out of this file. |
 | `base_url` | the provider's own address | Another server: `http://gpu.lan:11434` for Ollama, or an address ending in `/v1` for `openai`. Not used for Gemini. An address on this machine also changes the default of `questions.concurrent`. |
-| `context_tokens` | 32768 (Ollama), 200000 (Gemini, Anthropic), 128000 (OpenAI) | How much conversation the model is given before the oldest search results are dropped. For Ollama it is also the context size the model is loaded with, so more takes more memory. |
-| `requests_per_minute` | 14 (Gemini), no limit (others) | Spaces out calls to stay under a quota. It is shared by all questions and summaries, and each question takes several calls. 0 means no limit. Not used for Ollama. |
+| `context_tokens` | 32768 (Ollama), 200000 (Gemini, Anthropic), 128000 (OpenAI, Cohere) | How much conversation the model is given before the oldest search results are dropped. For Ollama it is also the context size the model is loaded with, so more takes more memory. |
+| `requests_per_minute` | 14 (Gemini), 18 (Cohere), no limit (others) | Spaces out calls to stay under a quota. It is shared by all questions and summaries, and each question takes several calls. 0 means no limit, or the default for Cohere. Not used for Ollama. |
 | `think` | `false` | Turns on the model's thinking mode. Ollama only. |
 
 Variables are looked up in a `.env` file **in the same folder as the YAML file**, then in the

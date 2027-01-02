@@ -41,7 +41,7 @@ KINDS = {
                re.compile(r"v1beta/models/[A-Za-z0-9._-]+:generateContent"), "x-goog-api-key"),
     "openai": ("https://api.openai.com/v1", re.compile(r"chat/completions"), "authorization"),
     "anthropic": ("https://api.anthropic.com", re.compile(r"v1/messages"), "x-api-key"),
-    "cohere": ("https://api.cohere.com", None, "authorization"),  # finds and re-sorts, and never answers
+    "cohere": ("https://api.cohere.com", re.compile(r"compatibility/v1/chat/completions"), "authorization"),
 }
 # The same for the model behind search by meaning. Anthropic has none.
 EMBEDDING_PATHS = {
@@ -88,7 +88,7 @@ class _Passing(StreamingResponse):
             await self._done()
 
 
-def _with_key(kind: str, key: str) -> dict[str, str]:
+def with_key(kind: str, key: str) -> dict[str, str]:
     header = KINDS[kind][2]
     if not key or not header:
         return {}
@@ -106,7 +106,8 @@ async def ask_once(http: httpx.AsyncClient, provider: dict, key: str, model: str
                    "candidates"),
         "openai": ("chat/completions", {"model": model, "messages": said}, "choices"),
         "anthropic": ("v1/messages", {"model": model, "max_tokens": 16, "messages": said}, "content"),
-    }.get(kind, ("", {}, ""))
+        "cohere": ("compatibility/v1/chat/completions", {"model": model, "messages": said}, "choices"),
+    }[kind]
     if what == "rerank":
         allowed = RERANK_PATHS[kind]
         path, body, holds = "v2/rerank" if kind == "cohere" else "rerank", {
@@ -138,6 +139,7 @@ async def ask_text(http: httpx.AsyncClient, provider: dict, key: str, model: str
             "generationConfig": {"responseMimeType": "application/json"}}, "candidates"),
         "openai": lambda: ("chat/completions", {"model": model, "messages": said}, "choices"),
         "anthropic": lambda: ("v1/messages", {"model": model, "max_tokens": 8000, "system": system["content"], "messages": turns}, "content"),
+        "cohere": lambda: ("compatibility/v1/chat/completions", {"model": model, "messages": said}, "choices"),
     }[kind]()
     data = await _ask(http, provider, key, path, body, holds, KINDS[kind][1])
     try:
@@ -146,6 +148,7 @@ async def ask_text(http: httpx.AsyncClient, provider: dict, key: str, model: str
             "gemini": lambda: "".join(one.get("text", "") for one in data["candidates"][0]["content"]["parts"] if not one.get("thought")),
             "openai": lambda: data["choices"][0]["message"]["content"] or "",
             "anthropic": lambda: "".join(one["text"] for one in data["content"] if one["type"] == "text"),
+            "cohere": lambda: data["choices"][0]["message"]["content"] or "",
         }[kind]()
     except (KeyError, IndexError, TypeError, AttributeError):
         raise NoReply("It gave no answer.") from None
@@ -159,7 +162,7 @@ async def _ask(http: httpx.AsyncClient, provider: dict, key: str, path: str, bod
     kind, usual = provider["kind"], KINDS[provider["kind"]][0]
     if not allowed or not allowed.fullmatch(path):
         raise ValueError("That is not the name of a model.")
-    headers = _with_key(kind, key) | ({"anthropic-version": "2023-06-01"} if kind == "anthropic" else {})
+    headers = with_key(kind, key) | ({"anthropic-version": "2023-06-01"} if kind == "anthropic" else {})
     try:
         response = await http.post(f"{(provider['base_url'] or usual).rstrip('/')}/{path}", json=body, headers=headers,
                                    timeout=httpx.Timeout(TEST_TIMEOUT if kind == "ollama" else HOSTED_TEST_TIMEOUT, connect=10))
@@ -209,7 +212,7 @@ async def pull_model(http: httpx.AsyncClient, provider: dict, key: str, model: s
     layers: dict[str, tuple[int, int]] = {}
     failed = "It could not be downloaded. Check the internet connection and the free space on the disk, and try again."
     try:
-        async with http.stream("POST", f"{address}/api/pull", json={"model": model}, headers=_with_key("ollama", key),
+        async with http.stream("POST", f"{address}/api/pull", json={"model": model}, headers=with_key("ollama", key),
                                timeout=httpx.Timeout(30, read=600)) as reply:
             if not reply.is_success:
                 raise NoReply(failed)
@@ -249,7 +252,7 @@ def tokens_of(kind: str, sent: bytes, received: bytes, writes: bool = True) -> t
             data = data["usageMetadata"]
             found = (count(data, "promptTokenCount", "toolUsePromptTokenCount"),
                      count(data, "candidatesTokenCount", "thoughtsTokenCount"))
-        elif kind == "cohere" and "usage" not in data:  # a server like Cohere may have usage instead
+        elif kind == "cohere" and "usage" not in data:  # it has usage when it answers, and a server like Cohere may always
             found = count(data["meta"]["billed_units"], "input_tokens"), 0
         elif kind in ("openai", "cohere"):
             found = count(data["usage"], "prompt_tokens"), count(data["usage"], "completion_tokens")
@@ -393,7 +396,7 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
             if (beta := request.headers.get("anthropic-beta")) in bodies.ANTHROPIC_BETAS:
                 headers["anthropic-beta"] = beta
         key = provider["key"]
-        headers |= _with_key(provider["kind"], key)
+        headers |= with_key(provider["kind"], key)
         limit = (await run_in_threadpool(db.definition, agent["id"], agent["version"]))["daily_tokens"]
         if limit is not None and await run_in_threadpool(db.tokens_on, agent["id"], today()) >= limit:
             # Not 429, after which the agent would only try again.

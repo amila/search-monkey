@@ -156,7 +156,7 @@ class FakeDriver:
 class Plane:
     """The whole of it, with a client for any person."""
 
-    def __init__(self, tmp_path, agent=None, upstream=None, **settings):
+    def __init__(self, tmp_path, agent=None, upstream=None, first_run=None, **settings):
         self.clock, self.driver = Clock(), FakeDriver()
         self.settings = ControlSettings(
             public_url=URL, data_dir=tmp_path, db_path=":memory:", box=Fernet(Fernet.generate_key()),
@@ -178,7 +178,8 @@ class Plane:
             lambda: httpx.AsyncClient(transport=httpx.MockTransport(upstream)))
         self.feeds = Feeds(self.settings, self.driver, Services(passwords, self.db), self.clock)
         self.app = control.create_app(self.settings, self.db, self.driver, self.auth, self.supervisor, self.http,
-                                      alerts=self.alerts, connectors=self.connectors, feeds=self.feeds)
+                                      alerts=self.alerts, connectors=self.connectors, feeds=self.feeds,
+                                      first_run=first_run and first_run(self.settings, self.db))
 
     def _hook(self, request):
         self.posted.append((str(request.url), json.loads(request.content)))

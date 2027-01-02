@@ -79,11 +79,11 @@ Put your documents in `pdfs/`, then:
 | Variable | Default |
 |---|---|
 | `SEARCH_MONKEY_PROVIDER` | `ollama` |
-| `SEARCH_MONKEY_MODEL` | `qwen3.5:9b` (Ollama), `gemini-3.8-flash` (Gemini), `claude-opus-5-6` (Claude), none (OpenAI) |
+| `SEARCH_MONKEY_MODEL` | `qwen3.5:9b` (Ollama), `gemini-3.8-flash` (Gemini), `claude-opus-5-6` (Claude), `command-a-plus-05-2026` (Cohere), none (OpenAI) |
 | `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `COHERE_API_KEY` | none |
 | `SEARCH_MONKEY_GEMINI_RPM` | `14` requests a minute (0 turns pacing off) |
 | `SEARCH_MONKEY_LLM_URL` | the provider's own; `http://127.0.0.1:11434` for Ollama |
-| `SEARCH_MONKEY_NUM_CTX` | `32768` (Ollama), `128000` (OpenAI), `200000` (Gemini, Claude) |
+| `SEARCH_MONKEY_NUM_CTX` | `32768` (Ollama), `128000` (OpenAI, Cohere), `200000` (Gemini, Claude) |
 | `SEARCH_MONKEY_KEYWORDS` | off; `1` also searches for terms the model suggests once per question. Only for search by words |
 | `SEARCH_MONKEY_VISION_MODEL` | off; an Ollama model that reads scanned pages, charts and diagrams |
 | `SEARCH_MONKEY_SEARCH` | `words`; `meaning` searches [by meaning](../use/search.md) |

@@ -383,7 +383,7 @@ class OpenAILLM(_HostedLLM):
         try:
             data = self._post(self._url, headers, body)
         except ServiceError as exc:
-            if not schema or exc.status != 400:
+            if not schema or exc.status not in (400, 422):
                 raise
             # Not every compatible server takes a schema; ask in words instead.
             del body["response_format"]
@@ -410,6 +410,17 @@ class OpenAILLM(_HostedLLM):
             cut=reason == "length",
             why="" if reason == "stop" else reason,
         )
+
+
+# Where Cohere speaks OpenAI's language.
+COHERE_CHAT = "compatibility/v1"
+COHERE_RPM = 18  # the free key takes 20 requests a minute
+
+
+def _cohere(settings: Settings, key: str, url: str) -> OpenAILLM:
+    llm = OpenAILLM(settings.model, key, f"{url.rstrip('/')}/{COHERE_CHAT}", rpm=settings.requests_per_minute or COHERE_RPM)
+    llm.NAME = "Cohere"
+    return llm
 
 
 THINKING_BLOCKS = ("thinking", "redacted_thinking")
@@ -746,6 +757,8 @@ def _through_gateway(settings: Settings) -> LLM:
     rpm = settings.requests_per_minute
     if settings.provider == "openai":
         return OpenAILLM(settings.model, secret, url, rpm=rpm)
+    if settings.provider == "cohere":
+        return _cohere(settings, secret, url)
     if settings.provider == "anthropic":
         return AnthropicLLM(settings.model, secret, url, direct=not settings.llm_url, rpm=rpm)
     raise LLMError(f"Unknown provider: {settings.provider}")
@@ -762,12 +775,14 @@ def build_llm(settings: Settings) -> LLM:
         if not key:
             raise LLMError("GEMINI_API_KEY is empty; add it to the .env file")
         return GeminiLLM(settings.model, key, rpm=settings.gemini_rpm)
-    if provider not in ("openai", "anthropic"):
+    if provider not in ("openai", "anthropic", "cohere"):
         raise LLMError(f"Unknown provider: {provider}")
     if not settings.model:
         raise LLMError(f"Name a model for the {provider} provider")
     # A server of your own may need no key.
     if not settings.api_key and not (provider == "openai" and settings.llm_url):
         raise LLMError(f"No API key for the {provider} provider")
+    if provider == "cohere":
+        return _cohere(settings, settings.api_key, settings.llm_url or CohereEmbedder.URL)
     kind = OpenAILLM if provider == "openai" else AnthropicLLM
     return kind(settings.model, settings.api_key, settings.llm_url, rpm=settings.requests_per_minute)

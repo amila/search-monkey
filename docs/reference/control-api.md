@@ -22,6 +22,9 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/providers`, `PUT` and `DELETE /api/providers/{name}` | Where models are, which agents use them (`used_by`), the usual model of each kind (`usual_models`), those that people may choose to write answers (`answer_models`, the default first; `PUT` takes a new list), for search by meaning (`embedding_models`, the same) and to re-sort results (`rerank_models`, the same), and whether a key is kept. Keys are never shown |
 | `PUT /api/own-model` | The model for [Search Monkey's own work](../use/models.md#the-model-for-search-monkeys-own-work): `provider` and `model`, or both `null` for the usual one. `GET /api/providers` has it as `own_model`: what was `chosen`, or `null`, and the `usual` one |
 | `POST /api/providers/{name}/test` | Asks it one short question. `model` says which model; without it, the first in its list. With `"for": "search"` it tries an embedding model, and with `"for": "rerank"` a reranking one |
+| `POST /api/provider-check` | Whether a key works, before anything is saved. Send `kind`, `key` and, if it is not the usual one, `base_url`. Gives `works`, what the provider `said`, and its `models`, each with what it is `for`. `lists` is false for a server that does not say which it has. `suited` has the models that suit a monkey, for companies that speak OpenAI's language |
+| `GET /api/ollama` | Whether an Ollama was `found`, where and with which models, whether Search Monkey `installs` one here, the models it `offers`, and how far a download is (`doing`) |
+| `POST /api/ollama` | Adds the Ollama at `base_url`, with `model` as its default, and downloads that model if it is missing. In the app, without `base_url`, it installs Ollama first |
 | `GET /api/providers/{name}/installed` | The models that an Ollama has, each with what it is `for`: `answers` or `search` |
 | `GET /api/folders`, `PUT` and `DELETE /api/folders/{name}` | Folders on the server that agents may be given |
 | `GET /api/stores`, `PUT` and `DELETE /api/stores/{name}`, `POST /api/stores/{name}/test` | Buckets and shares. Their keys and passwords are never shown. A bucket with `write_key_id` and `write_secret_key` is open for connectors, of all operators or of the groups in `connector_groups` (`null`: all; left out: as before). `attaches` says whether agents here can be given shares and folders of the server |
@@ -68,7 +71,7 @@ A hosted model needs its provider first. The key goes to [the vault](../how/secu
 `PUT /api/providers/gemini` with `{"kind": "gemini", "key": "..."}`, then `"provider": "gemini"` in the agent. Without a `model`, it gets the first in the provider's `answer_models`. A name that is not in that list works too, and is then shown in it. For [search by meaning](../use/search.md), an agent has `"search": "meaning"`, with
 `embedding_provider` and, unless it is the usual one, `embedding_model`, which must be in the list of that provider. `chunks` is `passages`, `sentences`, `pages` or `custom`. For `custom`, `GET /agents/ID/api/chunking` says what was worked out, and `POST` has it done again.
 `rerank_provider`, and unless it is the usual one `rerank_model`, name a model that [re-sorts the results](../use/search.md#re-sorting-the-results); empty means none.
-The kinds are `ollama`, `gemini`, `openai`, `anthropic` and `cohere`, which finds and re-sorts but does not answer.
+The kinds are `ollama`, `gemini`, `openai`, `anthropic` and `cohere`. Mistral, OpenRouter, DeepSeek, Grok and Azure are of the kind `openai`, with their `base_url`.
 
 Upload a document like this:
 

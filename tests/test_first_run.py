@@ -144,3 +144,26 @@ def test_too_little_memory_and_an_online_service_without_a_key_are_refused(start
     db.write("INSERT INTO providers (name, kind, base_url, key) VALUES ('gemini', 'gemini', '', 'kept')")
     run.online("gemini")
     assert (run.state()["where"], run.state()["provider"]) == ("online", "gemini")
+
+
+def test_ollama_that_is_added_later_runs_again_with_the_app(start):
+    run, db = start()
+    db.write("INSERT INTO providers (name, kind, base_url, key) VALUES ('gemini', 'gemini', '', 'kept')")
+    run.online("gemini")
+    Ollama.hold.set()
+    run.fetch("qwen3.5:4b")
+    until(run, "done")
+    assert (run.state()["where"], run.state()["runs"]) == ("online", True)  # new monkeys still get what was chosen
+    again, _ = start()
+    again.begin()
+    until(again, "done")
+
+
+def test_another_model_takes_the_place_of_the_one_on_its_way(start):
+    run, _ = start()
+    run.fetch("qwen3.5:9b")
+    until(run, "getting")
+    Ollama.hold.set()
+    run.fetch("qwen3.5:4b")
+    until(run, "done")
+    assert "qwen3.5:4b" in Ollama.models and run.state()["chosen"] == "qwen3.5:4b"

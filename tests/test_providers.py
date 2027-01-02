@@ -1,6 +1,7 @@
 """The OpenAI-style and Claude clients, against a fake server."""
 
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -128,6 +129,7 @@ def test_claude_schema_refusal_and_other_address(monkeypatch):
         ("openai", {"api_key": "k"}, llm.OpenAILLM),
         ("openai", {"llm_url": "http://localhost:8000/v1"}, llm.OpenAILLM),
         ("anthropic", {"api_key": "k"}, llm.AnthropicLLM),
+        ("cohere", {"api_key": "k"}, llm.OpenAILLM),
     ],
 )
 def test_build_llm(tmp_path, provider, extra, kind):
@@ -140,3 +142,12 @@ def test_build_llm_needs_a_key_and_a_known_provider(tmp_path, provider):
     settings = Settings(tmp_path, tmp_path, ":memory:", provider=provider, model="m")
     with pytest.raises(llm.LLMError):
         llm.build_llm(settings)
+
+
+def test_cohere_speaks_openais_language_at_an_address_of_its_own(tmp_path):
+    settings = Settings(tmp_path, tmp_path, ":memory:", provider="cohere", model="m", api_key="k")
+    model = llm.build_llm(settings)
+    assert model._url == "https://api.cohere.com/compatibility/v1/chat/completions"
+    assert model._interval == 60 / llm.COHERE_RPM  # the free key takes few requests a minute
+    inside = llm.build_llm(replace(settings, api_key="", gateway="http://control:8100/llm", gateway_secret="s", requests_per_minute=60))
+    assert (inside._url, inside._key, inside._interval) == ("http://control:8100/llm/main/compatibility/v1/chat/completions", "s", 1)

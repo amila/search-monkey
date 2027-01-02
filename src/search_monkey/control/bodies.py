@@ -118,7 +118,7 @@ def _plain(names: str):
     return check
 
 
-CHAT = {"ollama": _ollama, "gemini": _gemini, "openai": _openai, "anthropic": _anthropic}
+CHAT = {"ollama": _ollama, "gemini": _gemini, "openai": _openai, "anthropic": _anthropic, "cohere": _openai}
 VECTORS = {"ollama": _plain("model input"), "gemini": _gemini_vectors, "openai": _plain("model input"),
            "cohere": _plain("model input_type texts embedding_types output_dimension")}
 RERANK = _plain("model query documents top_n")
