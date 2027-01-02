@@ -1003,7 +1003,7 @@ function whyClosed(agent, name) {
 
 /** How each section is now: what it is, a line on it, and what needs a look. Its page begins with this, and the home lists them all. */
 const NOW = {
-  documents(agent, given) {
+  documents(agent, given = more.id === agent.id ? more.given : undefined) {
     const d = agent.definition;
     const files = agent.report.ingest?.files;
     const places = [...new Set(d.datasources.map((name) => d.folders[name] ?? ""))];
@@ -1011,8 +1011,8 @@ const NOW = {
     const from = [places.includes("") && "Uploaded here", kept.length && `${places.includes("") ? "and from" : "From"} ${inARow(kept)}`].filter(Boolean).join(", ") + ".";
     // What was uploaded is known here at once. What is elsewhere, only the monkey has counted.
     const count = given !== undefined && !kept.length ? given : files && (files.ingested ?? 0) + (files.failed ?? 0) + (files.duplicate ?? 0);
-    if (count === 0) return ["No documents yet", kept.length ? from : "", "It cannot answer before it has some."];
-    return [count === undefined ? plural(places.length, "place") : plural(count, "document"), from,
+    if (count === 0 && (kept.length || given !== undefined)) return ["No documents yet", kept.length ? from : "", "It cannot answer before it has some."];
+    return [!count ? plural(places.length, "place") : plural(count, "document"), from,
       [files?.failed && `${number(files.failed)} could not be read.`, files?.unlearned && `${number(files.unlearned)} not learned yet.`].filter(Boolean).join(" ")];
   },
   answers({ definition: d, restart_needed: waits }) {
@@ -1043,14 +1043,15 @@ const NOW = {
   },
   history: (agent) => [`Version ${agent.version}`, `Made ${date(agent.created_at)} by ${agent.created_by}. Shows each change, and can bring back an earlier version.`, ""],
 };
-let more = {}; // what the home says of a monkey that only the monkey knows: the replies to ASKS
+let more = {}; // what the home says of a monkey that is asked for when it opens: how many documents were given, and the replies to ASKS
 const ASKS = { agent: "agent", notes: "notes", questions: "questions?limit=1" };
 
 async function askMore(agent) {
   if (more.id !== agent.id) more = { id: agent.id };
-  if (agent.state !== "running" || !agent.may_ask.length) return;
-  const found = await Promise.all(Object.entries(ASKS).map(async ([name, path]) => [name, await api(`/agents/${agent.id}/api/${path}`).catch(() => undefined)]));
-  more = { id: agent.id, ...Object.fromEntries(found) };
+  const asks = agent.state === "running" && agent.may_ask.length ? Object.entries(ASKS) : [];
+  const [kept, ...found] = await Promise.all([api(`/api/agents/${agent.id}/documents`).catch(() => undefined),
+    ...asks.map(async ([name, path]) => [name, await api(`/agents/${agent.id}/api/${path}`).catch(() => undefined)])]);
+  more = { id: agent.id, given: kept?.datasources.reduce((sum, source) => sum + source.documents.length, 0), ...Object.fromEntries(found) };
 }
 
 /** What the page of a section begins with. The monkey's own pages have the same: drawNow() in app.js. */
