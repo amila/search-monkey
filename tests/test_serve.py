@@ -26,11 +26,11 @@ from test_oidc import issuer, signed  # noqa: F401
 
 from types import SimpleNamespace
 from search_monkey import agent as agent_module
-from search_monkey import clock, meaning, store
+from search_monkey import clock, meaning, store, trouble
 from search_monkey.config import Settings
 from search_monkey.extract import extract
 from search_monkey.ingest import ingest
-from search_monkey.llm import Reply
+from search_monkey.llm import Reply, ServiceError
 from search_monkey.server import app as server_app
 from search_monkey.server.access import Access, Audit
 from search_monkey.server.agent_config import load_agent
@@ -829,3 +829,21 @@ def test_questions_to_try_come_from_the_test_questions(model, serve, tmp_path):
     )
     _, url = serve(path)
     assert call(url + "/api/agent")[1]["examples"] == ["How long is leave"]
+
+
+def test_a_question_keeps_what_went_wrong(queue_settings, tmp_path):
+    class Refused:
+        model = "m"
+
+        def chat(self, messages, tools=None, schema=None):
+            trouble.tell("Gemini is busy", "error 503: overloaded", wait=5)
+            raise ServiceError("key", "Gemini", "error 400: API key not valid")
+
+    conn = store.connect(queue_settings.index_path)
+    store.replace_document(conn, store.Document("a.pdf", "1", "a"), [LEAVE])
+    questions = Questions(queue_settings, Refused(), History(tmp_path / "h.db"))
+    job = questions.submit("one", "web")
+    assert job.finished.wait(10)
+    kept = questions.get(job.id)
+    assert kept["status"] == "failed" and kept["problem"]["title"] == "Gemini did not accept the key" and kept["problem"]["fix"]
+    assert [(step["name"], step["said"], step["wait"]) for step in kept["tool_calls"]] == [("trouble", "Gemini is busy", 5)]

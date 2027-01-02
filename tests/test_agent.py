@@ -7,7 +7,7 @@ import pytest
 from conftest import LITTLE_FOUND
 from search_monkey import keywords, agent, figures, store
 from search_monkey.ingest import ingest, summarise
-from search_monkey.llm import LLMError, Reply, ToolCall
+from search_monkey.llm import LLMError, Reply, ServiceError, ToolCall
 
 
 class ScriptedLLM:
@@ -132,13 +132,43 @@ def test_not_found_is_sent_back_if_no_good_page_was_opened(setup):
     answer = agent.ask(conn, llm, "What is the bonus?", settings)
     assert answer.not_found and answer.flags == [] and llm.replies == []
 
-    # Nor at all, if it did read one of them, or found no document to look in.
-    for steps in (
-        [call("search", query="rate", doc_id=1), call("read_pages", doc_id=1, start=1, end=1)],
-        [call("search", query="rate")],
-    ):
-        llm = ScriptedLLM(*steps, say("Not found."))
-        assert agent.ask(conn, llm, "How did Tesla do?", settings).not_found and llm.replies == []
+
+
+def test_not_found_is_sent_back_after_too_few_searches(setup):
+    conn, settings = setup
+    searches = [call("search", query=words) for words in ("Tesla", "car maker", "electric vehicles")]
+    llm = ScriptedLLM(searches[0], say("Not found."), *searches[1:], say("Not found."))
+    answer = agent.ask(conn, llm, "How did Tesla do?", settings)
+    assert answer.not_found and llm.replies == []
+    assert llm.requests[2]["messages"][-1]["content"] == agent.SEARCH_MORE
+    assert [(one["said"][:22], one["bad"], one["matters"]) for one in answer.troubles] == [("It found no answer at ", False, False)]
+
+    # Not after enough of them. The same search again is none.
+    llm = ScriptedLLM(*searches, say("Not found."))
+    assert agent.ask(conn, llm, "How did Tesla do?", settings).troubles == [] and llm.replies == []
+    llm = ScriptedLLM(*searches[:1] * 3, say("Not found."), say("Not found."))
+    assert agent.ask(conn, llm, "How did Tesla do?", settings).troubles and llm.replies == []
+
+
+def test_an_empty_reply_is_no_reason_to_give_up(setup):
+    conn, settings = setup
+    empty = Reply("", why="MALFORMED_FUNCTION_CALL")
+    llm = ScriptedLLM(empty, call("read_pages", doc_id=1, start=1, end=1), say("$45 [doc 1, p. 1]."))
+    answer = agent.ask(conn, llm, "rate?", settings)
+    assert answer.text == "$45 [Policy, p. 1]." and llm.requests[1]["messages"][-1]["content"] == agent.EMPTY
+    assert answer.troubles[0]["detail"] == "MALFORMED_FUNCTION_CALL" and answer.troubles[0]["bad"]
+    with pytest.raises(ServiceError, match="sent no answer"):
+        agent.ask(conn, ScriptedLLM(empty, empty, empty), "rate?", settings)
+
+
+def test_says_what_made_an_answer_worse(setup):
+    conn, settings = setup
+    llm = ScriptedLLM(call("read_pages", doc_id=1, start=9, end=9), Reply("$45 [doc 1, p. 1]", cut=True), Reply("$45", cut=True))
+    answer = agent.ask(conn, llm, "rate?", replace(settings, max_tool_calls=1))
+    assert [one["said"].split(",")[0] for one in answer.troubles if one["matters"]] == [
+        "It used all of its 1 steps", "The answer became too long and was cut off"]
+    steps = agent.steps(answer.tool_calls, {1: "policy.pdf"}, answer.troubles)
+    assert steps[0]["why"] == "Document 1 has only 2 pages." and [s["name"] for s in steps] == ["read_pages", "trouble", "trouble"]
 
 
 @pytest.mark.parametrize("search", ["words", "meaning"])
@@ -293,7 +323,7 @@ def test_only_what_fits_of_a_conversation_is_told_again():
 def test_other_words_are_tried_once_when_no_page_has_them_all(conn, settings, monkeypatch):
     monkeypatch.setattr(agent, "LITTLE_FOUND", LITTLE_FOUND)
     store.replace_document(conn, store.Document("a.pdf", "1", "a"), ["Total revenue rose."])
-    llm = ScriptedLLM(call("search", query="zzzz turnover"), call("search", query="yyyy turnover"), say("Not found."))
+    llm = ScriptedLLM(call("search", query="zzzz turnover"), call("search", query="yyyy turnover"), say("Not found."), say("Not found."))
     llm.related = ["revenue"]
     answer = agent.ask(conn, llm, "turnover?", settings)
     told = [m["content"] for m in llm.requests[-1]["messages"] if m["role"] == "tool"]

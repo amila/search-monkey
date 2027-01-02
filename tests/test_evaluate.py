@@ -67,7 +67,7 @@ def test_scores_each_outcome_separately(setup):
         read(1), say("1,577 [doc 1, p. 1]"), verdict(True),
         read(1), say("999 [doc 1, p. 1]"),  # wrong number: no judge needed
         read(2), say("Growth was strong [doc 1, p. 2]"), verdict(False),
-        Reply("", [ToolCall("search", {"query": "zzz"})]), say("Not found."),
+        Reply("", [ToolCall("search", {"query": "zzz"})]), say("Not found."), say("Not found."),  # told to look further
     )
     questions = [
         question("q1", "$1577.00", [1]),
@@ -135,7 +135,7 @@ def test_cli_eval_leaves_the_questions_file_alone(tmp_path, monkeypatch, capsys)
     path.parent.mkdir()
     original = json.dumps(question("q1", "Not found in the documents.", [])) + "\n"
     path.write_text(original)
-    replies = [Reply("", [ToolCall("search", {"query": "zzz"})]), say("Not found.")]
+    replies = [Reply("", [ToolCall("search", {"query": "zzz"})]), say("Not found."), say("Not found.")]
     monkeypatch.setattr("search_monkey.cli.build_llm", lambda settings: ScriptedLLM(*replies))
 
     assert main(["eval", "--no-mlflow"]) == 0

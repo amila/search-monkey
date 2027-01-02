@@ -44,6 +44,6 @@ def test_no_extra_call_when_off_or_without_a_document(conn, settings, tmp_path):
     store.replace_document(conn, store.Document("a.pdf", "1", "A"), ["Capital spending."])
     for enabled, args in ((False, {"doc_id": 1}), (True, {})):
         run = replace(settings, log_path=tmp_path / "log.jsonl", keywords=enabled)
-        llm = ScriptedLLM(call("search", query="capex", **args), say("Not found"))
+        llm = ScriptedLLM(call("search", query="capex", **args), say("Not found"), say("Not found"))
         assert agent.ask(conn, llm, "How much capex?", run).keywords == []
-        assert len(llm.requests) == 2
+        assert len(llm.requests) == 3

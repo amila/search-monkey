@@ -102,7 +102,12 @@ function drawList(list, items, key, draw) {
 // What a tool of an add-on was asked, in the words that it was given.
 const askedFor = (args) => Object.values(args).filter((value) => ["string", "number"].includes(typeof value)).join(", ").slice(0, 200);
 
-function step({ name, args, path, add_on: addOn }) {
+// What went wrong on the way, and when it was tried again.
+const went = ({ said, wait }, waiting = false) => (!wait ? said : waiting ? `${said}. Trying again in ${duration(wait)}` : `${said}. Tried again after ${duration(wait)}`);
+
+function step(call) {
+  const { name, args, path, add_on: addOn } = call;
+  if (name === "trouble") return went(call, true);
   if (addOn) return `Looked in ${addOn}${askedFor(args) ? ` for “${askedFor(args)}”` : ""}`;
   const which = path || `document ${args.doc_id}`;
   const where = args.doc_id ? ` in ${which}` : "";
@@ -142,6 +147,12 @@ function drawTrace(calls, seconds, holding = []) {
     const where = path || (args.doc_id ? `document ${args.doc_id}` : "");
     const what = [];
     let verb = name;
+    if (name === "trouble") {
+      what.push(element("p", "", went(call, !seconds && call === calls.at(-1))));
+      if (call.detail) what.push(element("p", "note", call.detail));
+      row(call.at, call.wait ? "Waited" : call.bad ? "Problem" : "Note", call.bad ? "warn" : "", ...what);
+      continue;
+    }
     if (call.add_on) {
       verb = "Looked up";
       what.push(element("p", "", `${askedFor(args) ? `“${askedFor(args)}”, ` : ""}in the add-on ${call.add_on}`));
@@ -163,7 +174,7 @@ function drawTrace(calls, seconds, holding = []) {
       verb = "Listed";
       what.push(element("p", "", "the documents"));
     }
-    if (call.failed) what.push(element("p", "bad", "This step failed"));
+    if (call.failed) what.push(element("p", "bad", call.why ? `This step failed: ${call.why}` : "This step failed"));
     row(call.at, verb, "", ...what);
   }
   if (seconds && timed) row(seconds, "Finished", "");
@@ -180,6 +191,67 @@ function outcome(question) {
   }
   if (question.warnings.length) return ["bad", "Answered with a warning"];
   return question.not_found ? ["", "Not in the documents"] : ["good", "Answered"];
+}
+
+/** What went wrong, where people look for the answer: what happened, what to do about it, and what the service said, folded away.
+ * Every problem that stands in place of something looks like this. tone: bad if there is nothing else, warn if something is missing. */
+function problemBox(tone, { title, text, detail, said = "Details" }, actions = []) {
+  const box = element("div", `problem-box ${tone}`);
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", title);
+  box.append(element("p", "title", title));
+  if (text) box.append(element("p", "", text));
+  if (actions.length) box.append(bar(...actions));
+  if (detail) {
+    const more = element("details");
+    more.append(element("summary", "", said), element("p", "note", detail));
+    box.append(more);
+  }
+  return box;
+}
+
+/** Instead of an answer. Only those who can put it right get a button for it, the others a message to pass on. */
+function drawFailure(question, talk) {
+  const { kind, title, text, detail, fix, search } = question.problem
+    ?? { title: "This question was not answered", text: "Ask it again.", detail: question.error }; // of an earlier version
+  const again = button("Ask again", async () => {
+    again.disabled = true;
+    try {
+      await askQuestion(question.question, question.follows?.id);
+    } catch (error) {
+      if (!(error instanceof NeedsToken)) again.after(element("p", "bad", `Not sent. ${error.message}`));
+      again.disabled = false;
+    }
+    await poll();
+  }, !fix || !about.manage ? "primary" : "");
+  const actions = talk ? [again] : [];
+  if (fix && !about.manage) {
+    const copy = button("Copy a message for them", async () => {
+      await navigator.clipboard.writeText(`${about.name} cannot answer: ${title}. ${detail}`);
+      copy.textContent = "Copied";
+    });
+    if (navigator.clipboard) actions.push(copy); // browsers have none without https
+    return problemBox("bad", { title: "This monkey cannot answer right now", text: `${title}. This is not about your question. Whoever runs this monkey has to put it right.` }, actions);
+  }
+  if (fix && BASE) {
+    const edit = `/#edit/${BASE.split("/").pop()}`;
+    const [words, href] = { key: ["Change the key", "/#models"], "used up": ["Open Model providers", "/#models"], tokens: ["Change the limit", edit] }[kind]
+      ?? ["Choose another model", search ? `${edit}/search` : edit];
+    const put = buttonTo(href, words);
+    put.classList.add("primary");
+    actions.unshift(put);
+  }
+  return problemBox("bad", { title, text, detail }, actions);
+}
+
+/** What was missing when it answered, so that the answer may be worse than usual. */
+function drawHindrances(question) {
+  const calls = question.tool_calls;
+  const answered = new Set(calls.filter((call) => call.add_on && !call.failed).map((call) => call.add_on));
+  const lost = [...new Set(calls.filter((call) => call.add_on && call.failed && !answered.has(call.add_on)).map((call) => `It could not look in ${call.add_on}`))];
+  const found = [...lost, ...calls.filter((call) => call.matters).map((call) => call.said)];
+  if (!found.length) return null;
+  return problemBox("warn", { title: "Something was missing for this answer", text: `${found.join(". ")}. Ask again if the answer does not look right.` });
 }
 
 // talk: it is shown among the others of its conversation, so what the monkey did is folded away.
@@ -210,7 +282,11 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
     answer.append(...answerText(question.answer, question.citations, question.id));
     body.append(answer);
   }
-  if (question.error) body.append(element("p", "answer bad", question.error));
+  if (question.error) body.append(drawFailure(question, talk));
+  const last = question.status === "running" && question.tool_calls.at(-1);
+  if (last?.wait) body.append(problemBox("plain", { title: last.said, text: `Trying again in ${duration(last.wait)}. You do not need to do anything.` }));
+  const missing = question.status === "done" && drawHindrances(question);
+  if (missing) body.append(missing);
   if (question.feedback?.text && !talk) body.append(element("p", "note", `It should have said: ${question.feedback.text}`));
   for (const warning of question.warnings) body.append(element("p", "bad", warning));
   const list = (title, lines) => {
@@ -239,7 +315,8 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
     const trace = drawTrace(question.tool_calls, question.finished_at && question.seconds);
     if (talk && question.finished_at) {
       const did = element("details", "did");
-      did.append(element("summary", "", "What the monkey did"), trace);
+      const wrong = question.tool_calls.filter((call) => call.failed || call.bad).length;
+      did.append(element("summary", "", wrong ? `What the monkey did, and ${plural(wrong, "problem")} on the way` : "What the monkey did"), trace);
       body.append(did);
     } else body.append(element("h3", "", "What the monkey did"), trace);
   }
@@ -2755,21 +2832,25 @@ for (const button of document.querySelectorAll(".rescan")) {
     poll();
   });
 }
+/** Asks, as the next question of the conversation on the page if it follows one. */
+async function askQuestion(question, follows) {
+  const at = location.hash;
+  const { id } = await api("/api/questions", { method: "POST", body: JSON.stringify({ question, follows }) });
+  expect("answering", follows ? at : talkLink(id), { id });
+  if (!follows && location.hash === at) {
+    history.replaceState(history.state, "", talkLink(id));
+    shownAs = location.hash; // still in the same place: the focus stays in the field
+  }
+}
+
 $("prompt-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const question = $("prompt").value.trim();
   if (!question || $("send").disabled) return;
   $("send").disabled = sending = true;
   $("prompt-problem").textContent = "";
-  const at = location.hash;
   try {
-    const follows = lastTurn?.id;
-    const { id } = await api("/api/questions", { method: "POST", body: JSON.stringify({ question, follows }) });
-    expect("answering", follows ? at : talkLink(id), { id });
-    if (!follows && location.hash === at) {
-      history.replaceState(history.state, "", talkLink(id));
-      shownAs = location.hash; // still in the same place: the focus stays in the field
-    }
+    await askQuestion(question, lastTurn?.id);
     if ($("prompt").value.trim() === question) $("prompt").value = "";
   } catch (error) {
     if (!(error instanceof NeedsToken)) $("prompt-problem").textContent = `Not sent. ${error.message}`;

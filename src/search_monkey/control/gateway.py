@@ -418,7 +418,9 @@ def create_gateway(settings: ControlSettings, db: Database, supervisor: Supervis
                 provider["kind"], body, content, writes=which in ("main", "vision")))
         if key:
             content = content.replace(key.encode(), b"***")
-        return Response(content, response.status_code, media_type="application/json")
+        # How long the provider asks to wait, which the agent keeps to.
+        wait = response.headers.get("retry-after", "")
+        return Response(content, response.status_code, {"retry-after": wait} if wait.isdigit() else None, media_type="application/json")
 
     def bucket(agent: dict, source: str):
         """The bucket, connector or service that this datasource of the agent is, if any."""

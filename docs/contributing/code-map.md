@@ -23,6 +23,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `clock.py` | The date and time where the person is, for the prompts | `test_clock.py` |
 | `links.py` | Which web addresses an answer may have | `test_links.py` |
 | `keywords.py` | Extra search terms. Off by default | `test_keywords.py` |
+| `trouble.py` | What goes wrong with a model, in plain words, and what is told of it while a question is answered | `test_trouble.py`, `test_agent.py` |
 | `llm.py` | The only code that talks to a model, for answers, embeddings or re-sorting results | `test_llm.py`, `test_providers.py`, `test_meaning.py` |
 | `add_ons.py` | Services that an agent looks things up in, as the control plane passes them on | `test_add_ons.py` |
 | `remote.py` | Documents that the control plane fetches | `test_stores.py`, `test_managed_agent.py` |

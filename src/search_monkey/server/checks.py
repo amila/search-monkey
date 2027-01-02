@@ -962,7 +962,7 @@ class Checks:
         def record(result: dict, answer: agent.Answer | None) -> None:
             more = {k: result[k] for k in ("flags", "pages_read", "page_found") if k in result}
             if answer:
-                more["steps"] = agent.steps(answer.tool_calls, paths)
+                more["steps"] = agent.steps(answer.tool_calls, paths, answer.troubles)
                 more["sources"] = sources[result["id"]]
             if name := tested.get(result["id"]):  # by its name at the time
                 more["skill"] = {"name": name, "used": name in used, "followed": bool(answer) and name in answer.skills}

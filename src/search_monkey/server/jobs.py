@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import add_ons, agent, clock, store
+from .. import add_ons, agent, clock, store, trouble
 from ..config import Settings
 from ..llm import LLM, LLMError
 from .access import UNRESTRICTED, Access, Principal
@@ -51,6 +51,7 @@ class Job:
     asked_at: str = field(default_factory=_now)
     finished_at: str | None = None
     error: str | None = None
+    problem: dict | None = None  # the same for people: see trouble.explain
     paths: dict[int, str] = field(default_factory=dict)  # file of each document
     principal: Principal = UNRESTRICTED  # who asked, and what they may use
     follows: dict | None = None  # the id and text of the question before it in the conversation
@@ -79,10 +80,11 @@ class Job:
             "add_ons": list(answer.add_ons) if done else [],
             "skills": list(answer.skills) if done else [],
             "warnings": list(answer.flags),
-            "tool_calls": agent.steps(list(answer.tool_calls), self.paths),
+            "tool_calls": agent.steps(list(answer.tool_calls), self.paths, list(answer.troubles)),
             "tokens": answer.prompt_tokens + answer.completion_tokens,
             "seconds": answer.seconds,
             "error": self.error,
+            "problem": self.problem,
             "follows": self.follows,
         } | ({"asked_by": self.principal.id} if self.principal.id else {})
 
@@ -315,9 +317,10 @@ class Questions:
                 self._answer(job)
                 status = "done"
             except (LLMError, NoAccess) as exc:
-                job.error = str(exc)
+                job.error, job.problem = str(exc), trouble.explain(exc)
             except Exception as exc:  # one bad question must not stop the worker
                 job.error = f"{type(exc).__name__}: {exc}"
+                job.problem = trouble.explain(exc) | {"detail": job.error}
             job.finished_at = _now()
             job.status = status
             try:

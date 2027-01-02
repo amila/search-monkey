@@ -116,6 +116,7 @@ class ToolResult:
     pages_read: tuple[tuple[int, int], ...] = ()
     # The same for the pages a search listed.
     found: tuple[tuple[int, int], ...] = ()
+    remark: str = ""  # what it could not search
 
 
 def _clamp(limit: int) -> int:
@@ -346,7 +347,7 @@ def _dispatch(
             conn, by_meaning, _text(args, "query"), _integer(args, "doc_id"), limit
         )
         text = format_hits(hits) or "No pages to search."
-        return ToolResult(f"{text}\n{remark}".rstrip(), found=tuple((h.doc_id, h.page) for h in hits))
+        return ToolResult(f"{text}\n{remark}".rstrip(), remark=remark, found=tuple((h.doc_id, h.page) for h in hits))
 
     if name == "search":
         exact = _flag(args, "exact")

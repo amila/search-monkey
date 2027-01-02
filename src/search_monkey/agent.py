@@ -9,11 +9,11 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import clock, figures, keywords, links, meaning, store, tools
+from . import clock, figures, keywords, links, meaning, store, tools, trouble
 from .add_ons import AddOns
 from .config import Settings
 from .extract import place
-from .llm import LLM, LLMError, Reply
+from .llm import LLM, LLMError, Reply, ServiceError
 
 SYSTEM_PROMPT = """\
 You answer questions about a set of documents. You can only see them through the tools.
@@ -154,6 +154,7 @@ class Answer:
     completion_tokens: int = 0
     seconds: float = 0.0
     hit_limit: bool = False
+    troubles: list[dict] = field(default_factory=list)  # what went wrong on the way: see trouble.tell, with when it did
     keywords: list[str] = field(default_factory=list)
     add_ons: list[str] = field(default_factory=list)  # the titles of those that it says something is from
     skills: list[str] = field(default_factory=list)  # the names of those that it says it followed
@@ -274,6 +275,23 @@ GAVE_UP = (
 )
 
 
+LEAST_SEARCHES = 3  # before "Not found", as the instructions ask
+
+
+def _searched_little(text: str, answer: Answer) -> bool:
+    looked = {json.dumps([c["name"], c["args"]], sort_keys=True) for c in answer.tool_calls
+              if (c["name"] == "search" or c.get("add_on")) and not c["failed"]}
+    return _is_not_found(text) and 0 < len(looked) < LEAST_SEARCHES and not answer.hit_limit
+
+
+SEARCH_MORE = (
+    'You answered "Not found" after too few searches. Search again now in at least two other ways: with synonyms, with formal '
+    "terms, or in another document that could say it. Read the best pages, and answer with what they say. If it is still not "
+    'there, begin your answer with "Not found" again.'
+)
+EMPTY_REPLIES = 3  # in a row, before it is a failure
+
+
 def _size(messages: list[dict], more_tools: int = 0) -> int:
     chars = sum(
         tools.text_size(m["content"]) + sum(len(json.dumps(c.args)) for c in m.get("tool_calls", ()))
@@ -282,18 +300,20 @@ def _size(messages: list[dict], more_tools: int = 0) -> int:
     return int((chars + more_tools) / CHARS_PER_TOKEN) + TOOL_SCHEMA_TOKENS
 
 
-def fit_context(messages: list[dict], num_ctx: int, more_tools: int = 0) -> None:
-    """Blank the oldest tool results until the conversation fits the model's context.
+def fit_context(messages: list[dict], num_ctx: int, more_tools: int = 0) -> bool:
+    """Blank the oldest tool results until the conversation fits the model's context. Whether any was.
 
     A server that runs out of room drops text silently, often the instructions first.
     more_tools: characters that describe tools besides our own.
     """
+    blanked = False
     for message in messages:
         if _size(messages, more_tools) <= num_ctx - REPLY_TOKENS:
-            return
+            break
         if message["role"] == "tool" and len(message["content"]) > len(ELIDED):
             message["content"] = ELIDED
-            message["elided"] = True
+            message["elided"] = blanked = True
+    return blanked
 
 
 def subject(settings: Settings) -> str:
@@ -352,6 +372,14 @@ def recall(earlier: Sequence[tuple[str, str]], num_ctx: int) -> list[tuple[str, 
     return kept
 
 
+EMPTY = "Your last reply was empty. Go on: call a tool if you still need to look something up, or else give your answer."
+
+
+def _why(text: str) -> str:
+    """Why a step failed, or nothing."""
+    return text.removeprefix("Error:").strip()[:300] if text.startswith("Error:") else ""
+
+
 class _Conversation:
     def __init__(
         self, conn, llm: LLM, settings: Settings, answer: Answer, earlier: Sequence[tuple[str, str]] = (),
@@ -386,9 +414,16 @@ class _Conversation:
         self._keyword_query: str | None = None
         self._expanded: set[int] = set()  # documents already given the extra results
         self._asked_for_words = False
+        self._said: set[str] = set()
+
+    def _tell_once(self, said: str, **more) -> None:
+        if said not in self._said:
+            self._said.add(said)
+            trouble.tell(said, **more)
 
     def _step(self, allow_tools: bool) -> Reply:
-        fit_context(self.messages, self.settings.num_ctx, self._more_tools)
+        if fit_context(self.messages, self.settings.num_ctx, self._more_tools):
+            self._tell_once("There was no room left for all it had read, so it put the earliest pages aside", bad=False)
         reply = self.llm.chat(self.messages, tools=self._specs if allow_tools else None)
         self.answer.prompt_tokens += reply.prompt_tokens
         self.answer.completion_tokens += reply.completion_tokens
@@ -410,7 +445,7 @@ class _Conversation:
             text = self.add_ons.call(name, args, self.settings.max_read_chars)
             self.answer.tool_calls.append({
                 "name": name, "args": args, "result_chars": len(text), "at": round(at, 1), "found": (),
-                "failed": text.startswith("Error:"), "add_on": self.add_ons.title_of(name),
+                "failed": text.startswith("Error:"), "add_on": self.add_ons.title_of(name), "why": _why(text),
             })
             return text
         result = tools.run_tool(
@@ -420,9 +455,11 @@ class _Conversation:
         self.answer.tool_calls.append(
             {
                 "name": name, "args": args, "result_chars": len(result.text),
-                "at": round(at, 1), "found": result.found, "failed": result.text.startswith("Error:"),
+                "at": round(at, 1), "found": result.found, "failed": result.text.startswith("Error:"), "why": _why(result.text),
             }
         )
+        if result.remark:
+            self._tell_once("Some documents are still being prepared, so it could not search all of them", matters=True)
         self.answer.pages_read += [p for p in result.pages_read if p not in self.answer.pages_read]
         if name == "search" and self.settings.keywords and not self._by_meaning:
             return self._with_related(args, result.text)
@@ -446,8 +483,11 @@ class _Conversation:
             hits = tools.search_some_words(
                 self.conn, " ".join(terms), None if doc_id is None else int(doc_id), keywords.RESULTS,
                 [])
-        except (LLMError, tools.ToolError, TypeError, ValueError, OverflowError):
+        except LLMError as exc:
+            trouble.tell("It could not look for other words", str(exc), matters=True)
             return text  # what was found is still there
+        except (tools.ToolError, TypeError, ValueError, OverflowError):
+            return text
         hits = [hit for hit in hits if f"doc {hit.doc_id}, p. {hit.page} (" not in text]
         return f"{text}\n\nPages that use related words ({', '.join(terms)}):\n{tools.format_hits(hits)}" if hits else text
 
@@ -473,7 +513,7 @@ class _Conversation:
 
     def reply(self) -> str:
         """Let the model use tools until it gives a text answer."""
-        nudged = False
+        empty = 0
         while True:
             allow_tools = len(self.answer.tool_calls) < self.settings.max_tool_calls
             reply = self._step(allow_tools)
@@ -490,20 +530,27 @@ class _Conversation:
             if reply.tool_calls and allow_tools:
                 if len(self.answer.tool_calls) >= self.settings.max_tool_calls:
                     self.answer.hit_limit = True
+                    self._tell_once(f"It used all of its {self.settings.max_tool_calls} steps, so it answered with what it had found until then",
+                                    matters=True)
                     self.messages.append({"role": "user", "content": LIMIT_MESSAGE})
                 continue
             if reply.content.strip():
+                if reply.cut:
+                    self._tell_once("The answer became too long and was cut off", matters=True)
                 text, used = without_skill_line(reply.content.strip(), self.settings.skills)
                 self.answer.skills += [name for name in used if name not in self.answer.skills]  # a corrected answer may not repeat it
                 return text
-            if nudged:
-                return "No answer was produced."
-            nudged = True
-            self.messages.append({"role": "user", "content": "Give your answer now."})
+            empty += 1
+            name = getattr(self.llm, "NAME", "The model")
+            if empty == EMPTY_REPLIES:
+                raise ServiceError("empty", name, reply.why)
+            trouble.tell(f"{name} sent an empty reply, and was asked again", reply.why)
+            # Only told to answer, it would give up on what it was still looking for.
+            self.messages.append({"role": "user", "content": EMPTY if allow_tools else "Give your answer now."})
 
 
-def steps(tool_calls: list[dict], paths: dict[int, str]) -> list[dict]:
-    """What the agent did, with documents by their path. Older records lack some of it."""
+def steps(tool_calls: list[dict], paths: dict[int, str], troubles: Sequence[dict] = ()) -> list[dict]:
+    """What the agent did, with documents by their path, and what went wrong meanwhile. Older records lack some of it."""
     listed = []
     for call in tool_calls:
         step = {"name": call["name"], "args": call["args"]}
@@ -513,11 +560,16 @@ def steps(tool_calls: list[dict], paths: dict[int, str]) -> list[dict]:
             step["path"] = None  # none given, or something a model made up
         if "at" in call:
             step |= {"at": call["at"], "failed": call["failed"]}
+            if call.get("why"):
+                step["why"] = call["why"]
             if call.get("add_on"):
                 step["add_on"] = call["add_on"]
             if call["name"] == "search":
                 step["found"] = [[paths.get(doc_id), page] for doc_id, page in call["found"]]
         listed.append(step)
+    if troubles:
+        listed += [{"name": "trouble", "args": {}, "path": None, "failed": False} | one for one in troubles]
+        listed.sort(key=lambda step: step.get("at", 0))
     return listed
 
 
@@ -534,23 +586,16 @@ def _log(path: Path, answer: Answer, model: str, error: str | None) -> None:
         log.write(json.dumps(record, ensure_ascii=False) + "\n")
 
 
-def ask(
+def _ask(
     conn: store.Store,
     llm: LLM,
     question: str,
     settings: Settings,
-    answer: Answer | None = None,
-    earlier: Sequence[tuple[str, str]] = (),
-    add_ons: AddOns | None = None,
-    zone: str | None = None,
+    answer: Answer,
+    earlier: Sequence[tuple[str, str]],
+    add_ons: AddOns | None,
+    zone: str | None,
 ) -> Answer:
-    """Pass in an Answer to follow the tool calls from another thread as they happen.
-
-    earlier: the questions and answers that this one follows, oldest first.
-    add_ons: what it may look things up in besides the documents.
-    zone: the time zone of the person, such as America/Toronto. Without it, that of this computer.
-    """
-    answer = answer or Answer(question)
     started = time.monotonic()
     error = None
     try:
@@ -575,8 +620,9 @@ def ask(
             return links.clean(text, given), citations, unused, timed and not answer.pages_read
 
         raw = conversation.reply()
-        if _gave_up(raw, answer):
-            conversation.messages.append({"role": "user", "content": GAVE_UP})
+        if further := GAVE_UP if _gave_up(raw, answer) else SEARCH_MORE if _searched_little(raw, answer) else "":
+            trouble.tell("It found no answer at first, so it was told to look further", bad=False)
+            conversation.messages.append({"role": "user", "content": further})
             raw = conversation.reply()
         answer.text, answer.citations, unused, only_clock = check(raw)
         if problem := _problem(raw, answer.citations, answer.tool_calls, answer.add_ons, unused, only_clock):
@@ -603,3 +649,25 @@ def ask(
         if settings.log_path:
             _log(settings.log_path, answer, llm.model, error)
     return answer
+
+
+def ask(
+    conn: store.Store,
+    llm: LLM,
+    question: str,
+    settings: Settings,
+    answer: Answer | None = None,
+    earlier: Sequence[tuple[str, str]] = (),
+    add_ons: AddOns | None = None,
+    zone: str | None = None,
+) -> Answer:
+    """Pass in an Answer to follow the tool calls from another thread as they happen.
+
+    earlier: the questions and answers that this one follows, oldest first.
+    add_ons: what it may look things up in besides the documents.
+    zone: the time zone of the person, such as America/Toronto. Without it, that of this computer.
+    """
+    answer = answer or Answer(question)
+    started = time.monotonic()
+    with trouble.heard_by(lambda told: answer.troubles.append(told | {"at": round(time.monotonic() - started, 1)})):
+        return _ask(conn, llm, question, settings, answer, earlier, add_ons, zone)
