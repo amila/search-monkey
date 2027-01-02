@@ -1,9 +1,10 @@
 name: Docs
 
-# Builds the site for every pull request. Publishes it with the apps, after a pause in merges to main (app-releases.yml), or when
+# Builds the site for pull requests that change it. Publishes it with the apps, after a pause in merges to main (app-releases.yml), or when
 # someone starts this by hand.
 on:
   pull_request:
+    paths: [docs/**, mkdocs.yml, .github/workflows/docs.yml]
   workflow_call:  # from app-releases.yml and release.yml
   workflow_dispatch:
 

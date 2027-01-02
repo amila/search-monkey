@@ -120,5 +120,5 @@ Then open the run and follow the link in its summary to bring the new version nu
 
 ## Update the newest apps and the docs
 
-- **By itself**: the workflow "App releases" builds both apps and publishes this site once no merge has landed on `main` for 30 minutes, and each merge starts the wait again. It replaces the files of the releases `mac-latest` and `windows-latest`.
+- **By itself**: the workflow "App releases" runs the tests, builds both apps and publishes this site once no merge has landed on `main` for 30 minutes, and each merge starts the wait again. The apps are only built if the tests pass. It replaces the files of the releases `mac-latest` and `windows-latest`.
 - **Now**: on GitHub, open **Actions**, **App releases**, and choose **Run workflow**. This also ends a wait that is going on. For the docs alone, run **Docs** instead.

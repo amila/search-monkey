@@ -1,10 +1,9 @@
 name: Tests
 
+# For every pull request, and on main once after a pause in merges rather than for each of them.
 on:
   pull_request:
-  push:
-    branches: [main]
-  workflow_call:  # from release.yml
+  workflow_call:  # from app-releases.yml and release.yml
 
 permissions:
   contents: read
