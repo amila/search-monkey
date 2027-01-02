@@ -67,6 +67,9 @@ draw flows of many steps and see how documents travel. Do not take it as a patte
 half a megabyte, draw steps that are not real buttons, and still leave the arranging to us.
 
 A job is drawn on the same canvas (`control/static/flow.js`, used by both pages): what people give and the steps, joined to what each step reads. Amila chose it in December 2026.
+Its page is laid out like a connector's, which Amila chose in January 2027: a list with **New job**, then the name and **Save** on top, the buttons for boxes above the
+canvas, what to do next and **Say what you want** under it, and the settings of a box beside it. A change to one of the two pages goes to the other too. The styles they
+share are in `server/static/style.css`.
 
 ## While people wait
 
