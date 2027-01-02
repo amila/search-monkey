@@ -402,7 +402,52 @@ function drawRecent(file) {
   return item;
 }
 
-const STATUSES = { ingested: ["good", "Learned"], unlearned: ["warn", "Not learned yet"], duplicate: ["", "Duplicate"], failed: ["bad", "Failed"] };
+const STATUSES = { ingested: ["good", "Learned"], unlearned: ["warn", "Not learned yet"], now: ["warn", "Learning now"], waiting: ["note", "Waiting"], duplicate: ["", "Duplicate"], failed: ["bad", "Failed"] };
+
+/** The steps of a file, as told to people: title, and a line under it. */
+const STEP_TEXT = {
+  read: ["Read the file", ({ pages, seconds }, part) => `${plural(pages, part)}${seconds ? `, took ${plural(Math.max(1, Math.round(seconds)), "second")}` : ""}`],
+  meaning: ["Learn the meaning, so that it can be found", ({ state, done, pages, problem }, part) => problem ?? (state === "done" ? plural(pages, part) : done === undefined ? "" : `${done} of ${plural(pages, part)} learned`)],
+  describe: ["Describe it, with a title and a short summary", () => ""],
+  pictures: ["Read the pictures in it", ({ done, pictures }) => (pictures === undefined ? "" : pictures ? `${done} of ${plural(pictures, "picture")} read` : "It has no pictures to read")],
+};
+const STEP_MARKS = { done: ["✓", "Done"], now: ["●", "Being done now"], waiting: ["○", "Still to do"] };
+
+function drawStep(step, part) {
+  const [title, about] = STEP_TEXT[step.name];
+  const [mark, said] = STEP_MARKS[step.state];
+  const item = element("li", step.state);
+  const sign = element("span", "sign", mark);
+  sign.title = said;
+  sign.setAttribute("aria-label", said);
+  const text = element("div");
+  const started = step.since && Math.round((Date.now() - new Date(step.since)) / 60000);
+  const line = [about(step, part), started ? `Started ${plural(started, "minute")} ago` : ""].filter(Boolean).join(". ");
+  text.append(element("p", "", title));
+  if (line) text.append(element("p", step.problem ? "bad" : "note", line));
+  const [done, all] = [step.done, step.pictures ?? step.pages];
+  if (step.state !== "done" && done !== undefined && all) {
+    const meter = element("progress");
+    meter.max = all;
+    meter.value = done;
+    meter.setAttribute("aria-label", title);
+    text.append(meter);
+  }
+  item.append(sign, text);
+  return item;
+}
+
+/** What has been done to a file and what has not. Nothing is shown once all of it is done. */
+async function drawSteps(path, into) {
+  const { steps } = await api(`/api/files/steps?${new URLSearchParams({ path })}`);
+  const version = JSON.stringify([steps, Math.floor(Date.now() / 60000)]);
+  if (into.dataset.version === version) return;
+  into.dataset.version = version;
+  if (steps.every((step) => step.state === "done")) return into.replaceChildren();
+  const list = element("ol", "steps-done");
+  list.append(...steps.map((step) => drawStep(step, unit(path))));
+  into.replaceChildren(element("p", "note", "What is still being done to this file. This updates by itself."), list);
+}
 
 function drawFile(file, old) {
   const item = element("li");
@@ -414,13 +459,19 @@ function drawFile(file, old) {
   // Without a summary the title is only the file's name.
   name.append(element("p", "under", file.summary ? file.title : file.path));
   summary.append(name);
-  const status = file.learned === false ? "unlearned" : file.status;
+  const status = file.doing ?? (file.learned === false ? "unlearned" : file.status);
   summary.append(element("span", STATUSES[status]?.[0], STATUSES[status]?.[1] || status));
   summary.append(element("span", "number", file.page_count ? plural(file.page_count, unit(file.path)) : ""));
   summary.append(element("span", "number", fileSize(file.size)));
   summary.append(element("span", "when-seen", time(file.updated_at)));
 
   const body = element("div", "body");
+  // What is still to be done to it, filled in while it is open. What was there stays until the next answer.
+  const steps = old?.querySelector(".file-steps") ?? element("div", "file-steps");
+  if (file.status === "ingested") {
+    body.append(steps);
+    details.ontoggle = () => { if (details.open) drawSteps(file.path, steps).catch(() => {}); };
+  }
   if (file.error) body.append(element("p", "bad", file.error));
   if (file.summary) body.append(element("p", "answer", file.summary));
   const facts = [["Path", file.path]];
@@ -598,6 +649,10 @@ async function refreshFiles(now) {
     return;
   }
   drawList($("file-list"), found.files, (f) => f.path, drawFile);
+  for (const item of $("file-list").children) {
+    const into = item.querySelector("details[open] .file-steps");
+    if (into) drawSteps(item.dataset.key, into).catch(() => {}); // such as a file that has just gone
+  }
   setText("shown", found.total ? plural(found.total, "file") : now.q ? "No files match this search." : "No files here.");
   drawPager("files-pager", found.total, now, (page) => filesLink({ ...now, page }));
 }

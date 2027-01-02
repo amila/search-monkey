@@ -129,12 +129,19 @@ def test_prepares_search_by_meaning_and_tries_again(tmp_path, monkeypatch):
     try:
         until(lambda: "docs/a.pdf cannot be searched by meaning yet: no such model" == ingestion.state()["error"])
         assert ingestion.state()["files"]["unlearned"] == 1 and ingestion.state()["meaning_error"] == "no such model"
+        snapshot = store.snapshot(config.settings.index_path)
+        read, learn, *_ = ingestion.steps(snapshot, "docs/a.pdf")
+        assert (read["state"], read["pages"]) == ("done", 1)
+        assert learn["state"] != "done" and (learn["done"], learn["pages"]) == (0, 1)
+        assert ingestion.steps(snapshot, "docs/none.pdf") is None
         embedder.away = False  # nobody has to ask for it
         until(lambda: ingestion.state()["error"] is None and idle(ingestion))
         assert set(embedder.seen) == {"embedding"}
         assert ingestion.state()["files"]["unlearned"] == 0 and ingestion.state()["meaning_error"] is None
         snapshot = store.snapshot(config.settings.index_path)
         assert meaning.Search(config.settings).pages(snapshot, "?", None, 5)[0][0]["page"] == 1
+        learn = ingestion.steps(snapshot, "docs/a.pdf")[1]
+        assert (learn["state"], learn["done"], learn["problem"]) == ("done", 1, None)
         done = len(embedder.seen)
         time.sleep(1)  # a few checks: nothing is embedded again
         assert len(embedder.seen) == done

@@ -10,9 +10,10 @@ from collections import Counter, deque
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
-from .. import chunks, meaning, store
+from .. import chunks, figures, meaning, store
 from ..config import Finding
-from ..ingest import find_sources, find_unsupported, format_unsupported, has_changes, summarise
+from ..ingest import (find_sources, find_unsupported, format_unsupported, has_changes, has_pictures, read_figures,
+                      summarise)
 from ..llm import LLM, LLMError, build_embedder
 from . import designer
 from .agent_config import AgentConfig
@@ -56,6 +57,7 @@ class Ingestion:
         self._state: dict = {
             "status": "idle",  # idle, checking, converting, embedding, summarising, picturing or designing
             "current": None,
+            "current_since": None,  # when work on it began
             "position": 0,
             "total": 0,
             "started_at": None,
@@ -131,6 +133,46 @@ class Ingestion:
         except LLMError:
             return set()
 
+    def steps(self, conn, path: str) -> list[dict] | None:
+        """What has been done to one file that was read, and what is still to do. None: there is no such file.
+
+        The state of a step is done, now or waiting.
+        """
+        record = store.file_records(conn).get(path)
+        doc = next((doc for doc in store.list_documents(conn) if doc["path"] == path), None)
+        if not record or record["status"] != "ingested" or not doc:
+            return None
+        with self._lock:
+            state, log = dict(self._state), list(self._log)
+        settings = self._config.settings
+
+        def step(name: str, finished: bool, working: str, **more) -> dict:
+            current = state["current"] or ""
+            # Pictures are told by page: "report.pdf p. 3".
+            now = not finished and state["status"] == working and (
+                current == path or working == "picturing" and current.startswith(f"{path} "))
+            since = {"since": state["current_since"]} if now else {}
+            return {"name": name, "state": "done" if finished else "now" if now else "waiting"} | since | more
+
+        seconds = next((event.get("seconds") for event in reversed(log)
+                        if event.get("path") == path and event["event"] in ("added", "updated")), None)
+        found = [step("read", True, "converting", pages=doc["page_count"], seconds=seconds)]
+        if self._by_meaning:
+            try:
+                learned = meaning.pages_learned(conn, settings, doc)
+                problem = state["meaning_error"] if learned < doc["page_count"] else None
+                found.append(step("meaning", learned >= doc["page_count"], "embedding",
+                                  done=learned, pages=doc["page_count"], problem=problem))
+            except LLMError as exc:
+                found.append(step("meaning", False, "embedding", problem=str(exc)))
+        if self._config.summaries:
+            found.append(step("describe", bool(doc["summary"]), "summarising"))
+        if settings.vision_model and has_pictures(path):
+            entry = read_figures(settings).get(doc["sha256"])
+            counts = {"done": len(entry["pages"]), "pictures": len(entry["found"])} if entry else {}
+            found.append(step("pictures", figures.is_complete(entry, figures.reader_id(settings)), "picturing", **counts))
+        return found
+
     def busy(self) -> bool:
         """Whether files are being read or summarised, or have yet to be looked at.
 
@@ -148,6 +190,9 @@ class Ingestion:
 
     def _set(self, **values) -> None:
         with self._lock:
+            current = values.get("current", self._state["current"])
+            if current != self._state["current"] or values.get("status", self._state["status"]) != self._state["status"]:
+                values["current_since"] = _stamp() if current else None
             self._state |= values
 
     def _record(self, event: dict) -> None:

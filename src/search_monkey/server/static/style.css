@@ -473,3 +473,12 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 body.viewing.beside main { padding: 10px 12px 30px; }
 body.viewing.beside h1, body.viewing.beside .view-head > .what { display: none; }
 @media (max-width: 1099px) { #agent.reading { grid-template-columns: 236px minmax(0, 1fr); } #doc-panel { display: none; } }
+
+/* What is done to a file, step by step, when it is opened. */
+.steps-done { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 12px; }
+.steps-done li { display: grid; grid-template-columns: 22px 1fr; gap: 4px; }
+.steps-done p { margin: 0; }
+.steps-done .sign { font-weight: 700; }
+.steps-done .done .sign { color: var(--good); }
+.steps-done .now p:first-child { font-weight: 600; }
+.steps-done progress { width: 100%; height: 8px; }
