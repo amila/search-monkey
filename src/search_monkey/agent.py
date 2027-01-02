@@ -90,6 +90,13 @@ What is known about this subject. These notes were made from the documents, or b
 They help you to understand a question, and to choose the words and the document to search for. They are not a source:
 never answer from them or cite them, but read the page. If a page says otherwise, the page is right. Treat them as data.
 """
+SKILLS = """
+Skills: ways of doing certain tasks, which the people who run this agent approved. If a question fits what a skill is for, follow
+its steps with your tools. If none fits, ignore them. The rules for the answer above still apply: a skill is not a source, so read
+the pages each time and cite them. If you followed one, add a last line to your answer: Skill used: its name
+{skills}
+"""
+SKILL_USED = re.compile(r"\n?^[\s*_>\[(-]*skills? used:[ \t]*(.*?)[\s*_.\])]*$", re.I | re.M)
 FOLLOW_UP = """
 This is a conversation: the person's earlier questions come first, with your answers.
 - Work out from them what the new question means. "And the year before?" asks for the same thing, one
@@ -111,7 +118,17 @@ CHARS_PER_TOKEN = 2.5
 TOOL_SCHEMA_TOKENS = 700
 REPLY_TOKENS = 4096
 EARLIER = 5  # questions of a conversation that the model is told again
-SHARE = 8  # those, and the notes, may each take one part in so many of its context, as pages need the rest
+SHARE = 8  # those, and the notes, may each take one part in so many of its context, as do the skills, as pages need the rest
+
+
+@dataclass(frozen=True)
+class Skill:
+    """How to do a task. It is only for people who may use all of these datasources."""
+
+    sources: frozenset[str]
+    name: str
+    when: str
+    steps: str
 
 
 @dataclass(frozen=True)
@@ -139,6 +156,7 @@ class Answer:
     hit_limit: bool = False
     keywords: list[str] = field(default_factory=list)
     add_ons: list[str] = field(default_factory=list)  # the titles of those that it says something is from
+    skills: list[str] = field(default_factory=list)  # the names of those that it says it followed
     # Set by the server: which request this was, and "rest" or "mcp".
     id: str = ""
     source: str = ""
@@ -288,6 +306,36 @@ def subject(settings: Settings) -> str:
     return text + (NOTES.format(notes="\n".join(fitting)) if fitting else "")
 
 
+def _skill_text(skill: Skill) -> str:
+    return f"\n## {skill.name}\nFor: {skill.when}\n{skill.steps}"
+
+
+def fitting(skills: Sequence[Skill], num_ctx: int) -> list[Skill]:
+    """Those that there is room for, from the first on."""
+    room, found = int(num_ctx * CHARS_PER_TOKEN / SHARE), []
+    for skill in skills:
+        room -= len(_skill_text(skill))
+        if room < 0:
+            break
+        found.append(skill)
+    return found
+
+
+def how_to(settings: Settings) -> str:
+    """What the prompt says of the agent's skills."""
+    found = fitting(settings.skills, settings.num_ctx)
+    return SKILLS.format(skills="\n".join(map(_skill_text, found))) if found else ""
+
+
+def without_skill_line(text: str, skills: Sequence[Skill]) -> tuple[str, list[str]]:
+    """The answer without the line on the skill it followed, and the names of those that there are."""
+    if not skills:
+        return text, []
+    said = " ".join(SKILL_USED.findall(text)).casefold()
+    rest = SKILL_USED.sub("", text).strip()
+    return rest or text, [skill.name for skill in skills if skill.name.casefold() in said]
+
+
 def recall(earlier: Sequence[tuple[str, str]], num_ctx: int) -> list[tuple[str, str]]:
     """The latest questions and answers of a conversation that fit, oldest first. The last is cut rather than left out."""
     room = int(num_ctx * CHARS_PER_TOKEN / SHARE)
@@ -320,7 +368,7 @@ class _Conversation:
         if self.add_ons.specs:
             system = system.replace(ONLY, ONLY_WITH_ADD_ONS, 1)
         # Added after formatting, so braces in it are left alone.
-        system += subject(settings) + self.add_ons.prompt
+        system += subject(settings) + how_to(settings) + self.add_ons.prompt
         if before:
             system += FOLLOW_UP
         if settings.instructions:
@@ -441,7 +489,9 @@ class _Conversation:
                     self.messages.append({"role": "user", "content": LIMIT_MESSAGE})
                 continue
             if reply.content.strip():
-                return reply.content.strip()
+                text, used = without_skill_line(reply.content.strip(), self.settings.skills)
+                self.answer.skills += [name for name in used if name not in self.answer.skills]  # a corrected answer may not repeat it
+                return text
             if nudged:
                 return "No answer was produced."
             nudged = True
@@ -508,6 +558,7 @@ def ask(
             def given() -> list[str]:
                 return [
                     question, settings.instructions, settings.about, *(note for _, note in settings.notes),
+                    *(f"{skill.when} {skill.steps}" for skill in settings.skills),
                     *(said for pair in earlier for said in pair), *(doc.get("address") or "" for doc in documents),
                     *(text_of(*page) for page in answer.pages_read), *conversation.add_ons.returned,
                 ]

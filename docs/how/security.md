@@ -91,6 +91,12 @@ An administrator who opens someone's connector is logged, and the other administ
 - The service gets the words that the model searches for. A document that misleads the model could have it send text from other documents there, so choose services that you would trust with them.
 - What comes back is cut to a size and treated as data. It can still mislead the model, as a document can.
 
+## Skills
+
+A [skill](../agents/skills.md) is text in the prompt of an agent, and is never run. It can hold something of the documents it was made from, so it is given only to people who may use all of them, looked up for each question.
+A document or a question can mislead the model that drafts it. So a draft is not used before someone who manages the agent, and may see all its documents, has approved its text. A harmful
+skill that someone approved could still make answers worse or mislead people. It gives the agent no rights that it did not have.
+
 ## Who can get at the documents
 
 An agent's index, by words or by meaning, is files in its own state folder. There is no database server, so there is no address to connect to and no password to guess: LanceDB and

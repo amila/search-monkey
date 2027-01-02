@@ -347,6 +347,7 @@ CONDITIONS = {
     "model": ("provider", "model", "think", "num_ctx"),
     "prompt": ("prompt", "instructions"),
     "notes": ("about", "notes"),
+    "skills": ("skills",),
     "documents": ("documents",),
     "picture reading": ("pictures",),
     "search": ("search", "results", "widen", "size"),

@@ -233,6 +233,7 @@ function drawQuestion(question, old, { open = false, talk = false } = {}) {
     }
     return line;
   }).concat(addOns.map((title) => `The add-on ${title}`)));
+  if (question.skills?.length) body.append(element("p", "note", `It followed the skill ${question.skills.map((name) => `“${name}”`).join(" and ")}.`));
   if (question.tool_calls.length) {
     const trace = drawTrace(question.tool_calls, question.finished_at && question.seconds);
     if (talk && question.finished_at) {
@@ -313,7 +314,7 @@ $("doc-close").addEventListener("click", closePage);
 addEventListener("keydown", (event) => { if (event.key === "Escape") closePage(); });
 
 // Under an answer of one's own: was it right, and if not, what should it have said.
-function drawRating({ id, feedback }) {
+function drawRating({ id, feedback, not_found: missing, skill_suggested: suggested }) {
   const box = element("div", "rating");
   const send = async (right, text) => {
     try {
@@ -332,13 +333,32 @@ function drawRating({ id, feedback }) {
   Object.assign(text, { rows: 2, maxLength: 2000, value: feedback?.text || "" });
   const label = element("label", "", "What should it have said? (optional)");
   label.append(text);
-  form.append(label, element("p", "note", "Whoever runs the monkey sees this and can use it to make its answers better."),
+  form.append(label, element("p", "note", "Say it in your own words. Whoever runs the monkey sees this and can use it to make its answers better."),
     bar(element("button", "primary", "Send"), button("Cancel", () => { form.hidden = true; })));
   form.addEventListener("submit", (event) => { event.preventDefault(); send(false, text.value); });
   const asks = bar(element("span", "note", feedback ? (feedback.right ? "You marked this as right." : "You marked this as wrong.") : "Was this answer right?"),
     button("Yes", () => send(true, ""), "small"), button("No", () => { form.hidden = false; text.focus(); }, "small"));
   asks.className = "actions rate";
   box.append(asks, form, problemLine);
+  if (suggested) box.append(element("p", "good", "Thank you. Whoever runs this monkey can look at it as a skill."));
+  else if (about.skills && feedback?.right && !missing) {
+    const offer = element("div", "offer");
+    const yes = button("Suggest as a skill", async () => {
+      yes.disabled = true;
+      problemLine.textContent = "";
+      try {
+        await api(`/api/questions/${id}/skill`, { method: "POST" });
+        await poll();
+      } catch (error) {
+        yes.disabled = false;
+        if (error instanceof NeedsToken) poll();
+        else problemLine.textContent = error.message;
+      }
+    });
+    offer.append(element("h3", "", "Should it always do it this way?"),
+      element("p", "note", "The monkey can turn how it found this answer into a skill, and use it for questions like yours. Whoever runs the monkey sees your question and decides."), bar(yes));
+    box.append(offer);
+  }
   return box;
 }
 
@@ -523,6 +543,7 @@ function view() {
     doc: given.get("doc") || "",
     talk: given.get("talk") || "",
     start: given.get("start") || "",
+    skill: given.get("skill") || "",
     wrong: given.get("wrong") === "true",
     tab: given.get("tab") || "",
     ask: given.get("ask") || "",
@@ -821,12 +842,13 @@ async function refresh() {
 
 // --- what it knows about its subject
 
-const showSuggested = (count) => setLabel(document.querySelector("nav [data-view=notes]"), count ? `Monkey's Notes (${count})` : "Monkey's Notes");
+const showSuggested = (count) => setLabel(document.querySelector("nav [data-view=notes]"), count ? `What it knows (${count})` : "What it knows");
 
 let fixing = null; // the id of the note that is being changed
 
 async function changeNotes(path, method, data) {
   setText("notes-problem");
+  setText("notes-saved");
   try {
     drawNotes(await api(`/api/notes${path}`, { method, ...(data && { body: JSON.stringify(data) }) }));
     return true;
@@ -902,7 +924,157 @@ function drawNote({ note, editable, many, open }) {
   return item;
 }
 
+const skillLink = (id) => address("notes", { skill: id });
+const helps = (sources) => `Helps people who may ask about ${sources.join(" and ")}`;
+
+async function changeSkills(path, method, data) {
+  const state = await api(`/api/skills${path}`, { method, ...(data && { body: JSON.stringify(data) }) });
+  setText("notes-saved");
+  return state;
+}
+
+async function dropSkill(id, line = "notes-problem") {
+  setText(line);
+  try {
+    const state = await changeSkills(id, "DELETE");
+    if (view().skill) location.hash = address("notes");
+    else drawNotes(state);
+  } catch (error) {
+    if (error instanceof NeedsToken) poll();
+    else setText(line, error.message);
+  }
+}
+
+function drawSkillDraft({ draft, editable }) {
+  const item = element("li");
+  const words = element("div");
+  const why = element("p", "meta");
+  const name = element("p", "asked", draft.name || "The monkey could not write this one");
+  name.append(" ", element("span", "chip", "Skill"));
+  why.append(element("span", "", draft.wrong ? "From an answer marked wrong" : draft.who ? `Suggested by ${draft.who} from a good answer` : "Suggested from a good answer"),
+    element("span", "", draft.question), element("span", "", time(draft.at)));
+  words.append(name, why);
+  item.append(words);
+  if (editable) {
+    const review = linkTo(skillLink(draft.id), "Review");
+    review.className = "button primary";
+    item.append(bar(review, button("Dismiss", () => dropSkill(`/drafts/${draft.id}`))));
+  }
+  return item;
+}
+
+function drawSkill({ skill, editable, many }) {
+  const item = element("li");
+  const words = element("div");
+  const meta = element("p", "meta");
+  meta.append(element("span", "", skill.approved ? `Suggested by the monkey, approved by ${skill.who || "a person"}` : `Written by ${skill.who || "a person"}`));
+  if (many) meta.append(element("span", "", helps(skill.sources)));
+  words.append(element("p", "asked", skill.name), element("p", "", skill.when), meta);
+  if (!skill.fits) words.append(element("p", "bad", "Not used: there is no room for so many skills. Shorten or delete some."));
+  item.append(words);
+  if (editable) {
+    const edit = linkTo(skillLink(skill.id), "Edit");
+    edit.className = "button";
+    item.append(bar(edit, button("Delete", () => {
+      if (confirm(`Delete this skill? The monkey stops using it.\n\n${skill.name}`)) dropSkill(`/${skill.id}`);
+    }, "danger")));
+  }
+  return item;
+}
+
+let skillShown = null; // what the form holds: kept while someone types, as the page is drawn again every few seconds
+
+// One skill: a draft to review, one in use to change, or a new one.
+function drawSkillPage(state, id) {
+  const draft = state.skill_drafts.find((one) => one.id === id);
+  const old = state.skills.find((one) => one.id === id);
+  const fresh = id === "new";
+  const there = Boolean(draft || old || fresh) && state.editable;
+  $("skill-gone").hidden = there || skillShown?.saving;
+  $("skill-form").hidden = !there;
+  const title = draft ? "Review a skill" : old ? "Edit a skill" : "Teach it a skill";
+  setText("skill-heading", title);
+  setText("skill-crumb", `› ${title}`);
+  setText("skill-what", draft ? "Check that the steps are right before the monkey uses them. You can change anything here."
+    : "Write down how to do something, as you would for a new colleague. The monkey follows it when a question fits.");
+  if (!there || skillShown?.id === id) return;
+  setText("notes-saved");
+  skillShown = { id, path: draft ? `/drafts/${id}` : fresh ? "" : `/${id}`, method: old ? "PUT" : "POST" };
+  const given = draft || old || { name: "", when: "", steps: "" };
+  for (const key of ["name", "when", "steps"]) $(`skill-${key}`).value = given[key];
+  $("skill-sure").checked = false;
+  $("skill-save").textContent = draft ? "Approve" : "Save skill";
+  $("skill-dismiss").hidden = !draft;
+  setText("skill-problem", draft && !draft.name ? "The monkey could not write a skill from this answer. You can write it here, or dismiss it." : "");
+  $("skill-from").hidden = !draft;
+  if (draft) {
+    const said = (label, text) => { const line = element("p"); line.append(element("strong", "", `${label} `), text); return line; };
+    $("skill-origin").replaceChildren(said("Asked:", linkTo(address("questions", { q: draft.question }), draft.question)), said("It answered:", draft.answer),
+      ...(draft.correction ? [said("It should have said:", draft.correction)] : []),
+      ...(draft.path ? [element("p", "note", `Answered from ${pageOf(draft)}`)] : []));
+  }
+  const choose = fresh && state.sources.length > 1;
+  setText("skill-who", choose ? "Tick the documents that the skill is about. It helps only people who may ask about all that you tick."
+    : draft ? "Worked out from the documents that were read for the answer." : "It follows the documents that it is about.");
+  $("skill-sources").replaceChildren(...choose ? state.sources.map((name) => {
+    const line = element("label", "tick");
+    const box = element("input");
+    Object.assign(box, { type: "checkbox", value: name, checked: true });
+    line.append(box, ` ${name}`);
+    return line;
+  }) : [element("p", "", `People who may ask about ${(given.sources || state.sources).join(" and ")}. Nobody else gets its help or sees that it exists.`)]);
+}
+
+$("skill-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const shown = skillShown;
+  const data = Object.fromEntries(["name", "when", "steps"].map((key) => [key, $(`skill-${key}`).value]));
+  if (shown.id === "new") {
+    const boxes = [...$("skill-sources").querySelectorAll("input")];
+    data.sources = boxes.length ? boxes.filter((box) => box.checked).map((box) => box.value) : about.datasources.map((one) => one.name);
+  }
+  const words = $("skill-save").textContent;
+  $("skill-save").disabled = $("skill-dismiss").disabled = true;
+  $("skill-save").textContent = "Saving…";
+  shown.saving = true;
+  setText("skill-problem");
+  try {
+    const state = await changeSkills(shown.path, shown.method, data);
+    location.hash = address("notes");
+    setText("notes-saved", state.on ? `Saved. The monkey uses “${data.name}” from the next question on.` : `Saved “${data.name}”. The monkey uses it once you turn on skills and notes below.`);
+  } catch (error) {
+    if (error instanceof NeedsToken) poll();
+    else setText("skill-problem", error.message);
+  } finally {
+    shown.saving = false;
+    $("skill-save").disabled = $("skill-dismiss").disabled = false;
+    $("skill-save").textContent = words;
+  }
+});
+$("skill-dismiss").addEventListener("click", () => dropSkill(skillShown.path, "skill-problem"));
+$("skill-new").href = skillLink("new");
+
 function drawNotes(state) {
+  const now = view();
+  const known = Boolean(state.skills); // an earlier version has none
+  const one = known && now.skill;
+  $("notes-all").hidden = Boolean(one);
+  $("skill-page").hidden = !one;
+  if (one) return drawSkillPage(state, one);
+  skillShown = null;
+  const facts = !known || now.tab === "facts";
+  $("notes-tabs").hidden = !known;
+  $("skills-part").hidden = facts;
+  $("facts-part").hidden = !facts;
+  const { skills = [], skill_drafts: drafts = [] } = state;
+  if (known) drawLinks("notes-tabs", [[address("notes"), `How to do things (${skills.length})`, !facts],
+    [address("notes", { tab: "facts" }), `Facts about the subject (${state.notes.length})`, facts]]);
+  setText("skills-count", skills.length ? plural(skills.length, "skill") : "");
+  $("skill-new").hidden = !state.editable;
+  const many = state.sources.length > 1;
+  drawList($("skill-list"), skills.map((skill) => ({ skill, editable: state.editable, many })), ({ skill }) => skill.id, drawSkill);
+  $("no-skills").hidden = skills.length > 0;
+  drawList($("draft-skills"), drafts.map((draft) => ({ draft, editable: state.editable })), ({ draft }) => draft.id, drawSkillDraft);
   const { notes, sources, editable, test, testing, written } = state;
   setText("notes-about", state.about ? `What it is for: ${state.about}` : "Nobody has said yet what this monkey is for. Say it in its settings, and it can write better notes.");
   setText("notes-count", notes.length ? plural(notes.length, "note") : "");
@@ -918,25 +1090,26 @@ function drawNotes(state) {
     : last ? "It found nothing worth noting in its documents. You can add your own." : "None yet. The monkey writes them once it has learned its documents.");
 
   const suggested = state.suggestions || []; // an earlier version has none
-  $("suggested").hidden = !state.suggestions || !state.automatic && !suggested.length;
-  setText("suggested-count", suggested.length ? `${suggested.length} to decide on` : "");
+  const waiting = suggested.length + drafts.length;
+  $("suggested").hidden = !state.suggestions || !state.automatic && !waiting;
+  setText("suggested-count", waiting ? `${waiting} to decide on` : "");
   drawList($("suggested-list"), suggested.map((note) => ({ note, editable, open: fixing === note.id })), ({ note }) => note.id, drawSuggestion);
-  $("no-suggested").hidden = suggested.length > 0;
-  setText("no-suggested", state.on ? "None now. They come once a few questions took the monkey more than one search."
-    : "None now. The monkey suggests notes only while it uses them when answering.");
-  showSuggested(suggested.length);
+  $("no-suggested").hidden = waiting > 0;
+  setText("no-suggested", state.on ? "Nothing now. It comes when people say whether an answer was right, or a few questions took the monkey more than one search."
+    : "Nothing now. The monkey suggests skills and notes only while it uses them when answering.");
+  showSuggested(waiting);
 
   $("notes-on").checked = state.on;
   $("notes-on").disabled = !editable || Boolean(testing);
   $("notes-test").hidden = !editable || Boolean(testing);
-  $("notes-test").disabled = Boolean(state.missing) || !notes.length;
+  $("notes-test").disabled = Boolean(state.missing) || !notes.length && !skills.length;
   $("notes-stop").hidden = !testing;
   $("notes-stop").disabled = Boolean(testing?.stopping);
-  setText("notes-missing", notes.length && !testing ? state.missing : "");
+  setText("notes-missing", (notes.length || skills.length) && !testing ? state.missing : "");
   const done = !testing && test?.status === "done";
   $("notes-compare").hidden = !done;
   if (done) $("notes-compare").href = compareLink(test.before, test.after);
-  setText("notes-verdict", testing ? `Asking the test questions ${testing.step} the notes. This can take a while, and you can close this page.`
+  setText("notes-verdict", testing ? `Asking the test questions ${testing.step} the skills and notes. This can take a while, and you can close this page.`
     : done ? `${test.with > test.without ? "They help" : test.with < test.without ? "They got in the way" : "They made no difference"}: ${test.without} of ${test.questions} right without them, ${test.with} with them.`
       + (test.better + test.worse && test.could_be_chance ? " This could be chance." : "")
       : test?.error ? `No result. ${test.error}` : "Not tested yet.");
@@ -1116,7 +1289,7 @@ function drawLearnedFrom({ title, path, total, empty, waiting, pieces }, now) {
 function drawKept(question, old) {
   const item = drawQuestion(question, old);
   if (question.editable && question.feedback?.right === false && !question.feedback.done) {
-    const actions = bar(button("Add a note", () => { location.hash = address("notes"); $("note-new").click(); }),
+    const actions = bar(button("Add a note", () => { location.hash = address("notes", { tab: "facts" }); $("note-new").click(); }),
       button("Done with this", async () => { await api(`/api/questions/${question.id}/done`, { method: "POST" }); await poll(); }));
     item.querySelector(".body").append(actions);
   }
@@ -3138,14 +3311,14 @@ function useMonkeyMenu() {
     return node;
   };
   const view = (name) => document.querySelector(`#nav [data-view=${name}]`);
-  const below = ["overview", "runs", "try", "learned", "notes"].map(view); // they are parts of Monitor and improve
+  const below = ["overview", "runs", "try", "learned"].map(view); // they are parts of Monitor and improve
   for (const node of below) node.classList.add("under");
   setLabel(view("overview"), "Health");
   for (const [id, text] of [["ask", "Ask"], ["job-link", "Jobs"]]) {
     $(id).className = "";
     setLabel($(id), text);
   }
-  $("nav").replaceChildren(item("Home", home), $("ask"), $("job-link"), view("checks"), ...below, view("questions"), view("files"));
+  $("nav").replaceChildren(item("Home", home), $("ask"), $("job-link"), view("notes"), view("checks"), ...below, view("questions"), view("files"));
   $("all-agents").hidden = false;
   $("all-agents").textContent = "‹ All monkeys";
   document.querySelector(".brand .mark").hidden = true;

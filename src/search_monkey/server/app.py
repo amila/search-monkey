@@ -188,6 +188,7 @@ def create_app(
                 "queue_size": config.queue_size,
                 "feedback": True,
                 "recipes": True,
+                "skills": notes.skills.takes(),  # whether an answer can be suggested as one
                 "follow_ups": True,  # the control plane's page also serves agents of versions without them
                 "open_documents": True,  # likewise
                 "datasources": sources,
@@ -196,7 +197,7 @@ def create_app(
                 "roles": list(principal.roles),
                 "manage": principal.manage,
             }
-            | ({"suggested_notes": len(notes.suggestions.open()), "marked_wrong": questions.count_wrong()} if principal.manage else {})
+            | ({"suggested_notes": notes.waiting(), "marked_wrong": questions.count_wrong()} if principal.manage else {})
             | ({"access_error": access.error} if access and principal.manage else {})
             | health_note()
         )
@@ -349,7 +350,23 @@ def create_app(
         if record is None:
             return _error(404, "No such question of yours.")
         if not right:
-            await asyncio.to_thread(notes.suggestions.rated, question_id)
+            await asyncio.to_thread(notes.rated, question_id)
+        return JSONResponse(record)
+
+    async def suggest_skill(request: Request) -> JSONResponse:
+        principal, question_id = who(request), request.path_params["id"]
+        try:
+            if not notes.skills.takes():
+                raise CheckConflict("This monkey takes no suggestions for skills now.")
+            record = await asyncio.to_thread(questions.suggest_skill, question_id, principal)
+            if record is None:
+                return _error(404, "No such question of yours.")
+            name = principal.identity and principal.identity.display_name
+            await asyncio.to_thread(notes.skills.suggested, question_id, name)
+        except CheckConflict as exc:
+            return _error(409, str(exc))
+        except ValueError as exc:
+            return _error(400, str(exc))
         return JSONResponse(record)
 
     def done_with_answer(request: Request) -> JSONResponse:
@@ -538,7 +555,7 @@ def create_app(
         return JSONResponse(notes.steps.read(number(request, "after", 0, 10**9)))
 
     def notes_action(work, body: bool = True):
-        """work gets what was sent, the note's id and who sent it. If it returns False, there is no such note."""
+        """work gets what was sent, the note's id and who sent it. If it returns False, there is none."""
         async def change(request: Request) -> JSONResponse:
             if not notes.editable:
                 return _error(403, CLOSED)
@@ -550,7 +567,7 @@ def create_app(
                 return _error(409, str(exc))
             except ValueError as exc:
                 return _error(400, str(exc))
-            return _error(404, "No such note.") if found is False else JSONResponse(await asyncio.to_thread(notes.state))
+            return _error(404, "No such note or skill.") if found is False else JSONResponse(await asyncio.to_thread(notes.state))
 
         return change
 
@@ -566,6 +583,15 @@ def create_app(
 
     def approve_note(data: dict, suggestion_id: str, name: str | None) -> None:
         notes.approve(suggestion_id, words(data, "text") if "text" in data else None, name)
+
+    def skill_in(data: dict) -> dict:
+        return {key: words(data, key) for key in ("name", "when", "steps")}
+
+    def add_skill(data: dict, skill_id: None, name: str | None) -> None:
+        sources = data.get("sources")
+        if not isinstance(sources, list) or not all(isinstance(one, str) for one in sources):
+            raise ValueError("sources must be a list of datasources.")
+        notes.skills.add(skill_in(data), sources, name)
 
     def check_run(request: Request) -> JSONResponse:
         run = checks.run_details(request.path_params["id"])
@@ -719,6 +745,11 @@ def create_app(
               methods=["PUT"]),
         route("/api/notes/{id}", notes_action(lambda data, note_id, name: notes.delete(note_id), body=False),
               methods=["DELETE"]),
+        route("/api/skills", notes_action(add_skill), methods=["POST"]),
+        route("/api/skills/drafts/{id}", notes_action(lambda data, one, name: notes.skills.approve(one, skill_in(data), name)), methods=["POST"]),
+        route("/api/skills/drafts/{id}", notes_action(lambda data, one, name: notes.skills.dismiss(one), body=False), methods=["DELETE"]),
+        route("/api/skills/{id}", notes_action(lambda data, one, name: notes.skills.edit(one, skill_in(data), name)), methods=["PUT"]),
+        route("/api/skills/{id}", notes_action(lambda data, one, name: notes.skills.delete(one), body=False), methods=["DELETE"]),
         route("/api/checks/runs", check_runs),
         route("/api/checks/compare", compare_runs),
         route("/api/checks/questions/{id}", check_question),
@@ -742,6 +773,7 @@ def create_app(
         route("/api/questions", test_prompt, methods=["POST"], everyone=True),
         route("/api/questions/{id}", one_question, everyone=True),
         route("/api/questions/{id}/feedback", rate_answer, methods=["POST"], everyone=True),
+        route("/api/questions/{id}/skill", suggest_skill, methods=["POST"], everyone=True),
         route("/api/questions/{id}/done", done_with_answer, methods=["POST"]),
     ]
     if "rest" in config.protocols:

@@ -250,13 +250,25 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 1
 #activity li { padding: 9px 0; border-bottom: 1px solid var(--line); }
 .why { overflow-wrap: anywhere; }
 
-/* Monkey's Notes */
+/* What it knows: skills and notes */
 #notes-parts:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 12px; }
 ol.notes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
 ol.notes li:first-child { border: 0; }
 ol.notes form { grid-column: 1 / -1; }
 #notes-parts .tick { display: block; margin-top: 10px; }
 #note-form { margin: 10px 0; }
+#draft-skills:not(:empty) + #suggested-list:not(:empty) { border-top: 1px solid var(--line); }
+.chip { padding: 1px 9px; border-radius: 10px; background: var(--ground); font-size: 13px; font-weight: 400; }
+#skill-form:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 12px; }
+#skill-parts { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+#skill-side { display: grid; gap: 16px; }
+#skill-form .tick { display: block; margin: 10px 0; }
+#skill-parts label:not(.tick) { color: var(--ink); font-weight: 600; }
+#skill-parts label .note, #skill-parts label :is(input, textarea) { font-weight: 400; }
+#draft-skills .asked, #skill-list .asked { font-weight: 600; }
+#skill-origin { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.offer { margin-top: 12px; }
+@media (max-width: 900px) { #skill-parts { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { ol.notes li { grid-template-columns: minmax(0, 1fr); } }
 
 /* What it learned */

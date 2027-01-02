@@ -151,6 +151,7 @@ class Suggestions:
         self._settings, self._history, self._lock = settings, history, lock
         self._known, self._wanted = known, wanted
         self._closing = threading.Event()
+        self.first: Callable[[LLM], None] | None = None  # other work of this kind, for which somebody asked
         self._kept = {"seen": None, "open": [], "dismissed": [], "rated": []} | (history.fact("note_suggestions") or {})
 
     def _save(self, **values) -> None:
@@ -195,6 +196,8 @@ class Suggestions:
         while not self._closing.wait(wait):
             wait = EVERY_SECONDS
             try:
+                if not busy() and self.first:
+                    self.first(llm)
                 if not busy():
                     self.look(llm)
             except LLMError:  # its other work says that it is down
@@ -202,7 +205,7 @@ class Suggestions:
             except Exception as exc:  # nobody waits for a suggestion, so nothing else may suffer
                 if self._closing.is_set():
                     return
-                print(f"  could not suggest notes: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                print(f"  could not suggest notes or skills: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
                 wait = AGAIN_SECONDS
 
     def _before(self, record: dict) -> str | None:
