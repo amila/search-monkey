@@ -70,5 +70,5 @@ It is at http://127.0.0.1:8000, and changes as you save. Before you finish, this
 
 ## Publish it
 
-The workflow *Docs* builds the site for every pull request. The site is published together with the apps, once no change has been merged into `main` for 30 minutes, with each release, or when someone starts it on
+The workflow *Docs* builds the site for pull requests that change it. The site is published together with the apps, once no change has been merged into `main` for 30 minutes, with each release, or when someone starts it on
 `main` from the *Actions* tab on GitHub. Before the first time, choose **GitHub Actions** under **Settings → Pages → Source**.

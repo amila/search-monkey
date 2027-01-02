@@ -1,8 +1,9 @@
 name: App releases
 
-# Builds the Mac and Windows apps from main and releases them, and publishes the docs, once no merge has landed for 30 minutes.
+# Once no merge has landed on main for 30 minutes: runs the tests, builds the Mac and Windows apps and releases them, and publishes
+# the docs. The apps are only built if the tests pass.
 # Each merge starts the wait again. To build now, start this by hand: Actions, App releases, Run workflow.
-# The workflows "Mac app", "Windows app" and "Docs" do the work. They also run by themselves, such as for pull requests.
+# The workflows "Tests", "Mac app", "Windows app" and "Docs" do the work. They also run by themselves, such as for pull requests.
 on:
   push:
     branches: [main]
@@ -24,15 +25,20 @@ jobs:
       - if: github.event_name == 'push'
         run: sleep 30m
 
+  tests:
+    name: Tests
+    needs: wait
+    uses: ./.github/workflows/tests.yml
+
   mac:
     name: Mac
-    needs: wait
+    needs: tests
     permissions: {contents: write}
     uses: ./.github/workflows/mac-app.yml
 
   windows:
     name: Windows
-    needs: wait
+    needs: tests
     permissions: {contents: write}
     uses: ./.github/workflows/windows-app.yml
 
