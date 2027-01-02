@@ -1,7 +1,7 @@
 # The Mac app: a window around `search-monkey app`. Search Monkey itself is all in ../src. See build.sh.
 [package]
 name = "search-monkey-window"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
 license = "Apache-2.0"
 
