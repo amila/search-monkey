@@ -1,8 +1,8 @@
 name: App releases
 
-# Builds the Mac and Windows apps from main and releases them, once no merge has landed for 30 minutes. Each merge starts the
-# wait again. To build now, start this by hand: Actions, App releases, Run workflow.
-# The workflows "Mac app" and "Windows app" do the work. They also run by themselves for pull requests and released versions.
+# Builds the Mac and Windows apps from main and releases them, and publishes the docs, once no merge has landed for 30 minutes.
+# Each merge starts the wait again. To build now, start this by hand: Actions, App releases, Run workflow.
+# The workflows "Mac app", "Windows app" and "Docs" do the work. They also run by themselves, such as for pull requests.
 on:
   push:
     branches: [main]
@@ -35,3 +35,9 @@ jobs:
     needs: wait
     permissions: {contents: write}
     uses: ./.github/workflows/windows-app.yml
+
+  docs:
+    name: Docs
+    needs: wait
+    permissions: {contents: read, pages: write, id-token: write}
+    uses: ./.github/workflows/docs.yml
