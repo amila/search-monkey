@@ -80,6 +80,8 @@
     </header>
 
     <div id="content">
+      <div id="update-bar" class="panel" hidden><p id="update-said" role="status"></p><progress id="update-far" aria-label="Getting the new version"></progress>
+        <button id="update-now" type="button" class="primary"></button></div>
       <div id="model-bar" class="panel" hidden><p id="model-said" role="status"></p><progress id="model-far" aria-label="Getting the AI model"></progress>
         <button id="model-pause" type="button"></button></div>
       <p id="problem" class="alert" role="alert" hidden></p>
@@ -153,6 +155,7 @@
       <main id="agent-view" hidden>
         <div class="head"><h1 id="agent-name" tabindex="-1"></h1><p id="agent-state"></p><div id="agent-actions" class="actions"></div></div>
         <p id="agent-description" class="note"></p>
+        <section id="agent-model" class="panel" aria-label="The model that searches by meaning" hidden></section>
         <section id="agent-learning" class="panel" aria-labelledby="learning-title" hidden>
           <div class="head"><h2 id="learning-title">Learning your documents</h2></div>
           <p class="note what">A monkey answers from what it has learned. It reads each document once, and again only if the document changes.</p>

@@ -45,7 +45,7 @@ in the `agent_workspace`.
 | `POST /api/ask` | `{"question": "..."}` returns the answer, citations and warnings. A citation has the `path` and `page`, `place`, which says it in words, such as `p. 3`, `slide 3` or `part 3: Leave > Holidays`, the `address` of a [saved web page](../agents/formats.md#web-pages), and a `link` that [opens the cited document](../agents/formats.md#opening-a-cited-document). With `?wait=false` it returns an id at once. `"follows": "<id>"` asks a [follow-up question](#follow-up-questions). |
 | `GET /api/questions`, `/api/questions/{id}` | Users' questions, newest first, with their status and tool calls. Takes `q`, `limit` and `offset`, and `mine=true` leaves out those of others. `POST /api/questions` is how the web page asks. |
 | `GET /api/ingest`, `/api/ingest/log` | What ingestion is doing now, and what it did. `POST /api/ingest` re-scans. |
-| `GET /api/files` | Every file and its status. Takes `q`, `status`, `sort`, `limit` and `offset`. |
+| `GET /api/files` | Every file and its status. A file that was read but cannot be found by meaning yet has `"learned": false`. Takes `q`, `status`, `sort`, `limit` and `offset`. |
 | `GET /api/learned`, `/api/learned/{id}` | For search by meaning: how many pieces each document has in the vector database, and the pieces of one, by its `doc_id`, with `limit` and `offset`. An agent that searches by words answers with status 404. |
 | `POST /api/learned/search` | `{"query": "..."}` returns the closest pieces, 10 at most and one for each page. It calls the embedding model. |
 | `GET /api/checks` | The agent's health and test questions. `PUT /api/checks` changes `questions`, `every`, `only_after_changes` or `tell_users`, `POST /api/checks/run` runs them now. |

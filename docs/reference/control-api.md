@@ -16,6 +16,8 @@ Send `Authorization: Bearer <token>` with each request.
 | `GET /api/agents/{id}/documents` | Its datasources and the uploaded documents |
 | `PUT /api/agents/{id}/documents/{datasource}/{name}` | Upload a [document](../agents/formats.md); the file is the body. `?replace=true` puts it in place of an earlier one |
 | `DELETE /api/agents/{id}/documents/{datasource}/{name}` | Delete an uploaded document |
+| `GET /api/agents/{id}/search-model` | For one that searches by meaning: whether an Ollama has its model (`missing`, `unreachable`), and how far a `download` is |
+| `POST /api/agents/{id}/search-model` | Have the Ollama download that model. Monkeys that wait for it restart when it is there |
 | `DELETE /api/agents/{id}` | Delete it with its documents and history, once stopped. Cannot be undone |
 | `GET /api/providers`, `PUT` and `DELETE /api/providers/{name}` | Where models are, which agents use them (`used_by`), the usual model of each kind (`usual_models`), those that people may choose to write answers (`answer_models`, the default first; `PUT` takes a new list), for search by meaning (`embedding_models`, the same) and to re-sort results (`rerank_models`, the same), and whether a key is kept. Keys are never shown |
 | `PUT /api/own-model` | The model for [Search Monkey's own work](../use/models.md#the-model-for-search-monkeys-own-work): `provider` and `model`, or both `null` for the usual one. `GET /api/providers` has it as `own_model`: what was `chosen`, or `null`, and the `usual` one |
@@ -34,6 +36,7 @@ Send `Authorization: Bearer <token>` with each request.
 | `POST /api/connectors/{name}/collect` | Collect now. With `"remove": true`, also remove documents if most of them are gone from the site |
 | `GET`, `POST /api/drawings` | A model draws a flow. `GET` says which one would. Send `description` and, if you like, `zone` for its times and `provider`, to use the first model of that one instead. You get `flow`, `title` and `cannot`, which says what it left out. An address that is not in the description is empty, so the flow may need more before it can be saved |
 | `POST /api/looks`, `GET /api/looks/{id}` | What is there, without collecting it: send `flow`, and `source` for only that step of it, then ask until `found` is not `null` |
+| `POST /api/update` | Only in the app on one's own computer: gets the newer version, then the app closes and opens again. `GET /api/me` has it as `update` |
 | `PUT /api/notices` | `upto`: this administrator has seen the notices up to that id. They are in `GET /api/me`: who gave themselves access to a monkey or a connector, or reset someone's password. For administrators it also has `problem`, if saved passwords cannot be reached |
 | `GET /api/webhooks`, `PUT` and `DELETE /api/webhooks/{name}`, `POST .../test` | Where alerts go; `PUT` needs a `url` |
 | `GET`, `POST /api/people`, `PUT` and `DELETE /api/people/{id}` | Accounts: `user`, `name`, `role` and `groups`. `POST` gives a temporary password |

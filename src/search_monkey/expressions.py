@@ -5,6 +5,7 @@ with an empty environment and limits on time and memory, and may not load module
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -45,7 +46,7 @@ def evaluate(program: str, data, names: dict):
         raise ExpressionError("An expression may not load modules")
     try:
         done = subprocess.run(
-            [sys.executable, "-I", "-c", WORKER], input=json.dumps([program, data, names]), env={},
+            [sys.executable, "-I", "-c", WORKER], input=json.dumps([program, data, names]), env={name: os.environ[name] for name in ("SystemRoot",) if name in os.environ},  # Windows needs it
             capture_output=True, text=True, timeout=SECONDS,
         )
     except subprocess.TimeoutExpired:

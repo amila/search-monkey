@@ -16,6 +16,7 @@ from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import windows
 from .agents import settle_here
 from .connectors import folder_of
 from .launcher import LOG_LINES, STOP_SECONDS, LaunchError, Names, Things
@@ -23,6 +24,9 @@ from .launcher import LOG_LINES, STOP_SECONDS, LaunchError, Names, Things
 HERE = "127.0.0.1"
 IMAGE = "this-program"  # the only version there is, so there is no other to go back to
 KEPT = ("PATH", "HOME", "USER", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "PYTHONUTF8", "PYTHONDONTWRITEBYTECODE")  # of our environment, which may have keys in it
+if sys.platform == "win32":  # without which Windows programs cannot reach the network or find their folders
+    KEPT += ("SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "COMSPEC", "PATHEXT",
+             "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE")
 NOT_HERE = "This works only with Search Monkey on a server, which can open network shares and convert documents"
 NO_SERVICES = "Services such as SharePoint need more to be installed. Run: python -m pip install '.[app]'"
 
@@ -45,7 +49,8 @@ def _start(arguments: list[str], cwd: Path, environment: dict[str, str]) -> subp
         return subprocess.Popen(
             [sys.executable, "-m", __name__, *arguments], cwd=cwd, env=environment,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
-            start_new_session=True,  # so that Ctrl-C comes to us alone, and we stop them in our own way
+            # So that Ctrl-C comes to us alone, and we stop them in our own way.
+            **({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if sys.platform == "win32" else {"start_new_session": True}),
         )
     except OSError as exc:
         raise LaunchError(f"It could not be started: {exc.strerror}") from exc
@@ -56,10 +61,15 @@ def end_with_stdin() -> None:
     import signal
     import time
 
+    # Read from a copy. While a thread of Windows waits on the usual input, loading some libraries waits with it.
+    pipe, nothing = os.dup(0), os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nothing, 0)
+    os.close(nothing)
+
     def listen() -> None:
-        while os.read(0, 1024):
+        while os.read(pipe, 1024):
             pass
-        os.kill(os.getpid(), signal.SIGTERM)
+        signal.raise_signal(signal.SIGTERM)  # on Windows, os.kill would end us at once
         time.sleep(STOP_SECONDS)
         os._exit(1)
 
@@ -67,7 +77,9 @@ def end_with_stdin() -> None:
 
 
 def pick_folder() -> str:
-    """Asks with the Mac's own window. Nothing if it was closed."""
+    """Asks with the computer's own window. Nothing if it was closed."""
+    if sys.platform == "win32":
+        return windows.pick_folder()
     found = subprocess.run(
         ["/usr/bin/osascript", "-e", "activate", "-e", 'POSIX path of (choose folder with prompt "Which folder should the monkey read?")'],
         capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600)
@@ -200,8 +212,9 @@ class ProcessDriver:
                                   "such as one inside Documents")
             return sorted(one.name for one in found.iterdir() if one.is_dir() and not one.name.startswith("."))
         except OSError as exc:
-            raise LaunchError(f"{path} cannot be read: {exc.strerror}. On a Mac, allow it under System Settings, "
-                              "Privacy & Security, Files and Folders") from None
+            allow = (". On a Mac, allow it under System Settings, Privacy & Security, Files and Folders"
+                     if sys.platform == "darwin" else "")
+            raise LaunchError(f"{path} cannot be read: {exc.strerror}{allow}") from None
 
     def try_share(self, share: dict) -> int:
         raise LaunchError(NOT_HERE)

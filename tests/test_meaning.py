@@ -595,3 +595,10 @@ def test_search_by_words_can_be_re_sorted(ours, tmp_path):
     found, _ = meaning.Search(sorting, reranker=Last()).pages(conn, "leave", None, 1)
     assert [row["page"] for row in found] == [2]
     conn.close()
+
+
+def test_which_documents_have_yet_to_be_learned(conn, ours, embedder):
+    add(conn, "docs/a.pdf", "a", "one")
+    assert meaning.unlearned(conn, ours) == {"docs/a.pdf"}
+    meaning.prepare(conn, ours, embedder)
+    assert meaning.unlearned(conn, ours) == set()

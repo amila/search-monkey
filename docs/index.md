@@ -29,7 +29,7 @@ again if needed, then answers. Click a citation to [see the page](agents/formats
 |---|---|---|
 | [Install on one machine](get-started/install.md#one-machine) | The control plane: a web page to build and run many knowledge agents, each shut in a container of its own | Docker |
 | [Install on Kubernetes](get-started/install.md#a-kubernetes-cluster) | The same, on a cluster that you have | `kubectl` |
-| [On your own computer](get-started/this-computer.md) | The same web page for you alone, without accounts, sharing or connectors | A Mac or Linux, and Python |
+| [On your own computer](get-started/this-computer.md) | The same web page for you alone, without accounts, sharing or connectors | A Mac or Windows for the app; or Linux and Python |
 | [One agent, without containers](get-started/one-agent.md) | A single knowledge agent with its own web page, set up in a file | Python |
 
 If you are not sure, install it on one machine. It takes one command. If nobody else will use it, your own computer is enough.

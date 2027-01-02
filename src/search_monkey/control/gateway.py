@@ -199,6 +199,30 @@ async def installed_models(http: httpx.AsyncClient, address: str) -> list[dict]:
     return sorted(found, key=lambda one: one["name"])
 
 
+async def pull_model(http: httpx.AsyncClient, provider: dict, key: str, model: str, progress) -> None:
+    """Has an Ollama download a model. progress(done, total) is told in bytes. Raises NoReply."""
+    address = (provider["base_url"] or KINDS["ollama"][0]).rstrip("/")
+    layers: dict[str, tuple[int, int]] = {}
+    failed = "It could not be downloaded. Check the internet connection and the free space on the disk, and try again."
+    try:
+        async with http.stream("POST", f"{address}/api/pull", json={"model": model}, headers=_with_key("ollama", key),
+                               timeout=httpx.Timeout(30, read=600)) as reply:
+            if not reply.is_success:
+                raise NoReply(failed)
+            async for line in reply.aiter_lines():
+                said = json.loads(line or "{}")
+                if "error" in said:
+                    raise NoReply(failed)
+                if type(said.get("total")) is int:
+                    layers[str(said.get("digest", ""))] = (int(said.get("completed") or 0), said["total"])
+                    progress(*map(sum, zip(*layers.values())))
+                if said.get("status") == "success":
+                    return
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, TypeError, AttributeError):
+        raise NoReply(failed) from None
+    raise NoReply(failed)
+
+
 def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status)
 
@@ -266,9 +290,11 @@ def tidy(report: dict) -> dict:
         "ingest": {
             "status": ingest["status"] if ingest.get("status") in INGESTING else "idle",
             "current": text(ingest.get("current")), "error": text(ingest.get("error")),
+            "meaning_error": text(ingest.get("meaning_error")),
             "unsupported": text(ingest.get("unsupported")), "missing": [text(name) for name in missing[:50]],
             **{name: count(ingest.get(name)) for name in ("position", "total")},
-            "files": {name: count(files.get(name)) for name in ("ingested", "duplicate", "failed")},
+            "files": {name: count(files.get(name)) for name in ("ingested", "duplicate", "failed")}
+            | ({"unlearned": count(files["unlearned"])} if "unlearned" in files else {}),
         },
     }
 

@@ -6,7 +6,6 @@ series of versions: whoever opened one keeps seeing it, and every write makes th
 needed is removed after a day, which is longer than any question or check takes.
 """
 
-import fcntl
 import json
 import os
 import platform
@@ -18,6 +17,7 @@ from datetime import timedelta
 from functools import cache
 from pathlib import Path
 
+from .filelock import lock
 from .store import IndexBusy, IndexUnusable, Store
 
 LIBRARY = "library"  # the table
@@ -179,13 +179,13 @@ class Library(Store):
 
     def _take_lock(self) -> None:
         if self._lock is None:
-            lock = (self._folder.path / "lock").open("a")
+            handle = (self._folder.path / "lock").open("a")
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # it goes when the process does
+                lock(handle)  # it goes when the process does
             except OSError as exc:
-                lock.close()
+                handle.close()
                 raise IndexBusy("Another process is writing to the index; try again later.") from exc
-            self._lock = lock
+            self._lock = handle
 
     def tidy(self) -> None:
         """Joins the small files, and removes what nobody looks at any more."""

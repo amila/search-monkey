@@ -16,7 +16,6 @@ import json
 import mimetypes
 import os
 import re
-import resource
 import shutil
 import sys
 import tempfile
@@ -897,7 +896,10 @@ def main() -> None:
             one["given"] |= passwords.get(name, {})
         open_service = opener(services, Guard())
         # No library can write more than a document may have, and /tmp is small.
-        resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE + 1024**2,) * 2)
+        if sys.platform != "win32":  # which has no such limit; what is downloaded is still counted
+            import resource
+
+            resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE + 1024**2,) * 2)
         os.environ["TMPDIR"] = tempfile.tempdir = str(out / "tmp")
         (out / "tmp").mkdir(exist_ok=True)
     if job.get("hand"):

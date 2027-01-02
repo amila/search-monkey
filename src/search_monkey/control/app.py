@@ -43,7 +43,7 @@ from .db import Database
 from .directory import Directories
 from .feeds import Feeds
 from .first_run import FirstRun
-from .gateway import KINDS, NoReply, TooLarge, ask_once, ask_text, create_gateway, installed_models, read_body, today
+from .gateway import KINDS, NoReply, TooLarge, ask_once, ask_text, create_gateway, installed_models, pull_model, read_body, today
 from .launcher import INTERNAL_PORT, Driver, LauncherClient, LaunchError
 from .processes import pick_folder
 from .passwords import Caretaker, Passwords, VaultError
@@ -1094,6 +1094,69 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         except NoReply as exc:
             raise Problem(502, str(exc)) from None
 
+    # --- the model that a monkey searches by meaning with
+
+    downloads: dict[tuple[str, str], dict] = {}  # by provider and model, since this control plane started
+    fetching: set[asyncio.Task] = set()  # kept, so that a download is not thrown away halfway
+
+    def _search_model(call: Call) -> tuple[dict, str]:
+        """The provider and model that this monkey searches by meaning with, as it runs now."""
+        agent, definition = _find(call, call.params["id"])
+        if agent["wanted"] == "running" and agent["launched_version"] is not None:
+            definition = db.definition(agent["id"], agent["launched_version"])
+        provider = _providers().get(definition["embedding_provider"]) if definition["search"] != "words" else None
+        if provider is None:
+            raise Problem(404, "This monkey does not search by meaning.")
+        return provider, definition["embedding_model"]
+
+    async def _there(provider: dict, model: str) -> bool | None:
+        """Whether an Ollama has the model. None: it cannot be asked."""
+        try:
+            found = await installed_models(http, provider["base_url"] or KINDS["ollama"][0])
+        except NoReply:
+            return None
+        return model.removesuffix(":latest") in {one["name"] for one in found}
+
+    async def search_model(request: Request, person: Person) -> Response:
+        """Whether the model that a monkey searches with is there, and how far a download of it is."""
+        provider, model = await run_in_threadpool(_search_model, Call(person, request.path_params, {}, {}, request))
+        there = await _there(provider, model) if provider["kind"] == "ollama" else True
+        return JSONResponse({
+            "model": model, "provider": provider["name"], "missing": there is False, "unreachable": there is None,
+            "download": downloads.get((provider["name"], model))}, headers=API_HEADERS)
+
+    def _restart_users(provider: str, model: str) -> None:
+        """Those that wait for this model learn what is left at once, and not only at their next look."""
+        for agent in db.agents():
+            if agent["wanted"] == "running" and agent["launched_version"] is not None:
+                runs = db.definition(agent["id"], agent["launched_version"])
+                if (runs["search"], runs["embedding_provider"], runs["embedding_model"]) == ("meaning", provider, model):
+                    supervisor.restart(agent["id"])
+
+    async def _download(provider: dict, key: str, model: str, state: dict) -> None:
+        try:
+            await pull_model(http, provider, key, model, lambda done, total: state.update(done=done, total=total))
+            await run_in_threadpool(_restart_users, provider["name"], model)
+            state.update(state="done")
+        except NoReply as exc:
+            state.update(state="failed", said=str(exc))
+        finally:
+            if state["state"] == "running":  # something else went wrong
+                state.update(state="failed", said="It could not be downloaded. Try again.")
+
+    async def download_search_model(request: Request, person: Person) -> Response:
+        provider, model = await run_in_threadpool(_search_model, Call(person, request.path_params, {}, {}, request))
+        if provider["kind"] != "ollama":
+            raise ValueError("Only an Ollama downloads models.")
+        key = await run_in_threadpool(passwords.open, provider["key"])
+        if downloads.get((provider["name"], model), {}).get("state") != "running":
+            state = downloads[provider["name"], model] = {"state": "running", "done": 0, "total": 0, "said": ""}
+            task = asyncio.create_task(_download(provider, key, model, state))
+            fetching.add(task)
+            task.add_done_callback(fetching.discard)
+            await run_in_threadpool(db.log, person.name, "download model", request.path_params["id"], model)
+        return JSONResponse(downloads[provider["name"], model], 202, API_HEADERS)
+
     # --- webhooks for alerts
 
     def list_webhooks(call: Call) -> dict:
@@ -1180,6 +1243,13 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             raise ValueError("Send where, as here or online with its provider, or pause or done.")
         return first_run.state()
 
+    def update(call: Call) -> dict:
+        """Gets the newer version of the app, after which it closes and opens again."""
+        if settings.updates is None:
+            raise Problem(404, "Only the Search Monkey app updates itself.")
+        settings.updates.install()
+        return {"update": settings.updates.state()}
+
     def this_folder(call: Call) -> dict:
         """A folder of this computer, so that a monkey can read it. Without a path, the person is asked with the computer's own window."""
         if not settings.desktop:
@@ -1188,7 +1258,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         if set(call.data) - {"path"} or not (path is None or isinstance(path, str) and len(path) <= 1000):
             raise ValueError("Send path, as text, or nothing.")
         if path is None:
-            if sys.platform != "darwin":
+            if sys.platform not in ("darwin", "win32"):
                 raise ValueError("Type the full path of the folder.")
             path = pick_folder()
             if not path:
@@ -1213,8 +1283,9 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         notices = {"notices": _notices(p)} if p.at_least("admin") and settings.issuer else {}
         trouble = next((part.problem for part in (caretaker, directories) if part and part.problem), "") if p.at_least("admin") else ""
         problem = {"problem": trouble} if trouble else {}
-        first = {"first_run": first_run.state(), "picks_folders": sys.platform == "darwin"} if first_run else {}
-        return notices | problem | first | {
+        first = {"first_run": first_run.state(), "picks_folders": sys.platform in ("darwin", "win32")} if first_run else {}
+        newer = {"update": settings.updates.state()} if settings.updates else {}
+        return notices | problem | first | newer | {
                 "user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
                 "tools_client_id": TOOLS_CLIENT if settings.issuer else "", "accounts": bool(settings.issuer),
                 "desktop": settings.desktop}
@@ -1671,6 +1742,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/me", "GET", "viewer", me),
         api("/api/first-run", "POST", "admin", set_first_run),
         api("/api/this-folder", "POST", "admin", this_folder),
+        api("/api/update", "POST", "admin", update, 202),
         api("/api/notices", "PUT", "admin", see_notices),
         api("/api/agents", "GET", "viewer", list_agents),
         api("/api/agents", "POST", "operator", create, 201),
@@ -1686,6 +1758,8 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api(f"{agent}/versions/{{version}}/restore", "POST", "operator", bring_back),
         api(f"{agent}/usage", "GET", "operator", usage),
         route(f"{agent}/state/{{name}}", "PUT", "operator", give_state),
+        route(f"{agent}/search-model", "GET", "operator", search_model),
+        route(f"{agent}/search-model", "POST", "operator", download_search_model),
         api("/api/upgrade", "POST", "admin", upgrade_all, 202),
         api("/api/webhooks", "GET", "admin", list_webhooks),
         api("/api/webhooks/{name}", "PUT", "admin", set_webhook),
@@ -1795,8 +1869,12 @@ async def serve(settings: ControlSettings, driver: Driver | None = None, agent_a
             if not public.should_exit:
                 await run_in_threadpool(ready)
 
+        loop = asyncio.get_running_loop()
         for name in (signal.SIGTERM, signal.SIGINT):
-            asyncio.get_running_loop().add_signal_handler(name, leave)
+            if sys.platform == "win32":  # whose loop has no handlers of its own
+                signal.signal(name, lambda *_: loop.call_soon_threadsafe(leave))
+            else:
+                loop.add_signal_handler(name, leave)
         caretaker.begin()
         alerts.begin()
         supervisor.begin()
