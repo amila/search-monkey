@@ -12,8 +12,8 @@ Only administrators see this page. Operators choose among its models when they s
 | Who | What it costs | What you need |
 |---|---|---|
 | Ollama | Free, and your documents stay with you | A computer with 8 GB of memory or more, better 16 GB |
-| Google Gemini | Some models are free, up to a limit | A Google account |
 | Cohere | A free key for trying out: 1,000 requests a month, and not for business use | An account |
+| Google Gemini | Some models are free, up to a limit | A Google account |
 | Claude, OpenAI | You pay for what you use | An account with money on it |
 | Mistral, OpenRouter | Free to try, up to a limit | An account, for Mistral also a phone number |
 | DeepSeek, Grok | You pay for what you use | An account with money on it |

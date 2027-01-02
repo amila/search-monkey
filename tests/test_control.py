@@ -141,7 +141,7 @@ def test_every_route_against_every_role(plane, monkeypatch):
     monkeypatch.setattr(control.Updates, "check", lambda self: {})  # which would ask GitHub
     routes = {
         (method, route.path) for route in plane.app.routes for method in route.methods - {"HEAD"}
-        if route.path not in OPEN and not route.path.startswith("/static/logos/")
+        if route.path not in OPEN and not route.path.startswith(("/static/logos/", "/static/examples/"))
     }
     others = {("POST", "/auth/sign-out")} | {
         (method, "/agents/{id}/{path:path}") for method in ("GET", "POST", "PUT", "DELETE")}
@@ -1003,7 +1003,7 @@ def test_the_menu_shows_a_page_to_those_who_may_open_it():
     menu = (static / "index.html").read_text().partition('<nav id="nav"')[2].partition("</nav>")[0]
     needs = dict(re.findall(r'"?([\w-]+)"?: "(\w+)"', re.search(r"const NEEDS = \{(.*?)\};", (static / "control.js").read_text(), re.S)[1]))
     links = [(re.search(r'data-view="([\w-]+)"', link)[1], re.search(r'data-role="(\w+)"', link)) for link in re.findall(r"<a [^>]*>", menu)]
-    assert len(links) == 11
+    assert len(links) == 12
     for page, role in links:
         assert (role and role[1]) == needs.get(page), page
 

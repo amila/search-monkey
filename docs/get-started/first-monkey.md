@@ -2,7 +2,21 @@
 
 A monkey is a knowledge agent: it knows one set of documents and answers questions from them. Building one takes a few clicks.
 
-You have [installed Search Monkey](install.md), opened the link from `./monkey sign-in`, and it can reach a model.
+You have [installed Search Monkey](install.md) and opened the link from `./monkey sign-in`.
+
+## The first time
+
+With nothing set up yet, Search Monkey opens with a guide. It says what is missing, and takes you to your first answer in three steps:
+
+1. **Choose an AI.** A monkey needs an AI model, from a [model provider](../use/models.md). If an Ollama with a model runs already, the guide offers it with one button.
+   Otherwise it shows how to get Ollama, or a key from a company.
+2. **Make a monkey.** Give it a name and drop in your documents. If you have none at hand, take the two example documents. You can ask the monkey at once, without giving yourself access.
+3. **Ask it.** A question that you ask early is sent as soon as the monkey has read your documents.
+
+**Look around first** leaves the guide. The page **Monkeys** then shows the same steps until there is a monkey. **Getting started** in the menu shows them at any time, with how far you are.
+Only administrators can choose an AI. Others see what is missing, and a message to copy for an administrator.
+
+## Another one
 
 1. **New monkey** asks one thing at a time: its name and what it should know about, where its documents are, and how it should search: [by words, by meaning or both](../use/search.md). If you are not sure, keep *By words*.
    The last step shows what you chose. Check the **Model that answers** there. For Ollama, it must be named exactly as `./monkey status` shows it.

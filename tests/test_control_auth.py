@@ -93,7 +93,7 @@ def test_signing_in_and_out(plane, issuer):
     assert "HttpOnly" in cookie and "SameSite=lax" in cookie
     assert client.get("/api/me").json() == {"user": "ana", "role": "viewer", "groups": ["hr"], "token": None,
                                          "tools_client_id": "search-monkey-tools", "accounts": True, "desktop": False,
-                                         "version": current_version()}
+                                         "version": current_version(), "setup": {"ai": False, "monkeys": False}}
     stored = plane.db.row("SELECT * FROM sessions")
     assert cookie.split(";")[0].split("=")[1] not in str(stored) and b"refresh-token-1" not in stored["refresh"]
     assert client.post("/auth/sign-out").status_code == 403  # not from our page
@@ -298,7 +298,7 @@ def test_a_link_signs_in_once(tmp_path):
     plane.clock.now += CHECK_EVERY + 1  # when the sign-in service would be asked
     assert client.get("/api/me").json() == {
         "user": "local", "role": "admin", "groups": [], "token": None, "tools_client_id": "", "accounts": False, "desktop": False,
-        "version": current_version()}
+        "version": current_version(), "setup": {"ai": False, "monkeys": False, "providers": 0, "provider": None}}
     again = plane.client()
     assert again.get(link).status_code == 403 and again.get("/api/me").status_code == 401
     plane.clock.now += SESSION

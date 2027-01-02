@@ -3,13 +3,13 @@
 
 const POLL_MS = 3000;
 const ROLES = ["viewer", "operator", "admin"];
-const VIEWS = ["welcome", "agents", "agent-view", "form-view", "people", "person-view", "group-view", "company", "service-view", "access", "access-view", "models", "provider-view",
+const VIEWS = ["welcome", "agents", "guide", "agent-view", "form-view", "people", "person-view", "group-view", "company", "service-view", "access", "access-view", "models", "provider-view",
   "connectors", "connector-view", "folders", "store-view", "tokens", "token-view", "addons", "addon-view", "alerts", "webhook-view", "audit"];
 const LATER = VIEWS.filter((name) => name.includes("-")); // shown once what they show is there
 // The view of one thing: the list it is in, which is marked in the menu.
 const WITHIN = { welcome: "", "agent-view": "agents", "form-view": "", "person-view": "people", "group-view": "people", "service-view": "company", "access-view": "access",
   "provider-view": "models", "store-view": "folders", "connector-view": "connectors", "token-view": "tokens", "webhook-view": "alerts", "addon-view": "addons" };
-const NEEDS = { people: "admin", "person-view": "admin", "group-view": "admin", company: "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "admin", "provider-view": "admin",
+const NEEDS = { welcome: "operator", people: "admin", "person-view": "admin", "group-view": "admin", company: "admin", "service-view": "admin", "form-view": "operator", access: "operator", "access-view": "operator", models: "admin", "provider-view": "admin",
   connectors: "operator", "connector-view": "operator", folders: "operator", "store-view": "operator", alerts: "admin", "webhook-view": "admin", addons: "admin", "addon-view": "admin", audit: "admin" };
 // Addresses: #people/ana is one of a list, #add-person a new one. The tabs of a list have addresses of their own.
 const ONE_OF = { people: "person-view", groups: "group-view", "company-sign-in": "service-view", models: "provider-view", connectors: "connector-view", folders: "store-view", alerts: "webhook-view", addons: "addon-view" };
@@ -938,17 +938,18 @@ function drawCard(agent) {
   return card;
 }
 
-function refreshAgents() {
+function refreshAgents(now, arrived) {
   const running = agents.filter((agent) => agent.state === "running").length;
   $("summary").textContent = agents.length ? `${running} of ${agents.length} running` : "";
   const seen = agents.map((agent) => ({ ...agent, heard_at: agent.heard_at && ago(agent.heard_at) }));
   paint($("cards"), seen, () => agents.map(drawCard));
   const newer = atLeast("admin") ? agents.filter((agent) => agent.newer && !agent.upgrading).length : 0;
   paint($("all-actions"), newer, () => (newer > 1 ? [button("Upgrade all", "newer", upgradeAll)] : []));
-  $("no-agents").hidden = agents.length > 0;
-  $("no-agents").textContent = atLeast("operator")
-    ? "No monkeys yet. Make one with New monkey, then upload the documents it should answer from."
-    : "No monkey is open to your groups yet. Ask an operator for access.";
+  const begins = !me.setup.monkeys && (atLeast("operator") || !me.setup.ai);
+  $("begin").hidden = !begins;
+  if (begins) drawBegin($("begin"), arrived);
+  $("no-agents").hidden = begins || agents.length > 0;
+  $("no-agents").textContent = atLeast("operator") ? "No monkey is open to you." : "No monkey is open to your groups yet. Ask an operator for access.";
 }
 
 async function upgradeAll() {
@@ -2534,7 +2535,7 @@ async function openForm({ id, start, tab }) {
   drawKinds("f-search", SEARCHES, d.search, suitSearch);
   drawKinds("f-chunks", CHUNKS, d.chunks);
   suitSearch();
-  if (!editing && (freshProvider || me.first_run?.provider)) $("f-provider").value = freshProvider || me.first_run.provider;
+  if (!editing && (freshProvider || me.setup.provider)) $("f-provider").value = freshProvider || me.setup.provider;
   if (!editing && !$("f-provider").value) $("f-provider").selectedIndex = 0;
   $("f-think").checked = d.think;
   $("f-read-pictures").checked = Boolean(d.vision_model);
@@ -2629,7 +2630,7 @@ function addSource({ name: place, path }) {
   added.querySelector("input").value ||= name;
   added.querySelector("select").value = place;
 }
-wireFolder("welcome", () => {});
+wireFolder("welcome", () => { firstFiles = []; drawFiles(); }); // those in the folder take their place
 
 /** The answering models of the chosen provider, and the one that the monkey has, if its list has it no more. */
 function drawAnswerers(chosen = "") {
@@ -3101,7 +3102,7 @@ function drawVendors() {
       element("span", "note", one.about ?? `A free program that runs the AI on ${hereIs()}. We look whether you have it, and help you to get it.`)));
     return node;
   };
-  const of = (group) => element("div", "places roomy", ...Object.values(VENDORS).filter((one) => one.group === group).map(card));
+  const of = (group) => element("div", "places roomy", ...Object.values(VENDORS).filter((one) => one.group === group).sort((a, b) => a.title.localeCompare(b.title)).map(card)); // by name: we favor none
   $("provider-places").replaceChildren(...Object.entries(SHELVES).flatMap(([group, [title, text]]) => [
     element("h3", "", group === "own" && !isHere() ? "On your own server" : title), element("p", "note", text), of(group)]));
   $("provider-others").replaceChildren(of("more"));
@@ -3332,6 +3333,12 @@ function showProviderReady(now) {
     return element("li", "done", node);
   }));
   $("provider-ready-mark").replaceChildren(vendorLogo(who));
+  const { guide } = view();
+  if (guide) {
+    drawGuideHead("provider-guide", 1, "Your AI is ready", "Now make your first monkey.");
+    if (me.first_run && now.kind !== "ollama") firstRun({ where: "online", provider: now.name }).catch(() => {}); // stops a download that nobody waits for
+  }
+  Object.assign($("provider-ready-next"), { textContent: guide ? "Make your first monkey" : "Make a monkey", href: guide ? "#welcome/monkey" : "#new" });
   $("provider-ready-title").textContent = `${who.id === "other" ? now.name : who.title} is ready`;
   $("provider-ready-what").textContent = NO_LIMIT;
   $("provider-ready-facts").replaceChildren(...[
@@ -3405,7 +3412,7 @@ function drawInstall(seen) {
     element("ul", "facts-list", ...computerFacts(seen), factLine("todo", "Ollama", seen.program ? "Installed, but not running." : "Not installed.")),
     offer ? element("div", "hint-box plain", element("strong", "", "When you press the button, we"), element("ol", "", element("li", "", seen.program ? "start Ollama," : "get Ollama from its makers, and start it,"),
       element("li", "", `download an AI model that suits this computer, unless it is there: ${niceModel(offer.model)}, ${offer.size_gb} GB,`), element("li", "", "ask it a test question, to see that it works.")),
-    element("p", "note", "It can take from 10 minutes to an hour, depending on your internet. You can do other things meanwhile.")) : tipBox(["warn", "Choose an online service instead", "Go back, and pick Google Gemini, for example. It is free to start, and needs nothing from this computer."]),
+    element("p", "note", "It can take from 10 minutes to an hour, depending on your internet. You can do other things meanwhile.")) : tipBox(["warn", "Choose an online service instead", "Go back, and pick a company that runs the AI for you. Some have a free plan, and they need nothing from this computer."]),
     offer && element("p", "", button("I would rather install it myself", "", () => { ollama.byHand = true; lookForOllama(true); }, "plain")), elsewhere());
   ollamaDoes(fits ? (seen.program ? "Start Ollama" : "Install Ollama") : "", () => getOllama(offer.model));
 }
@@ -3728,7 +3735,8 @@ function showAddress(shown) {
 }
 $("provider-other").onclick = () => { showAddress(true); $("provider-url").focus(); };
 
-async function openProvider({ id, start }) {
+async function openProvider({ id, start, guide }) {
+  if (guide) drawGuideHead("provider-guide", 0, "Choose an AI", "The first of two steps before you can ask.");
   const here = shownPlace;
   const { providers: found, ...lists } = await api("/api/providers");
   if (here !== shownPlace) return false;
@@ -5227,7 +5235,8 @@ function part(text) {
 function view() {
   const [name, id, tab] = location.hash.slice(1).replace(/^sign-in-services\b/, "company-sign-in").split("/").map(part);
   const found = (() => {
-    if (me.desktop && name === "welcome") return { name: "welcome", id: id || "where", tab };
+    if (name === "welcome" && id === "ai") return { name: "provider-view", guide: true, tab: "settings" }; // the page of Model providers, within the guide
+    if (name === "welcome") return { name: "welcome", id: id || "start", tab };
     if (name === "agent" && id) {
       const asked = EARLIER_TABS[tab] ?? tab;
       return { name: "agent-view", id, tab: Object.hasOwn(TABS, asked) && (atLeast("operator") || asked === "connect") ? asked : "home" };
@@ -5253,8 +5262,9 @@ function view() {
 }
 
 /** What makes two addresses the same place. The tabs of one person or provider are parts of one form. */
-const placeOf = ({ tab, ...now }) => JSON.stringify([now.name, now.setting, now.id, now.start, now.name in PARTS ? "" : tab]);
+const placeOf = ({ tab, ...now }) => JSON.stringify([now.name, now.guide, now.setting, now.id, now.start, now.name in PARTS ? "" : tab]);
 let shownPlace = null;
+const titleOf = ({ name, guide }) => (guide ? $("provider-guide-title") : [...$(name).querySelectorAll("h1")].find((one) => !one.closest("#provider-guide")));
 
 /** Shows the part of a person, provider or store that the address names. */
 function showParts(now) {
@@ -5282,7 +5292,8 @@ function showView() {
   if (!["connector-view", "form-view"].includes(now.name)) draft = null; // gone somewhere else
   letGo();
   if (waited && waited.place !== shownPlace) uncover(waited); // it told about the page before
-  $("plane").classList.toggle("welcoming", now.name === "welcome");
+  $("plane").classList.toggle("welcoming", now.name === "welcome" || Boolean(now.guide));
+  $("provider-guide").hidden = !now.guide;
   const changing = now.name === "form-view" && Boolean(now.id); // two of the pages of a monkey
   for (const name of VIEWS) {
     $(name).hidden = name !== now.name || (arrived && elsewhere && LATER.includes(name));
@@ -5293,7 +5304,7 @@ function showView() {
   $("monkey-nav").hidden = !monkey;
   $("nav").hidden = monkey;
   $("plane").querySelector(".brand").hidden = monkey;
-  $("new-link").hidden = monkey || !atLeast("operator");
+  $("new-link").hidden = monkey || !atLeast("operator") || !me.setup.monkeys; // the guide on that page leads to the first
   const current = WITHIN[now.name] ?? now.name;
   for (const node of document.querySelectorAll("[data-view]")) {
     if (node.dataset.view === current) node.setAttribute("aria-current", "page");
@@ -5306,12 +5317,12 @@ function showView() {
   say($("access-saved"), "");
   showNews(now);
   scrollTo(0, 0);
-  const title = $(now.name).querySelector("h1");
+  const title = titleOf(now);
   if (!LATER.includes(now.name)) document.title = `${title.textContent}, Search Monkey`;
   return [now, true, first ? null : title];
 }
 
-const DRAW = { welcome: refreshWelcome, agents: refreshAgents, access: refreshAccess, "agent-view": refreshAgent };
+const DRAW = { welcome: refreshWelcome, agents: refreshAgents, guide: refreshGuide, access: refreshAccess, "agent-view": refreshAgent };
 const OPEN = {
   "form-view": openForm, people: openPeople, company: openCompany, "person-view": openPerson, "group-view": openGroup, "service-view": openService, "access-view": openGrant,
   models: openModels, "provider-view": openProvider, connectors: openConnectors, "connector-view": openConnector, folders: openFolders, "store-view": openStore,
@@ -5353,8 +5364,8 @@ async function refresh() {
   drawVersion();
   $("signed-out").hidden = true;
   $("plane").hidden = false;
-  // Until the first monkey is made, the front page is the next step of the first start.
-  if (me.first_run?.needed && !location.hash.slice(1)) history.replaceState(history.state, "", `#welcome/${me.first_run.where ? "monkey" : "where"}`);
+  // With nothing set up, the front page is the guide, until someone wants to look around.
+  if (!me.setup.ai && !me.setup.monkeys && atLeast("admin") && !location.hash.slice(1) && !sessionStorage.getItem("looked-around")) history.replaceState(history.state, "", "#welcome");
   const shown = showView();
   if (!shown) return;
   const [now, arrived, title] = shown;
@@ -5382,7 +5393,7 @@ async function refresh() {
       throw error;
     }
     $(now.name).hidden = false;
-    document.title = `${$(now.name).querySelector("h1").textContent}, Search Monkey`;
+    document.title = `${titleOf(now).textContent}, Search Monkey`;
   }
   LIVE[now.name]?.();
   if (now.name in PARTS && placeOf(view()) === shownPlace) showParts(view());
@@ -5434,36 +5445,7 @@ $("sign-out").onclick = () => attempt($("problem"), async () => {
   notify.clear();
   location.assign(to);
 });
-// --- the first start of the app: where the model runs, the first monkey, the first question
-
-// Who can run the model online. name is the provider's name here; steps say how to get a key.
-const ONLINE = {
-  gemini: {
-    name: "gemini", kind: "gemini", title: "Google Gemini", heading: "Get a free key from Google",
-    address: "https://aistudio.google.com/apikey", page: "Google AI Studio",
-    steps: ["Sign in with a Google account. You must be 18 or older.", "Press Create API key. No payment card is asked for.", "Copy the key, and paste it below."],
-    warning: "On the free plan Google may use what is sent to improve its products, and people there may read it. Do not use it for private or confidential documents.",
-  },
-  cohere: {
-    name: "cohere", kind: "cohere", title: "Cohere", heading: "Get a free key from Cohere",
-    address: "https://dashboard.cohere.com/api-keys", page: "Cohere's dashboard",
-    steps: ["Sign up, or sign in. No payment card is asked for.", "Copy the key marked Trial.", "Paste it below."],
-    warning: "A free Cohere key is for trying out: 20 questions to the model a minute and 1,000 a month, and Cohere asks for a paid key for real work. Do not use it for private documents.",
-  },
-};
-const PAID = {
-  openai: ["OpenAI", "https://platform.openai.com/api-keys"],
-  anthropic: ["Anthropic Claude", "https://console.anthropic.com/settings/keys"],
-  gemini: ["Google Gemini", "https://aistudio.google.com/apikey"],
-};
-const WELCOME = {
-  where: ["Welcome to Search Monkey", "Add your documents, ask questions, and get answers that name the page."],
-  key: ["Connect an online service", "Search Monkey uses your own account there."],
-  monkey: ["Make your first monkey", "A monkey reads your documents and answers questions about them."],
-  ask: ["", ""],
-};
-let firstFiles = [];
-let firstQuestion = ""; // asked before the monkey could answer
+// --- the guide: an AI, the first monkey, the first question. And Getting started, which shows it again
 
 const gigabytes = (bytes) => (bytes / 1e9).toFixed(1);
 const firstRun = (data) => api("/api/first-run", "POST", data);
@@ -5576,109 +5558,183 @@ function drawModel() {
   });
 }
 
-function openWelcome({ id: step, tab }) {
-  if (!Object.hasOwn(WELCOME, step)) return go("#welcome/where"), false;
-  for (const name of Object.keys(WELCOME)) $(`welcome-${name}`).hidden = name !== step;
-  const agent = agents.find((one) => one.id === tab);
-  if (step === "key" && tab !== "other" && !Object.hasOwn(ONLINE, tab)) return go("#welcome/where"), false;
-  if (step === "ask" && !agent) return go("#"), false;
-  const [title, what] = WELCOME[step];
-  $("welcome-title").textContent = title;
-  $("welcome-what").textContent = what;
-  say($("welcome-problem"), "");
-  const { model, size_gb: size, memory_gb: memory, where } = me.first_run;
-  if (step === "where") {
+const GUIDE = ["Choose an AI", "Make a monkey", "Ask it"];
+const EXAMPLES = ["staff-handbook.md", "travel-costs.md"]; // of a library that is made up, in static/examples
+const IDEAS = { any: ["What are these documents about?", "What are the most important points?"], examples: ["How many days of leave do I get?", "How much may a hotel cost?"] };
+let firstFiles = [];
+let firstIdeas = IDEAS.any;
+let firstQuestion = ""; // asked before the monkey could answer
+let nearby = null; // what there is on this computer or server: an Ollama with its models, memory and free space
+
+/** The top of a page of the guide: which step this is, and what it is for. */
+function drawGuideHead(at, step, title, what) {
+  $(`${at}-title`).textContent = title;
+  $(`${at}-what`).textContent = what;
+  $(`${at}-steps`).hidden = step === null;
+  $(`${at}-steps`).replaceChildren(...GUIDE.map((name, i) => {
+    const mark = button(`${i + 1}. ${name}`, "", () => {});
+    mark.disabled = true;
+    if (i === step) mark.setAttribute("aria-current", "step");
+    return element("li", i <= step ? "done" : "", mark);
+  }));
+}
+
+for (const node of document.querySelectorAll(".around")) {
+  node.onclick = () => { sessionStorage.setItem("looked-around", "yes"); go("#"); };
+}
+
+/** One step, as a panel. how: now (the one to do, with a gold edge), later or done. */
+const rung = (number, how, title, state, what, acts = [], more = "") => element("li", `panel ${how === "done" ? "" : how}`,
+  element("div", "head", element("h2", "", Object.assign(element("span", "rung", number), { ariaHidden: "true" }), title),
+    element("p", { now: "warn", later: "note", done: "good" }[how], state), actions(...acts)),
+  element("p", "what", ...what), ...(more ? [element("p", "note", more)] : []));
+function ladder(...rungs) {
+  const node = element("ol", "ladder", ...rungs);
+  node.setAttribute("aria-label", "The steps");
+  return node;
+}
+
+const FIRST_MONKEY = "Give it a name and some documents. Then ask it anything about them.";
+const AI_IS = "The AI reads your documents and writes the answers.";
+const problemHere = () => (view().name === "welcome" ? $("welcome-problem") : $("problem"));
+const TRYING_AI = { text: "We ask it a test question, to see that it works. It may have to be loaded first, which can take a few minutes.", title: "Trying the AI" };
+
+/** Uses the Ollama that is there already, if it answers. */
+const useNearby = (address, model) => attempt(problemHere(), async () => {
+  const { provider: name } = await api("/api/ollama", "POST", { model, base_url: address });
+  await askModel(name, "answer", model);
+  freshProvider = name;
+  go("#welcome/monkey");
+}, TRYING_AI);
+const getAI = () => attempt(problemHere(), async () => {
+  await firstRun({ where: "here" });
+  freshProvider = "ollama";
+  go("#welcome/monkey");
+}, { title: "Starting the download" });
+
+/** The first step, for what there is: an AI that runs already, a computer that can run one, or neither. With a box above the steps. */
+function firstStep() {
+  const choose = (words, kind = "button") => link(words, "#welcome/ai", "", kind);
+  const able = (nearby?.found?.models ?? []).filter((one) => one.for === "answers").map((one) => one.name);
+  if (able.length) {
+    const model = nearby.offers.find((one) => able.includes(one.model))?.model ?? able[0];
+    return [tipBox(["good", "Your AI is here already", `We found Ollama, a free program that runs the AI on ${hereIs()}, with the model ${niceModel(model)}. Your documents stay there.`]),
+      rung(1, "now", "Use the AI we found", "You are here", ["Nothing to install, and no key. We ask it a test question, to see that it works."],
+        [choose("Choose another"), button("Use Ollama", "", () => useNearby(nearby.found.address, model), "primary")])];
+  }
+  const box = tipBox(["plain", "Nothing is set up yet", "That is normal at the first start. A monkey needs an AI to work with, so connect one first. Then you can make your first monkey."]);
+  const provider = element("strong", "", "model provider");
+  const { model, size_gb: size, memory_gb: memory } = me.first_run ?? {};
+  const space = nearby?.free_gb ?? Infinity;
+  const fits = model && space >= spaceNeeded({ size_gb: size });
+  if (fits) {
     // The smaller model was right less often than the larger one when both were tried.
-    const smaller = model === "qwen3.5:4b" ? " This computer gets a smaller model, which makes more mistakes: check its answers against the page they name." : "";
-    const here = model ? `Free, and nothing leaves this computer. Works without the internet. Answers take longer. Downloads ${size} GB, once.${smaller}`
-      : `This computer has ${memory} GB of memory, which is too little for a model that answers well. It needs 8 GB.`;
-    drawKinds("welcome-places", {
-      here: [model ? "On this computer (suggested)" : "On this computer", here],
-      gemini: [model ? "Google Gemini, free" : "Google Gemini, free (suggested)",
-        "Faster answers. Your questions, and the pages it reads, are sent to Google. Takes two minutes to set up."],
-      cohere: ["Cohere, free", "Faster answers. Your questions, and the pages it reads, are sent to Cohere. For trying out."],
-      other: ["A service you pay for", "OpenAI, Anthropic or Google, with a key from them."],
-    }, model && where !== "online" ? "here" : "gemini", saysNext);
-    $("welcome-places").querySelector("[value=here]").disabled = !model;
-    saysNext();
+    const smaller = model === "qwen3.5:4b" ? " This computer gets a smaller AI, which makes more mistakes: check its answers against the page they name." : "";
+    return [box, rung(1, "now", "Get the AI", "You are here", [`${AI_IS} This computer is strong enough to run one itself. It is free, and nothing leaves this computer.`],
+      [choose("Choose another"), button("Download and go on", "", getAI, "primary")], `Downloads ${size} GB, once. You can make your monkey meanwhile.${smaller}`)];
   }
-  if (step === "key") {
-    const free = ONLINE[tab];
-    $("welcome-title").textContent = free ? free.heading : "Connect an online service";
-    $("welcome-service-label").hidden = Boolean(free);
-    $("welcome-service").replaceChildren(...Object.entries(PAID).map(([kind, [name]]) => new Option(name, kind)));
-    $("welcome-secret").value = "";
-    $("welcome-testing").textContent = "";
-    $("welcome-steps").hidden = !free;
-    $("welcome-warning").textContent = free ? free.warning : "You pay them directly. Your questions, and the pages it reads, are sent to them.";
-    saysWhereKeys();
+  const minutes = "Takes 2 to 5 minutes. We show each step.";
+  if (me.first_run) {
+    const why = model ? `This computer has ${number(space)} GB of free space, and an AI needs about ${spaceNeeded({ size_gb: size })} GB.` : `This computer has ${memory} GB of memory, which is too little to run a good one.`;
+    return [box, rung(1, "now", "Choose an online AI", "You are here", [`${AI_IS} ${why} So connect a service that runs it online, called a `, provider, ". Some have a free plan."],
+      [choose("Choose an AI", "button primary")], `${minutes} Your questions, and the pages it reads, are sent to the company you choose.`)];
   }
+  return [box, rung(1, "now", "Choose an AI", "You are here", [`${AI_IS} Search Monkey does not come with one, so you connect it to a service that has one, called a `, provider, ". Some are free."],
+    [choose("Choose an AI", "button primary")], minutes)];
+}
+
+const onItsWay = () => Boolean(me.first_run?.runs) && me.first_run.where !== "online" && me.first_run.download.state !== "done";
+
+/** What to do while there is no monkey yet: on the welcome page, and in place of the empty list of monkeys. */
+function drawBegin(node, arrived) {
+  const draw = () => paint(node, [me.setup.ai, me.role, onItsWay(), nearby], () => {
+    if (!me.setup.ai && !atLeast("admin")) return [notReady()];
+    if (!me.setup.ai) {
+      const [box, first] = firstStep();
+      const downloads = first.querySelector("h2").textContent.endsWith("Get the AI");
+      return [box, ladder(first, rung(2, "later", "Make your first monkey", downloads ? "As soon as the download starts" : "After step 1", [FIRST_MONKEY]))];
+    }
+    return [ladder(rung(1, "done", "Choose an AI", onItsWay() ? "On its way" : "Done", [AI_IS], atLeast("admin") ? [link("Change", "#models", "")] : []),
+      rung(2, "now", "Make your first monkey", "You are here", [FIRST_MONKEY], [link("Make your first monkey", "#welcome/monkey", "", "button primary")]))];
+  });
+  draw();
+  if (arrived && !me.setup.ai && atLeast("admin")) {
+    api("/api/ollama").then((found) => {
+      nearby = found;
+      if (node.offsetParent && !me.setup.ai) draw();
+    }).catch(() => {}); // then it can be chosen by hand
+  }
+}
+
+/** For those who cannot connect an AI themselves. */
+function notReady() {
+  const message = "Search Monkey needs a model provider before we can make monkeys. When you sign in, it shows you how.";
+  const copier = button("Copy the message", "", () => copy(copier.lastChild, message), "primary");
+  const node = element("section", "panel", element("div", "head", element("h2", "", "Search Monkey is not ready yet"), actions(...(navigator.clipboard ? [copier] : []))),
+    element("p", "what", "It needs an AI to work with, and only an administrator can connect one. You can send them this message. The page changes by itself when it is ready."),
+    tipBox(["plain", "Message to your administrator", message]));
+  return node;
+}
+
+/** Getting started, in the menu: the same steps, with how far each is. */
+function refreshGuide() {
+  const { ai, monkeys: any, providers } = me.setup;
+  const count = agents.length;
+  paint($("guide-steps"), [me.setup, me.role, count, agents[0]?.id], () => {
+    const admin = atLeast("admin");
+    const runsIt = atLeast("operator");
+    return [ladder(
+      rung(1, ai ? "done" : "now", "Choose an AI", !ai ? "To do first" : providers ? `Done: ${plural(providers, "provider")}` : "Done",
+        [`${AI_IS} The service it comes from is called a `, element("strong", "", "model provider"), ".", ...(admin ? [] : [" An administrator connects it."])],
+        !admin ? [] : [ai ? link("Add another", "#add-provider", "") : link("Choose an AI", "#welcome", "", "button primary")]),
+      rung(2, any ? "done" : ai ? "now" : "later", "Make a monkey", any ? (count ? `Done: ${plural(count, "monkey")}` : "Done") : ai ? "To do next" : "After step 1",
+        ["A monkey knows one set of documents and answers questions from them. Make one for each subject.", ...(runsIt ? [] : [" An operator makes them."])],
+        !runsIt ? [] : any ? [link("Make another", "#new", "")] : ai ? [link("Make your first monkey", "#welcome/monkey", "", "button primary")] : []),
+      rung(3, count ? "done" : "later", "Ask it", count ? "Whenever you like" : "After step 2", ["Ask in your own words. Each answer names the page it came from, so you can check it."],
+        count ? [link("Ask a monkey", count === 1 ? `#agent/${agents[0].id}` : "#", "")] : []))];
+  });
+}
+
+function openWelcome({ id: step, tab }) {
+  const agent = agents.find((one) => one.id === tab);
+  if (!["start", "monkey", "ask"].includes(step) || (step === "monkey" && !me.setup.ai)) return go(atLeast("admin") ? "#welcome" : "#", null, true), false;
+  if (step === "start" && (!atLeast("admin") || me.setup.monkeys)) return go("#guide", null, true), false; // it is set up
+  if (step === "ask" && !agent) return go("#", null, true), false;
+  for (const name of ["start", "monkey", "ask", "end"]) $(`welcome-${name}`).hidden = name !== step && !(name === "end" && step === "ask");
+  $("welcome-around").hidden = step === "ask";
+  say($("welcome-problem"), "");
+  if (step === "start") drawGuideHead("welcome", null, "Welcome to Search Monkey", "Here you make monkeys. A monkey knows your documents, answers questions about them, and names the page each answer came from.");
   if (step === "monkey") {
+    drawGuideHead("welcome", 1, "Make your first monkey", "A monkey reads your documents and answers questions about them.");
     delete chosenFolders.welcome;
     $("welcome-folder-chosen").textContent = "";
+    $("welcome-folder").hidden = !me.desktop;
     $("welcome-folder-path").hidden = Boolean(me.picks_folders);
   }
   if (step === "ask") {
+    drawGuideHead("welcome", 2, "Ask your first question", "");
+    $("welcome-asks").textContent = `Ask ${agent.name}`;
     $("welcome-question").value = firstQuestion = "";
-    $("welcome-examples").replaceChildren(...["What are these documents about?", "What are the most important points?"].map((text) =>
-      button(text, "", () => { $("welcome-question").value = text; })));
+    $("welcome-question").placeholder = firstIdeas[0];
+    $("welcome-ideas").replaceChildren(...firstIdeas.map((text) => button(text, "", () => { $("welcome-question").value = text; $("welcome-question").focus(); })));
     $("welcome-send").disabled = false;
   }
   return $("welcome-title");
 }
 
-const saysNext = () => { $("welcome-next").textContent = chosenKind("welcome-places") === "here" ? "Download and go on" : "Next"; };
-const keyFor = () => view().tab;
-function saysWhereKeys() {
-  const free = ONLINE[keyFor()];
-  const [title, address] = free ? [free.page, free.address] : PAID[$("welcome-service").value];
-  Object.assign($("welcome-get"), { textContent: free ? `Open ${title}` : `Get a key from ${title}`, href: address });
-  $("welcome-steps").replaceChildren(...(free?.steps ?? []).map((text) => element("li", "", text)));
+function drawFiles() {
+  $("welcome-chosen").replaceChildren(...firstFiles.map((file) => {
+    const remove = button("Remove", "", () => { firstFiles = firstFiles.filter((one) => one !== file); drawFiles(); });
+    remove.setAttribute("aria-label", `Remove ${file.name}`);
+    return element("li", "line", element("span", "", file.name, " ", element("span", "note", `(${size(file.size)})`)), remove);
+  }));
 }
-$("welcome-service").onchange = saysWhereKeys;
-
-$("welcome-where").onsubmit = (event) => {
-  event.preventDefault();
-  if (chosenKind("welcome-places") !== "here") return go(`#welcome/key/${chosenKind("welcome-places")}`);
-  return attempt($("welcome-problem"), async () => {
-    await firstRun({ where: "here" });
-    await refresh();
-    go("#welcome/monkey");
-  });
-};
-
-$("welcome-key").onsubmit = (event) => {
-  event.preventDefault();
-  const free = ONLINE[keyFor()];
-  const kind = free?.kind ?? $("welcome-service").value;
-  const name = free?.name ?? kind;
-  $("welcome-test").disabled = true;
-  $("welcome-testing").textContent = "";
-  let stopped = false;
-  const stop = () => {
-    stopped = true;
-    $("welcome-test").disabled = false;
-    $("welcome-testing").textContent = "Stopped. What you filled in is still there.";
-  };
-  attempt($("welcome-problem"), async (tell) => {
-    await api(`/api/providers/${name}`, "PUT", { kind, key: $("welcome-secret").value.trim() });
-    await api(`/api/providers/${name}/test`, "POST").catch((error) => { if (!stopped) throw error; });
-    if (stopped) return;
-    tell({ stop: undefined }); // from here on it is chosen
-    await firstRun({ where: "online", provider: name });
-    await refresh();
-    go("#welcome/monkey");
-  }, { title: "Testing your key", text: "Search Monkey asks the service a short question. This can take up to half a minute.", stop }).then((worked) => {
-    if (stopped) return;
-    // What is wrong is said beside the button too, since the top of the page may be out of sight.
-    $("welcome-testing").textContent = worked ? "" : $("welcome-problem").textContent;
-    $("welcome-test").disabled = false;
-  });
-};
-
 function takeFiles(files) {
   firstFiles = [...firstFiles.filter((one) => !files.some((file) => file.name === one.name)), ...files];
-  $("welcome-chosen").replaceChildren(...firstFiles.map((file) => element("li", "", `${file.name} (${size(file.size)})`)));
+  firstIdeas = firstFiles.every((file) => EXAMPLES.includes(file.name)) ? IDEAS.examples : IDEAS.any;
+  delete chosenFolders.welcome; // either of the two
+  $("welcome-folder-chosen").textContent = "";
+  drawFiles();
 }
 $("welcome-choose").onclick = () => $("welcome-files").click();
 $("welcome-files").onchange = () => { takeFiles([...$("welcome-files").files]); $("welcome-files").value = ""; };
@@ -5689,6 +5745,15 @@ $("welcome-drop").ondrop = (event) => {
   $("welcome-drop").classList.remove("over");
   takeFiles([...event.dataTransfer.files]);
 };
+$("welcome-examples").onclick = () => attempt($("welcome-problem"), async () => {
+  const files = await Promise.all(EXAMPLES.map(async (name) => {
+    const found = await fetch(`/static/examples/${name}`).catch(() => null);
+    if (!found?.ok) throw new Error("The example documents could not be fetched. Try again, or add a document of your own.");
+    return new File([await found.blob()], name);
+  }));
+  takeFiles(files);
+  $("welcome-name").value ||= "Example library";
+});
 
 $("welcome-monkey").onsubmit = (event) => {
   event.preventDefault();
@@ -5708,9 +5773,11 @@ $("welcome-monkey").onsubmit = (event) => {
     return "wait";
   };
   return attempt($("welcome-problem"), async (tell) => {
-    const from = me.first_run.provider ?? "ollama";
-    const found = (await api("/api/providers")).providers.find((one) => one.name === from);
-    const made = await api("/api/agents", "POST", { ...NEW, name: $("welcome-name").value.trim(), provider: from, model: found?.answer_models[0] ?? "",
+    const { providers: found } = await api("/api/providers");
+    const from = found.find((one) => one.name === freshProvider) ?? found.find((one) => one.name === me.setup.provider);
+    if (!from) throw new Error("There is no AI to work with yet. Choose one first.");
+    const made = await api("/api/agents", "POST", { ...NEW, name: $("welcome-name").value.trim(), provider: from.name, model: from.answer_models[0] ?? "",
+      ...(me.accounts && { people: { [me.user]: ["documents"] } }), // or whoever made it could not ask it
       ...(folder ? { folders: { documents: folder.name } } : {}) });
     const failed = [];
     let sent = 0;
@@ -5725,8 +5792,7 @@ $("welcome-monkey").onsubmit = (event) => {
     await api(`/api/agents/${made.id}/start`, "POST");
     expectLearning({ id: made.id, name: $("welcome-name").value.trim() }, { start: true });
     firstFiles = [];
-    $("welcome-chosen").replaceChildren();
-    await firstRun({ done: true });
+    drawFiles();
     await refresh();
     // A file that was refused is said where it can be added again.
     if (stopped && sent < many) failed.push(`Stopped after ${sent} of ${many} documents. You can add the others here.`);
@@ -5746,17 +5812,24 @@ $("welcome-ask").onsubmit = (event) => {
 function refreshWelcome(now, arrived) {
   const { id: step, tab } = now;
   if (arrived) openWelcome(now)?.focus();
+  if (step === "start" && !me.setup.monkeys && atLeast("admin")) drawBegin($("welcome-start"), arrived);
   if (step !== "ask") return;
   const agent = agents.find((one) => one.id === tab);
   if (!agent) return;
-  const coming = me.first_run.where === "here" && me.first_run.download.state !== "done";
+  const coming = onItsWay();
   const ready = !coming && agent.state === "running" && !learningNow(agent);
-  $("welcome-title").textContent = ready ? `${agent.name} is ready` : `${agent.name} is getting ready`;
-  $("welcome-what").textContent = ready ? "It has read your documents. Ask it anything about them."
-    : coming ? "The AI model is not all here yet." : "It is reading your documents.";
+  $("welcome-what").textContent = ready ? `${agent.name} has read your documents.`
+    : coming ? `${agent.name} can answer as soon as the AI is here. Ask now, and we keep your question.` : `${agent.name} is reading your documents. Ask now, and we keep your question.`;
   if (agent.error) say($("welcome-problem"), agent.error);
-  $("welcome-waiting").textContent = ready ? "The answer names the page it came from."
-    : firstQuestion ? "Your question is sent as soon as it is ready. Keep this page open." : "Ask already. The answer comes as soon as it is ready.";
+  $("welcome-send").textContent = ready ? "Ask" : "Ask when ready";
+  $("welcome-waiting").textContent = !ready && firstQuestion ? "Your question is sent as soon as it is ready. Keep this page open." : "";
+  paint($("welcome-end"), [ready, Boolean(firstQuestion), agent.name], () => {
+    if (!ready && firstQuestion) return [];
+    const box = ready ? tipBox(["good", "Search Monkey is set up", "To see this guide again, press Getting started in the menu."])
+      : tipBox(["plain", "You need not wait here", `You can look around, or do something else. We tell you when ${agent.name} has read your documents.`]);
+    box.append(element("p", "", link(ready ? "Go to your monkeys" : "Look around", "#", "", "")));
+    return [box];
+  });
   if (ready && firstQuestion) location.assign(`/agents/${agent.id}/#test?${new URLSearchParams({ ask: firstQuestion })}`);
 }
 

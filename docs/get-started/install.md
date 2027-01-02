@@ -65,7 +65,7 @@ Under **People**, [add an account for yourself](../deploy/sign-in.md#the-first-a
 
 === "A hosted model"
 
-    Fast, with nothing to run. On the web page, under [**Model providers**](../use/models.md#add-a-provider), press **Add a provider**. It shows each step to get a key
+    Fast, with nothing to run. The web page [asks for one the first time](first-monkey.md#the-first-time). Later, add others under [**Model providers**](../use/models.md#add-a-provider). It shows each step to get a key
     from Google Gemini, OpenAI, Anthropic and others, and checks it. Questions, and the pages that agents read, are sent to that company.
 
 ### On a server, for others

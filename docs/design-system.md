@@ -125,6 +125,8 @@ Panels have a thin line and no shadow. Only a window over the page has one.
 | Learning | A turning ring beside the state | `.learning` |
 | Tabs | The parts of one thing, like the tabs of folders | `.tabs` |
 | Steps | Where a guided flow is. The open step is gold | `.steps` |
+| Ladder | The steps to something bigger than a form, each a panel with its state and its button. The one to do has a gold edge, and the later ones a dashed line | `.ladder`, `.rung` |
+| Hint box | What is good to know here: plain, good or a warning | `.hint-box` |
 | Choice | One of a few answers, each with a line on what it means | `.kind` |
 | Back button | One step back, above the title of a page inside another. It names where it goes. No trail of links | `.crumb` |
 | Status badge | A dot and a word under the name in a monkey's menu, such as **Ready to ask** or **Learning** | `#state`, `.status-pill` |
