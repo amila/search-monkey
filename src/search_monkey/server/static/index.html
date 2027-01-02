@@ -495,7 +495,11 @@
       <div id="notes-all">
       <h1 tabindex="-1">What it knows</h1>
       <p class="note what">What this monkey has learned about your subject, and how to do things. Nothing that came from people's questions is used until someone approves it. Only people who run this monkey and may ask about all its documents see this page.</p>
-      <p id="notes-about" class="note"></p>
+      <section id="purpose" class="panel" aria-labelledby="purpose-title" hidden>
+        <h2 id="purpose-title">What it is for</h2>
+        <p id="notes-about"></p>
+        <p class="note what">The monkey uses this to decide what is worth noting. You can change it in its settings.</p>
+      </section>
       <p id="notes-problem" class="bad" role="alert"></p>
       <p id="notes-saved" class="good" role="status"></p>
       <div id="notes-parts">
@@ -504,7 +508,6 @@
           <p class="note what">The monkey drafted these from people's questions and what they said of the answers. Approve what is true and helps. Everyone who sees this page can do that, and it then says who did. Check that it holds nothing private, because it helps with everyone’s questions on these documents.</p>
           <ol id="draft-skills" class="notes"></ol>
           <ol id="suggested-list" class="notes"></ol>
-          <p id="no-suggested" class="empty" hidden></p>
         </section>
         <div>
         <nav id="notes-tabs" class="tabs" aria-label="Kinds of knowledge"></nav>

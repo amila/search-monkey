@@ -296,6 +296,8 @@ button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 1
 .why { overflow-wrap: anywhere; }
 
 /* What it knows: skills and notes */
+#purpose { margin-top: 12px; }
+#purpose p { margin-top: 6px; overflow-wrap: anywhere; }
 #notes-parts:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 12px; }
 ol.notes li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
 ol.notes li:first-child { border: 0; }
