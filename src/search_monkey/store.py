@@ -5,10 +5,10 @@ them in LanceDB, which is in lance.py, and has no Tantivy index. In both, the th
 that a single commit replaces a document and its pages. Both can always be rebuilt from the original files.
 """
 
-import fcntl
 import json
 import re
 import shutil
+import time
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterator, Sequence
@@ -19,6 +19,7 @@ from pathlib import Path, PurePosixPath
 import tantivy
 from tantivy import Filter, Occur, Query
 
+from . import filelock
 from .config import LANCEDB, MEMORY_INDEX
 
 WRITER_BYTES = 50_000_000
@@ -293,7 +294,12 @@ def _convert(path: Path) -> None:
     if not (path / "meta.json").is_file():
         return
     with (path.parent / f"{path.name}.lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        while True:  # another process may be converting it, and this one waits for that
+            try:
+                filelock.lock(lock)
+                break
+            except OSError:
+                time.sleep(0.1)
         try:
             meta = json.loads((path / "meta.json").read_text(encoding="utf-8"))
             if "about" in [field["name"] for field in meta["schema"]]:
@@ -329,6 +335,7 @@ def _convert(path: Path) -> None:
                       page.get_first("content"), _about(document))
         writer.commit()
         writer.wait_merging_threads()
+        del old, view, new, writer  # Windows does not rename a folder with files that are still open
         path.rename(done)
         made.rename(path)
         shutil.rmtree(done, ignore_errors=True)
