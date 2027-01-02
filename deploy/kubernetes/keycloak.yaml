@@ -131,3 +131,5 @@ spec:
               - {key: theme.properties, path: login/theme.properties}
               - {key: monkey.css, path: login/resources/css/monkey.css}
               - {key: monkey.png, path: login/resources/img/monkey.png}
+              - {key: atkinson.woff2, path: login/resources/fonts/atkinson.woff2}
+              - {key: bricolage.woff2, path: login/resources/fonts/bricolage.woff2}
