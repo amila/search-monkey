@@ -76,13 +76,18 @@
           <a href="#audit" data-view="audit" data-role="admin"><svg class="icon" aria-hidden="true"><use href="#i-log"/></svg><span>Audit log</span></a>
         </div>
       </nav>
+      <div id="menu-end">
       <div id="who" class="on-server"><p id="user"></p><p id="role" class="note"></p>
         <button id="sign-out" type="button"><svg class="icon" aria-hidden="true"><use href="#i-out"/></svg><span>Sign out</span></button></div>
+      <div id="version" hidden><p id="version-is" class="note"></p>
+        <button id="version-look" type="button" title="Asks GitHub whether a newer version of Search Monkey is out">Check for updates</button>
+        <p id="version-said" class="note" role="status"></p></div>
+      </div>
     </header>
 
     <div id="content">
       <div id="update-bar" class="panel" hidden><p id="update-said" role="status"></p><progress id="update-far" aria-label="Getting the new version"></progress>
-        <button id="update-now" type="button" class="primary"></button></div>
+        <a id="update-how" class="button" target="_blank" rel="noopener noreferrer">How to update</a><button id="update-now" type="button" class="primary"></button></div>
       <div id="model-bar" class="panel" hidden><p id="model-said" role="status"></p><progress id="model-far" aria-label="Getting the AI model"></progress>
         <button id="model-pause" type="button"></button></div>
       <p id="problem" class="alert" role="alert" hidden></p>

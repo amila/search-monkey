@@ -9,6 +9,7 @@ A change is finished when the pages that describe it are right. The site is plai
 | `monkey`, `deploy/*.sh` | `reference/monkey.md`, `get-started/install.md`, the help text in `monkey` |
 | `deploy/compose.yaml` | `deploy/docker.md`, `reference/environment.md` |
 | `control/desktop.py`, `control/processes.py`, `control/first_run.py` | `get-started/this-computer.md`, `how/security.md` |
+| `control/updates.py` | `get-started/this-computer.md`, `deploy/maintenance.md`, `how/security.md` |
 | `deploy/kubernetes/` | `deploy/kubernetes.md` |
 | `control/settings.py` | `reference/environment.md` |
 | A route in `control/app.py` | `reference/control-api.md` |
