@@ -101,6 +101,11 @@ Both fonts are under the SIL Open Font License and come from Search Monkey itsel
 | Height of a field | at least 48px |
 | Icons | 19px, line drawings, in the color of the text beside them |
 
+**A heading is never smaller or fainter than the text under it.** A panel's heading is 20px, a heading inside a panel is 16px and bold. Only
+text that explains is smaller, and it goes under what it explains. A test checks the sizes of headings.
+
+Settings that belong together are rows of one panel, not a panel each: the name of the setting, what it is now, and one button.
+
 Panels have a thin line and no shadow. Only a window over the page has one.
 
 ## Parts
@@ -112,6 +117,7 @@ Panels have a thin line and no shadow. Only a window over the page has one.
 | Delete button | What cannot be undone | `danger` |
 | Question box | Where people type a question. It has the gold ring | `.composer`, `#ask-box` |
 | Panel | One subject | `.panel` |
+| Setting row | One setting of a panel, such as **Who can ask** | `.setting` |
 | Monkey list | One list, each with a ring: gold when running, dashed when not | `#cards`, `.disc` |
 | State | A dot and a word, such as **Ready to ask** or **Stopped** | `.state` |
 | Learning | A turning ring beside the state | `.learning` |
