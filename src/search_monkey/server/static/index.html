@@ -542,14 +542,15 @@
             <div id="job-shelf" class="addbar" role="group" aria-label="Boxes that can be added"></div>
             <div id="job-canvas" class="canvas" role="group" aria-label="The job, as boxes and lines"></div>
             <p id="job-hint" class="hint" aria-live="polite"></p>
-            <div id="job-describe" class="chatbar"><h3 id="job-describe-title">Say what you want</h3>
+          </section>
+          <div class="studio-side"><form id="make-panel" class="form panel"></form>
+            <section id="job-describe" class="panel chatbar" aria-labelledby="job-describe-title"><h2 id="job-describe-title">Say what you want, and it is written for you</h2>
               <p class="note what">The monkey's model writes or changes the job, and you check it before it is saved. It reads what you write and the job, but no documents.</p>
               <div id="job-said" role="log" aria-labelledby="job-describe-title"></div>
-              <textarea id="job-say" rows="2" maxlength="4000" aria-labelledby="job-describe-title"></textarea>
-              <div class="actions"><button type="button" id="job-draw">Send</button><button type="button" id="job-stop" hidden>Stop</button><button type="button" id="job-undo" hidden>Undo</button></div>
-            </div>
-          </section>
-          <div class="studio-side"><form id="make-panel" class="form panel"></form></div>
+              <textarea id="job-say" rows="5" maxlength="4000" aria-labelledby="job-describe-title"></textarea>
+              <div class="actions"><button type="button" id="job-draw" class="primary">Send</button><button type="button" id="job-stop" hidden>Stop</button><button type="button" id="job-undo" hidden>Undo</button></div>
+            </section>
+          </div>
         </div>
         <section class="panel form" aria-labelledby="try-title">
           <h2 id="try-title">Try it</h2>

@@ -364,14 +364,15 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 .title-name { flex: 1 1 260px; max-width: 460px; font-size: 22px; font-weight: 600; }
 .studio { display: flex; flex-wrap: wrap; gap: 0 16px; align-items: flex-start; }
 .studio-main { flex: 999 1 480px; min-width: 0; }
-.studio-side { flex: 1 1 280px; min-width: 0; }
+.studio-side { flex: 1 1 340px; min-width: 0; }
 .studio-side > .panel { margin-top: 12px; }
 .addbar { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 10px 0 12px; }
 .addbar .shelf { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
 .addbar .shelf h3 { font-size: 13px; color: var(--soft); }
 .addbar .part { min-height: 36px; padding-block: 4px; width: auto; }
-.chatbar { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-.chatbar textarea { width: 100%; }
+/* Say what you want: a model draws it. Tinted and framed, so that nobody misses it. Last in the column beside a canvas. */
+.panel.chatbar { margin-top: 12px; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.chatbar textarea { width: 100%; margin-bottom: 8px; background: var(--panel); }
 @media (max-width: 900px) { .shelf { display: flex; flex-wrap: wrap; gap: 8px; } .shelf h3 { flex-basis: 100%; } .shelf .part { width: auto; } }
 @media (max-width: 640px) {
   .list thead { display: none; }
@@ -390,7 +391,7 @@ body.viewing main { max-width: 1000px; margin: 0 auto; padding: 22px 16px 56px; 
 #job-list button { white-space: nowrap; }
 #job-home > .panel { margin: 12px 0; }
 #job-make .studio, #job-make > .panel { margin-top: 12px; }
-#job-make .studio-side > .panel { margin-top: 0; }
+#job-make .studio-side > .panel:first-child { margin-top: 0; }
 #job-make > .panel { max-width: none; }
 .hint { margin: 10px 0 0; font-weight: 600; }
 #job-problem:empty { display: none; }

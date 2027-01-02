@@ -58,7 +58,7 @@ draw flows of many steps and see how documents travel. Do not take it as a patte
 1. A start and a storage are there from the beginning. Only the place to get documents from is missing.
 2. A click does the same as dragging, for phones and keyboards. The step lands where it most likely belongs, with its lines. **Goes on to** draws lines without a mouse.
 3. One line says what to do next, until **Start collecting** can be pressed.
-4. **Say what you want**, under the canvas, has a model draw or change the flow, as a draft to check. It is an offer and never the only way.
+4. **Say what you want** has a model draw or change the flow, as a draft to check. See [The chat that draws for you](#the-chat-that-draws-for-you).
 7. The steps to add are buttons above the canvas. The settings of the box that was clicked are in a panel beside it.
 5. Each step works as it is or asks for one thing. Names of files and what happens when they collide have a usual setting.
 6. A line can only be drawn to a step that it may lead to, and never in a circle.
@@ -68,8 +68,19 @@ half a megabyte, draw steps that are not real buttons, and still leave the arran
 
 A job is drawn on the same canvas (`control/static/flow.js`, used by both pages): what people give and the steps, joined to what each step reads. Amila chose it in December 2026.
 Its page is laid out like a connector's, which Amila chose in January 2027: a list with **New job**, then the name and **Save** on top, the buttons for boxes above the
-canvas, what to do next and **Say what you want** under it, and the settings of a box beside it. A change to one of the two pages goes to the other too. The styles they
+canvas, what to do next under it, and the settings of a box and then the chat beside it. A change to one of the two pages goes to the other too. The styles they
 share are in `server/static/style.css`.
+
+## The chat that draws for you
+
+Where a model can draw or write something from words, such as the flow of a connector or a job, the chat for it looks and sits the same everywhere. Amila chose this
+in January 2027, because the chat was easy to miss.
+
+- It is in the column on the right of what it draws, **last**, below every other box there.
+- It is a panel of its own with the classes `panel chatbar`: framed and tinted in the accent colour. No other panel looks like that.
+- Its heading begins **Say what you want**. One line under it says what the model reads, and that the person checks the result.
+- A large text box with an example as its placeholder, then **Send** as a primary button, and **Undo** once something changed.
+- It is an offer and never the only way.
 
 ## While people wait
 
