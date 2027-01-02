@@ -43,7 +43,7 @@ class ControlSettings:
     ollama_url: str = "http://host.docker.internal:11434"
     agent_subnets: ipaddress.IPv4Network | None = None  # with Docker: where agents are, and people are not
     desktop: bool = False  # for one person on their own computer; see desktop.py
-    updates: object = field(default=None, repr=False)  # of the app with a window; see updates.py
+    updates: object = field(default=None, repr=False)  # of the app with a window, which replaces itself; see updates.py
 
     @property
     def secure(self) -> bool:

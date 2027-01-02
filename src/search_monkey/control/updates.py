@@ -1,6 +1,7 @@
-"""The app on one's own computer gets its newer versions by itself, from the releases of Search Monkey on GitHub.
+"""Which version this is, and whether there is a newer one among the releases of Search Monkey on GitHub.
 
-Only the apps for the Mac and for Windows do, not a copy that is run from the source. A new version is a release with a
+The apps for the Mac and for Windows look now and then, and get a newer one by themselves. A server, or a copy that is run from
+the source, looks only when an administrator asks, and people install it there as they did before. A new version is a release with a
 version number that has the app's file. It is downloaded over HTTPS, checked against the checksum that GitHub has for it,
 and put in place of the old one once the app has closed. Monkeys and documents are in another folder, and are not touched.
 """
@@ -19,10 +20,12 @@ import httpx
 
 from .windows import NO_WINDOW
 
-LATEST = "https://api.github.com/repos/amila/search-monkey/releases/latest"  # never one that is marked as a pre-release
+# All of them, since the one that GitHub calls the latest can be a build of main, such as mac-latest, which has no version.
+RELEASES = "https://api.github.com/repos/amila/search-monkey/releases?per_page=50"
 PAGE = "https://github.com/amila/search-monkey/releases"
 FILES = {"darwin": "Search-Monkey.dmg", "win32": "Search-Monkey-Setup.exe"}
 EVERY = 6 * 3600  # seconds between looks
+AWAY = "GitHub, which has the versions of Search Monkey, could not be reached. Check the internet connection, or try again later."
 BY_HAND = f"Search Monkey cannot replace itself where it is. Download the new version from {PAGE} and install it as before."
 
 # Each waits for the window to end, puts the new version in place, and opens it. A Mac keeps the old one if that fails.
@@ -75,16 +78,16 @@ def installed(executable: str, platform: str) -> Path | None:
 
 
 class Updates:
-    """quit asks the window to close, which ends this program too."""
+    """quit asks the window to close, which ends this program too. Without folder and quit it only looks."""
 
-    def __init__(self, folder: Path, quit, app: Path | None = None, platform: str = sys.platform,
+    def __init__(self, folder: Path | None = None, quit=None, app: Path | None = None, platform: str = sys.platform,
                  web: httpx.BaseTransport | None = None):
         self._folder, self._quit, self._platform, self._web = folder, quit, platform, web
-        self._app = app or installed(sys.executable, platform)
-        self._current = current_version()
+        self._app = app or (installed(sys.executable, platform) if quit else None)
+        self.current = current_version()
         self._lock = threading.Lock()
         self._looked = -EVERY
-        self._found: dict | None = None  # the newer version, its address and its checksum
+        self._found: dict | None = None  # the newer version, and for an app its address and its checksum
         self._thread: threading.Thread | None = None
         self.download = {"state": "idle", "done": 0, "total": 0, "said": ""}
 
@@ -92,30 +95,51 @@ class Updates:
         return httpx.Client(follow_redirects=True, timeout=60, transport=self._web)
 
     def state(self) -> dict | None:
-        """What the page shows: nothing unless there is a newer version. It looks in the background, now and then."""
-        if not self._app or not number(self._current):
-            return None
+        """What the page shows: nothing unless there is a newer version. An app looks in the background, now and then."""
         with self._lock:
-            if time.monotonic() - self._looked >= EVERY:
+            if self._app and number(self.current) and time.monotonic() - self._looked >= EVERY:
                 self._looked = time.monotonic()
                 threading.Thread(target=self.look, name="newer version", daemon=True).start()
-        return self._found and {"version": self._found["version"], **self.download}
+        return self._found and {"version": self._found["version"], "itself": bool(self._app), **self.download}
 
     def look(self) -> None:
         try:
+            self._look()
+        except ConnectionError as exc:
+            print(f"could not look for a newer version: {exc}", file=sys.stderr, flush=True)  # it is tried again later
+
+    def check(self) -> dict:
+        """For someone who asks now. newer is None if this is the newest; ready says whether it can be had yet."""
+        if not number(self.current):
+            raise ValueError("This copy of Search Monkey does not know its own version, so it cannot be compared.")
+        newer = self._look()
+        return {"version": self.current, "newer": newer, "ready": bool(newer and self._found and self._found["version"] == newer)}
+
+    def _look(self) -> str | None:
+        """The newest version if it is newer than this one. An app can have it only once the release has the app's file."""
+        try:
             with self._client() as web:
-                release = web.get(LATEST, headers={"Accept": "application/vnd.github+json"}).raise_for_status().json()
-            version = number(release["tag_name"])
-            asset = next((one for one in release["assets"] if one["name"] == FILES.get(self._platform)), None)
-            digest = str(asset and asset.get("digest") or "")
-            if version and version > number(self._current) and digest.startswith("sha256:"):
-                self._found = {"version": ".".join(map(str, version)), "url": asset["browser_download_url"],
-                               "sha256": digest.removeprefix("sha256:")}
-        except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
-            print(f"could not look for a newer version: {exc!r}", file=sys.stderr, flush=True)  # it is tried again later
+                releases = web.get(RELEASES, headers={"Accept": "application/vnd.github+json"}, timeout=15).raise_for_status().json()
+            found = [(number(one["tag_name"]), one["assets"]) for one in releases if not one["prerelease"] and not one["draft"]]
+            version, assets = max((one for one in found if one[0]), key=lambda one: one[0], default=(None, []))
+            if not version or not number(self.current) or version <= number(self.current):
+                return None
+            newer = {"version": ".".join(map(str, version))}
+            if self._app:
+                asset = next((one for one in assets if one["name"] == FILES.get(self._platform)), None)
+                digest = str(asset and asset.get("digest") or "")
+                if not digest.startswith("sha256:"):
+                    return newer["version"]
+                newer |= {"url": asset["browser_download_url"], "sha256": digest.removeprefix("sha256:")}
+            self._found = newer
+            return newer["version"]
+        except (httpx.HTTPError, AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise ConnectionError(repr(exc)) from exc
 
     def install(self) -> None:
         with self._lock:
+            if not self._app:
+                raise ValueError("Only the Search Monkey app updates itself.")
             if not self._found:
                 raise ValueError("There is no newer version.")
             if self._thread and self._thread.is_alive():

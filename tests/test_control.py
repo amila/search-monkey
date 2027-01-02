@@ -123,6 +123,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("POST", "/api/tokens"): "viewer",
     ("DELETE", "/api/tokens/{token}"): "viewer",
     ("GET", "/api/audit"): "admin",
+    ("POST", "/api/update/look"): "admin",
 }
 OPEN = {"/", "/add-ons/{issuer_hash}/signed-in",  # which asks for an administrator itself
          "/agents/{id}/", "/static/control.js", "/static/flow.js", "/static/control.css", "/static/app.js",
@@ -132,7 +133,8 @@ OPEN = {"/", "/add-ons/{issuer_hash}/signed-in",  # which asks for an administra
         "/health", "/start/{code}", "/keycloak/{path:path}", "/auth/sign-in", "/auth/callback", "/auth/link", "/.well-known/oauth-protected-resource/agents/{id}/mcp"}
 
 
-def test_every_route_against_every_role(plane):
+def test_every_route_against_every_role(plane, monkeypatch):
+    monkeypatch.setattr(control.Updates, "check", lambda self: {})  # which would ask GitHub
     routes = {
         (method, route.path) for route in plane.app.routes for method in route.methods - {"HEAD"}
         if route.path not in OPEN and not route.path.startswith("/static/logos/")

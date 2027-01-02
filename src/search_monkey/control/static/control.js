@@ -124,7 +124,7 @@ function say(node, message) {
 const DOING = { // what a button says while its work goes on; the others keep their words
   Start: "Starting…", "Start again": "Starting…", "Collect now": "Starting…", Stop: "Stopping…", "Force stop": "Stopping…", Restart: "Restarting…", "Restart now": "Restarting…",
   Upgrade: "Upgrading…", "Upgrade all": "Upgrading…", Delete: "Deleting…", Remove: "Removing…", Revoke: "Revoking…", Block: "Blocking…", Unblock: "Unblocking…",
-  Save: "Saving…", "Save and restart": "Saving…", "Save and test": "Saving…", "Create token": "Creating…", Test: "Testing…", "Send a test": "Sending…", "Check now": "Checking…", Undo: "Undoing…",
+  Save: "Saving…", "Save and restart": "Saving…", "Save and test": "Saving…", "Create token": "Creating…", Test: "Testing…", "Send a test": "Sending…", "Check now": "Checking…", "Check for updates": "Checking…", Undo: "Undoing…",
 };
 let pressed = null; // the button that was pressed last, until its work begins
 document.addEventListener("click", ({ target }) => {
@@ -4678,6 +4678,7 @@ async function refresh() {
   drawNotices(me.notices);
   drawModel();
   drawUpdate();
+  drawVersion();
   $("signed-out").hidden = true;
   $("plane").hidden = false;
   // Until the first monkey is made, the front page is the next step of the first start.
@@ -4788,21 +4789,44 @@ let firstQuestion = ""; // asked before the monkey could answer
 const gigabytes = (bytes) => (bytes / 1e9).toFixed(1);
 const firstRun = (data) => api("/api/first-run", "POST", data);
 
-/** A newer version of the app, above every page. */
+const HOW_TO_UPDATE = "https://amila.github.io/search-monkey/";
+
+/** At the end of the menu: which version this is. Administrators can look for a newer one. */
+function drawVersion() {
+  $("version").hidden = !me.version;
+  $("version-is").textContent = `Version ${me.version}`;
+  $("version-look").hidden = !atLeast("admin");
+}
+$("version-look").onclick = async () => {
+  await attempt($("version-said"), lookForUpdate);
+  $("version-said").scrollIntoView({ block: "nearest" }); // a long menu scrolls
+};
+async function lookForUpdate() {
+  const { newer, ready } = await api("/api/update/look", "POST", {});
+  say($("version-said"), !newer ? "You have the newest version."
+    : ready ? `Version ${newer} is out. See the top of the page.`
+    : `Version ${newer} is out, but its app is not there yet. Try again later.`);
+  if (ready) await refresh();
+}
+
+/** A newer version, above every page. Only the app can put it in place by itself. */
 function drawUpdate() {
   const found = me.update;
   $("update-bar").hidden = !found;
   if (!found) return;
-  const { version, state, done, total, said } = found;
+  const { version, itself, state, done, total, said } = found;
   const getting = state === "getting" || state === "closing";
   $("update-said").textContent = state === "failed" ? said
     : state === "closing" ? "Search Monkey closes and opens again in a moment."
     : getting ? `Getting version ${version}${total ? `: ${Math.round(done / 1e6)} of ${Math.round(total / 1e6)} MB` : ""}. Search Monkey then closes and opens again.`
-    : `A new version of Search Monkey is ready: ${version}. Your monkeys and documents stay.`;
+    : itself ? `A new version of Search Monkey is ready: ${version}. Your monkeys and documents stay.`
+    : `A new version of Search Monkey is out: ${version}. It is installed by hand${me.desktop ? "" : " on the server"}. Your monkeys and documents stay.`;
+  $("update-how").hidden = itself;
+  $("update-how").href = HOW_TO_UPDATE + (me.desktop ? "get-started/this-computer/#a-newer-version-from-the-source" : "deploy/maintenance/");
   $("update-far").hidden = !getting;
   if (state === "getting" && total) Object.assign($("update-far"), { max: total, value: done });
   else $("update-far").removeAttribute("value");
-  $("update-now").hidden = getting || !atLeast("admin");
+  $("update-now").hidden = getting || !itself;
   $("update-now").textContent = state === "failed" ? "Try again" : "Update now";
   $("update-now").onclick = () => attempt($("problem"), async () => {
     await api("/api/update", "POST", {});

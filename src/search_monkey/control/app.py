@@ -54,6 +54,7 @@ from .services import Services
 from .settings import KEYCLOAK_PATH, ROLES, TOOLS_CLIENT, ControlSettings, SetupError, is_agent_id, load_settings
 from .stores import StoreError, Stores, share_of
 from .supervisor import Supervisor
+from .updates import AWAY, Updates
 
 OF_ONE_AGENT = re.compile(r"(/api)?/agents/.")  # what a token that is only for some agents may open; _find looks whether it is one of those
 PORT = 8000
@@ -123,6 +124,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
     add_ons = add_ons or AddOns(passwords, db, settings.public_url)
     connectors = connectors or Connectors(settings, db, driver, stores, services, alerts)
     feeds = feeds or Feeds(settings, driver, services)
+    updates = settings.updates or Updates()
     connectors.others = feeds.busy
     if settings.issuer and people is None:
         people = People(settings)
@@ -1336,8 +1338,14 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         """Gets the newer version of the app, after which it closes and opens again."""
         if settings.updates is None:
             raise Problem(404, "Only the Search Monkey app updates itself.")
-        settings.updates.install()
-        return {"update": settings.updates.state()}
+        updates.install()
+        return {"update": updates.state()}
+
+    def look_for_update(call: Call) -> dict:
+        try:
+            return updates.check()
+        except ConnectionError:
+            raise Problem(502, AWAY) from None
 
     def this_folder(call: Call) -> dict:
         """A folder of this computer, so that a monkey can read it. Without a path, the person is asked with the computer's own window."""
@@ -1373,11 +1381,11 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         trouble = next((part.problem for part in (caretaker, directories) if part and part.problem), "") if p.at_least("admin") else ""
         problem = {"problem": trouble} if trouble else {}
         first = {"first_run": first_run.state(), "picks_folders": sys.platform in ("darwin", "win32")} if first_run else {}
-        newer = {"update": settings.updates.state()} if settings.updates else {}
+        newer = {"update": found} if p.at_least("admin") and (found := updates.state()) else {}
         return notices | problem | first | newer | {
                 "user": p.user, "role": p.role, "groups": sorted(p.groups), "token": p.token or None,
                 "tools_client_id": TOOLS_CLIENT if settings.issuer else "", "accounts": bool(settings.issuer),
-                "desktop": settings.desktop}
+                "desktop": settings.desktop, "version": updates.current}
 
     def _accounts(call: Call) -> People:
         """For people at a browser. A token that leaks must not be able to make accounts."""
@@ -1829,6 +1837,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         api("/api/first-run", "POST", "admin", set_first_run),
         api("/api/this-folder", "POST", "admin", this_folder),
         api("/api/update", "POST", "admin", update, 202),
+        api("/api/update/look", "POST", "admin", look_for_update),
         api("/api/notices", "PUT", "admin", see_notices),
         api("/api/agents", "GET", "viewer", list_agents),
         api("/api/agents", "POST", "operator", create, 201),

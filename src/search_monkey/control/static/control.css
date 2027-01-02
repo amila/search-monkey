@@ -26,7 +26,11 @@
 #ask-box .adding input { border: 0; outline: 0; padding-inline: 0; background: transparent; }
 #ask-box .adding button { border-radius: 999px; padding-inline: 24px; }
 #home-cards > .panel, #ask-not > .panel { margin-top: 12px; }
-#who { display: grid; gap: 6px; margin-top: auto; padding: 14px 8px 0; overflow-wrap: anywhere; }
+#menu-end { display: grid; gap: 12px; margin-top: auto; padding: 14px 8px 0; }
+#who, #version { display: grid; gap: 6px; overflow-wrap: anywhere; }
+#version { font-size: 14px; }
+#version button { justify-self: start; }
+#who:not([hidden]) + #version { padding-top: 12px; border-top: 1px solid var(--line); }
 #who button { justify-self: start; }
 main > .panel, main > form > .panel, main > div > .panel { margin-top: 12px; }
 main > .head { min-height: 40px; }
@@ -267,8 +271,10 @@ dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
   #nav p { width: 98px; margin-left: -98px; padding: 9px 0; }
   #nav [role=group] a { padding: 9px 7px; }
   #nav [role=group] .icon { display: none; }
-  #who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: 100%; margin: 0; padding: 6px 0; }
-  #who button { margin-left: auto; }
+  #menu-end { gap: 6px; width: 100%; margin: 0; padding: 6px 0; }
+  #who, #version { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+  #who button, #version button { margin-left: auto; }
+  #version-said { width: 100%; }
 }
 @media (max-width: 640px) {
   .steps button { font-size: 12.5px; }

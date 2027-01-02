@@ -17,12 +17,15 @@ from search_monkey.control import updates
 NEW = b"the new version"
 
 
-def releases(tag="v9.0.0", name="Search-Monkey.dmg", content=NEW, digest=None):
+def releases(tag="v9.0.0", name="Search-Monkey.dmg", content=NEW, digest=None, **more):
     def answer(request):
-        if str(request.url) == updates.LATEST:
-            return httpx.Response(200, json={"tag_name": tag, "assets": [{
-                "name": name, "browser_download_url": "https://example.test/new",
-                "digest": digest or f"sha256:{hashlib.sha256(NEW).hexdigest()}"}]})
+        if str(request.url) == updates.RELEASES:
+            return httpx.Response(200, json=[
+                {"tag_name": "mac-latest", "prerelease": False, "draft": False, "assets": []},
+                {"tag_name": "v0.1.0", "prerelease": False, "draft": False, "assets": []},
+                {"tag_name": tag, "prerelease": False, "draft": False, "assets": [{
+                    "name": name, "browser_download_url": "https://example.test/new",
+                    "digest": digest or f"sha256:{hashlib.sha256(NEW).hexdigest()}"}]} | more])
         return httpx.Response(200, content=content)
 
     return httpx.MockTransport(answer)
@@ -64,6 +67,8 @@ def test_one_that_arrives_damaged_is_not_run(tmp_path, monkeypatch):
     releases(tag="v0.2.1"), releases(tag="v0.1.9"), releases(tag="mac-latest"), releases(name="Search-Monkey-Setup.exe"),
     releases(digest="md5:x"), httpx.MockTransport(lambda request: httpx.Response(500)),
     httpx.MockTransport(lambda request: httpx.Response(200, content=json.dumps([]))),
+    httpx.MockTransport(lambda request: httpx.Response(200, content=json.dumps({"message": "something else"}))),
+    releases(prerelease=True), releases(draft=True),
 ])
 def test_nothing_is_offered_without_a_newer_version_for_this_computer(tmp_path, monkeypatch, web):
     one, ran, _ = made(tmp_path, monkeypatch, web)
@@ -119,6 +124,42 @@ def test_the_page_can_ask_for_it(tmp_path, monkeypatch):
     assert client.post("/api/update", json={}, headers={"Origin": plane.settings.public_url}).status_code == 202
     one._thread.join(10)
     assert ran
+
+
+def asked(plane, role="admin"):
+    return plane.client(role).post("/api/update/look", json={}, headers={"Origin": plane.settings.public_url})
+
+
+def server(tmp_path, monkeypatch, web):
+    monkeypatch.setattr(updates, "current_version", lambda: "0.2.1")
+    return Plane(tmp_path, updates=updates.Updates(web=web))
+
+
+def test_a_server_looks_only_when_asked_and_does_not_replace_itself(tmp_path, monkeypatch):
+    plane = server(tmp_path, monkeypatch, releases(name="nothing for a server"))
+    admin = plane.client("admin")
+    me = admin.get("/api/me").json()
+    assert me["version"] == "0.2.1" and "update" not in me and plane.settings.updates._found is None
+    assert asked(plane, "operator").status_code == 403
+    assert asked(plane).json() == {"version": "0.2.1", "newer": "9.0.0", "ready": True}
+    update = admin.get("/api/me").json()["update"]
+    assert update["version"] == "9.0.0" and update["itself"] is False
+    assert "update" not in plane.client("viewer").get("/api/me").json()
+    assert admin.post("/api/update", json={}, headers={"Origin": plane.settings.public_url}).status_code == 400
+
+
+def test_asking_says_when_there_is_none_or_github_is_away(tmp_path, monkeypatch):
+    plane = server(tmp_path, monkeypatch, releases(tag="v0.2.1"))
+    assert asked(plane).json() == {"version": "0.2.1", "newer": None, "ready": False}
+    plane.settings.updates._web = httpx.MockTransport(lambda request: httpx.Response(403))
+    answer = asked(plane)
+    assert answer.status_code == 502 and "GitHub" in answer.json()["error"]
+
+
+def test_an_app_waits_until_the_release_has_its_file(tmp_path, monkeypatch):
+    one, _, _ = made(tmp_path, monkeypatch, releases(name="Search-Monkey-Setup.exe"))
+    assert one.check() == {"version": "0.2.1", "newer": "9.0.0", "ready": False}
+    assert one._found is None
 
 
 def test_every_part_has_the_same_version():
