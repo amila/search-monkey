@@ -43,7 +43,7 @@ named by page, such as in [test questions](checks.md), the number of the part go
   Files with a password, or from before Word 97, are not read. Save the file as `.docx` for a better result. It opens as text when cited.
 - **PowerPoint:** tables and the speaker's notes are read too.
 - **Charts** made in Word (`.docx`) or PowerPoint are read as tables of their numbers, from the file itself. No model is needed.
-- **Pictures** in `.docx` and `.pptx` files are read by a model, as [those in PDFs](#pictures-in-pdfs) are. Small ones such as icons, logos that are on three or more pages, and drawings of kinds such as EMF are left out.
+- **Pictures** in `.docx` and `.pptx` files are read by a model, as [those in PDFs](#pictures-in-pdfs) are. A picture that is used several times is read once, where it is first. Small ones such as icons, and drawings of kinds such as EMF, are left out.
 
 **Markdown with pages.** If a line `<!-- search-monkey-page: 1 -->` stands before the text of each page, or `search-monkey-slide`, the file is divided there and cited by page. The step
 [Convert to Markdown](../use/connectors.md#convert-to-markdown) of a connector writes them.

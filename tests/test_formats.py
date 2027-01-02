@@ -309,3 +309,21 @@ def test_pictures_inside_a_word_file_are_read_by_a_model(tmp_path, monkeypatch):
     assert read_pictures(conn, settings, None) == {}
     assert "A map of the regions" in store.page_range(conn, store.list_documents(conn)[0]["doc_id"], 1, 1)[0]["content"]
     conn.close()
+
+
+def test_a_picture_used_on_several_slides_is_read_once(tmp_path):
+    from search_monkey import office
+
+    slide = f"<p:sld {P}><p:cSld><p:spTree/></p:cSld></p:sld>"
+    listed = "".join(f'<p:sldId id="{256 + n}" r:id="s{n}"/>' for n in (1, 2, 3))
+    files = {
+        "_rels/.rels": rels(a="officeDocument ppt/presentation.xml"),
+        "ppt/presentation.xml": f"<p:presentation {P}><p:sldIdLst>{listed}</p:sldIdLst></p:presentation>",
+        "ppt/_rels/presentation.xml.rels": rels(**{f"s{n}": f"slide slides/slide{n}.xml" for n in (1, 2, 3)}),
+        "ppt/media/logo.png": picture(400, 300),
+    }
+    for n in (1, 2, 3):
+        files[f"ppt/slides/slide{n}.xml"] = slide
+        files[f"ppt/slides/_rels/slide{n}.xml.rels"] = rels(p="image ../media/logo.png")
+    (tmp_path / "a.pptx").write_bytes(packed(files))
+    assert office.pictures(tmp_path / "a.pptx") == {1: ["ppt/media/logo.png"]}

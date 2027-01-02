@@ -16,7 +16,6 @@ from xml.etree.ElementTree import Element
 from .formats import GAP, Block, NoText, parts, rows
 
 MAX_PICTURE = 20 * 1024**2  # bytes unpacked
-REPEATED = 3  # a picture on this many pages is a logo or a background
 MAX_XML = 64 * 1024**2  # bytes unpacked, of one file inside: a small zip can hold a great deal
 MAX_TOTAL = 256 * 1024**2
 
@@ -465,7 +464,7 @@ def _paragraphs(element: Element | None) -> Iterator[str]:
 
 
 def pictures(path: Path) -> dict[int, list[str]]:
-    """The names of the pictures inside, by the slide or part that they are on."""
+    """The names of the pictures inside, by the slide or part that each is on first, so that a picture is read once."""
     package = _Package(path)
     try:
         if path.suffix.lower() == ".pptx":
@@ -485,12 +484,11 @@ def pictures(path: Path) -> dict[int, list[str]]:
                 found.append((at + 1, target))
     finally:
         package.close()
-    on: dict[str, set[int]] = defaultdict(set)
-    for number, name in found:
-        on[name].add(number)
     result: dict[int, list[str]] = defaultdict(list)
+    seen: set[str] = set()
     for number, name in found:
-        if len(on[name]) < REPEATED and name not in result[number]:
+        if name not in seen:
+            seen.add(name)
             result[number].append(name)
     return dict(result)
 
