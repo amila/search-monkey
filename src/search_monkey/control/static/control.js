@@ -5482,7 +5482,7 @@ function drawVersion() {
 }
 $("version-look").onclick = async () => {
   await attempt($("version-said"), lookForUpdate);
-  $("version-said").scrollIntoView({ block: "nearest" }); // a long menu scrolls
+  $("menu-end").scrollIntoView({ block: "end" }); // a long menu scrolls
 };
 async function lookForUpdate() {
   const { newer, ready } = await api("/api/update/look", "POST", {});
