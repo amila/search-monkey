@@ -23,6 +23,8 @@ SCAN_AREA = 0.5
 SCAN_LETTERS = 400
 MARGIN = 6  # points kept around the pictures
 LONG_SIDE = 1700  # pixels
+SMALLER_SIDE = 768  # for a second try, when a small model loses its place in a large picture
+COUNTING = 15  # lines that each count one up from the one before: more than this and it is making them up
 MAX_SCALE = 4
 MAX_TITLE = 200  # letters; anything longer is a paragraph
 
@@ -47,6 +49,8 @@ Skip ordinary paragraphs. Add no comments. If there is only a logo, a photo or d
 TITLE_PROMPT = """\
 What is the large title at the top of this picture? Copy it on one line, with any line of text
 right beside or below it. Answer with that text only. If there is no large title, answer: none."""
+# PaddleOCR-VL is not told what to do in words: it knows these tasks, and nothing else.
+OCR_TASK, CHART_TASK = "OCR:", "Chart Recognition:"
 # Readings made with other instructions are not used. Raise this when the prompts or the
 # choice of pages change.
 VERSION = 2
@@ -164,7 +168,7 @@ def _whole_lines(
     return bottom, top
 
 
-def picture(path: Path, figure: Figure) -> str:
+def picture(path: Path, figure: Figure, side: int = LONG_SIDE) -> str:
     """The figure as a base64 PNG."""
     pdf = pypdfium2.PdfDocument(path)
     try:
@@ -172,7 +176,7 @@ def picture(path: Path, figure: Figure) -> str:
         width, height = page.get_size()
         long_side = max(width, height - figure.below - figure.above)
         bitmap = page.render(
-            scale=min(LONG_SIDE / long_side, MAX_SCALE), crop=(0, figure.below, 0, figure.above)
+            scale=min(side / long_side, MAX_SCALE), crop=(0, figure.below, 0, figure.above)
         )
         out = io.BytesIO()
         bitmap.to_pil().convert("RGB").save(out, "PNG")
@@ -184,6 +188,8 @@ def picture(path: Path, figure: Figure) -> str:
 def read(llm: LLM, path: Path, figure: Figure) -> str:
     """What the pictures show, or nothing for a logo or decoration. Raises LLMError."""
     image = picture(path, figure)
+    if "paddleocr" in llm.model.lower():
+        return _read_paddle(llm, path, figure, image)
     text = without_loop(_ask(llm, SCAN_PROMPT if figure.is_scan else FIGURE_PROMPT, image))
     if not text or is_invented(text):
         return ""
@@ -191,6 +197,36 @@ def read(llm: LLM, path: Path, figure: Figure) -> str:
     if not title or len(title) > MAX_TITLE or _letters(title) in _letters(text):
         return text
     return f"# {title}\n\n{text}"
+
+
+def _read_paddle(llm: LLM, path: Path, figure: Figure, image: str) -> str:
+    """The text on the picture. For a chart, a table of its values instead, if one comes out that can be right."""
+    if not figure.is_scan:
+        table = _without_run(without_loop(_ask(llm, CHART_TASK, image)))
+        if is_table(table) and not is_invented(table):
+            return table
+    text = _without_run(without_loop(_ask(llm, OCR_TASK, image)))
+    if without_counting(text) == text:
+        return text
+    again = _without_run(without_loop(_ask(llm, OCR_TASK, picture(path, figure, SMALLER_SIDE))))
+    return without_counting(again)
+
+
+def is_table(text: str) -> bool:
+    """Whether a reading of a chart has the shape of its values. For a pie chart, or a chart with one series, the
+    model tends to make up a table: with figures as the names of rows, or the same names across and down."""
+    rows = [[cell.strip() for cell in line.split("|")] for line in text.split("\n") if "|" in line]
+    if len(rows) < 3 or len({len(row) for row in rows}) > 1:
+        return False
+    names = [row[0] for row in rows[1:]]
+    if all(re.fullmatch(r"[~$€£]?\d[\d.,]*\s*%", name) for name in names):
+        return False
+    return rows[0][1:] != names
+
+
+def _without_run(text: str) -> str:
+    """Cut off where the model got stuck on one character, which it can do until it runs out of space."""
+    return re.split(r"([^\s\-=_.*|])\1{40,}", text)[0].rstrip()
 
 
 def _ask(llm: LLM, prompt: str, image: str) -> str:
@@ -211,6 +247,20 @@ def is_invented(text: str, times: int = 8) -> bool:
         steps[n] and len(set(steps[n : n + times - 1])) == 1
         for n in range(len(steps) - times + 2)
     )
+
+
+def without_counting(text: str) -> str:
+    """Cut off where the model carried on counting, such as the years along a chart to the end of the century."""
+    lines = text.split("\n")
+    start, last = 0, None
+    for at, line in enumerate(lines):
+        number = int(line) if line.strip().isdigit() else None
+        if number is None or last is None or number != last + 1:
+            start = at
+        elif at - start >= COUNTING:
+            return "\n".join(lines[:start]).rstrip()
+        last = number
+    return text
 
 
 def without_loop(text: str, longest: int = 40, times: int = 4) -> str:

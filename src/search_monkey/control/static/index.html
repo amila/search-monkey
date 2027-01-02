@@ -322,7 +322,9 @@
               <label>Context, in tokens<input id="f-context_tokens" type="number" min="1" placeholder="Usual for the provider"></label>
               <label>Most requests in a minute<input id="f-requests_per_minute" type="number" min="1" placeholder="No limit"></label>
               <label class="tick"><input id="f-think" type="checkbox"> Let the model think before it answers. Slower</label>
-              <label>Model that reads scans and charts<input id="f-vision_model" autocomplete="off" spellcheck="false" placeholder="None"></label>
+              <label class="tick"><input id="f-read-pictures" type="checkbox"> Read scanned pages and charts, with a model on your own machine</label>
+              <p id="f-pictures-note" class="note"></p>
+              <label id="f-vision_model-label">Model that reads them<input id="f-vision_model" autocomplete="off" spellcheck="false"></label>
               <label>How it should answer<textarea id="f-meta_prompt" rows="5" maxlength="20000" placeholder="Answer briefly and in plain language."></textarea></label>
             </section>
             <section id="part-limits" class="panel form"><div class="head"><h2>Work and limits</h2></div>

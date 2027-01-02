@@ -2385,6 +2385,8 @@ async function openForm({ id, start, tab }) {
   if (!editing && me.first_run?.provider) $("f-provider").value = me.first_run.provider;
   if (!editing && !$("f-provider").value) $("f-provider").selectedIndex = 0;
   $("f-think").checked = d.think;
+  $("f-read-pictures").checked = Boolean(d.vision_model);
+  suitPictures();
   $("f-summaries").checked = d.summaries;
   $("f-rest").checked = d.protocols.includes("rest");
   $("f-mcp").checked = d.protocols.includes("mcp");
@@ -2489,6 +2491,18 @@ function drawAnswerers(chosen = "") {
   agentFlow.redraw();
 }
 $("f-provider").onchange = () => drawAnswerers();
+
+// It reads scans well, and charts of lines or of several series of bars. It is small enough for a machine without a graphics card.
+const READER = "hf.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF";
+function suitPictures() {
+  const on = $("f-read-pictures").checked;
+  $("f-vision_model-label").hidden = !on;
+  $("f-pictures-note").textContent = on
+    ? `Ollama needs the model first, about 2 GB: ollama pull ${$("f-vision_model").value}. Check numbers read from charts against the page.`
+    : "Without this, text in scanned pages and values in charts cannot be found.";
+}
+$("f-read-pictures").onchange = () => { $("f-vision_model").value = $("f-read-pictures").checked ? READER : ""; suitPictures(); };
+$("f-vision_model").oninput = () => suitPictures();
 
 function suitSearch() {
   const byMeaning = chosenKind("f-search") !== "words";

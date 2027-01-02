@@ -147,6 +147,8 @@ It needs at least 20 test questions, of which 10 say which pages hold the answer
 | Pages with only some of the words | Never, or only when no page has them all, instead of always | – |
 | Size of the pieces of a page | – | Smaller (600 characters) or larger (2,400) than the usual 1,200 |
 
+For an agent that searches by words and meaning, it tries 20 or 30 results, and the sizes of the pieces.
+
 - **Trying sizes reads the meaning of every page twice more**, which takes time, and money with an online embedding model. It is done
   only for agents that cut pages into passages, with up to 3,000 pages.
 - **The log shows what is happening**, while it runs and afterwards: each step, each way of searching with how often it finds the page, each question with

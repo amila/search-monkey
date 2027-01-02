@@ -10,7 +10,7 @@ each citation is checked.
 | Weak at | Documents that use other words than the question | Exact figures, codes and section numbers |
 | Needs | Nothing more | An embedding model |
 
-**If you are not sure, choose by words.** It has been [measured](../how/results.md), and search by meaning has not. An agent cannot use both.
+**If you are not sure, choose by words.** It has been [measured](../how/results.md), and search by meaning has not. **Words and meaning** does both at once and merges what they find. It has not been measured yet either.
 Once it has test questions, [tuning](../agents/checks.md#tuning) can look for better settings within the kind that you chose.
 
 ## The embedding model
@@ -81,7 +81,7 @@ calls, and was [not consistently better](https://arxiv.org/abs/2410.13070v1), so
 ## Re-sorting the results
 
 A second model can re-sort what was found. It reads the question beside the best piece of each of the 30 closest pages, and puts the best pages first. The agent then sees the first ones. Choose it under **Should a second model re-sort the
-results?** Without it, which is usual, the results stay in the order of search by meaning.
+results?** Without it, which is usual, the results stay in the order they were found. It also works with search by words.
 
 | Provider | Models in the list | Where the question and the pieces go |
 |---|---|---|
