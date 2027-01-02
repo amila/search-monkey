@@ -59,7 +59,7 @@ Do not try changes out with `./monkey` on a Docker or cluster that somebody uses
 |---|---|
 | Find the right file and its tests | [Code map](docs/contributing/code-map.md) |
 | Know what must stay true, for security, data, wording and style | [Rules](docs/contributing/rules.md) |
-| Change anything people see | [Design system](docs/contributing/design.md) |
+| Change anything people see | [Design system](docs/design-system.md), [how pages behave](docs/contributing/design.md) |
 | Add a setting, a screen, a model provider or a kind of file | [Recipes](docs/contributing/recipes.md) |
 | Change the docs, which belong in the same pull request as the code | [Keep the docs up to date](docs/contributing/docs.md) |
 

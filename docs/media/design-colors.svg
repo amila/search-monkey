@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 0 784 778" width="784" font-family="system-ui,sans-serif" font-size="14">
+<rect x="-12" width="784" height="778" fill="#ffffff"/>
+<text x="0" y="20" font-weight="600" fill="#2b1a11">Pages and text</text>
+<rect x="0.5" y="28.5" width="72" height="44" fill="#ffffff" stroke="#84766c"/><rect x="72.5" y="28.5" width="72" height="44" fill="#1a1310" stroke="#84766c"/>
+<text x="0" y="90" fill="#2b1a11">ground</text><text x="0" y="106" fill="#65544a" font-size="12">#ffffff #1a1310</text>
+<rect x="152.5" y="28.5" width="72" height="44" fill="#ffffff" stroke="#84766c"/><rect x="224.5" y="28.5" width="72" height="44" fill="#251c17" stroke="#84766c"/>
+<text x="152" y="90" fill="#2b1a11">panel</text><text x="152" y="106" fill="#65544a" font-size="12">#ffffff #251c17</text>
+<rect x="304.5" y="28.5" width="72" height="44" fill="#2b1a11" stroke="#84766c"/><rect x="376.5" y="28.5" width="72" height="44" fill="#f6ede5" stroke="#84766c"/>
+<text x="304" y="90" fill="#2b1a11">ink</text><text x="304" y="106" fill="#65544a" font-size="12">#2b1a11 #f6ede5</text>
+<rect x="456.5" y="28.5" width="72" height="44" fill="#65544a" stroke="#84766c"/><rect x="528.5" y="28.5" width="72" height="44" fill="#c9b9ab" stroke="#84766c"/>
+<text x="456" y="90" fill="#2b1a11">soft</text><text x="456" y="106" fill="#65544a" font-size="12">#65544a #c9b9ab</text>
+<rect x="608.5" y="28.5" width="72" height="44" fill="#dfe3e4" stroke="#84766c"/><rect x="680.5" y="28.5" width="72" height="44" fill="#43352b" stroke="#84766c"/>
+<text x="608" y="90" fill="#2b1a11">line</text><text x="608" y="106" fill="#65544a" font-size="12">#dfe3e4 #43352b</text>
+<rect x="0.5" y="118.5" width="72" height="44" fill="#84766c" stroke="#84766c"/><rect x="72.5" y="118.5" width="72" height="44" fill="#8f7c6c" stroke="#84766c"/>
+<text x="0" y="180" fill="#2b1a11">edge</text><text x="0" y="196" fill="#65544a" font-size="12">#84766c #8f7c6c</text>
+<rect x="152.5" y="118.5" width="72" height="44" fill="#eef7fb" stroke="#84766c"/><rect x="224.5" y="118.5" width="72" height="44" fill="#33281f" stroke="#84766c"/>
+<text x="152" y="180" fill="#2b1a11">tint</text><text x="152" y="196" fill="#65544a" font-size="12">#eef7fb #33281f</text>
+<text x="0" y="228" font-weight="600" fill="#2b1a11">Gold: look here</text>
+<rect x="0.5" y="236.5" width="72" height="44" fill="#ffc12e" stroke="#84766c"/><rect x="72.5" y="236.5" width="72" height="44" fill="#ffc12e" stroke="#84766c"/>
+<text x="0" y="298" fill="#2b1a11">action</text><text x="0" y="314" fill="#65544a" font-size="12">#ffc12e #ffc12e</text>
+<rect x="152.5" y="236.5" width="72" height="44" fill="#a87000" stroke="#84766c"/><rect x="224.5" y="236.5" width="72" height="44" fill="#ffc12e" stroke="#84766c"/>
+<text x="152" y="298" fill="#2b1a11">action-edge</text><text x="152" y="314" fill="#65544a" font-size="12">#a87000 #ffc12e</text>
+<rect x="304.5" y="236.5" width="72" height="44" fill="#2b1a11" stroke="#84766c"/><rect x="376.5" y="236.5" width="72" height="44" fill="#2b1a11" stroke="#84766c"/>
+<text x="304" y="298" fill="#2b1a11">on-action</text><text x="304" y="314" fill="#65544a" font-size="12">#2b1a11 #2b1a11</text>
+<rect x="456.5" y="236.5" width="72" height="44" fill="#ffdc7d" stroke="#84766c"/><rect x="528.5" y="236.5" width="72" height="44" fill="#ffc12e" stroke="#84766c"/>
+<text x="456" y="298" fill="#2b1a11">highlight</text><text x="456" y="314" fill="#65544a" font-size="12">#ffdc7d #ffc12e</text>
+<text x="0" y="346" font-weight="600" fill="#2b1a11">Menu</text>
+<rect x="0.5" y="354.5" width="72" height="44" fill="#e4f4fb" stroke="#84766c"/><rect x="72.5" y="354.5" width="72" height="44" fill="#120d0a" stroke="#84766c"/>
+<text x="0" y="416" fill="#2b1a11">side</text><text x="0" y="432" fill="#65544a" font-size="12">#e4f4fb #120d0a</text>
+<rect x="152.5" y="354.5" width="72" height="44" fill="#5f4a3c" stroke="#84766c"/><rect x="224.5" y="354.5" width="72" height="44" fill="#bfae9f" stroke="#84766c"/>
+<text x="152" y="416" fill="#2b1a11">side-soft</text><text x="152" y="432" fill="#65544a" font-size="12">#5f4a3c #bfae9f</text>
+<rect x="304.5" y="354.5" width="72" height="44" fill="#ffffff" stroke="#84766c"/><rect x="376.5" y="354.5" width="72" height="44" fill="#3a2c22" stroke="#84766c"/>
+<text x="304" y="416" fill="#2b1a11">side-on</text><text x="304" y="432" fill="#65544a" font-size="12">#ffffff #3a2c22</text>
+<text x="0" y="464" font-weight="600" fill="#2b1a11">Links and states</text>
+<rect x="0.5" y="472.5" width="72" height="44" fill="#0a5f83" stroke="#84766c"/><rect x="72.5" y="472.5" width="72" height="44" fill="#8fd6f2" stroke="#84766c"/>
+<text x="0" y="534" fill="#2b1a11">accent</text><text x="0" y="550" fill="#65544a" font-size="12">#0a5f83 #8fd6f2</text>
+<rect x="152.5" y="472.5" width="72" height="44" fill="#ffffff" stroke="#84766c"/><rect x="224.5" y="472.5" width="72" height="44" fill="#1a1310" stroke="#84766c"/>
+<text x="152" y="534" fill="#2b1a11">on-accent</text><text x="152" y="550" fill="#65544a" font-size="12">#ffffff #1a1310</text>
+<rect x="304.5" y="472.5" width="72" height="44" fill="#1d6b45" stroke="#84766c"/><rect x="376.5" y="472.5" width="72" height="44" fill="#7fdcab" stroke="#84766c"/>
+<text x="304" y="534" fill="#2b1a11">good</text><text x="304" y="550" fill="#65544a" font-size="12">#1d6b45 #7fdcab</text>
+<rect x="456.5" y="472.5" width="72" height="44" fill="#8a4b00" stroke="#84766c"/><rect x="528.5" y="472.5" width="72" height="44" fill="#ffcf70" stroke="#84766c"/>
+<text x="456" y="534" fill="#2b1a11">warn</text><text x="456" y="550" fill="#65544a" font-size="12">#8a4b00 #ffcf70</text>
+<rect x="608.5" y="472.5" width="72" height="44" fill="#b0261d" stroke="#84766c"/><rect x="680.5" y="472.5" width="72" height="44" fill="#ff9b8c" stroke="#84766c"/>
+<text x="608" y="534" fill="#2b1a11">bad</text><text x="608" y="550" fill="#65544a" font-size="12">#b0261d #ff9b8c</text>
+<rect x="0.5" y="562.5" width="72" height="44" fill="#ffffff" stroke="#84766c"/><rect x="72.5" y="562.5" width="72" height="44" fill="#2b1a11" stroke="#84766c"/>
+<text x="0" y="624" fill="#2b1a11">on-bad</text><text x="0" y="640" fill="#65544a" font-size="12">#ffffff #2b1a11</text>
+<text x="0" y="672" font-weight="600" fill="#2b1a11">Charts and test results</text>
+<rect x="0.5" y="680.5" width="72" height="44" fill="#1d6b45" stroke="#84766c"/><rect x="72.5" y="680.5" width="72" height="44" fill="#2f7d57" stroke="#84766c"/>
+<text x="0" y="742" fill="#2b1a11">right</text><text x="0" y="758" fill="#65544a" font-size="12">#1d6b45 #2f7d57</text>
+<rect x="152.5" y="680.5" width="72" height="44" fill="#b0261d" stroke="#84766c"/><rect x="224.5" y="680.5" width="72" height="44" fill="#ff9b8c" stroke="#84766c"/>
+<text x="152" y="742" fill="#2b1a11">wrong</text><text x="152" y="758" fill="#65544a" font-size="12">#b0261d #ff9b8c</text>
+<rect x="304.5" y="680.5" width="72" height="44" fill="#dfe3e4" stroke="#84766c"/><rect x="376.5" y="680.5" width="72" height="44" fill="#43352b" stroke="#84766c"/>
+<text x="304" y="742" fill="#2b1a11">ring</text><text x="304" y="758" fill="#65544a" font-size="12">#dfe3e4 #43352b</text>
+<rect x="456.5" y="680.5" width="72" height="44" fill="#a87000" stroke="#84766c"/><rect x="528.5" y="680.5" width="72" height="44" fill="#ffc12e" stroke="#84766c"/>
+<text x="456" y="742" fill="#2b1a11">arc</text><text x="456" y="758" fill="#65544a" font-size="12">#a87000 #ffc12e</text>
+</svg>

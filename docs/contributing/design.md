@@ -1,16 +1,11 @@
-# Design system
+# How pages behave
 
 How the control plane's pages look and behave, so that a new one feels like the rest. It is in `control/static/`: `index.html`, `control.js` and
 `control.css`. Read this before you add or change anything that people see.
 
 ## The look
 
-Amila chose the Magnifier look with one list in January 2027. Colors and fonts are the variables at the top of `server/static/style.css`, for light and dark.
-
-- **Gold marks the one thing to press on a page** (`primary`, and the ring around the question box). Use it once. Other buttons are plain.
-- Sky blue is the menu, brown is the text. Links and progress use `--accent`.
-- Text is Atkinson Hyperlegible Next and headings are Bricolage Grotesque, both served by the site itself.
-- Buttons are at least 44px high and fields 48px.
+Colors, fonts, sizes, parts and words are in the [design system](../design-system.md). Read it too.
 
 ## Guided flows
 
