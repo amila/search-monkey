@@ -5396,6 +5396,7 @@ async function poll() {
   try {
     if (!document.hidden && !asking) {
       await refresh();
+      tellOfUpdate();
       if (lost) say($("problem"), "");
       lost = false;
     }
@@ -5474,43 +5475,86 @@ function drawVersion() {
   $("version").hidden = !me.version;
   $("version-is").textContent = `Version ${me.version}`;
   $("version-look").hidden = !atLeast("admin");
+  const quiet = me.update && !me.desktop; // whoever runs a server plans its updates, so nothing there presses for one
+  $("version-how").hidden = !quiet;
+  $("version-how").href = `${HOW_TO_UPDATE}deploy/maintenance/`;
+  if (quiet) $("version-said").textContent = `Version ${me.update.version} is out.`;
 }
 $("version-look").onclick = async () => {
   await attempt($("version-said"), lookForUpdate);
-  $("version-said").scrollIntoView({ block: "nearest" }); // a long menu scrolls
+  $("menu-end").scrollIntoView({ block: "end" }); // a long menu scrolls
 };
 async function lookForUpdate() {
   const { newer, ready } = await api("/api/update/look", "POST", {});
   say($("version-said"), !newer ? "You have the newest version."
-    : ready ? `Version ${newer} is out. See the top of the page.`
+    : ready ? `Version ${newer} is out.`
     : `Version ${newer} is out, but its app is not there yet. Try again later.`);
-  if (ready) await refresh();
+  if (!ready) return;
+  await refresh();
+  offerUpdate();
 }
 
-/** A newer version, above every page. Only the app can put it in place by itself. */
+const TOLD = "search-monkey-told-version"; // the version that the window told about, so that it opens by itself only once
+
+/** On one's own computer: says in a window of its own that there is a newer version. Closed with Later, the bar above the page stays. */
+function offerUpdate() {
+  if (!me.update || !me.desktop || $("update-window").open) return;
+  try { localStorage.setItem(TOLD, me.update.version); } catch { /* it tells again next time */ }
+  $("update-window").showModal();
+}
+/** Without being asked, it never covers something that people are in the middle of. */
+function tellOfUpdate() {
+  let told = toldNow;
+  try { told = localStorage.getItem(TOLD) ?? told; } catch { /* as above */ }
+  const typing = document.activeElement?.matches("input, textarea, select");
+  if (!me.update || !me.desktop || me.update.state !== "idle" || told === me.update.version || typing || waited || unsaved()
+    || view().name === "welcome" || document.querySelector("dialog[open]")) return;
+  toldNow = me.update.version;
+  offerUpdate();
+}
+let toldNow = null;
+$("update-later").onclick = () => $("update-window").close();
+
+/** A newer version on one's own computer, above every page and in the window. Only the app can put it in place by itself. */
 function drawUpdate() {
-  const found = me.update;
+  const found = me.desktop && me.update;
   $("update-bar").hidden = !found;
-  if (!found) return;
+  if (!found) return $("update-window").close();
   const { version, itself, state, done, total, said } = found;
   const getting = state === "getting" || state === "closing";
   $("update-said").textContent = state === "failed" ? said
     : state === "closing" ? "Search Monkey closes and opens again in a moment."
     : getting ? `Getting version ${version}${total ? `: ${Math.round(done / 1e6)} of ${Math.round(total / 1e6)} MB` : ""}. Search Monkey then closes and opens again.`
     : itself ? `A new version of Search Monkey is ready: ${version}. Your monkeys and documents stay.`
-    : `A new version of Search Monkey is out: ${version}. It is installed by hand${me.desktop ? "" : " on the server"}. Your monkeys and documents stay.`;
+    : `A new version of Search Monkey is out: ${version}. It is installed by hand. Your monkeys and documents stay.`;
   $("update-how").hidden = itself;
-  $("update-how").href = HOW_TO_UPDATE + (me.desktop ? "get-started/this-computer/#a-newer-version-from-the-source" : "deploy/maintenance/");
-  $("update-far").hidden = !getting;
-  if (state === "getting" && total) Object.assign($("update-far"), { max: total, value: done });
-  else $("update-far").removeAttribute("value");
+  $("update-how").href = `${HOW_TO_UPDATE}get-started/this-computer/#a-newer-version-from-the-source`;
+  for (const far of [$("update-far"), $("update-window-far")]) {
+    far.hidden = !getting;
+    if (state === "getting" && total) Object.assign(far, { max: total, value: done });
+    else far.removeAttribute("value");
+  }
   $("update-now").hidden = getting || !itself;
   $("update-now").textContent = state === "failed" ? "Try again" : "Update now";
-  $("update-now").onclick = () => attempt($("problem"), async () => {
-    await api("/api/update", "POST", {});
-    poll();
-  });
+  $("update-now").onclick = () => startUpdate($("problem"));
+
+  $("update-title").textContent = state === "failed" ? "Oops, that one slipped" : getting ? "Swinging over to the new version…" : "Ooh-ooh! A fresh Search Monkey!";
+  $("update-text").textContent = state === "failed" || getting ? $("update-said").textContent
+    : `Version ${version} is ripe and ready to pick. You have ${me.version}. Your monkeys and documents stay right where they are.`;
+  $("update-by-hand").hidden = itself;
+  $("update-help").href = $("update-how").href;
+  $("update-yes").hidden = getting;
+  if (itself) $("update-yes").textContent = $("update-now").textContent;
+  else if (!$("update-yes").textContent) $("update-yes").textContent = "Copy the command";
+  $("update-yes").onclick = itself ? () => startUpdate($("update-problem")) : () => copy($("update-yes"), $("update-command").textContent);
+  $("update-later").hidden = state === "closing";
+  $("update-later").textContent = getting ? "Go on without waiting" : "Later";
 }
+
+const startUpdate = (problem) => attempt(problem, async () => {
+  await api("/api/update", "POST", {});
+  await refresh();
+});
 
 /** The download of the model, above every page until it is here. */
 function drawModel() {

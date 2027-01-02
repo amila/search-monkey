@@ -303,6 +303,12 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 dialog p { margin: 10px 0 16px; overflow-wrap: anywhere; }
 /* What people wait for. It locks the page at once, but is seen only if the work takes longer than a moment. */
 #busy { padding: 24px 26px; animation: come .15s .5s backwards; }
+#update-window { text-align: center; }
+#update-window .mark { width: 96px; height: 96px; margin: 0 auto 10px; }
+#update-window h2:focus { outline: 0; }
+#update-window pre { text-align: left; font-family: monospace; }
+#update-window progress { width: 100%; margin-bottom: 16px; }
+#update-window .actions { justify-content: center; }
 #busy::backdrop { animation: come .15s .5s backwards; }
 @keyframes come { from { opacity: 0; } }
 #busy h2 { display: flex; align-items: center; gap: 14px; overflow-wrap: anywhere; }

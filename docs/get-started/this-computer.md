@@ -28,7 +28,7 @@ For Windows 10 or 11 with an Intel or AMD processor. It needs no terminal and no
 
 Search Monkey has its own window, and closing it stops everything.
 
-When there is a newer version, a bar at the top of the page says so. Press **Update now**: it is downloaded, and Search Monkey closes and opens again.
+When there is a newer version, a window says so, once. Press **Update now**, or **Later**, and a bar at the top of the page keeps the offer. The new version is downloaded, and Search Monkey closes and opens again.
 Your monkeys and documents stay. To find newer versions, the app asks GitHub for the releases of Search Monkey a few times a day. It sends nothing about you or your documents.
 
 The version you have is at the bottom of the menu. **Check for updates** there looks at once.
@@ -53,7 +53,7 @@ python3 -m venv .venv && .venv/bin/python -m pip install '.[app]'
 
 ### A newer version, from the source
 
-**Check for updates**, at the bottom of the menu, says whether there is one. It does not install it. Close Search Monkey, and run this in its folder:
+**Check for updates**, at the bottom of the menu, says whether there is one, and shows the command to get it. Close Search Monkey, and run this in its folder:
 
 ```bash
 git pull && .venv/bin/python -m pip install '.[app]'
