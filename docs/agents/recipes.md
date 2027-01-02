@@ -9,13 +9,13 @@ The web page calls a recipe a **job**. On a monkey's page, choose **Jobs**.
 
 - **Use** a job: choose the documents it asks for, then **Run**. Keep the page open while it works. You see only documents that you may use.
   The result is kept until you run another job or the monkey restarts.
-- **Make a job** (those who manage the monkey): under **Say what you want**, describe the job and the monkey's model writes it on the canvas.
+- **New job** (those who manage the monkey): give it a name, and under **Say what you want** describe it. The monkey's model writes it on the canvas.
   Write again to change it, or press **Undo**. The model gets what you write and the job, no documents. Check it, then try it before you save.
-  You can also drag blocks onto a canvas, and pull a line from a box to each step that reads it. Boxes are what
+  You can also click or drag boxes onto the canvas, and pull a line from a box to each step that reads it. Boxes are what
   people give, and steps: **Read**, **List**, **Check** and **Summarise**. Pick a box to say what it does, what it gives back and whether it is
-  repeated for each document or point. The one step with no line going on is what people see. **Try it** runs the job before it is saved.
-- **Change** edits a job that was made this way. One written by hand is changed in its file.
-- **Save as a file** and **Add from a file** pass a job to another monkey or another Search Monkey. The file holds the recipe and its skills,
+  repeated for each document or point. The one step with no line going on is what people see. **Try it** runs the job before it is saved. Click an empty part of the canvas to say what the job is for and cannot do.
+- **Edit** changes a job that was made this way. One written by hand is changed in its file.
+- **Save as a file** and **Add a job from a file** pass a job to another monkey or another Search Monkey. The file holds the recipe and its skills,
   no documents.
 
 **Check a contract** is built in. A monkey made before this needs an upgrade to have **Jobs**.

@@ -32,7 +32,7 @@ What you draw is a flow. Documents travel along its lines, from left to right. F
 | **Leave where they are** | Keeps no copy. Agents [read them at their source](#leave-documents-where-they-are) |
 | **Bucket** | Puts them in an S3 bucket, in a folder of their own. An administrator [opens a bucket for this](documents.md#let-connectors-put-documents-in-a-bucket) first, and chooses who may use it |
 
-- **Set up a step**: click it. Its settings open below the canvas.
+- **Set up a step**: click it. Its settings open beside the canvas.
 - **Put a step between two others**: drag it onto their line.
 - **Draw a line**: pull it from the dot of a step to the next one. **Goes on to** in a step's settings does the same without a mouse.
 - **Remove a line**: click it, then the **×** on it.
@@ -58,7 +58,7 @@ An agent can also [read a service directly](documents.md#services), without a co
 
 To add one, as an administrator:
 
-1. Under **Document stores**, choose **Add a store**, then the service.
+1. On a connector, click **+ SharePoint** or another service beside the sources, or **More services…**. Or, under **Document stores**, choose **Add a store**, then the service.
 2. Follow the steps. Each says where to go and what to press there, and has the field for what you find. If someone else looks after the service, **Copy the message** gives you
    these steps to send. Let the account or key only read, and only what monkeys should know.
 3. Press **Connect and look inside**. You see how many documents there are and the names of some. Nothing is saved before you press **Add store**.
@@ -131,7 +131,7 @@ For a cluster, `./monkey up kubernetes --with-converter`. `--no-converter` remov
 
 ## Say what you want
 
-Under the flow of a connector, say what to collect, when, and where to keep it, and press **Send**:
+Beside the flow of a connector, in the tinted box on the right, say what to collect, when, and where to keep it, and press **Send**:
 
 > Every night, get the PDFs from www.example.com/planning. Put those about housing in the bucket Homes, and the rest here.
 

@@ -3726,12 +3726,23 @@ const canvas = new Canvas($("canvas"), {
 });
 $("canvas-tidy").onclick = () => { canvas.tidy(); canvas.draw(); drawHint(); };
 
+const OFFERED = { sharepoint: "SharePoint", google_drive: "Google Drive", sftp: "SFTP", slack: "Slack" }; // shown to add, until added
+let wantedPlace = null; // the service that was clicked, for the form that adds it
+
 function drawLibrary() {
   const tiles = (group) => (group === "storage" ? ["", LEFT, ...connectorPlaces].map((store) => ({ kind: "storage", title: storeTitle(store), more: { store } }))
     : Object.keys(STEPS).filter((kind) => STEPS[kind][0] === group && kind !== "service").map((kind) => ({ kind, title: STEPS[kind][1] }))
       .concat(group === "source" ? connectorServices.map(({ name }) => ({ kind: "service", title: serviceTitle(name), more: { service: name } })) : []));
-  const more = element("p", "note", ...(atLeast("admin") ? [link("Add a service", "#add-store", "", ""), ", such as SharePoint, Google Drive, SFTP or Slack."]
-    : connectorServices.length ? [] : ["An administrator can add services here, such as SharePoint or Slack."]));
+  // Administrators see what could be added, beside what is there. A click goes to adding it.
+  const offer = (title, kind) => {
+    const node = button(title, "", () => { wantedPlace = kind; go("#add-store"); }, "part offer");
+    if (kind) node.prepend(logoOf({ kind, title: title.slice(2) }));
+    return node;
+  };
+  const more = atLeast("admin")
+    ? [...Object.entries(OFFERED).filter(([kind]) => !connectorServices.some((one) => one.kind === kind)).map(([kind, title]) => offer(`+ ${title}`, kind)),
+      offer("More services…")]
+    : connectorServices.length ? [] : [element("p", "note", "An administrator can add services here, such as SharePoint or Slack.")];
   $("library").replaceChildren(...Object.entries(GROUPS).map(([group, [title]]) => element("div", "shelf", element("h3", "", title), ...tiles(group).map((tile) => {
     const service = connectorServices.find(({ name }) => name === tile.more?.service);
     const node = button(tile.title, service ? "" : STEPS[tile.kind][2], () => addStep(tile), service ? "part with-logo" : "part");
@@ -3740,7 +3751,7 @@ function drawLibrary() {
     node.ondragstart = (event) => { dragged = tile; event.dataTransfer.setData("text/plain", tile.title); event.dataTransfer.effectAllowed = "copy"; };
     node.ondragend = () => { dragged = null; $("canvas").classList.remove("over"); };
     return node;
-  }), ...(group === "source" && more.childNodes.length ? [more] : []))));
+  }), ...(group === "source" ? more : []))));
 }
 
 /** at: where it was dropped. A click puts it where it most likely belongs. */
@@ -4135,6 +4146,8 @@ async function openStore({ id }) {
     if (one?.kind === "s3" && !one.service) writeKey().oninput = drawFillers;
   }
   storeFlow.start(!one);
+  if (!one && serviceKinds[wantedPlace]) pickPlace(serviceKinds[wantedPlace]);
+  wantedPlace = null;
   drawFillers();
   watch($("store-form"));
 }
