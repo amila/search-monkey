@@ -175,6 +175,16 @@ def search_some_words(conn: store.Store, query: str, doc_id: int | None, limit: 
     return [hit for hit in hits if (hit.doc_id, hit.page) not in known][:limit]
 
 
+def search_almost(conn: store.Store, query: str, doc_id: int | None, limit: int) -> list[Hit]:
+    """Pages with all the words, or words a letter away from them, as after a typing mistake."""
+    words = re.findall(r"\w+", query)
+    # A short word a letter away is another word.
+    if not any(len(word) >= 5 for word in words) or {"AND", "OR", "NOT"} & set(words):
+        return []
+    rows = store.search_pages(conn, " ".join(words), doc_id, limit, fuzzy=True)
+    return [Hit(r["doc_id"], r["title"], r["page"], _one_line(r["snippet"])) for r in rows]
+
+
 def search(
     conn: store.Store,
     query: str,
@@ -355,6 +365,9 @@ def _dispatch(
             text = f"No exact matches. Matches for {longer}:\n{format_hits(hits)}"
         else:
             text = format_hits(hits)
+            if not exact and not hits and finding.widen:
+                if hits := search_almost(conn, _text(args, "query"), _integer(args, "doc_id"), limit):
+                    text = f"No page has the words as written. Pages with words spelled almost like them:\n{format_hits(hits)}"
             if not exact and (finding.widen == "fill" or finding.widen == "empty" and not hits):
                 some = search_some_words(conn, _text(args, "query"), _integer(args, "doc_id"), limit - len(hits), hits)
                 if some:

@@ -27,6 +27,18 @@ SNIPPET_CONTEXT = 80  # characters on each side of an exact match
 MATCHES_PER_PAGE = 3
 ANALYZER = "pages"
 EXACT_ANALYZER = "exact"
+# Word forms of languages other than English: a page that reads as one of them is also indexed by its stems. Each is
+# known by its most common words.
+LANGUAGES = {
+    "german": "der die das und ist nicht mit den von zu ein eine auf für",
+    "french": "le la les des est et une pour dans que qui sur pas au",
+    "spanish": "el los las que por para con una del es se al como",
+    "italian": "il che per una del sono della non gli nel di con",
+    "portuguese": "os das que para com uma não dos é em ao pelo",
+    "dutch": "het een van voor niet zijn op dat met de en wordt",
+}
+ENGLISH = "the and of to is in that for with are on be as this"
+NEAR = 10  # words of a query this close together count for more
 
 
 def _schema(about: bool = True) -> tantivy.Schema:
@@ -43,6 +55,8 @@ def _schema(about: bool = True) -> tantivy.Schema:
     )
     if about:  # what its document is called and about: searched with the page, never shown as part of it
         builder.add_text_field("about", tokenizer_name=ANALYZER)
+        for language in LANGUAGES:
+            builder.add_text_field(f"in_{language}", tokenizer_name=f"{ANALYZER}_{language}")
     return builder.build()
 
 
@@ -59,14 +73,25 @@ def _about(document: dict) -> str:
     return " ".join(part for part in (title, document.get("summary")) if part)
 
 
-def _analyzer() -> tantivy.TextAnalyzer:
+def language_of(text: str) -> str:
+    """Of LANGUAGES, the one that the text is in, or nothing for English and what cannot be told."""
+    words = re.findall(r"\w+", text[:4000].lower())
+    hits = {name: sum(word in common for word in words) for name, common in _COMMON.items()}
+    best = max(hits, key=hits.get)
+    return "" if best == "english" or hits[best] < 3 else best
+
+
+_COMMON = {"english": frozenset(ENGLISH.split())} | {name: frozenset(words.split()) for name, words in LANGUAGES.items()}
+
+
+def _analyzer(language: str = "english") -> tantivy.TextAnalyzer:
     """Split at punctuation, ignore case and accents, and match word forms."""
     return (
         tantivy.TextAnalyzerBuilder(tantivy.Tokenizer.simple())
         .filter(Filter.remove_long(255))
         .filter(Filter.lowercase())
         .filter(Filter.ascii_fold())
-        .filter(Filter.stemmer("english"))
+        .filter(Filter.stemmer(language))
         .build()
     )
 
@@ -87,6 +112,13 @@ def _exact_analyzer() -> tantivy.TextAnalyzer:
 
 SCHEMA = _schema()
 EXACT = _exact_analyzer()
+
+
+def _register(index: tantivy.Index) -> None:
+    index.register_tokenizer(ANALYZER, _analyzer())
+    for language in LANGUAGES:
+        index.register_tokenizer(f"{ANALYZER}_{language}", _analyzer(language))
+    index.register_tokenizer(EXACT_ANALYZER, EXACT)
 
 
 class IndexUnusable(RuntimeError):
@@ -180,8 +212,7 @@ class WordIndex(Store):
                 f"Cannot open the index in {path} ({exc}). If another version made it, "
                 "delete that folder and ingest again."
             ) from exc
-        self._index.register_tokenizer(ANALYZER, _analyzer())
-        self._index.register_tokenizer(EXACT_ANALYZER, EXACT)
+        _register(self._index)
         self._writer: tantivy.IndexWriter | None = None
         super().__init__(snapshot, sources)
 
@@ -189,12 +220,19 @@ class WordIndex(Store):
         self._index.reload()
         return self._index.searcher()
 
-    def parse(self, text: str) -> Query:
+    def parse(self, text: str, fuzzy: bool = False) -> Query:
+        """fuzzy: words of the page may differ from those asked for by a letter."""
+        # Typing mistakes are looked for among the words as written, since a stem can be far from a misspelt word.
+        fields = ["exact"] if fuzzy else ["content", "about", *(f"in_{language}" for language in LANGUAGES)]
         try:
             return self._index.parse_query(
-                text, ["content", "about"], field_boosts={"about": ABOUT_WEIGHT}, conjunction_by_default=True)
+                text, fields, field_boosts={} if fuzzy else {"about": ABOUT_WEIGHT}, conjunction_by_default=True,
+                fuzzy_fields={name: (False, 1, True) for name in fields} if fuzzy else {})
         except ValueError as exc:
             raise BadQuery(str(exc)) from exc
+
+    def parse_near(self, words: list[str]) -> Query:
+        return self._index.parse_query(f'"{" ".join(words)}"~{NEAR}', ["content"])
 
     def records(self, view: tantivy.Searcher, kind: str, path: str | None = None) -> list[dict]:
         query = _term("kind", kind)
@@ -263,8 +301,7 @@ def _convert(path: Path) -> None:
             old = tantivy.Index(_schema(about=False), path=str(path))
         except (ValueError, OSError, KeyError, TypeError):
             return  # not ours to convert; opening it says what is wrong
-        old.register_tokenizer(ANALYZER, _analyzer())
-        old.register_tokenizer(EXACT_ANALYZER, EXACT)
+        _register(old)
         view = old.searcher()
         schema = _schema(about=False)
 
@@ -277,8 +314,7 @@ def _convert(path: Path) -> None:
         shutil.rmtree(done, ignore_errors=True)
         made.mkdir()
         new = tantivy.Index(SCHEMA, path=str(made))
-        new.register_tokenizer(ANALYZER, _analyzer())
-        new.register_tokenizer(EXACT_ANALYZER, EXACT)
+        _register(new)
         writer = new.writer(WRITER_BYTES, num_threads=1)
         documents = {}
         for kind in ("document", "file"):
@@ -422,11 +458,16 @@ def _in_order(rows: list[tuple[float, dict]]) -> list[dict]:
     return [row for _, row in rows]
 
 
-def search_pages(store: WordIndex, text: str, doc_id: int | None, limit: int) -> list[dict]:
+def search_pages(store: WordIndex, text: str, doc_id: int | None, limit: int, fuzzy: bool = False) -> list[dict]:
     """BM25-ranked pages. Raises BadQuery if the query syntax cannot be parsed."""
-    query = store.parse(text)
+    query = store.parse(text, fuzzy)
     snippets = tantivy.SnippetGenerator.create(store.view, query, SCHEMA, "content")
     snippets.set_max_num_chars(SNIPPET_CHARS)
+    words = re.findall(r"\w+", text)
+    if len(words) > 1 and text.split() == words and not {"AND", "OR", "NOT"} & set(words):
+        # Pages with the words close together come before pages where they are scattered.
+        near = store.parse_near(words)
+        query = Query.boolean_query([(tantivy.Occur.Must, query), (tantivy.Occur.Should, near)])
     rows = []
     for score, row, page in _ranked(store, query, doc_id, limit):
         if score > 0:  # a query such as * matches every page and says nothing
@@ -640,6 +681,8 @@ def _add_page(writer: tantivy.IndexWriter, path: str, doc_id: int, number: int, 
     page.add_text("content", content)
     page.add_text("exact", content)
     page.add_text("about", about)
+    if language := language_of(content):
+        page.add_text(f"in_{language}", content)
     writer.add_document(page)
 
 

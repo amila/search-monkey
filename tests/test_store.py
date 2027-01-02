@@ -263,3 +263,17 @@ def test_the_index_of_an_earlier_version_is_converted(tmp_path, monkeypatch):
     assert store.file_records(conn)["a.pdf"]["size"] == 3 and len(store.list_documents(conn)) == 1
     conn.close()
     assert not (tmp_path / "index.old").exists()
+
+
+def test_word_forms_of_other_languages_typos_and_words_close_together(tmp_path):
+    conn = store.connect(str(tmp_path / "i"))
+    store.replace_document(conn, store.Document("de.pdf", "1", "de"), [
+        "Die Mitarbeiter und die Rechnungen sind nicht mit den anderen auf dem Tisch."])
+    assert [one["page"] for one in store.search_pages(conn, "Rechnung", None, 10)] == [1]
+    assert store.language_of("The staff are in the office and that is that.") == ""
+    store.replace_document(conn, store.Document("en.pdf", "2", "en"), [
+        "Parental " + "filler " * 40 + "leave", "Notes on parental leave " + "filler " * 40])
+    assert [one["page"] for one in store.search_pages(conn, "parental leave", 2, 10)] == [2, 1]
+    said = tools.run_tool(conn, "search", {"query": "parentel leave"}).text
+    assert "spelled almost like them" in said and "p. 2" in said
+    conn.close()
