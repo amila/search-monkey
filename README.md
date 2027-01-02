@@ -55,6 +55,7 @@ OpenAI, Anthropic or another service. [Install](docs/get-started/install.md) goe
 - **Knowledge agents in a few clicks**: a web page asks for a name, the documents and how to search, one step at a time.
 - **Answers with page citations**, on the web page or over REST. Click a citation to [see the page it names](docs/agents/formats.md#opening-a-cited-document), or ask a follow-up question.
 - **Agents that get to know their subject**: each writes [short notes](docs/agents/notes.md) on the words your documents use. People can correct them, and [say when an answer was wrong](docs/agents/feedback.md).
+- **Agents that learn how to do things**: a good answer or a correction becomes a [skill](docs/agents/skills.md), a short how-to, once a person approves it.
 - **A connection to your AI tools**: Claude Code and others that support MCP [can ask your agents](docs/get-started/first-monkey.md#ask-from-claude-code-and-other-ai-tools).
 - **Many agents in one place**, each shut in a container of its own, without internet access or your model provider's key.
 - **Access for each person and group**: documents that someone may not use are left out before the model searches.
@@ -78,7 +79,7 @@ OpenAI, Anthropic or another service. [Install](docs/get-started/install.md) goe
 | [With Docker](docs/deploy/docker.md), [on Kubernetes](docs/deploy/kubernetes.md), [accounts and sign-in](docs/deploy/sign-in.md), [upgrades and backups](docs/deploy/maintenance.md) | Running it |
 | [Access](docs/use/access.md), [models](docs/use/models.md), [how it searches](docs/use/search.md), [connectors](docs/use/connectors.md), [add-ons](docs/use/add-ons.md), [document stores](docs/use/documents.md) | Using it |
 | [Agent settings](docs/agents/settings.md), [who may use what](docs/agents/access.md) | Agents that run by themselves |
-| [Checks](docs/agents/checks.md), [Monkey's Notes](docs/agents/notes.md), [right or wrong answers](docs/agents/feedback.md) | Keeping an agent good |
+| [Checks](docs/agents/checks.md), [Monkey's Notes](docs/agents/notes.md), [skills](docs/agents/skills.md), [right or wrong answers](docs/agents/feedback.md) | Keeping an agent good |
 | [monkey](docs/reference/monkey.md), [search-monkey](docs/reference/cli.md), [control plane API](docs/reference/control-api.md), [agent API](docs/reference/agent-api.md) | Reference |
 | [Architecture](docs/how/architecture.md), [methodology](docs/how/methodology.md), [results](docs/how/results.md) | How it works |
 | [Contributing](CONTRIBUTING.md), [the code](docs/contributing/index.md), and [AGENTS.md](AGENTS.md) for coding agents | Reporting a problem, or changing something |

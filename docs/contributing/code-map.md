@@ -51,6 +51,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `search_score.py` | How high the page with the answer came in the searches of a check | `test_drafts.py` |
 | `tuner.py` | Tries other ways of searching on the test questions, proves the best on those held back, applies it and goes back | `test_tuner.py` |
 | `suggestions.py` | Notes that the model suggests from questions that took a detour or were answered wrongly, for a person to approve | `test_suggestions.py`, `test_feedback.py` |
+| `skills.py` | How-tos that the agent follows: drafts from answers, what people approve and write, and for whom each is | `test_skills.py` |
 | `steps.py` | The log of a tuning, or of a test of the notes, that people can follow | `test_tuner.py`, `test_notes.py` |
 | `notes.py` | What the agent knows about its subject: has a model write notes, keeps what people change, and tests whether they help | `test_notes.py` |
 | `history.py` | `history.db`: checks, drafts, users' questions, and what tuning found and changed | `test_history.py` |

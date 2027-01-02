@@ -660,12 +660,12 @@ def test_every_route_is_for_managers_unless_it_says_otherwise(tmp_path, model, s
     routes = {(r.path, method) for r in app.routes for method in r.methods or () if r.path.startswith("/api")}
     open_to_all = {("/api/agent", "GET"), ("/api/documents", "GET"), ("/api/questions", "GET"),
                    ("/api/questions", "POST"), ("/api/questions/{id}", "GET"), ("/api/ask", "POST"),
-                   ("/api/questions/{id}/feedback", "POST"),
+                   ("/api/questions/{id}/feedback", "POST"), ("/api/questions/{id}/skill", "POST"),
                    ("/api/learned", "GET"), ("/api/learned/{id}", "GET"), ("/api/learned/search", "POST"),
                    ("/api/view", "GET"),
                    ("/api/recipes", "GET"), ("/api/recipes/{id}/runs", "POST"), ("/api/recipe-runs/{id}", "GET")}
     closed = {route for route in routes if route[1] != "HEAD"} - open_to_all
-    assert len(closed) == 44 and open_to_all <= routes
+    assert len(closed) == 49 and open_to_all <= routes
 
     _, url = serve(path)
     for place, method in closed:

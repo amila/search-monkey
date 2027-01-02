@@ -206,7 +206,7 @@ def test_notes_stay_on_only_if_they_help(make):
     state = finish(notes)
     assert (state["test"]["without"], state["test"]["with"], state["on"]) == (0, 20, True)
     log = notes.steps.read()["entries"]
-    assert [e["text"] for e in log if e["tone"] == "step"] == [f"Asking the test questions {how} the notes" for how in ("without", "with")]
+    assert [e["text"] for e in log if e["tone"] == "step"] == [f"Asking the test questions {how} the notes and skills" for how in ("without", "with")]
     asked = [e for e in log if "question" in e]
     assert len(asked) == 40 and asked[0]["text"] == "Question 1 of 20: wrong" and asked[-1]["text"] == "Question 20 of 20: right, was wrong"
     assert log[-2]["text"].startswith("0 → 20 of 20 right") and "so the monkey uses them" in log[-1]["text"]

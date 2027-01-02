@@ -207,6 +207,21 @@ The prompt also has what the agent is for, and short [notes](../agents/notes.md)
 
 Whether notes help with real documents and models has not been measured yet.
 
+### Skills
+
+The prompt also has the agent's [skills](../agents/skills.md): for each its name, which questions it is for, and steps. They share an eighth of the model's context.
+
+- **How they are drafted.** The model gets one question, what was searched for, the pages that were read, the answer, and what it should have been if someone said so. It is told to write how to find
+  and work things out, and no figures, names or anything private. It sees no document of other datasources, and no name of a skill on them.
+- **A person approves the very text that is used**, since a document or a question could mislead the model into a harmful step.
+- **Access is decided before the model runs.** A skill keeps every datasource that was read for its answer, and goes only with questions of people who may use them all.
+- **The rules for answers stay.** The prompt says that a skill is not a source, and the citation check is the same. The model names the skill it followed in a last line, which code takes out of the answer.
+- **They have to help**, in one test together with the notes.
+- **Each can have test questions of its own.** The model writes them from the skill and up to three pages, has to quote the pages, and must reach the same answer again with the skill but without its
+  first answer. So a wrong step can lead to a wrong expected answer both times, which is why a person decides on each.
+
+Whether skills help with real documents and models has not been measured yet.
+
 ### Limits and log
 
 **Context budget.** Runs of spaces are compacted, one `read_pages` result is capped in size,

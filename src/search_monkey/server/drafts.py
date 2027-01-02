@@ -4,6 +4,7 @@ Nothing here is trusted because a model wrote it: every draft with an answer has
 the quote must really be there.
 """
 
+import itertools
 import json
 import random
 import re
@@ -11,7 +12,7 @@ import sqlite3
 import threading
 import uuid
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 from .. import evaluate, meaning, store, tools
@@ -75,6 +76,16 @@ USER_PROMPT = f"""\
 You get a question that a person asked, and pages from the documents. Write the expected answer to the question.
 {ANSWER_RULES.format(quote="quote")}
 Set usable to false if the pages do not answer the question. {DATA}"""
+SKILL_PROMPT = f"""\
+You write questions to test whether an assistant follows a how-to. You get the how-to, and pages from the documents. Write one question for which the
+how-to is the way to the answer, and which these pages answer once its steps are followed.
+{RULES}
+- Ask as somebody would who has never heard of the how-to. Do not mention it or its steps. You may make up the situation of the person who asks, such as
+  working three days a week, if the how-to needs one.
+- answer: what following the steps leads to, as short as possible, with its full unit. Do any sums with care.
+- quote: the words on a page that the answer rests on, copied exactly, at most 200 characters.
+- quote_b: the same from another page, if the answer needs two. Otherwise leave it empty.
+Set usable to false if the pages do not have what the how-to needs. {DATA}"""
 REWORD = (
     "Your question repeats this from the page: \"{copied}\". Ask the same thing in words that somebody "
     "would use who has not seen the page. Keep the answer the same."
@@ -101,6 +112,7 @@ PAGE_SCHEMA = _schema(usable="boolean", question=TEXT, answer=TEXT, quote=TEXT)
 TWO_SCHEMA = _schema(usable="boolean", question=TEXT, answer=TEXT, quote_a=TEXT, quote_b=TEXT)
 AGAIN_SCHEMA = _schema(usable="boolean", answer=TEXT)
 FOUND_SCHEMA = _schema(answered="boolean")
+SKILL_SCHEMA = _schema(usable="boolean", question=TEXT, answer=TEXT, quote=TEXT, quote_b=TEXT)
 USER_SCHEMA = _schema(usable="boolean", answer=TEXT, quote=TEXT)
 
 
@@ -117,7 +129,7 @@ class Page:
 
 @dataclass
 class Draft:
-    kind: str  # page, two, missing or user
+    kind: str  # page, two, missing, user or skill
     question: str
     expected: str = ""
     # Pages with the answer, each with the words that prove it.
@@ -208,9 +220,9 @@ class Writer:
                 {"role": "assistant", "content": json.dumps(found, ensure_ascii=False)}, {"role": "user", "content": wrong}])
         return {} if not found.get("question") or REFERS.search(found["question"]) else found
 
-    def _confirmed(self, question: str, expected: str, pages: list[Page]) -> bool:
+    def _confirmed(self, question: str, expected: str, pages: list[Page], how: str = "") -> bool:
         """Whether the model gives the same answer when it does not know what it said before."""
-        text = "\n\n".join([f"Question: {question}", *(page.shown() for page in pages)])
+        text = "\n\n".join([f"Question: {question}", *([how] if how else []), *(page.shown() for page in pages)])
         again = self._ask(AGAIN_PROMPT, text, AGAIN_SCHEMA)
         return bool(again.get("answer")) and evaluate.judge(self._llm, question, expected, again["answer"])[0]
 
@@ -301,6 +313,34 @@ class Writer:
                 return None
         return nearest
 
+    def for_skill(self, skill: dict) -> Iterator[list[Page]]:
+        """Pages to ask about, three at a time: first those that come closest to what the skill is for."""
+        first = self._nearest(f"{skill['name']} {skill['when']}", tools.MAX_RESULTS)
+        # The closest ones again before pages by chance, as a few short documents may hold more than one question.
+        for page in itertools.chain(first, *[first[:10]] * (ROUNDS - 1), self.pages()):
+            if page:
+                more = [near for near in self._nearest(skill["steps"], 4) if near != page]
+                yield [page, *more[:2]]
+
+    def from_skill(self, skill: dict, pages: list[Page]) -> Draft | None:
+        how = f"How to work it out: {skill['name']}\n{skill['when']}\n{skill['steps']}"
+        asked = self._asked.get((skill["id"], 0), [])
+        text = "\n\n".join([how, *(page.shown() for page in pages), *(["Already asked, so ask about something else:\n" + "\n".join(asked)] if asked else [])])
+        found = self._question(SKILL_PROMPT, pages[:1], text, SKILL_SCHEMA)
+        if not found or not found["answer"]:
+            return None
+        sources: list[dict] = []
+        for quote in filter(None, (found["quote"], found["quote_b"])):
+            page = next((page for page in pages if quoted(quote, page)), None)
+            if page is None:
+                return None
+            if (page.path, page.page) not in {(one["path"], one["page"]) for one in sources}:
+                sources.append(_source(page, quote))
+        if not sources or not self._confirmed(found["question"], found["answer"], pages, how):
+            return None
+        self._asked.setdefault((skill["id"], 0), []).append(found["question"])
+        return Draft("skill", found["question"], found["answer"], sources)
+
     def from_user(self, asked: dict) -> Draft | None:
         """From a question that somebody asked, with the agent's answer and the pages it cited."""
         question, given = asked["question"], asked["answer"] or ""
@@ -322,6 +362,15 @@ class Writer:
             return None
         return Draft("user", question, found["answer"], [_source(holding[0], found["quote"])], given=given)
 
+    def from_corrected(self, asked: dict) -> Draft | None:
+        """The same. If somebody said what the answer should have been, that is expected, and the pages have to agree with it."""
+        draft, feedback = self.from_user(asked), asked.get("feedback")
+        if not draft or not feedback or feedback["right"]:
+            return draft
+        if not feedback["text"] or not evaluate.judge(self._llm, draft.question, feedback["text"], draft.expected)[0]:
+            return None
+        return replace(draft, expected=feedback["text"])
+
 
 def _source(page: Page, quote: str = "") -> dict:
     return {"path": page.path, "page": page.page, "quote": quote}
@@ -339,6 +388,7 @@ class Drafts:
         """busy tells whether there is other work for the model, which goes first."""
         self._settings, self._llm, self._busy = settings, llm, busy
         self._file, self._history, self.editable = file, history, editable
+        self.skill: Callable[[str], dict | None] = lambda skill_id: None  # the skill of this id, if it is in force
         self._lock = threading.RLock()
         self._stopping = threading.Event()
         self._running: dict | None = None
@@ -370,16 +420,20 @@ class Drafts:
         texts = [page["text"] for page in pages if page["text"]]
         return draft | {"pages": pages, "not_on_pages": unsupported(draft["expected"], texts) if draft["sources"] else []}
 
-    def start(self, count: int) -> None:
+    def start(self, count: int, skill_id: str | None = None) -> None:
+        """skill_id: to test this skill, from the datasources that it is about."""
+        skill = self.skill(skill_id) if skill_id else None
+        if skill_id and skill is None:
+            raise CheckConflict("This skill is not in use any more.")
         if not 1 <= count <= MOST:
             raise ValueError(f"Ask for 1 to {MOST} drafts.")
         with self._lock:
             if self._running:
                 raise CheckConflict("Drafts are already being written.")
-            self._running = {"wanted": count, "written": 0, "waiting": False}
+            self._running = {"wanted": count, "written": 0, "waiting": False, "skill": skill_id}
             self._problem, self._failures = None, 0
             self._stopping.clear()
-        threading.Thread(target=self._run, args=(count,), name="drafts", daemon=True).start()
+        threading.Thread(target=self._run, args=(count, skill), name="drafts", daemon=True).start()
 
     def stop(self) -> None:
         """After the present call to the model. Drafts already written stay."""
@@ -403,6 +457,8 @@ class Drafts:
                 "question": draft["question"], "expected": draft["expected"], "not_in_documents": not draft["sources"],
                 "sources": [{"path": path, "pages": pages} for path, pages in sources.items()],
             } | changes
+            if draft.get("skill") and self.skill(draft["skill"]):
+                pair["skill"] = draft["skill"]
             pair["origin"] = "user" if draft["kind"] == "user" else "drafted"
             if pair["not_in_documents"] is True:
                 pair |= {"expected": "", "sources": []}
@@ -411,12 +467,12 @@ class Drafts:
 
     # --- writing
 
-    def _run(self, count: int) -> None:
+    def _run(self, count: int, skill: dict | None) -> None:
         try:
-            conn = store.snapshot(self._settings.index_path)
+            conn = store.snapshot(self._settings.index_path, set(skill["sources"]) if skill else None)
             try:
                 llm, by_meaning = _Polite(self._llm, self._give_way), meaning.build_search(self._settings)
-                self._write(Writer(conn, llm, random.Random(), self._asked(), by_meaning), count)
+                self._write(Writer(conn, llm, random.Random(), self._asked(), by_meaning), count, skill)
             finally:
                 conn.close()
         except _Stopped:
@@ -434,6 +490,8 @@ class Drafts:
             for draft in self._history.drafts(status):
                 for place in draft["sources"]:
                     found.setdefault((place["path"], place["page"]), []).append(draft["question"])
+                if draft.get("skill"):
+                    found.setdefault((draft["skill"], 0), []).append(draft["question"])
         return found
 
     def _give_way(self) -> None:
@@ -449,13 +507,13 @@ class Drafts:
             if self._running:
                 self._running |= values
 
-    def _write(self, writer: Writer, count: int) -> None:
+    def _write(self, writer: Writer, count: int, skill: dict | None) -> None:
         if not writer.documents:
             raise LLMError("no documents are indexed yet.")
         known = {same_question(q["question"]) for q in self._file.refresh().questions}
         known |= {same_question(text) for text in self._history.draft_questions()}
         written = 0
-        for draft in self._drafts(writer, count, known):
+        for draft in self._for_skill(writer, count, skill) if skill else self._drafts(writer, count, known):
             key = same_question(draft.question)
             if key in known:
                 continue
@@ -465,7 +523,7 @@ class Drafts:
                     "id": uuid.uuid4().hex[:12], "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                     "kind": draft.kind, "question": draft.question, "expected": draft.expected,
                     "sources": draft.sources, "closest": draft.closest, "given": draft.given,
-                })
+                } | ({"skill": skill["id"]} if skill else {}))
             except sqlite3.ProgrammingError:  # closed: the agent is stopping
                 raise _Stopped from None
             written += 1
@@ -473,7 +531,18 @@ class Drafts:
             if written == count:
                 return
         self._problem = (
+            f"Only {written} of {count} questions could be written. The documents may not have more that this skill is for. You can add your own." if skill else
             f"Only {written} of {count} questions could be written. With more documents there is more to ask about.")
+
+    def _for_skill(self, writer: Writer, count: int, skill: dict) -> Iterator[Draft]:
+        """The question that it came from first, if it can be asked alone."""
+        asked = self._history.question(skill["asked"]) if skill.get("asked") else None
+        if asked and asked["status"] == "done" and not asked.get("follows") and not asked["not_found"]:
+            if draft := self._attempt(writer.from_corrected, asked):
+                yield draft
+        for pages in itertools.islice(writer.for_skill(skill), count * TRIES):
+            if draft := self._attempt(lambda given: writer.from_skill(skill, given), pages):
+                yield draft
 
     def _drafts(self, writer: Writer, count: int, known: set[str]) -> Iterator[Draft]:
         """What users asked comes first, for up to half of them. More than are needed may come."""

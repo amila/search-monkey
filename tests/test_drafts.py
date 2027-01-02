@@ -22,6 +22,12 @@ GOOD = {"usable": True, "question": "How many days off do people at Acme get, go
         "answer": "23 days", "quote": "entitled to 23 working  days"}
 
 
+HOW = {"id": "s1", "name": "Leave for part-time staff", "when": "Part-time staff ask about annual leave.", "steps": "1. Find the full leave.\n2. Work out the share.",
+       "sources": ["leave.pdf"]}
+PART_TIME = {"usable": True, "question": "I work three days a week at Acme. How much leave do I get?", "answer": "13.8 days",
+             "quote": "entitled to 23 working days", "quote_b": ""}
+
+
 class Model:
     """Gives the replies set for each kind of request, by what the prompt is for."""
 
@@ -32,6 +38,7 @@ class Model:
             "one page. Write one question\nthat": GOOD, "compares this fact": {"usable": False},
             "Decide whether": {"answered": False}, "Answer the question from": {"usable": True, "answer": "23"},
             "You grade": {"reason": "", "correct": True}, "that a person asked": {"usable": False},
+            "follows a how-to": PART_TIME,
         } | replies, []
 
     def chat(self, messages, tools=None, schema=None):
@@ -45,7 +52,7 @@ class Model:
         return Reply(reply if isinstance(reply, str) else json.dumps(reply))
 
 
-PAGE, TWO, FOUND, AGAIN, GRADE, USER = Model().replies
+PAGE, TWO, FOUND, AGAIN, GRADE, USER, SKILL = Model().replies
 
 
 def until(condition):
@@ -212,6 +219,49 @@ def test_what_users_asked_comes_first(make):
     assert not state["drafts"][0]["sources"] and state["drafts"][1]["given"] == "23 days"
     drafts.approve(state["drafts"][1]["id"], {})
     assert drafts._file.config.questions[0]["origin"] == "user"
+
+
+def for_a_skill(make, model, **skill):
+    pages = {"hr/leave.pdf": [LEAVE], "legal/travel.pdf": [TRAVEL]}
+    drafts, history = make(model, pages=pages)
+    kept = HOW | {"sources": ["hr"]} | skill
+    drafts.skill = {"s1": kept}.get
+    return drafts, history
+
+
+def test_questions_for_a_skill_are_from_its_own_documents_and_say_which_it_is(make, tmp_path):
+    model = Model()
+    drafts, _ = for_a_skill(make, model)
+    with pytest.raises(CheckConflict, match="not in use"):
+        drafts.start(1, "s2")
+    drafts.start(1, "s1")
+    draft = finish(drafts)["drafts"][0]
+    assert (draft["kind"], draft["skill"], draft["sources"][0]["path"]) == ("skill", "s1", "hr/leave.pdf")
+    texts = [asked[1]["content"] for asked in model.asked]
+    assert all("Work out the share" in text and "rail" not in text for text in texts[:2])
+    drafts.approve(draft["id"], {})
+    question = ChecksFile(tmp_path / "checks.yaml").config.questions[0]
+    assert (question["skill"], question["expected"], question["origin"]) == ("s1", "13.8 days", "drafted")
+    drafts.start(1, "s1")
+    assert not [one for one in finish(drafts)["drafts"]]  # the model only has the same question
+    assert any("Already asked" in asked[1]["content"] for asked in model.asked)
+
+    for change in ({"quote": "entitled to 25 working days"}, {"quote_b": "not on any page at all"}, {"usable": False}):
+        drafts, _ = for_a_skill(make, Model(**{SKILL: PART_TIME | {"question": "How long is my leave at Acme if I work half?"} | change}))
+        drafts.start(1, "s1")
+        assert not finish(drafts)["drafts"]
+
+
+def test_the_question_that_a_skill_is_from_comes_first_with_what_was_right(make):
+    found = {"usable": True, "answer": "13.8 days", "quote": "entitled to 23 working days"}
+    for grade, kind, expected in ((True, "user", "14, rounded up"), (False, "skill", "13.8 days")):
+        model = Model(**{USER: found, GRADE: [{"reason": "", "correct": grade}, {"reason": "", "correct": True}]})
+        drafts, history = for_a_skill(make, model, asked=f"q{kind}")
+        history.add_questions([asked(1, f"How much leave for me, {kind}?", answer="23", citations=[{"path": "hr/leave.pdf", "page": 1}]) | {"id": f"q{kind}"}])
+        history.mark(f"q{kind}", "feedback", {"right": False, "text": "14, rounded up", "at": "2026-01-02T00:00:00"})
+        drafts.start(1, "s1")
+        draft = finish(drafts)["drafts"][-1]
+        assert (draft["kind"], draft["expected"], draft["skill"]) == (kind, expected, "s1")
 
 
 def test_gives_way_and_can_be_stopped(make):

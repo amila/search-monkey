@@ -1,6 +1,6 @@
 # Monkey's Notes
 
-Monkey's Notes are the memory of an agent, and its understanding of the subject. It writes them itself, as short notes: which words its documents use for what people say, the names and periods in them, and which document covers what.
+Monkey's Notes are in **What it knows**, on the agent's own page, beside its [skills](skills.md). They are the memory of an agent, and its understanding of the subject. It writes them itself, as short notes: which words its documents use for what people say, the names and periods in them, and which document covers what.
 For example: *People say "holiday"; the handbook says "annual leave".* They go with every question, so it understands questions better and searches with the right words
 sooner.
 
@@ -14,7 +14,7 @@ sooner.
 ## Suggestions from questions
 
 People often use other words than the documents. If a question took the agent a detour, such as a search that found nothing, it may suggest a note that would have helped. You see each suggestion
-under **Suggested from questions**, with the question and the page that had the answer. The number beside **Monkey's Notes** in the menu says how many wait.
+under **Waiting for you**, with the question and the page that had the answer. The number beside **What it knows** in the menu says how many wait, skills included.
 
 - **Nothing is used before someone approves it.** Everyone who may see this page can, and the note then says who did. Approve it as it is, or **Edit** it first.
 - **Dismiss** one that is wrong. It is not suggested again.
@@ -26,7 +26,7 @@ turned off, or with `ingest.summaries: false`.
 
 ## Read and change them
 
-**Monkey's Notes**, on the agent's own page, has all of them, each with the page that it is from.
+**What it knows**, under **Facts about the subject**, has all of them, each with the page that it is from.
 
 - **Edit** one that is wrong. It is yours from then on, and never overwritten.
 - **Delete** one that does not help. The agent is told not to write it again.
@@ -37,10 +37,10 @@ they are in every backup.
 
 ## See whether they help
 
-**Test the notes** asks all [test questions](checks.md) without the notes and with them, and shows how many were right. It needs 20 test questions or more. An answer from
-the last check is used again if nothing changed since. If the notes do not give more right answers, the agent stops using them. **Use the notes when answering** turns them on or off yourself.
+**Test skills and notes** asks all [test questions](checks.md) without the notes and [skills](skills.md) and with them, and shows how many were right. It needs 20 test questions or more. An answer from
+the last check is used again if nothing changed since. If they do not give more right answers, the agent stops using both. **Use skills and notes when answering** turns them on or off yourself.
 
-The log below it shows each question as it is asked, with whether the answer was right, and was right without the notes. It stays until the next test.
+The log below it shows each question as it is asked, with whether the answer was right, and was right without them. It stays until the next test.
 
 Until you test them, they are used.
 

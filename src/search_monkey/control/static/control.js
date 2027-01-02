@@ -991,7 +991,7 @@ function drawMonkeyNav(agent, tab) {
     element("p", "monkey-name", agent.name), element("p", "", stateText(agent)),
     here("Home", "home"),
     ...(mayAskIt(agent) ? [own("Ask", "test")] : []),
-    ...(operator ? [own("Jobs", "job"), own("Monitor and improve", "checks")] : []),
+    ...(operator ? [own("Jobs", "job"), own("What it knows", "notes"), own("Monitor and improve", "checks")] : []),
     own(operator ? "Users' questions" : "My questions", "questions"),
     own("Files", "files"),
     ...(operator ? [here("History and logs", "history")] : []),

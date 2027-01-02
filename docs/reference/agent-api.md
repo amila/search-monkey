@@ -23,7 +23,7 @@ set, pictures are read last, when the text can already be searched.
 - **Users' questions** keeps every question asked, with its answer and whether the person who asked [marked it as wrong](../agents/feedback.md), and can turn one into a test question.
 - **Files** lists every file, including duplicates and failures, with its summary, and has the
   ingestion log.
-- **Monkey's Notes** has what the agent [knows about its subject](../agents/notes.md), to read, change and test.
+- **What it knows** has what the agent [knows about its subject](../agents/notes.md), and its [skills](../agents/skills.md), to read, change and test.
 - **What it learned**, for an agent that searches by meaning, shows the [pieces of text](../use/search.md#see-what-it-learned) in its vector database, and which come closest to a question.
 - **Ask a question**, at the top of every view, holds a conversation with the agent and shows each search and page read. People can say whether an answer was right. Before the first question it offers up to four of the test questions to try, but not ones somebody asked, and not to people who may read only some of the datasources. A cited page opens beside the answer on a wide screen, and in a new tab otherwise. Earlier conversations are below it, and can go on.
 
@@ -51,7 +51,7 @@ in the `agent_workspace`.
 | `POST /api/learned/search` | `{"query": "..."}` returns the closest pieces, 10 at most and one for each page. It calls the embedding model. |
 | `GET /api/checks` | The agent's health and test questions. `PUT /api/checks` changes `questions`, `every`, `only_after_changes` or `tell_users`, `POST /api/checks/run` runs them now. |
 | `GET /api/checks/drafts`, `/api/checks/drafts/{id}` | Drafts of test questions to decide on, and one with the text of its pages. |
-| `POST /api/checks/drafts` | `{"count": 40}` has the model write drafts, 100 at most. `POST /api/checks/drafts/stop` ends it. |
+| `POST /api/checks/drafts` | `{"count": 40}` has the model write drafts, 100 at most. With `skill`, the id of a [skill](../agents/skills.md#test-a-skill), they test that skill. `POST /api/checks/drafts/stop` ends it. |
 | `POST /api/checks/drafts/{id}` | `{"decision": "good"}` or `"drop"`. With `good`, also what to change: `question`, `expected`, `not_in_documents`, `sources`. |
 | `GET /api/checks/runs`, `/api/checks/runs/{id}` | Past checks, with `limit` and `offset`, and one with its answers and setup. `PUT /api/checks/runs/{id}` changes its `name` and `note`. |
 | `GET /api/checks/compare`, `/api/checks/questions/{id}` | Two checks, `before` and `after`, on the questions they share, and one question in every check. |
@@ -59,12 +59,15 @@ in the `agent_workspace`.
 | `GET /api/tuner` | How the last [tuning](../agents/checks.md#tuning) went, whether one is running, and how the agent searches now. |
 | `GET /api/tuner/log` | What the last tuning did, step by step. `after=20` leaves out the first 20 entries. |
 | `POST /api/tuner` | Starts a tuning, `/api/tuner/stop` ends it. `/api/tuner/apply` uses what it found, and `/api/tuner/undo` goes back. |
-| `GET /api/notes` | The [Monkey's Notes](../agents/notes.md), and how their last test went. `PUT /api/notes` takes `{"on": false}` to stop using them. |
+| `GET /api/notes` | The [Monkey's Notes](../agents/notes.md), the `skills` and `skill_drafts`, and how their last test went. `PUT /api/notes` takes `{"on": false}` to stop using both. |
 | `POST /api/notes`, `PUT /api/notes/{id}` | `{"source": "...", "text": "..."}` adds a note on a datasource, and `{"text": "..."}` changes one. `DELETE /api/notes/{id}` deletes it. |
 | `POST /api/questions/{id}/feedback` | `{"right": false, "text": "..."}` says of an answer of your own that it was [wrong](../agents/feedback.md), with what it should have said. |
 | `POST /api/questions/{id}/done` | For those who manage the agent: an answer marked wrong is dealt with. `GET /api/questions?wrong=true` lists those marked wrong. |
 | `POST /api/notes/suggestions/{id}` | Approves a note [suggested from questions](../agents/notes.md#suggestions-from-questions), as it is or with another `{"text": "..."}`. `DELETE` turns it down for good. `GET /api/notes` lists them. |
-| `POST /api/notes/test` | Asks the test questions with and without the notes. `POST /api/notes/test/stop` ends it. `GET /api/notes/test/log` has what it did, step by step, with `after` as for the tuner. |
+| `POST /api/questions/{id}/skill` | Suggests an answer of your own as a [skill](../agents/skills.md). |
+| `POST /api/skills`, `PUT /api/skills/{id}` | `{"name": "...", "when": "...", "steps": "...", "sources": ["..."]}` adds a skill on these datasources. The same without `sources` changes one. `DELETE /api/skills/{id}` deletes it. |
+| `POST /api/skills/drafts/{id}` | Approves a draft with its `name`, `when` and `steps`, as they are or changed. `DELETE` turns it down. |
+| `POST /api/notes/test` | Asks the test questions with and without the notes and skills. `POST /api/notes/test/stop` ends it. `GET /api/notes/test/log` has what it did, step by step, with `after` as for the tuner. |
 | `GET /api/view?path=&page=&q=` | One cited page: a picture of a PDF page, a Word file, or else the text, as JSON. `/view?path=&page=&q=` is the page that shows it. `q`, the id of a question, has the passage of its answer marked. |
 | `GET /api/documents`, `/api/agent`, `/health` | Indexed documents, the agent's details, and whether it is up. |
 | `/mcp` | MCP over streamable HTTP, with the tools `ask` and `list_documents`. |

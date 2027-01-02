@@ -37,7 +37,7 @@ KEYS = {
     "datasources": ("name", "path", "remote"),
     # The checks file, which is separate.
     "checks": ("every", "at", "only_after_changes", "healthy", "deteriorating", "tell_users", "keep_runs", "questions"),
-    "checks.questions": ("question", "expected", "not_in_documents", "sources", "origin"),
+    "checks.questions": ("question", "expected", "not_in_documents", "sources", "origin", "skill"),
     "checks.questions.sources": ("path", "pages"),
 }
 

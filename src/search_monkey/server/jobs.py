@@ -76,6 +76,7 @@ class Job:
                 asdict(c) | {"path": self.paths.get(c.doc_id)} for c in answer.citations
             ] if done else [],
             "add_ons": list(answer.add_ons) if done else [],
+            "skills": list(answer.skills) if done else [],
             "warnings": list(answer.flags),
             "tool_calls": agent.steps(list(answer.tool_calls), self.paths),
             "tokens": answer.prompt_tokens + answer.completion_tokens,
@@ -251,6 +252,19 @@ class Questions:
             raise ValueError("The answer is still being saved. Try again.")
         return record | {"feedback": feedback}
 
+    def suggest_skill(self, question_id: str, principal: Principal) -> dict | None:
+        """The person who asked wants a skill made from this answer. None if it is not one of theirs. Raises ValueError."""
+        record = self._own(question_id, principal)
+        if record is None:
+            return None
+        if record["status"] != "done" or record["not_found"]:
+            raise ValueError("Only a question that got an answer can become a skill.")
+        if record.get("feedback") and not record["feedback"]["right"]:
+            raise ValueError("You marked this answer as wrong.")
+        if not self._history.mark(question_id, "skill_suggested", _now()):
+            raise ValueError("The answer is still being saved. Try again.")
+        return record | {"skill_suggested": _now()}
+
     def done_with(self, question_id: str) -> bool:
         """Somebody who runs the agent has dealt with an answer marked wrong. False if there is none."""
         record = self._history.question(question_id)
@@ -312,8 +326,9 @@ class Questions:
                 return
             allowed = job.principal.datasources
             settings = self._settings
-            if allowed is not None:  # the model never gets the notes on what the person may not see
-                settings = replace(settings, notes=tuple(note for note in settings.notes if note[0] in allowed))
+            if allowed is not None:  # the model never gets the notes and skills on what the person may not see
+                settings = replace(settings, notes=tuple(note for note in settings.notes if note[0] in allowed),
+                                   skills=tuple(skill for skill in settings.skills if skill.sources <= allowed))
             agent.ask(conn, self._llm, job.answer.question, settings, job.answer, self._earlier(job),
                       add_ons.load(settings))
         finally:

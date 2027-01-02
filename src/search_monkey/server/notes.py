@@ -29,6 +29,7 @@ from ..llm import LLM, LLMError
 from .checks import CheckConflict, Checks, side_by_side
 from .history import History
 from .jobs import Questions
+from .skills import Skills
 from .steps import Steps
 from .suggestions import MAX_NOTE, Suggestions, now, plain, same
 from .tuner import FEWEST, Tuner
@@ -143,6 +144,9 @@ class Notes:
             self._kept["test"] = test | {"status": "stopped", "error": STOPPED}
             self.steps.say(f"{STOPPED} Nothing was changed.", "bad", save=True)
         self.suggestions = Suggestions(settings, history, self._lock, self._known, lambda: automatic and editable and self._kept["on"])
+        self.skills = Skills(settings, history, self._lock, lambda: automatic and editable and self._kept["on"], self._tell)
+        self.suggestions.first = self.skills.look
+        checks.skills = self.skills.names
         self._tell()
 
     # --- what is in force
@@ -163,9 +167,22 @@ class Notes:
             return tuple([n["text"] for n in self._kept[kind] if n["source"] == source] for kind in ("notes", "deleted"))
 
     def _tell(self) -> None:
-        notes = self._texts() if self._kept["on"] else ()
+        on = self._kept["on"]
+        notes, skills = self._texts() if on else (), self.skills.texts() if on else ()
         for user in self._users:
-            user.change(notes=notes)
+            user.change(notes=notes, skills=skills)
+
+    def rated(self, question_id: str) -> None:
+        """This answer was marked wrong. The model may suggest a note from it, or draft a skill."""
+        self.suggestions.rated(question_id)
+        try:
+            self.skills.suggested(question_id)
+        except CheckConflict:
+            pass  # nobody asked for one, so nobody waits for it
+
+    def waiting(self) -> int:
+        """What somebody has to decide on."""
+        return len(self.suggestions.open()) + self.skills.waiting()
 
     def _save(self, **values) -> None:
         self._history.set_fact("notes", self._kept | values)
@@ -234,7 +251,7 @@ class Notes:
                 "test": self._kept["test"],
                 "missing": "" if asked >= FEWEST else
                     f"The test needs at least {FEWEST} test questions, and there are {asked}. With fewer, the result would mostly be luck.",
-            }
+            } | self.skills.state()
 
     @staticmethod
     def _checked(text: str) -> str:
@@ -306,12 +323,12 @@ class Notes:
     # --- whether they help
 
     def test(self) -> None:
-        """Asks the test questions with and without the notes. Raises CheckConflict if it cannot."""
+        """Asks the test questions with and without the notes and skills. Raises CheckConflict if it cannot."""
         with self._lock:
             if self._testing:
-                raise CheckConflict("The notes are being tested already.")
-            if not self._current():
-                raise CheckConflict("There are no notes to test yet.")
+                raise CheckConflict("The notes and skills are being tested already.")
+            if not self._current() and not self.skills.texts():
+                raise CheckConflict("There are no notes or skills to test yet.")
             if missing := self.state()["missing"]:
                 raise CheckConflict(missing)
             self._testing = {"step": "without"}
@@ -356,19 +373,19 @@ class Notes:
         if found["status"] != "done":
             return f"Ended without a result. {found['error']} Nothing was changed.", "bad"
         if found["better"] > found["worse"]:
-            return "Done. The notes gave more right answers, so the monkey uses them.", "good"
-        return "Done. The notes did not give more right answers, so the monkey does not use them.", ""
+            return "Done. Its notes and skills gave more right answers, so the monkey uses them.", "good"
+        return "Done. Its notes and skills did not give more right answers, so the monkey does not use them.", ""
 
     def _compare(self) -> dict:
         """Raises LLMError if there is no result."""
         questions = self._checks.questions()
         with self._lock:
-            notes, on = self._texts(), self._kept["on"]
+            notes, skills, on = self._texts(), self.skills.texts(), self._kept["on"]
         runs, before = {}, []
         for used in (False, True):
             with self._lock:
                 self._testing = {"step": "with" if used else "without"}
-            self.steps.say(f"Asking the test questions {'with' if used else 'without'} the notes", "step")
+            self.steps.say(f"Asking the test questions {'with' if used else 'without'} the notes and skills", "step")
             live = used is on  # an ordinary check, which may be there already
             run = self._checks.baseline() if live else None
             if run:
@@ -376,21 +393,21 @@ class Notes:
             else:
                 if self._checks.busy():
                     self.steps.say("Waiting for another check to end")
-                trial = None if live else replace(self._checks.settings, notes=notes if used else ())
+                trial = None if live else replace(self._checks.settings, notes=notes if used else (), skills=skills if used else ())
                 run = self._checks.perform(
-                    questions, lambda spent: self._stopping.is_set(), trial, f"{'With' if used else 'Without'} the notes",
+                    questions, lambda spent: self._stopping.is_set(), trial, f"{'With' if used else 'Without'} the notes and skills",
                     self.steps.answers(questions, before))
             if run is None or run["outcome"] != "finished":
                 raise LLMError((run and run["error"]) or "It was stopped.")
             runs[used], before = run, self._checks.results(run["id"])
         with self._lock:
-            if self._texts() != notes or self._kept["on"] is not on:
-                raise LLMError("The notes were changed meanwhile, so the results cannot be compared. Test them again.")
+            if self._texts() != notes or self.skills.texts() != skills or self._kept["on"] is not on:
+                raise LLMError("The notes or skills were changed meanwhile, so the results cannot be compared. Test them again.")
         if self._checks.documents(runs[False]) != self._checks.documents(runs[True]):
-            raise LLMError("Documents were added, changed or deleted meanwhile, so the results cannot be compared. Test the notes again.")
+            raise LLMError("Documents were added, changed or deleted meanwhile, so the results cannot be compared. Test them again.")
         found = side_by_side(self._checks.results(runs[False]["id"]), self._checks.results(runs[True]["id"]))
         if not found["questions"]:
-            raise LLMError("The test questions were changed meanwhile. Test the notes again.")
+            raise LLMError("The test questions were changed meanwhile. Test the notes and skills again.")
         totals = found["totals"]
         self.steps.sum_up(totals["before"]["correct"], totals["after"]["correct"], len(found["questions"]), found["better"], found["worse"])
         return {

@@ -24,6 +24,7 @@ A change is finished when the pages that describe it are right. The site is plai
 | `server/access.py`, `server/oidc.py` | `agents/access.md`, `examples/access.yaml` |
 | `server/checks.py`, `server/drafts.py`, `server/tuner.py` | `agents/checks.md`, `examples/checks.yaml` |
 | `server/notes.py`, `server/suggestions.py` | `agents/notes.md`, `how/methodology.md` |
+| `server/skills.py` | `agents/skills.md`, `how/methodology.md`, `how/security.md` |
 | What people say of an answer: `server/jobs.py`, `server/history.py` | `agents/feedback.md` |
 | A route in `server/app.py` | `reference/agent-api.md` |
 | `cli.py`, `config.py` | `reference/cli.md` |

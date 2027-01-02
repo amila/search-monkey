@@ -90,6 +90,7 @@ class Settings:
     about: str = ""  # what the agent is for, as people who choose it read it
     # What it knows about its subject: a datasource and a text each. See server/notes.py.
     notes: tuple[tuple[str, str], ...] = ()
+    skills: tuple = ()  # of agent.Skill: how-tos that it follows. See server/skills.py.
     vision_model: str = ""  # an Ollama model that reads pictures; empty: they are not read
     search: str = "words"  # one of SEARCHES
     finding: Finding = Finding()

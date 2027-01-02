@@ -288,6 +288,7 @@ These were not planned here, and were built in December 2026:
 |---|---|
 | [Follow-up questions](docs/how/methodology.md#follow-up-questions), as in a conversation | Measure how well models understand them |
 | [Monkey's Notes](docs/agents/notes.md), which an agent writes and people correct, also suggested from questions | See whether they help with real documents and models |
+| [Skills](docs/agents/skills.md): how-tos drafted from good answers and corrections, approved by a person | See whether they help with real documents and models. Drafts from questions that many people ask, and ready-made skills |
 | [Right or wrong](docs/agents/feedback.md) below each answer, for those who run the agent to act on | – |
 | [On one's own computer](docs/get-started/this-computer.md), without Docker or accounts, with a guided first start | Sign the Mac and Windows apps, and try the Windows one on people's computers |
 | [Company sign-in](docs/deploy/sign-in.md#groups-from-microsoft), with the groups of a company from Microsoft | Try it with a real company. Active Directory without Entra |

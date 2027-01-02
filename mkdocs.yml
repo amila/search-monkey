@@ -68,6 +68,7 @@ nav:
       - Who may use what: agents/access.md
       - Checks and health: agents/checks.md
       - "Monkey's Notes": agents/notes.md
+      - Skills: agents/skills.md
       - Right or wrong answers: agents/feedback.md
       - File formats: agents/formats.md
       - Recipes: agents/recipes.md
