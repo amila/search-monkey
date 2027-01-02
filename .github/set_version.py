@@ -1,6 +1,7 @@
-"""The next version of Search Monkey, for the workflow "Release": python .github/set_version.py SIZE < the names of the tags
+"""Gives the code a version, for the workflow "Release": writes it in every file that has it, and prints it.
 
-Counts on from the newest version among the tags, writes the new one in every file that has it, and prints it.
+python .github/set_version.py 1.2.3
+python .github/set_version.py SIZE < the names of the tags    # counts on from the newest version among them
 """
 
 import re
@@ -33,6 +34,7 @@ def write(folder: Path, version: str) -> None:
 
 
 if __name__ == "__main__":
-    new = following(sys.stdin.read().split(), sys.argv[1])
+    asked = sys.argv[1]
+    new = asked if re.fullmatch(r"\d+\.\d+\.\d+", asked) else following(sys.stdin.read().split(), asked)
     write(Path.cwd(), new)
     print(new)

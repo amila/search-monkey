@@ -52,21 +52,20 @@ jobs:
     name: Tests
     needs: version
     uses: ./.github/workflows/tests.yml
-    with: {commit: "${{ needs.version.outputs.commit }}"}
 
   mac:
     name: Mac
     needs: version
     permissions: {contents: write}
     uses: ./.github/workflows/mac-app.yml
-    with: {commit: "${{ needs.version.outputs.commit }}"}
+    with: {version: "${{ needs.version.outputs.version }}"}
 
   windows:
     name: Windows
     needs: version
     permissions: {contents: write}
     uses: ./.github/workflows/windows-app.yml
-    with: {commit: "${{ needs.version.outputs.commit }}"}
+    with: {version: "${{ needs.version.outputs.version }}"}
 
   publish:
     name: Make the release
