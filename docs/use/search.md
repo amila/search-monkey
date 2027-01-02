@@ -1,4 +1,4 @@
-# By words or by meaning
+# By words, by meaning or both
 
 When you create an agent, choose how it finds pages. Everything else is the same: the model searches, reads whole pages and cites them, and
 each citation is checked.
@@ -10,7 +10,8 @@ each citation is checked.
 | Weak at | Documents that use other words than the question | Exact figures, codes and section numbers |
 | Needs | Nothing more | An embedding model |
 
-**If you are not sure, choose by words.** It has been [measured](../how/results.md), and search by meaning has not. **Words and meaning** does both at once and merges what they find. It has not been measured yet either.
+**If you are not sure, choose by words.** It has been [measured](../how/results.md), and search by meaning has not. **Words and meaning** does both at once and merges what they find, and each search is a little slower.
+It needs an embedding model too, and has not been measured yet either.
 Once it has test questions, [the agent can look](../agents/checks.md#improving) for better settings within the kind that you chose.
 
 ## The embedding model
@@ -114,7 +115,7 @@ It moved the right page up for 14 questions and down for 6. That is too few ques
 
 ## Where it runs
 
-An agent that searches by meaning keeps its pages and vectors in LanceDB, in its own folder, and has no keyword index. There is nothing to install or start for it, on Docker or Kubernetes. Two kinds of machine cannot use it:
+An agent that searches by meaning keeps its pages and vectors in LanceDB, in its own folder, and has no keyword index. One that searches by both has the two. There is nothing to install or start for it, on Docker or Kubernetes. Two kinds of machine cannot use it:
 
 - **A processor without AVX2**, which are Intel and AMD ones from before about 2013, and some virtual machines that hide it. The agent says so. Search by words works.
 - **A Mac with an Intel processor**, if you run [one agent without Docker](../get-started/one-agent.md). In Docker it works.

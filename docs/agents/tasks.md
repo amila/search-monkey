@@ -9,7 +9,7 @@
 ```
 
 **Rebuild the index.** Stop the agent, delete `index/` from the `agent_workspace`, and start it.
-For an agent that searches by meaning it is `lancedb/`, and all pages are embedded again, which costs calls.
+For an agent that searches by meaning it is `lancedb/`, and for one that searches by both it is both folders. Then all pages are embedded again, which costs calls.
 It reads the documents again, and takes the summaries from `catalogue.json` and the readings of
 pictures from `figures.json`. To have the pictures read again, delete `figures.json` too.
 

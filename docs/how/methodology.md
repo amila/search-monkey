@@ -19,7 +19,7 @@ mainly to get **ranking**.
   many long filings (the evaluation corpus is 12,013 pages), a common phrase matches far
   too often. The index orders pages by BM25, which favours rarer words and denser matches. This
   matters because each question has at most 15 tool calls and every page read takes context.
-- **Word forms.** English stemming lets `purchases` find `purchase`.
+- **Word forms.** English stemming lets `purchases` find `purchase`. Pages in six other languages are matched by their own word forms too.
 - **A page as the unit.** One entry per page is what gets ranked, read and cited, and each
   result comes with a snippet.
 - **Little extra to run.** [Tantivy](https://github.com/quickwit-oss/tantivy) is a library, not
@@ -46,7 +46,7 @@ only scans. How this index compares with the one used before it is in
 ## Search by meaning
 
 An agent with `search.by: meaning` has another `search` tool. The rest is the same: the catalogue, reading whole pages, and the
-citation check. It has no Tantivy index: an agent uses either Tantivy or LanceDB, never both.
+citation check. It has no Tantivy index. An agent with `search.by: both` has both, and merges the two rankings.
 
 - **Pieces.** Each page is cut into pieces, and a model turns each into a vector. A piece never crosses a page, so a match leads to the page that is read and
   cited. `search.chunks` says how to cut. The spaces that line up columns do not count.
@@ -80,8 +80,8 @@ There is no search for exact text here, and the [results](results.md) are all fo
 - **Reading.** PDFium takes the text of each page from the PDF, one table row to a line,
   with columns spaced out by the position of each character. Word, PowerPoint, web pages, Markdown and
   text have [readers of their own](../agents/formats.md). Other formats are listed but not read. PDF pages with almost no text are reported as probable scans.
-- **Pictures** (optional). A vision model in Ollama reads each page with a picture over at least 5%
-  of it. A scan is copied out whole. Otherwise the part of the page with the pictures is cut out,
+- **Pictures** (optional). A vision model in Ollama reads each PDF page with a picture over at least 5%
+  of it, and the pictures inside Word and PowerPoint files. A scan is copied out whole. Otherwise the part of the page with the pictures is cut out,
   between lines of text, and its charts become tables. If the page has little text of its
   own, the model is also asked for the large title, which may exist only in the picture. The reading
   goes below the page's own text, under a line that says where it came from. A page that is a scan
@@ -119,7 +119,7 @@ flowchart TD
   E --> F{summary in the catalogue<br/>for this hash?}
   F -->|yes| G[used again]
   F -->|no| H[model writes one]
-  E --> I{vision model set,<br/>and it is a PDF page with a sizeable picture?}
+  E --> I{vision model set,<br/>and there is a sizeable picture?}
   I -->|read before| J[saved reading used again]
   I -->|new| K[vision model reads it]
   J --> E

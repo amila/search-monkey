@@ -25,6 +25,9 @@ Each was checked on part of the questions, and all 164 have not been run again:
 | Pictures read | 10 answered in pictures | 1 to 6 |
 | Pictures read | 30 others | 25 to 24 |
 
+Search by words has changed since these runs: it also finds pages with only some of the words, forgives typing mistakes, and looks for other words once when no page
+has them all. That has not been measured.
+
 These runs used the command line, not the service. Extra keywords are off by default and are not
 available to agents yet. Details: [results](results.md),
 [baseline and known limitations](methodology.md) and

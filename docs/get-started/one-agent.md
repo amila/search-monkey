@@ -1,6 +1,6 @@
 # One agent, without containers
 
-For building one knowledge agent from your own documents, and running it by itself. It needs Python, and neither Docker nor Kubernetes. For several agents, a team or a server, [install the control plane](install.md) instead.
+For building one knowledge agent from your own documents, and running it by itself. It needs Python, and neither Docker nor Kubernetes. For several agents, several people or a server, [install the control plane](install.md) instead.
 
 The commands are for macOS and Linux.
 
@@ -37,7 +37,7 @@ ollama pull qwen3.5:9b
 This one needs about 8 GB of free memory. Any Ollama model that supports tool calling works.
 
 **Or a hosted model, faster and with nothing to install.** Get an API key from Google Gemini,
-OpenAI or Anthropic. Your questions and the pages the agent reads are sent to that company.
+OpenAI, Anthropic or Cohere. Your questions and the pages the agent reads are sent to that company.
 
 ## 3. Create an agent
 
@@ -52,6 +52,7 @@ This creates an agent called `my-agent`, in a folder of the same name. You can a
 | `--folder ~/agents/hr` | Creates the agent in this folder. | A folder with the agent's name, where you are |
 | `--documents ~/reports` | Reads the documents you already have there. | An empty `documents` folder to fill |
 | `--provider gemini` | Uses a hosted model: `gemini`, `openai`, `anthropic` or `cohere`. | `ollama`, on your machine |
+| `--search words` | How it [finds pages](../use/search.md): `words`, `meaning` or `both`. | It asks you |
 
 For example, `search-monkey new "HR policies" --folder ~/agents/hr --documents ~/reports --provider gemini`.
 
@@ -139,6 +140,6 @@ claude mcp add --transport http my-agent http://127.0.0.1:8437/mcp
 - **New or changed files** are picked up every five minutes, or at once with **Re-scan folders**.
 - **After editing `agent.yaml`,** stop the agent with Ctrl-C and start it again. Files are not read again.
 - **Sharing it?** Give each person [their own access](../agents/access.md).
-- **Another agent** is another `search-monkey new`. Agents can run side by side. To run many for a team,
+- **Another agent** is another `search-monkey new`. Agents can run side by side. To run many for others,
   use the [control plane](install.md).
 - **Something wrong?** See [the list of common problems](../agents/tasks.md#if-something-is-wrong).

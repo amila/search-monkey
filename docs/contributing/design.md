@@ -65,9 +65,9 @@ draw flows of many steps and see how documents travel. Do not take it as a patte
 2. A click does the same as dragging, for phones and keyboards. The step lands where it most likely belongs, with its lines. **Goes on to** draws lines without a mouse.
 3. One line says what to do next, until **Start collecting** can be pressed.
 4. **Say what you want** has a model draw or change the flow, as a draft to check. See [The chat that draws for you](#the-chat-that-draws-for-you).
-7. The steps to add are buttons above the canvas. The settings of the box that was clicked are in a panel beside it.
-5. Each step works as it is or asks for one thing. Names of files and what happens when they collide have a usual setting.
-6. A line can only be drawn to a step that it may lead to, and never in a circle.
+5. The steps to add are buttons above the canvas. The settings of the box that was clicked are in a panel beside it.
+6. Each step works as it is or asks for one thing. Names of files and what happens when they collide have a usual setting.
+7. A line can only be drawn to a step that it may lead to, and never in a circle.
 
 `flow.js` draws and moves steps and knows nothing of what they do. `STEPS` in `control.js` says that. It is our own, since a library (JointJS was looked at) would add
 half a megabyte, draw steps that are not real buttons, and still leave the arranging to us.
