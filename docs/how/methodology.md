@@ -191,6 +191,14 @@ year before?" means. They are left out from the oldest on once they would take m
 
 How well models understand follow-up questions has not been measured yet.
 
+### Date and time
+
+A model does not know what day it is. So each question, and each step of a job, comes with the date and time where the person is, with the name of the time zone. The model works out from it what
+"this month" or "overdue" means. How to [say where the person is](../reference/agent-api.md#the-persons-date-and-time).
+
+It is the one thing an answer may state without a page. For a question only about the date or time the model puts the mark `[clock]` in its answer, which code takes out. The citation check accepts
+that in place of a page only if no page was read.
+
 ### Monkey's Notes
 
 The prompt also has what the agent is for, and short [notes](../agents/notes.md) on its subject.

@@ -572,13 +572,14 @@ def test_what_an_agent_is_told(tmp_path):
     viewer = plane.client("viewer", ["hr"])
     assert viewer.get(f"/agents/{agent_id}/api/agent").status_code == 503  # not started
     secret = plane.run(agent_id)
-    forged = {"X-Monkey-User": "admin", "X-Monkey-Groups": "role:managers", "Cookie": "a=b", "X-Other": "1"}
+    forged = {"X-Time-Zone": "Asia/Tokyo", "X-Monkey-User": "admin", "X-Monkey-Groups": "role:managers", "Cookie": "a=b", "X-Other": "1"}
     assert viewer.post(f"/agents/{agent_id}/api/ask?wait=no", json={"question": "?"}, headers=forged).json() == {"ok": True}
     path, headers, body = seen.pop()
     assert path == "/api/ask" and json.loads(body) == {"question": "?"}
     assert headers["authorization"] == f"Bearer {secret}"
     assert (headers["x-monkey-user"], headers["x-monkey-groups"]) == ("viewer-1", "group:%2Fhr,person:viewer-1")
     assert "cookie" not in headers and "x-other" not in headers
+    assert headers["x-time-zone"] == "Asia/Tokyo"
     plane.client("operator").get(f"/agents/{agent_id}/mcp")
     assert seen.pop()[1]["x-monkey-groups"] == "role:managers"
     # An agent that this person may not see, and parts of it that are not for passing on.

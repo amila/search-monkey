@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import figures, keywords, links, meaning, store, tools
+from . import clock, figures, keywords, links, meaning, store, tools
 from .add_ons import AddOns
 from .config import Settings
 from .extract import place
@@ -240,8 +240,10 @@ def _is_not_found(text: str) -> bool:
     return re.sub(r"^[\W_]+", "", text).lower().startswith("not found")
 
 
-def _problem(text: str, citations: list[Citation], tool_calls: list[dict], add_ons: Sequence[str] = (), unused: Sequence[str] = ()) -> str | None:
-    """add_ons: the services that it cites. unused: those that it cites although they gave nothing."""
+def _problem(text: str, citations: list[Citation], tool_calls: list[dict], add_ons: Sequence[str] = (), unused: Sequence[str] = (),
+             only_clock: bool = False) -> str | None:
+    """add_ons: the services that it cites. unused: those that it cites although they gave nothing.
+    only_clock: it says that it is about the date or time, and read no page that it could have cited."""
     unread = sorted({f"[{c.label}, p. {c.page}]" for c in citations if not c.verified})
     if unread:
         return "these citations are to pages you did not read: " + ", ".join(unread)
@@ -249,7 +251,7 @@ def _problem(text: str, citations: list[Citation], tool_calls: list[dict], add_o
         return "you answered Not found without searching; use search first"
     if unused:
         return "these add-ons gave you nothing to cite: " + ", ".join(unused)
-    if not citations and not add_ons and not _is_not_found(text):
+    if not citations and not add_ons and not only_clock and not _is_not_found(text):
         return "the answer has no citations"
     return None
 
@@ -353,7 +355,7 @@ def recall(earlier: Sequence[tuple[str, str]], num_ctx: int) -> list[tuple[str, 
 class _Conversation:
     def __init__(
         self, conn, llm: LLM, settings: Settings, answer: Answer, earlier: Sequence[tuple[str, str]] = (),
-        add_ons: AddOns | None = None,
+        add_ons: AddOns | None = None, zone: str | None = None,
     ):
         self.conn, self.llm, self.settings, self.answer = conn, llm, settings, answer
         before = recall(earlier, settings.num_ctx)
@@ -371,6 +373,8 @@ class _Conversation:
         system += subject(settings) + how_to(settings) + self.add_ons.prompt
         if before:
             system += FOLLOW_UP
+        # Late, as it changes with each question: a provider can reuse what comes before.
+        system += clock.PROMPT.format(now=clock.words(clock.at(zone)))
         if settings.instructions:
             system += AGENT_INSTRUCTIONS + settings.instructions.strip()
         self.messages = [
@@ -538,20 +542,22 @@ def ask(
     answer: Answer | None = None,
     earlier: Sequence[tuple[str, str]] = (),
     add_ons: AddOns | None = None,
+    zone: str | None = None,
 ) -> Answer:
     """Pass in an Answer to follow the tool calls from another thread as they happen.
 
     earlier: the questions and answers that this one follows, oldest first.
     add_ons: what it may look things up in besides the documents.
+    zone: the time zone of the person, such as America/Toronto. Without it, that of this computer.
     """
     answer = answer or Answer(question)
     started = time.monotonic()
     error = None
     try:
-        conversation = _Conversation(conn, llm, settings, answer, earlier, add_ons)
+        conversation = _Conversation(conn, llm, settings, answer, earlier, add_ons, zone)
         documents = tools.list_docs(conn)
 
-        def check(text: str) -> tuple[str, list[Citation], list[str]]:
+        def check(text: str) -> tuple[str, list[Citation], list[str], bool]:
             def text_of(doc_id: int, page: int) -> str:
                 return "".join(row["content"] for row in store.page_range(conn, doc_id, page, page))
 
@@ -563,16 +569,17 @@ def ask(
                     *(text_of(*page) for page in answer.pages_read), *conversation.add_ons.returned,
                 ]
 
+            text, timed = clock.without_mark(text)
             text, answer.add_ons, unused = conversation.add_ons.check(text)
             text, citations = check_citations(text, documents, set(answer.pages_read), text_of)
-            return links.clean(text, given), citations, unused
+            return links.clean(text, given), citations, unused, timed and not answer.pages_read
 
         raw = conversation.reply()
         if _gave_up(raw, answer):
             conversation.messages.append({"role": "user", "content": GAVE_UP})
             raw = conversation.reply()
-        answer.text, answer.citations, unused = check(raw)
-        if problem := _problem(raw, answer.citations, answer.tool_calls, answer.add_ons, unused):
+        answer.text, answer.citations, unused, only_clock = check(raw)
+        if problem := _problem(raw, answer.citations, answer.tool_calls, answer.add_ons, unused, only_clock):
             conversation.messages.append(
                 {
                     "role": "user",
@@ -583,8 +590,8 @@ def ask(
                 }
             )
             raw = conversation.reply()
-            answer.text, answer.citations, unused = check(raw)
-            if problem := _problem(raw, answer.citations, answer.tool_calls, answer.add_ons, unused):
+            answer.text, answer.citations, unused, only_clock = check(raw)
+            if problem := _problem(raw, answer.citations, answer.tool_calls, answer.add_ons, unused, only_clock):
                 answer.flags.append(f"Citation check failed: {problem}.")
         answer.not_found = _is_not_found(raw)
         answer.text += _picture_notice(conn, answer.citations)

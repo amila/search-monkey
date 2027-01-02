@@ -93,6 +93,17 @@ curl -s http://127.0.0.1:8420/api/ask -H 'Content-Type: application/json' -d '{"
 The tool `ask` of MCP takes `follows` too, and gives the id with each answer. Only whoever asked a question can go on from it, and only once it is finished and while
 they may still see it. Otherwise the reply has status 400. [What the agent is told](../how/methodology.md#follow-up-questions).
 
+### The person's date and time
+
+The agent always knows the date and time. To have it right for where the person is, send the name of their time zone with a question, or with a job:
+
+```bash
+curl -s http://127.0.0.1:8420/api/ask -H 'Content-Type: application/json' -H 'X-Time-Zone: America/Toronto' -d '{"question": "Which contracts end this month?"}'
+```
+
+The web page does this by itself. The tool `ask` of MCP takes `time_zone`, which the AI tool fills in if it knows it, and the header works there too. Without either, the agent uses the time zone
+that the same person had last time, if it knows who is asking, or else that of the computer it runs on. A name that does not exist counts as none. [What the agent is told](../how/methodology.md#date-and-time).
+
 ### Load and access
 
 Two settings under `questions` control load. `concurrent` is how many questions are answered

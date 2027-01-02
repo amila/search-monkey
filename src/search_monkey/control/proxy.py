@@ -15,6 +15,7 @@ from starlette.background import BackgroundTask
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
+from ..clock import HEADER as ZONE_HEADER
 from ..server.viewing import PAGE_HEADER
 from .agents import GROUPS_HEADER, USER_HEADER, group_names
 from .auth import Person
@@ -26,7 +27,7 @@ MAX_BODY = 1024 * 1024
 UPKEEP = ("api/ingest", "api/ingest/log", "api/files")
 FILE_FIELDS = ("path", "status", "error", "pages", "page_count", "duplicate_of", "updated_at", "doc_id")
 TIMEOUT = 900  # an answer from a slow model
-SENT = ("accept", "content-type", "mcp-protocol-version", "mcp-session-id", "last-event-id")
+SENT = ("accept", "content-type", "mcp-protocol-version", "mcp-session-id", "last-event-id", ZONE_HEADER)
 RETURNED = ("mcp-session-id", "mcp-protocol-version", "location", "allow")
 KINDS = ("application/json", "text/event-stream")
 SAFE = {

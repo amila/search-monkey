@@ -26,7 +26,7 @@ from test_oidc import issuer, signed  # noqa: F401
 
 from types import SimpleNamespace
 from search_monkey import agent as agent_module
-from search_monkey import meaning, store
+from search_monkey import clock, meaning, store
 from search_monkey.config import Settings
 from search_monkey.extract import extract
 from search_monkey.ingest import ingest
@@ -137,6 +137,11 @@ def call(url, data=None, headers=None, context=None):
         return exc.code, json.load(exc)
 
 
+def told_time(zone, offset):
+    """What a prompt says of a person's time zone. Windows has no list of them, so there it is the computer's own."""
+    return f"({zone}, UTC{offset})" if clock.valid(zone) else clock.NOT_THEIRS
+
+
 async def use_mcp(url, token=None):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
     progress = []
@@ -147,7 +152,7 @@ async def use_mcp(url, token=None):
     async with httpx2.AsyncClient(headers=headers) as http:
         async with Client(streamable_http_client(url, http_client=http)) as client:
             listed = (await client.list_tools()).tools
-            answer = await client.call_tool("ask", {"question": "How much leave?"}, progress_callback=on_progress)
+            answer = await client.call_tool("ask", {"question": "How much leave?", "time_zone": "Asia/Tokyo"}, progress_callback=on_progress)
             failed = await client.call_tool("ask", {"question": "explode"})
             documents = await client.call_tool("list_documents", {})
     return listed, answer, failed, documents, progress
@@ -179,12 +184,15 @@ def test_rest_and_mcp_on_one_port(tmp_path, model, serve):
 
     follow = {"question": "And for managers?", "follows": later["id"]}
     model.seen.clear()
-    assert call(url + "/api/ask", follow)[1]["follows"] == {"id": later["id"], "question": "Again?"}
+    assert call(url + "/api/ask", follow, {"X-Time-Zone": "Asia/Kolkata"})[1]["follows"] == {"id": later["id"], "question": "Again?"}
     assert [m["content"] for m in model.seen[0]["messages"][1:]] == ["Again?", later["answer"], "And for managers?"]
+    assert told_time("Asia/Kolkata", "+05:30") in model.seen[0]["messages"][0]["content"]
     for wrong in ("none", 3):
         assert call(url + "/api/ask", follow | {"follows": wrong})[0] == 400
 
+    model.seen.clear()
     listed, reply, failed, documents, progress = asyncio.run(use_mcp(url + "/mcp"))
+    assert told_time("Asia/Tokyo", "+09:00") in model.seen[0]["messages"][0]["content"]
     assert f'follows "{reply.structured_content["id"]}"' in reply.content[0].text
     assert "follows" in listed[0].input_schema["properties"] and listed[0].input_schema["required"] == ["question"]
     assert [t.name for t in listed] == ["ask", "list_documents"]
@@ -704,19 +712,22 @@ def test_a_check_reads_only_what_the_person_may(tmp_path, model):
     ingest(conn, config.settings, extract)
     conn.close()
 
+    told = []
+
     class Model:
         def chat(self, messages, tools=None, schema=None):
+            told.append(messages[0]["content"])
             item = {"text": "End in May", "quote": "ends in May", "page": 1}
             found = {"items": [item]} if "items" in schema["properties"] else {
                 "verdict": "meets", "why": "it does", "quote": "ends in May", "page": 1}
             return Reply(json.dumps(found), [], 1, 1)
 
-    app = server_app.create_app(config, SimpleNamespace(llm=Model()), None, None, None, None, None,
+    app = server_app.create_app(config, SimpleNamespace(llm=Model(), zone_of=lambda principal, given: given), None, None, None, None, None,
                                 Access(config, Audit(tmp_path / "access.jsonl")))
     client = TestClient(app, base_url="https://agent.example")
 
     def check(token, contract):
-        run = client.post("/api/recipes/check-a-contract/runs", headers=bearer(token),
+        run = client.post("/api/recipes/check-a-contract/runs", headers=bearer(token) | {"X-Time-Zone": "Asia/Tokyo"},
                           json={"contract": contract, "rules": "legal/lease.pdf"}).json()
         while run["status"] == "running":
             run = client.get(f"/api/recipe-runs/{run['id']}", headers=bearer(token)).json()
@@ -727,6 +738,7 @@ def test_a_check_reads_only_what_the_person_may(tmp_path, model):
     assert refused.status_code == 400 and "no such document" in refused.json()["error"]
     done = check(SAM, "legal/lease.pdf")
     assert [(one["verdict"], one["proven"]) for one in done["results"]] == [("meets", True)]
+    assert told and all(told_time("Asia/Tokyo", "+09:00") in one for one in told)
     assert client.get(f"/api/recipe-runs/{done['id']}", headers=bearer(ANA)).status_code == 404
 
 

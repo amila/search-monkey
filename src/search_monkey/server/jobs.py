@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .. import add_ons, agent, store
+from .. import add_ons, agent, clock, store
 from ..config import Settings
 from ..llm import LLM, LLMError
 from .access import UNRESTRICTED, Access, Principal
@@ -54,6 +54,7 @@ class Job:
     paths: dict[int, str] = field(default_factory=dict)  # file of each document
     principal: Principal = UNRESTRICTED  # who asked, and what they may use
     follows: dict | None = None  # the id and text of the question before it in the conversation
+    zone: str | None = None  # the time zone of who asked, if known
     finished: threading.Event = field(default_factory=threading.Event)
 
     @property
@@ -152,9 +153,10 @@ class Questions:
         return self._llm
 
     def submit(
-        self, question: str, source: str, principal: Principal = UNRESTRICTED, follows: str | None = None
+        self, question: str, source: str, principal: Principal = UNRESTRICTED, follows: str | None = None,
+        zone: str | None = None,
     ) -> Job:
-        """follows: the id of an earlier question that this one goes on from. Raises ValueError, NotReady or QueueFull."""
+        """follows: the id of an earlier question that this one goes on from. zone: where the person is, as in zone_of. Raises ValueError, NotReady or QueueFull."""
         question = question.strip()
         if not question:
             raise ValueError("The question is empty.")
@@ -176,7 +178,8 @@ class Questions:
             conn.close()
 
         job = Job(
-            agent.Answer(question, id=uuid.uuid4().hex[:12], source=source), principal=principal, follows=before
+            agent.Answer(question, id=uuid.uuid4().hex[:12], source=source), principal=principal, follows=before,
+            zone=self.zone_of(principal, zone),
         )
         with self._lock:
             finished = [j.id for j in self._jobs.values() if j.finished.is_set()]
@@ -189,6 +192,19 @@ class Questions:
         if self._access:
             self._access.audit.write("ask", principal, question=job.id, by=source)
         return job
+
+    def zone_of(self, principal: Principal, given: str | None) -> str | None:
+        """The time zone of this person: the one given, or else the one of last time, as not all AI tools say it."""
+        if not principal.id:  # it may be anyone
+            return clock.valid(given)
+        name = f"time_zone:{principal.id}"
+        try:
+            before, zone = self._history.fact(name), clock.valid(given)
+            if zone and zone != before:
+                self._history.set_fact(name, zone)
+            return zone or before
+        except sqlite3.Error:  # it cannot be kept now, which is no reason to refuse a question
+            return clock.valid(given)
 
     def get(self, job_id: str, principal: Principal = UNRESTRICTED) -> dict | None:
         """None if there is none, or none for this person."""
@@ -330,6 +346,6 @@ class Questions:
                 settings = replace(settings, notes=tuple(note for note in settings.notes if note[0] in allowed),
                                    skills=tuple(skill for skill in settings.skills if skill.sources <= allowed))
             agent.ask(conn, self._llm, job.answer.question, settings, job.answer, self._earlier(job),
-                      add_ons.load(settings))
+                      add_ons.load(settings), job.zone)
         finally:
             conn.close()

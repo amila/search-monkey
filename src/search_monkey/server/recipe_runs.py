@@ -24,7 +24,7 @@ class RecipeRuns:
         self._runs: dict[str, dict] = {}  # by id
         self._owners: dict[str, str] = {}
 
-    def start(self, recipe: recipes.Recipe, given: dict, principal: Principal) -> dict:
+    def start(self, recipe: recipes.Recipe, given: dict, principal: Principal, zone: str | None = None) -> dict:
         if not self._documents(recipe, given) <= self._visible(principal):
             raise recipes.RecipeError("There is no such document. Choose it from the list.")
         with self._lock:
@@ -39,17 +39,17 @@ class RecipeRuns:
             self._runs[run["id"]], self._owners[run["id"]] = run, owner
         if self._access:
             self._access.audit.write(f"run {recipe.title}: {', '.join(sorted(self._documents(recipe, given)))}"[:300], principal)
-        threading.Thread(target=self._work, args=(recipe, run, principal.datasources), daemon=True).start()
+        threading.Thread(target=self._work, args=(recipe, run, principal.datasources, zone), daemon=True).start()
         return dict(run)
 
-    def _work(self, recipe: recipes.Recipe, run: dict, datasources) -> None:
+    def _work(self, recipe: recipes.Recipe, run: dict, datasources, zone: str | None) -> None:
         try:
             # Only what this person may use, so another path is not found.
             conn = store.snapshot(self._settings.index_path, datasources)
             try:
                 run["results"] = recipes.run(
                     recipe, conn, self._llm(), run["given"], self._settings.num_ctx,
-                    lambda text: run.update(progress=text),
+                    lambda text: run.update(progress=text), zone,
                 )
             finally:
                 conn.close()
