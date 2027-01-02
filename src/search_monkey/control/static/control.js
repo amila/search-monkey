@@ -923,7 +923,9 @@ function drawLearning(agent) {
 function drawCard(agent) {
   const card = element("section", "panel");
   const name = element("h2", "", link(agent.name, `#agent/${agent.id}`, "", ""));
-  card.append(element("div", "head", name, stateText(agent), ...learningBadge(agent), element("div", "actions", link("Open", `#agent/${agent.id}`, "", "button primary"))));
+  const disc = element("div", `disc ${agent.state === "running" ? "" : "off"}`, agent.name.trim().charAt(0).toUpperCase());
+  disc.setAttribute("aria-hidden", "true");
+  card.append(disc, element("div", "head", name, stateText(agent), ...learningBadge(agent), element("div", "actions", link("Open", `#agent/${agent.id}`, "", "button"))));
   if (agent.description) card.append(element("p", "note", agent.description));
   if (atLeast("operator")) {
     const learning = drawLearning(agent);

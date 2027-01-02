@@ -55,7 +55,6 @@
     <header>
       <a class="brand" href="#"><img class="mark" src="/static/monkey.png" alt=""><span>Search Monkey</span></a>
       <nav id="monkey-nav" aria-label="This monkey" hidden></nav>
-      <a id="new-link" class="button primary" href="#new" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New monkey</span></a>
       <nav id="nav" aria-label="Views">
         <div role="group" aria-labelledby="menu-use"><p id="menu-use">Use</p>
           <a href="#" data-view="agents"><svg class="icon" aria-hidden="true"><use href="#i-agents"/></svg><span>Monkeys</span></a>
@@ -148,7 +147,8 @@
       </main>
 
       <main id="agents" hidden>
-        <div class="head"><h1 tabindex="-1">Monkeys</h1><p id="summary" class="note"></p><div id="all-actions" class="actions"></div></div>
+        <div class="head"><h1 tabindex="-1">Monkeys</h1><p id="summary" class="note"></p><div id="all-actions" class="actions"></div>
+          <a id="new-link" class="button primary" href="#new" data-role="operator"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>New monkey</span></a></div>
         <p class="note what">A monkey is a knowledge agent: it knows one set of documents and answers questions from them. Each answer names the page it came from. Open one to see how it is doing, or ask it something.</p>
         <div id="cards"></div>
         <p id="no-agents" class="empty" hidden></p>
@@ -479,7 +479,7 @@
                 <p id="describe-what" class="note what"></p>
                 <div id="describe-said" role="log" aria-labelledby="describe-title"></div>
                 <textarea id="describe-text" rows="5" maxlength="4000" aria-labelledby="describe-title"></textarea>
-                <div class="actions"><button id="describe-draw" type="button" class="primary">Send</button><button id="describe-back" type="button" hidden>Undo</button></div></section>
+                <div class="actions"><button id="describe-draw" type="button">Send</button><button id="describe-back" type="button" hidden>Undo</button></div></section>
             </div>
           </div>
               <div id="connector-begin">
