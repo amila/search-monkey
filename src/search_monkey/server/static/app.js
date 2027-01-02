@@ -1192,7 +1192,8 @@ async function drawNotes(state) {
   $("no-skills").hidden = skills.length > 0;
   drawList($("draft-skills"), drafts.map((draft) => ({ draft, editable: state.editable })), ({ draft }) => draft.id, drawSkillDraft);
   const { notes, sources, editable, test, testing, written } = state;
-  setText("notes-about", state.about ? `What it is for: ${state.about}` : "Nobody has said yet what this monkey is for. Say it in its settings, and it can write better notes.");
+  $("purpose").hidden = false;
+  setText("notes-about", state.about || "Nobody has said yet what this monkey is for. Say it in its settings, and it can write better notes.");
   setText("notes-count", notes.length ? plural(notes.length, "note") : "");
   $("note-new").hidden = !editable;
   $("note-source-line").hidden = sources.length < 2;
@@ -1207,12 +1208,9 @@ async function drawNotes(state) {
 
   const suggested = state.suggestions || []; // an earlier version has none
   const waiting = suggested.length + drafts.length;
-  $("suggested").hidden = !state.suggestions || !state.automatic && !waiting;
+  $("suggested").hidden = !waiting;
   setText("suggested-count", waiting ? `${waiting} to decide on` : "");
   drawList($("suggested-list"), suggested.map((note) => ({ note, editable, open: fixing === note.id })), ({ note }) => note.id, drawSuggestion);
-  $("no-suggested").hidden = waiting > 0;
-  setText("no-suggested", state.on ? "Nothing now. It comes when people say whether an answer was right, or a few questions took the monkey more than one search."
-    : "Nothing now. The monkey suggests skills and notes only while it uses them when answering.");
   showSuggested(waiting);
 
   $("notes-on").checked = state.on;

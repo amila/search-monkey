@@ -14,7 +14,7 @@ sooner.
 ## Suggestions from questions
 
 People often use other words than the documents. If a question took the agent a detour, such as a search that found nothing, it may suggest a note that would have helped. You see each suggestion
-under **Waiting for you**, with the question and the page that had the answer. The number beside **What it knows** in the menu says how many wait, skills included.
+under **Waiting for you**, which shows only when something waits, with the question and the page that had the answer. The number beside **What it knows** in the menu says how many wait, skills included.
 
 - **Nothing is used before someone approves it.** Everyone who may see this page can, and the note then says who did. Approve it as it is, or **Edit** it first.
 - **Dismiss** one that is wrong. It is not suggested again.
