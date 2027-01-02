@@ -1,10 +1,10 @@
 name: Docs
 
-# Builds the site for every pull request, and publishes it when main changes or someone starts this by hand.
+# Builds the site for every pull request. Publishes it with the apps, after a pause in merges to main (app-releases.yml), or when
+# someone starts this by hand.
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:  # from app-releases.yml
   workflow_dispatch:
 
 permissions:
