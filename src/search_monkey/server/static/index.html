@@ -258,7 +258,7 @@
       </details>
       <p class="run-problem bad" role="alert"></p>
       <nav id="checks-tabs" class="tabs" aria-label="Parts of Monitor and improve"></nav>
-      <p id="saved" role="status" hidden></p>
+      <p id="saved" role="status" data-said hidden></p>
       <section id="checks-list" class="panel" aria-label="All test questions">
         <p id="pairs-note" class="note"></p>
         <div id="not-testing" class="line" hidden><span>The monkey is only tested when you choose Run now. Let it be tested at night, so that you notice when its answers get worse.</span><span class="actions"><button id="test-daily" type="button" class="primary">Test every night</button><button id="test-changes" type="button">Only after changes</button></span></div>
@@ -374,14 +374,15 @@
 
     <main id="drafts" hidden>
       <p id="drafts-crumb" class="crumb"><a href="#checks">Monitor and improve</a> <span class="note">› Draft questions</span></p>
-      <p id="draft-news" class="good" role="status" hidden></p>
-      <div class="head"><h1 id="drafts-title" tabindex="-1">Draft questions</h1>
-        <form id="draft-form" class="actions"><label for="draft-count">How many</label>
-          <select id="draft-count"><option hidden>5</option><option>10</option><option>20</option><option selected>40</option></select>
-          <button id="write-drafts" class="primary">Write drafts</button><button id="stop-drafts" type="button" hidden>Stop</button><a id="drafts-leave" class="button" href="#notes" hidden>Not now</a></form>
-      </div>
+      <p id="draft-news" role="status" data-said hidden></p>
+      <div class="head"><h1 id="drafts-title" tabindex="-1">Draft questions</h1></div>
+      <p id="drafts-skill-name" class="subtitle" hidden></p>
       <p id="drafts-skill-what" class="note what" hidden>See whether the skill leads to right answers. The monkey writes questions that the skill is for, with the answers that the documents give. You decide on each. The good ones are asked with the other test questions, again and again, and the results say how the skill did.</p>
       <p id="drafts-what" class="note what">Get test questions without writing them. The monkey reads some of its documents and suggests questions with their answers, starting with what people really asked. You decide on each, and only the good ones are used. You can start deciding while it is still writing.</p>
+      <form id="draft-form" class="panel">
+        <fieldset id="draft-count"><legend>How many questions should it write?</legend><div id="draft-counts" class="choose"></div></fieldset>
+        <div class="actions"><button id="write-drafts" class="primary">Write questions</button><button id="stop-drafts" type="button" hidden>Stop</button><a id="drafts-leave" class="button" href="#notes" hidden>Not now</a></div>
+      </form>
       <p id="drafts-problem" class="bad" role="alert"></p>
       <p id="drafts-state" aria-live="polite"></p>
       <section id="draft" class="panel" aria-labelledby="draft-title" hidden>

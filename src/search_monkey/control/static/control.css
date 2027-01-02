@@ -135,8 +135,7 @@ main form > .panel, main form > div > .panel { margin-top: 12px; }
 .save { align-items: center; }
 .unsaved.good { color: var(--good); }
 #access-list table + .note, #access-list + p + .note { margin-top: 10px; }
-#saved { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin: 12px 0; padding: 10px 14px; border: 1px solid var(--good); border-left-width: 4px; background: var(--panel); color: var(--good); overflow-wrap: anywhere; }
-#saved.bad { border-color: var(--bad); color: var(--bad); }
+#saved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 #saved-text { flex: 1 1 260px; }
 #password-made, #token-made { margin: 12px 0; }
 .grant { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 4px 16px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }

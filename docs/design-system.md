@@ -112,11 +112,15 @@ Panels have a thin line and no shadow. Only a window over the page has one.
 | Question box | Where people type a question. It has the gold ring | `.composer`, `#ask-box` |
 | Panel | One subject | `.panel` |
 | Monkey list | One list, each with a ring: gold when running, dashed when not | `#cards`, `.disc` |
-| State | A dot and a word, such as **Running** or **Stopped** | `.state` |
+| State | A dot and a word, such as **Ready to ask** or **Stopped** | `.state` |
 | Learning | A turning ring beside the state | `.learning` |
 | Tabs | The parts of one thing, like the tabs of folders | `.tabs` |
 | Steps | Where a guided flow is. The open step is gold | `.steps` |
 | Choice | One of a few answers, each with a line on what it means | `.kind` |
+| Back button | One step back, above the title of a page inside another. It names where it goes. No trail of links | `.crumb` |
+| Status badge | A dot and a word under the name in a monkey's menu, such as **Ready to ask** or **Learning** | `#state`, `.status-pill` |
+| Saved | A notice in the bottom corner, which stays until closed or people go elsewhere. Never a line above the title | `data-said`, `.said` |
+| Few numbers | Buttons side by side, one already picked, not a drop-down. The main button says the number | `.choose` |
 | Problem | What went wrong, beside where it happened | `.alert`, `.bad` |
 | Window | A short question, or waiting | `dialog` |
 
