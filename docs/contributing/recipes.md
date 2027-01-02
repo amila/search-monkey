@@ -110,8 +110,15 @@ three mounts, no way out but port 8100, no root and a read-only system. Then add
 3. Running `up` again without the option must keep what was set.
 4. `tests/test_deploy.py`, then a real run in a throwaway Docker or cluster.
 
-## Release the apps and publish the docs
+## Release a version
 
-- **From `main`**: nothing to do. The workflow "App releases" builds both apps and publishes this site once no merge has landed for 30 minutes, and each merge starts the wait again. It replaces the files of the releases `mac-latest` and `windows-latest`.
+On GitHub, open **Actions**, **Release**, choose **Run workflow** and say what is in it: fixes, features or a major change. It takes the next version number, runs the tests, builds both apps, makes the release with the apps and a list of what was merged, and publishes this site. Nothing is released if a test or a build fails; choose **Re-run failed jobs** to go on.
+
+Then open the run and follow the link in its summary to bring the new version number into `main`. Until that is merged, copies of `main` think they are the version before.
+
+`.github/set_version.py` knows which files have the version.
+
+## Update the newest apps and the docs
+
+- **By itself**: the workflow "App releases" builds both apps and publishes this site once no merge has landed on `main` for 30 minutes, and each merge starts the wait again. It replaces the files of the releases `mac-latest` and `windows-latest`.
 - **Now**: on GitHub, open **Actions**, **App releases**, and choose **Run workflow**. This also ends a wait that is going on. For the docs alone, run **Docs** instead.
-- **A version**: publish a release on GitHub. Both apps are built at once and added to it.
