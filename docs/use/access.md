@@ -2,7 +2,7 @@
 
 **Access** shows every group and person with the agents and datasources they may ask about, on two tabs, *Groups*
 and *People*. Click one to change what it may ask: before you save, the page says what would be added and taken away. **Give access** is for a group
-or person not in the list yet: it asks who, then what they may ask, and shows both before anything changes. **Undo**, after a save, puts back what was there. On an agent's own page, **Change** beside **Who can ask** has the same for that agent alone.
+or person not in the list yet: it asks who, then what they may ask, and shows both before anything changes. **Undo**, after a save, puts back what was there. On an agent's own page, **Who can ask** in its menu has the same for that agent alone.
 
 **Operators and administrators need an entry too.** Their role lets them run every agent: change it, upload documents, see whether files were read and give access. It does not let
 them ask it, or read questions and answers.

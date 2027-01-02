@@ -53,6 +53,7 @@ PAGES = {
     "/static/app.js": "app.js",
     "/static/flow.js": "flow.js",
     "/static/notify.js": "notify.js",
+    "/static/menu.js": "menu.js",
     "/static/style.css": "style.css",
     "/static/atkinson.woff2": "atkinson.woff2",
     "/static/bricolage.woff2": "bricolage.woff2",

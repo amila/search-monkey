@@ -10,7 +10,7 @@ You have [installed Search Monkey](install.md), opened the link from `./monkey s
 
     ![The first of four steps to build a monkey: its name, and what it should know about](../media/new-monkey.png)
 
-2. The new monkey opens at **What it reads**. Press **Upload documents**, or drop them on the box. They can be [PDF, Word, PowerPoint, web pages, Markdown and text](../agents/formats.md). A file can have up to 200 MB.
+2. The new monkey opens at **Documents**. Press **Upload documents**, or drop them on the box. They can be [PDF, Word, PowerPoint, web pages, Markdown and text](../agents/formats.md). A file can have up to 200 MB.
    It learns them at once: its **Home** shows **Learning** and how far it is, and you can ask it before it is done. If you stop it meanwhile, it keeps what it has learned and carries on at the next start.
 
     ![A monkey that is learning its documents, with a bar that shows how far it is](../media/learning.png)
@@ -32,18 +32,18 @@ bottom right says so on whatever page you are, and **Show me** leads back to it.
 
 ## Let others ask
 
-On the monkey's page, press **Change** beside **Who can ask**, choose a group or a person, and tick what they may ask about. They then see the monkey, and get answers only
+On the monkey's page, open **Who can ask**, choose a group or a person, and tick what they may ask about. They then see the monkey, and get answers only
 from those datasources. They need an account first: add it under [**People**](../deploy/sign-in.md#people).
 
 ## Ask from Claude Code and other AI tools
 
-For Claude Code, press **Connect** on the monkey's page and run the command that is there. Other tools that support MCP over HTTP take the MCP address from there. It takes a token from **Connect AI tools**, where the role viewer is
+For Claude Code, open **Connect AI tools** in the monkey's menu and run the command that is there. Other tools that support MCP over HTTP take the MCP address from there. It takes a token from **Make an API token** there, where the role viewer is
 enough for asking. If you [set that up](../deploy/sign-in.md#sign-in-from-tools-and-scripts), it signs in through the browser instead.
 
 ## Change it later
 
 While it learns, the monkey writes down what it understands about the subject, as its memory. Read its [notes](../agents/notes.md) under **What it knows** on its own page, fix what is wrong and add what only people know.
 
-**Open** the monkey from the list. Its page has everything about it: **Change** beside what it reads, how it answers or who can ask opens a panel at the side. Operators and administrators see these. Settings that you change apply when the monkey is restarted; the page says so. Access applies at once.
+**Open** the monkey from the list. Its home lists everything about it, in the same order as the menu: its documents, how it answers, who can ask and how it is doing. Choose a line to see more or to change it. Operators and administrators see these. Settings that you change apply when the monkey is restarted; the page says so. Access applies at once.
 
 To delete a monkey, administrators use **Delete monkey…** under **Danger zone**, at the bottom of its page, and type its name. A running monkey is stopped first.

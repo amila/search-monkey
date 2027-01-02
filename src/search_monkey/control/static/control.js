@@ -29,7 +29,7 @@ const PARTS = {
 };
 let partCounts = {}; // how many there are behind a tab
 // The parts of the page of one monkey. documents, access, addons and connect are panels at the side of its home.
-const TABS = { home: "Home", documents: "What it reads", access: "Who can ask", addons: "Add-ons", connect: "Use it from other programs", history: "History and logs" };
+const TABS = { home: "Home", documents: "Documents", access: "Who can ask", addons: "Add-ons", connect: "Connect AI tools", history: "History and logs" };
 const EARLIER_TABS = { overview: "home", settings: "history", logs: "history" };
 const $ = (id) => document.getElementById(id);
 
@@ -978,67 +978,109 @@ function drawConnect(agent) {
   }));
 }
 
-/** The menu of one monkey, in place of that of Search Monkey. Its own pages, served by the monkey, have the same. */
+/** The menu of one monkey, in place of that of Search Monkey. Its own pages, served by the monkey, have the same: see menu.js. */
 function drawMonkeyNav(agent, tab) {
-  const operator = atLeast("operator");
-  const own = (text, hash) => {
-    if (runs(agent)) return link(text, `/agents/${agent.id}/#${hash}`, "", "");
-    const off = element("span", "off", text);
-    off.title = "Start the monkey to open this";
-    return off;
-  };
-  const here = (text, name) => {
-    const node = link(text, name === "home" ? `#agent/${agent.id}` : `#agent/${agent.id}/${name}`, "", "");
-    if (name === tab || name === "home" && tab !== "history") node.setAttribute("aria-current", "page");
-    return node;
-  };
-  paint($("monkey-nav"), [agent.id, agent.name, agent.state, tab, operator, mayAskIt(agent)], () => [
+  paint($("monkey-nav"), [agent.id, agent.name, agent.state, tab, me.role, mayAskIt(agent)], () => [
     link("‹ All monkeys", "#", "", "back"),
     element("p", "monkey-name", agent.name),
     element("p", "", element("span", `status-pill ${STATE[agent.state] || ""}`, stateName(agent))),
-    here("Home", "home"),
-    ...(mayAskIt(agent) ? [own("Ask", "test")] : []),
-    ...(operator ? [own("Jobs", "job"), own("What it knows", "notes"), own("Monitor and improve", "checks")] : []),
-    own(operator ? "Users' questions" : "My questions", "questions"),
-    own("Files", "files"),
-    ...(operator ? [here("History and logs", "history")] : []),
+    ...menuGroups(monkeyMenu(agent.id, me), (one) => {
+      const closed = one.own && whyClosed(agent, one.name);
+      const node = element(closed ? "span" : "a", closed ? "off" : "", menuIcon(one.icon), element("span", "", one.text));
+      if (closed) node.title = closed;
+      else node.href = one.href;
+      if (one.name === tab) node.setAttribute("aria-current", "page");
+      return [node];
+    }),
   ]);
 }
 
-/** One thing about a monkey, and where it is changed or seen. */
-function aboutCard(title, value, note, ...act) {
-  return element("div", "setting", element("h3", "", title), element("div", "", element("p", "value", value), element("p", "note", note)),
-    element("div", "actions", ...act));
+/** Why one of the monkey's own pages cannot be opened now, or "". */
+function whyClosed(agent, name) {
+  if (!runs(agent)) return "Start the monkey to open this";
+  return name === "test" && !mayAskIt(agent) ? "You have no access to its documents" : "";
 }
 
-/** The settings of a monkey are the rows of one panel, under one heading. */
-function homeCards(agent) {
-  const rows = homeRows(agent);
-  const title = atLeast("operator") ? "How it is set up" : "Use it elsewhere";
-  return [element("section", "panel", element("div", "head", element("h2", "", title)), ...rows)];
-}
-
-function homeRows(agent) {
-  const connect = aboutCard("Use it from other programs", "Claude Code and other AI tools", "Ask this monkey from a script or an AI tool.",
-    link("Connect", `#agent/${agent.id}/connect`));
-  if (!atLeast("operator")) return [connect];
-  const d = agent.definition;
-  const count = agent.report.ingest?.files?.ingested;
-  const places = [...new Set(d.datasources.map((name) => d.folders[name] ?? "uploads"))].map((place) => (place === "uploads" ? "documents that were uploaded" : place));
-  const who = [...Object.keys(d.access), ...Object.keys(d.people)];
-  return [
-    aboutCard("What it reads", count === undefined || count === null ? plural(places.length, "place") : plural(count, "document"), `From ${places.join(", ")}`,
-      link("Change", `#agent/${agent.id}/documents`)),
-    aboutCard("How it answers", d.meta_prompt || "With no instructions of its own",
+/** How each section is now: what it is, a line on it, and what needs a look. Its page begins with this, and the home lists them all. */
+const NOW = {
+  documents(agent, given = more.id === agent.id ? more.given : undefined) {
+    const d = agent.definition;
+    const files = agent.report.ingest?.files;
+    const places = [...new Set(d.datasources.map((name) => d.folders[name] ?? ""))];
+    const kept = places.filter(Boolean);
+    const from = [places.includes("") && "Uploaded here", kept.length && `${places.includes("") ? "and from" : "From"} ${inARow(kept)}`].filter(Boolean).join(", ") + ".";
+    // What was uploaded is known here at once. What is elsewhere, only the monkey has counted.
+    const count = given !== undefined && !kept.length ? given : files && (files.ingested ?? 0) + (files.failed ?? 0) + (files.duplicate ?? 0);
+    if (count === 0 && (kept.length || given !== undefined)) return ["No documents yet", kept.length ? from : "", "It cannot answer before it has some."];
+    return [!count ? plural(places.length, "place") : plural(count, "document"), from,
+      [files?.failed && `${number(files.failed)} could not be read.`, files?.unlearned && `${number(files.unlearned)} not learned yet.`].filter(Boolean).join(" ")];
+  },
+  answers({ definition: d, restart_needed: waits }) {
+    return [d.meta_prompt || "With no instructions of its own",
       `${d.model || "The provider's usual model"}, from ${d.provider}. It searches by ${{ words: "words", meaning: "meaning", both: "words and meaning" }[d.search]}.`,
-      link("Change", `#edit/${agent.id}`)),
-    ...(d.add_ons.length || addOns.some((one) => one.on) || atLeast("admin") ? [aboutCard("Add-ons", d.add_ons.map(addOnTitle).join(", ") || "None", "Services it can look things up in while it answers.",
-      link("Change", `#agent/${agent.id}/addons`))] : []),
-    ...(me.desktop ? [] : [aboutCard("Who can ask", who.length ? who.join(", ") : "Nobody yet", "Only these get answers from it.", link("Change", `#agent/${agent.id}/access`))]),
-    aboutCard("Is it answering well?", healthText(agent.report), "Questions with known answers show this.",
-      ...(runs(agent) ? [link("See", `/agents/${agent.id}/#checks`)] : [])),
-    connect,
-  ];
+      waits ? "Restart the monkey to use the latest changes." : ""];
+  },
+  addons: ({ definition: d }) => (d.add_ons.length ? [inARow(d.add_ons.map(addOnTitle)), "It can look things up there while it answers.", ""] : ["No add-ons", "It answers from its documents only.", ""]),
+  access({ definition: d }) {
+    const who = [...Object.keys(d.access), ...Object.keys(d.people)];
+    return who.length ? [inARow(who), "Nobody else gets answers from it.", ""] : ["Nobody yet", "Add a group or person, so that they can ask it.", ""];
+  },
+  connect: () => ["Claude Code and other AI tools", "They can ask this monkey too, and so can a script.", ""],
+  checks({ report: { health } }) {
+    if (!health || health.score === null) return ["Not tested yet", "Test questions show whether its answers are right.", ""];
+    return [health.total ? `${health.correct} of ${plural(health.total, "test question")} right` : `${health.score}% right`, `Tested ${date(Date.parse(health.checked_at) / 1000)}.`,
+      health.status === "healthy" ? "" : `${HEALTH[health.status][1]}.`];
+  },
+  notes() {
+    const { notes, skills = [] } = more.notes ?? {};
+    return [notes ? `${plural(notes.length, "note")} and ${plural(skills.length, "skill")}` : "Notes and skills", "What it learned about your subject.",
+      more.agent?.suggested_notes ? `${more.agent.suggested_notes} waiting for you.` : ""];
+  },
+  questions() {
+    const total = more.questions?.total;
+    return [total === undefined ? "What people asked" : total ? plural(total, "question") : "No questions yet", "With the answers it gave.",
+      more.agent?.marked_wrong ? `${plural(more.agent.marked_wrong, "answer")} marked wrong.` : ""];
+  },
+  history: (agent) => [`Version ${agent.version}`, `Made ${date(agent.created_at)} by ${agent.created_by}. Shows each change, and can bring back an earlier version.`, ""],
+};
+let more = {}; // what the home says of a monkey that is asked for when it opens: how many documents were given, and the replies to ASKS
+const ASKS = { agent: "agent", notes: "notes", questions: "questions?limit=1" };
+
+async function askMore(agent) {
+  if (more.id !== agent.id) more = { id: agent.id };
+  const asks = agent.state === "running" && agent.may_ask.length ? Object.entries(ASKS) : [];
+  const [kept, ...found] = await Promise.all([api(`/api/agents/${agent.id}/documents`).catch(() => undefined),
+    ...asks.map(async ([name, path]) => [name, await api(`/agents/${agent.id}/api/${path}`).catch(() => undefined)])]);
+  more = { id: agent.id, given: kept?.datasources.reduce((sum, source) => sum + source.documents.length, 0), ...Object.fromEntries(found) };
+}
+
+/** What the page of a section begins with. The monkey's own pages have the same: drawNow() in app.js. */
+function nowPanel(value, note, warning = "", ...act) {
+  return element("section", "panel now", element("div", "head", element("div", "", element("h2", "", value),
+    element("p", "note", note, ...(warning ? [" ", element("strong", "warn", warning)] : []))), ...(act.length ? [element("div", "actions", ...act)] : [])));
+}
+function drawNow(name, agent, ...act) {
+  const said = NOW[name](agent);
+  paint($(`${name === "answers" ? "form" : name}-now`), [agent.id, said], () => [nowPanel(...said, ...act)]);
+}
+
+/** The home lists the sections of the menu, each with how it is now. A line leads to its section, which is where it is changed. */
+function homeCards(agent) {
+  return monkeyMenu(agent.id, me).filter((group) => group.head).map(({ head, what, items }) => element("section", "panel",
+    element("div", "head", element("h2", "", head)), element("p", "note what", what), ...items.map((one) => drawSection(agent, one))));
+}
+
+function drawSection(agent, { name, text, icon: path, href, own }) {
+  const closed = own ? whyClosed(agent, name) : "";
+  const [value, note, warning] = closed ? [closed, "", ""] : NOW[name](agent);
+  const row = element(closed ? "div" : "a", "setting section", menuIcon(path), element("h3", "", text),
+    element("div", "", element("p", "value", value), element("p", "note", note, ...(warning ? [" ", element("strong", "warn", warning)] : []))));
+  if (closed) return row;
+  const arrow = element("span", "more", "›");
+  arrow.setAttribute("aria-hidden", "true");
+  row.append(arrow);
+  row.href = href;
+  return row;
 }
 
 function drawHome(agent) {
@@ -1049,7 +1091,7 @@ function drawHome(agent) {
     if (agent.state === "running") return [];
     return [element("p", "panel", element("strong", "", `This monkey is ${agent.state}.`), " You can ask it questions once it is running.")];
   });
-  paint($("home-cards"), [agent.id, agent.state, agent.definition ?? null, agent.report?.ingest?.files?.ingested, agent.report?.health ?? null, addOns], () => homeCards(agent));
+  paint($("home-cards"), [agent.id, agent.state, agent.definition ?? null, agent.report?.ingest?.files ?? null, agent.report?.health ?? null, agent.version, agent.restart_needed, addOns, more], () => homeCards(agent));
 }
 
 $("ask-box").onsubmit = (event) => {
@@ -1064,17 +1106,22 @@ async function refreshAgent({ id, tab }, arrived) {
     return say($("problem"), "There is no such monkey, or you may not use it.");
   }
   $("agent-view").hidden = false;
-  document.title = `${agent.name}, Search Monkey`;
-  $("agent-name").textContent = tab === "history" ? TABS.history : agent.name;
+  document.title = `${tab === "home" ? "" : `${TABS[tab]}, `}${agent.name}, Search Monkey`;
+  $("agent-view").dataset.tab = tab;
+  $("agent-name").textContent = tab === "home" ? agent.name : TABS[tab];
   $("agent-description").textContent = agent.description;
   const badge = learningBadge(agent);
   paint($("agent-state"), [agent.state, badge[0]?.textContent], () => [stateText(agent), ...badge]);
   paint($("agent-actions"), [agent.state, id, agent.newer, agent.upgrading], () => orders(agent));
-  for (const node of document.querySelectorAll("#agent-view .close")) node.href = `#agent/${id}`;
   $("change-places").href = `#edit/${id}/sources`;
   drawMonkeyNav(agent, tab);
   drawConnect(agent);
   if (arrived && atLeast("operator")) ({ add_ons: addOns } = await api("/api/add-ons"));
+  if (arrived) {
+    Object.assign(looking, { q: "", status: "", most: FILES_STEP });
+    $("files-search").value = "";
+  }
+  drawNow("connect", agent);
   drawHome(agent);
   $("delete-agent").onclick = () => remove(agent);
   const operator = atLeast("operator");
@@ -1085,6 +1132,13 @@ async function refreshAgent({ id, tab }, arrived) {
   $("agent-learning").hidden = !learning.length;
   paint($("learning"), [agent.state, agent.report.ingest, agent.learning, agent.definition.search], () => learning);
   await refreshSearchModel(agent);
+  if (tab === "home" && arrived) {
+    const here = location.hash;
+    await askMore(agent);
+    if (location.hash !== here) return;
+    drawHome(agent);
+  }
+  for (const name of ["access", "addons", "history"]) if (tab === name) drawNow(name, agent);
   if (tab === "documents") await refreshDocuments(agent);
   if (tab === "access" && arrived) openAccess(agent);
   if (tab === "addons" && arrived) openUse(agent);
@@ -1112,12 +1166,15 @@ async function refreshUsage(agent, arrived) {
 
 const inPath = (name) => name.split("/").map(encodeURIComponent).join("/");
 const uploads = {}; // by agent and datasource: what is being uploaded, and what went wrong
+const FILES_STEP = 50;
+const looking = { q: "", status: "", most: FILES_STEP }; // which of its files are shown
+const FILES_SHOWN = [["", "All"], ["ingested", "Read"], ["failed", "Could not be read"], ["duplicate", "Same as another"]];
 
 /** Leads to the pieces, on the monkey's own page. They are document text, so they need access. */
 function drawLearnedPanel(agent) {
   $("learned-panel").hidden = agent.definition.search === "words";
   const off = agent.state !== "running" ? "You can look at them while the monkey is running." : agent.may_ask.length ? ""
-    : "They show what is in the documents, so you need access to those first. See the tab Access.";
+    : "They show what is in the documents, so you need access to those first. See Who can ask.";
   $("learned-off").textContent = off;
   $("learned-off").hidden = !off;
   paint($("learned-actions"), [agent.id, off], () => (off ? [] : [link("See what it learned", `/agents/${agent.id}/#learned`)]));
@@ -1126,78 +1183,144 @@ function drawLearnedPanel(agent) {
 async function refreshDocuments(agent) {
   drawLearnedPanel(agent);
   const here = location.hash;
+  const { q, status } = looking;
+  const open = !agent.not_yours.length; // only who may ask about all of it can search in it, and read it
+  const query = new URLSearchParams({ limit: 200, status, q: open ? q : "" });
   const [{ datasources }, read] = await Promise.all([
     api(`/api/agents/${agent.id}/documents`),
-    agent.state === "running" ? api(`/agents/${agent.id}/api/files?limit=200`).catch(() => null) : null,
+    agent.state === "running" ? api(`/agents/${agent.id}/api/files?${query}`).catch(() => null) : null,
   ]);
-  if (location.hash !== here) return;
+  if (location.hash !== here || q !== looking.q || status !== looking.status) return;
   const files = Array.isArray(read?.files) ? read.files : null;
-  const about = new Map((files || []).map((file) => [String(file.path), file]));
-  const all = files !== null && read.total <= files.length;
-  paint($("sources"), [agent.id, datasources, files, uploads], () => datasources.map((source) => drawSource(agent, source, about, all)));
+  const places = datasources.filter((source) => !source.folder);
+  const only = places.length === 1 ? places[0] : null; // the one place that an upload can go to
+  const given = places.reduce((sum, source) => sum + source.documents.length, 0);
+  const [value, note, warning] = NOW.documents(agent, given);
+  paint($("documents-now"), [agent.id, value, note, warning, only, uploads], () => [nowPanel(value, note, warning, ...(only ? uploader(agent, only, "primary") : []))]);
+  paint($("uploading"), [agent.id, uploads], () => places.flatMap((source) => {
+    const { now, failed = [] } = uploads[`${agent.id}/${source.name}`] ?? {};
+    return [...(now ? [element("p", "note", now)] : []), ...failed.map((text) => element("p", "bad", text))];
+  }));
+  droppable($("files-panel"), agent, only);
+  const rows = filesShown(agent, datasources, files, files !== null && read.total <= files.length);
+  const counts = read?.counts;
+  $("files-kinds").hidden = !counts;
+  paint($("files-kinds"), [agent.id, counts, status], () => FILES_SHOWN.filter(([kind]) => !kind || kind === status || counts?.[kind]).map(([kind, text]) => {
+    const node = button(`${text} ${number(kind ? counts?.[kind] ?? 0 : Object.values(counts ?? {}).reduce((sum, one) => sum + one, 0))}`, "", () => look({ status: kind }));
+    node.setAttribute("aria-pressed", String(kind === status));
+    return node;
+  }));
+  paint($("files-list"), [agent.id, rows, looking, open], () => (rows.length ? rows.slice(0, looking.most).map((row) => drawDocument(agent, row, open))
+    : [element("p", "empty", q || status ? "No files match."
+      : only ? "Nothing here yet. Upload documents, or drop them on this box: PDF, Word, PowerPoint, web pages, Markdown or text."
+        : files ? "Nothing here yet." : "The files are listed here while the monkey is running.")]));
+  $("files-more").hidden = rows.length <= looking.most;
+  $("files-log").hidden = !(open && agent.state === "running");
+  $("files-log").href = `/agents/${agent.id}/#files`;
+  const held = files !== null && !q && !status && read.total <= files.length ? files : null;
+  paint($("places"), [agent.id, datasources, held?.length, uploads], () => datasources.map((source) => drawPlace(agent, source, held, only)));
 }
 
-const READ = { ingested: ["good", "Learned"], unlearned: ["warn", "Not learned yet"], learning: ["warn", "Learning now"], duplicate: ["", "Same as another"], failed: ["bad", "Failed"] };
-
-function drawSource(agent, source, about, all) {
-  const key = `${agent.id}/${source.name}`;
-  const panel = element("section", "panel");
-  const head = element("div", "head", element("h2", "", source.name));
-  panel.append(head);
-  if (source.folder) {
-    head.append(element("p", "note", `From ${source.folder}, which is kept elsewhere`));
-    const all = !agent.not_yours.length;
-    if (all) head.append(element("div", "actions", link("See its files", `/agents/${agent.id}/#files`)));
-    panel.append(element("p", "note", `The monkey reads these documents where they are kept. ${all ? "They are listed on the monkey's page while it runs." : "Those with access to all its documents see the list on the monkey's page."}`));
-    return panel;
+/** All files to list: those that were uploaded, also before the monkey has seen them, and those it read elsewhere. What needs a look is first. */
+function filesShown(agent, datasources, files, all) {
+  const words = looking.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const fits = (path) => words.every((word) => path.toLowerCase().includes(word));
+  const now = learningNow(agent);
+  const open = !agent.not_yours.length;
+  const from = Object.fromEntries(datasources.map((source) => [source.name, source]));
+  const several = datasources.filter((source) => !source.folder).length > 1;
+  const where = (name) => from[name]?.folder ?? (several || !from[name] ? name : "Uploaded here");
+  const uploaded = new Map(datasources.flatMap((source) => (source.folder ? [] : source.documents.map((file) => [`${source.name}/${file.name}`, { source, file }]))));
+  const gone = (path) => !from[path.split("/")[0]]?.folder && !uploaded.has(path); // deleted, and the monkey has not noticed yet
+  const rows = (files ?? []).filter((file) => !gone(file.path) && (open || fits(file.path))).map((read) => {
+    const [source] = read.path.split("/");
+    const own = uploaded.get(read.path);
+    uploaded.delete(read.path);
+    const kind = read.learned === false ? (now?.current === read.path ? "learning" : "unlearned") : read.status;
+    return { source, name: read.path.slice(source.length + 1), from: where(source), kind, pages: read.page_count, size: read.size ?? own?.file.size, error: read.error, mine: Boolean(own) };
+  });
+  if (!looking.status) {
+    for (const [path, { source, file }] of uploaded) {
+      if (fits(path)) rows.push({ source: source.name, name: file.name, from: where(source.name), kind: all ? "waiting" : "", size: file.size, mine: true });
+    }
   }
+  const first = ({ kind }) => (kind === "failed" ? 0 : kind === "ingested" || kind === "duplicate" ? 2 : 1);
+  return rows.sort((one, other) => first(one) - first(other));
+}
+
+function look(change) {
+  Object.assign(looking, { most: FILES_STEP }, change);
+  return attempt($("problem"), refresh);
+}
+let lookSoon;
+$("files-search").oninput = () => {
+  clearTimeout(lookSoon);
+  lookSoon = setTimeout(() => look({ q: $("files-search").value.trim() }), 250);
+};
+$("files-more").onclick = () => look({ most: looking.most + FILES_STEP });
+
+/** A button to add documents to one place. */
+function uploader(agent, source, kind = "") {
   const chooser = element("input");
   chooser.type = "file";
   chooser.accept = ".pdf,.docx,.doc,.pptx,.html,.htm,.md,.markdown,.txt";
   chooser.multiple = true;
   chooser.hidden = true;
   chooser.onchange = () => send(agent, source, [...chooser.files]);
-  const busy = uploads[key]?.now;
-  const add = button("Upload documents", "upload", () => chooser.click(), "primary");
-  add.disabled = Boolean(busy);
-  head.append(element("p", "note", plural(source.documents.length, "document")), element("div", "actions", add), chooser);
-  panel.ondragover = (event) => { event.preventDefault(); panel.classList.add("over"); };
-  panel.ondragleave = () => panel.classList.remove("over");
-  panel.ondrop = (event) => {
-    event.preventDefault();
-    panel.classList.remove("over");
-    if (!uploads[key]?.now) send(agent, source, [...event.dataTransfer.files]);
-  };
-  const status = element("p", "note", busy || "");
-  status.setAttribute("role", "status");
-  panel.append(status, ...(uploads[key]?.failed || []).map((text) => element("p", "bad", text)));
-  if (!source.documents.length) panel.append(element("p", "empty", "Nothing here yet. Upload documents, or drop them on this box: PDF, Word, PowerPoint, web pages, Markdown or text."));
-  const now = learningNow(agent);
-  for (const file of source.documents) {
-    const read = about.get(`${source.name}/${file.name}`);
-    const state = read?.learned === false ? { ...read, status: now?.current === read.path ? "learning" : "unlearned" } : read;
-    panel.append(drawDocument(agent, source, file, state, all));
-  }
-  return panel;
+  const add = button("Upload documents", "upload", () => chooser.click(), kind);
+  add.disabled = Boolean(uploads[`${agent.id}/${source.name}`]?.now);
+  return [add, chooser];
 }
 
+/** Lets people drop documents on a box. source: where they go, or null if nowhere. */
+function droppable(node, agent, source) {
+  node.ondragover = source && ((event) => { event.preventDefault(); node.classList.add("over"); });
+  node.ondragleave = () => node.classList.remove("over");
+  node.ondrop = source && ((event) => {
+    event.preventDefault();
+    node.classList.remove("over");
+    if (!uploads[`${agent.id}/${source.name}`]?.now) send(agent, source, [...event.dataTransfer.files]);
+  });
+}
+
+function drawPlace(agent, source, files, only) {
+  const count = source.folder ? files?.filter((file) => file.path.startsWith(`${source.name}/`)).length : source.documents.length;
+  const many = count === undefined ? "" : plural(count, "document");
+  const title = source.folder ?? (only ? "Uploaded here" : source.name);
+  const note = source.folder ? `${many ? `${many}, read` : "Read"} where they are kept` : `${many}${only ? "" : ", uploaded here"}`;
+  const row = element("div", "reads", element("div", "", element("h3", "", title), element("p", "note", note)),
+    ...(source.folder || only ? [] : [element("div", "actions", ...uploader(agent, source))]));
+  if (!source.folder) droppable(row, agent, source);
+  return row;
+}
+
+const READ = { ingested: ["good", "Learned"], unlearned: ["warn", "Not learned yet"], learning: ["warn", "Learning now"], waiting: ["note", "Waiting to be read"], duplicate: ["", "Same as another"], failed: ["bad", "Could not be read"] };
 // What answers cite: a page of a PDF, a slide, or a part of a file that has no pages.
 const unit = (name) => (/\.pptx$/i.test(name) ? "slide" : /\.pdf$/i.test(name) ? "page" : "part");
 
-function drawDocument(agent, source, file, read, all) {
-  const [kind, word] = READ[read?.status] || ["note", all ? "Waiting to be read" : ""];
-  const pages = Number.isInteger(read?.page_count) && read.page_count ? plural(read.page_count, unit(file.name)) : "";
-  const drop = button("Delete", "", async () => {
-    if (!await confirmed(`Delete ${file.name}?`, "The monkey forgets it. This cannot be undone.", "Delete the document")) return;
-    await attempt($("problem"), async () => {
-      await api(`/api/agents/${agent.id}/documents/${source.name}/${inPath(file.name)}`, "DELETE");
-      await refresh();
+function drawDocument(agent, { source, name, from, kind, pages, size: bytes, error, mine }, open) {
+  const [tone, word] = READ[kind] ?? ["", ""];
+  const readable = open && agent.state === "running" && ["ingested", "unlearned", "learning"].includes(kind);
+  const title = element("span", "path", name);
+  if (readable) {
+    const page = link(name, `/agents/${agent.id}/view?${new URLSearchParams({ path: `${source}/${name}`, page: 1 })}`, "", "");
+    Object.assign(page, { target: "_blank", rel: "opener" });
+    title.replaceChildren(page);
+  }
+  const row = element("div", "file", title, element("span", "note", from), element("span", tone, word),
+    element("span", "number", Number.isInteger(pages) && pages ? plural(pages, unit(name)) : ""), element("span", "number", Number.isFinite(bytes) ? size(bytes) : ""));
+  if (mine) {
+    const drop = button("Delete", "", async () => {
+      if (!await confirmed(`Delete ${name}?`, "The monkey forgets it. This cannot be undone.", "Delete the document")) return;
+      await attempt($("problem"), async () => {
+        await api(`/api/agents/${agent.id}/documents/${source}/${inPath(name)}`, "DELETE");
+        await refresh();
+      });
     });
-  });
-  drop.setAttribute("aria-label", `Delete ${file.name}`);
-  const row = element("div", "file", element("span", "path", file.name), element("span", kind, word),
-    element("span", "number", pages), element("span", "number", size(file.size)), drop);
-  if (read?.error) row.append(element("p", "why bad", read.error));
+    drop.setAttribute("aria-label", `Delete ${name}`);
+    row.append(drop);
+  }
+  if (error) row.append(element("p", "why bad", error));
   return row;
 }
 
@@ -1287,7 +1410,7 @@ function openAccess(agent) {
   tellWhere($("access-where"));
   const before = agent.may_ask.length ? agent.not_yours.filter((source) => !agent.definition.datasources.includes(source)) : [];
   $("access-before").hidden = !before.length;
-  $("access-before").textContent = `This monkey once had ${before.join(" and ")}, which you were not given. It keeps what people asked then, so you see only your own questions. To see everyone's, add it again under Settings and give yourself access to it here.`;
+  $("access-before").textContent = `This monkey once had ${before.join(" and ")}, which you were not given. It keeps what people asked then, so you see only your own questions. To see everyone's, add it again under Documents and give yourself access to it here.`;
   attempt($("access-problem"), offerNames);
   watch($("tab-access"));
 }
@@ -2319,9 +2442,10 @@ const WHERE = {
 };
 const agentFlow = guided($("agent-form"), "form", {
   steps: { name: ["Name", "part-name"], where: ["Documents", "part-where"], search: ["Search", "part-search"], check: ["Create", "part-check"] },
-  tabs: { name: ["Name", "part-name"], sources: ["Documents", "part-sources"], search: ["Search", "part-search", "part-finer"],
-    model: ["Model", "part-model"], limits: ["Limits", "part-limits"] },
+  tabs: { model: ["Answers", "part-model"], search: ["Search", "part-search", "part-finer"], name: ["Name", "part-name"], sources: ["Documents", "part-sources"], limits: ["Limits", "part-limits"] },
   finer: ["part-finer", "part-model", "part-limits"],
+  // Where its documents are is changed from its Documents, and the rest under How it answers.
+  skips: () => (!editing ? [] : view().tab === "sources" ? ["model", "search", "name", "limits"] : ["sources"]),
   hides: () => (chosenKind("f-search") !== "words" || $("f-rerank_provider").options.length > 1 ? [] : ["part-finer"]),
   checks: { where: () => [null, chosenKind("f-where") === "folder" && !wherefrom() ? "Choose a folder, or choose to upload." : chosenKind("f-where") === "connector" && !$("f-connector").value ? "There is no connector yet. Set one up first, or choose another place." : ""],
     search: () => [null, chosenKind("f-search") !== "words" && !$("f-embedding_provider").options.length
@@ -2388,13 +2512,16 @@ async function openForm({ id, start, tab }) {
   editing = id ? agents.find((agent) => agent.id === id) : null;
   if (id && !editing) return say($("problem"), "There is no such monkey."), false;
   const d = editing ? editing.definition : NEW;
-  $("form-title").textContent = editing ? `Edit ${editing.name}` : "New monkey";
-  $("form-what").textContent = editing ? "Change how this monkey is set up. Each tab holds one part of it, and Save keeps them all."
+  const sources = tab === "sources";
+  $("form-title").textContent = sources ? "Places it reads" : editing ? "How it answers" : "New monkey";
+  $("form-what").textContent = sources ? "Add a place with documents, or remove one that it should no longer read."
+    : editing ? "The instructions, the AI model and the way it searches. Each tab holds one part of it, and Save keeps them all."
     : `Build a knowledge agent from your own documents, ${me.desktop ? "and ask it anything about them" : "for others to ask"}. Four short steps, and it is ready.`;
   $("save").hidden = !editing;
   $("save-restart").hidden = editing?.wanted !== "running";
   $("f-start").checked = true;
-  $("cancel").href = editing ? `#agent/${id}` : "#";
+  $("cancel").href = sources ? `#agent/${id}/documents` : editing ? `#agent/${id}` : "#";
+  $("form-now").hidden = !editing || sources;
   say($("form-problem"), "");
   $("f-provider").replaceChildren(...providers.map((one) => new Option(one.name)));
   const finders = providers.filter((one) => one.embedding_models.length);
@@ -2615,12 +2742,15 @@ async function save(restart) {
   await agentFlow.run(async ({ tell }) => {
     if (editing) {
       const data = formData();
-      await api(`/api/agents/${editing.id}`, "PUT", { ...data, version: editing.version });
+      const sources = view().tab === "sources";
+      const saved = await api(`/api/agents/${editing.id}`, "PUT", { ...data, version: editing.version });
+      let waits = saved.restart_needed;
       if (restart || (editing.wanted === "running" && movesDocuments(editing.definition, data))) {
         await api(`/api/agents/${editing.id}/restart`, "POST");
         expectLearning({ id: editing.id, name }, { start: true });
+        waits = false;
       }
-      go(`#agent/${editing.id}`);
+      go(sources ? `#agent/${editing.id}/documents` : `#edit/${editing.id}`, { text: waits ? "Saved. Restart the monkey to use the changes." : "Saved." });
     } else {
       const made = await api("/api/agents", "POST", formData());
       const start = $("f-start").checked;
@@ -2717,7 +2847,7 @@ function offerAddOn(one) {
       if (need === "account") return void location.assign((await api(addOnAt(one.name, "/sign-in"), "POST")).go);
       await api(addOnAt(one.name), "PUT", need === "key" ? { key: $("addon-key").value.trim() } : {});
       $("addon-window").close();
-      go(`#addons/${one.name}`, { text: on ? "The new key works." : `${title} is on. To use it, open a monkey, and press Change beside Add-ons.`, key: one.name });
+      go(`#addons/${one.name}`, { text: on ? "The new key works." : `${title} is on. To use it, open a monkey, and choose Add-ons in its menu.`, key: one.name });
     }, { title: `Connecting to ${title}`, text: need === "account" ? `The page of ${title} opens next. Say there that Search Monkey may look things up.` : "Search Monkey asks it what monkeys can look up there." });
   };
   $("addon-window").showModal();
@@ -2734,7 +2864,7 @@ async function openAddOn({ id }) {
   say($("addon-problem"), addOn.problem);
   $("addon-again").hidden = need === "none";
   $("addon-again").textContent = need === "key" ? "Enter another key" : "Sign in again";
-  facts($("addon-facts"), [["Run by", addOn.site], ["Used by", inARow(users.map((one) => one.name)) || "No monkey yet. Open a monkey, and press Change beside Add-ons."],
+  facts($("addon-facts"), [["Run by", addOn.site], ["Used by", inARow(users.map((one) => one.name)) || "No monkey yet. Open a monkey, and choose Add-ons in its menu."],
     ["Last used", addOn.used_at ? date(addOn.used_at) : "Never"], ["Turned on by", addOn.added_by]]);
   const says = { yes: "Changes things there, so monkeys cannot use it. ", unsaid: `${title} does not say whether this changes anything there. Tick it only if you are sure that it does not. `, no: "" };
   $("addon-tools").replaceChildren(...["no", "unsaid", "yes"].flatMap((kind) => tools.filter((tool) => tool.changes === kind))
@@ -2765,7 +2895,7 @@ $("addon-off").onclick = async () => {
   }, { title: `Turning off ${title}` });
 };
 
-/** The add-ons of one monkey, at the side of its home. One that was turned off for all stays ticked, and can be taken out. */
+/** The add-ons of one monkey. One that was turned off for all stays ticked, and can be taken out. */
 function openUse(agent) {
   opened = agent;
   const chosen = agent.definition.add_ons;
@@ -2791,7 +2921,7 @@ $("tab-addons").onsubmit = (event) => {
   event.preventDefault();
   attempt($("use-problem"), async () => {
     await api(`/api/agents/${opened.id}`, "PUT", { add_ons: ticked($("use-list")), version: opened.version });
-    go(`#agent/${opened.id}`, { text: "The add-ons are saved. They count from the next question on." });
+    go(`#agent/${opened.id}/addons`, { text: "The add-ons are saved. They count from the next question on." });
   });
 };
 
@@ -5153,14 +5283,11 @@ function showView() {
   letGo();
   if (waited && waited.place !== shownPlace) uncover(waited); // it told about the page before
   $("plane").classList.toggle("welcoming", now.name === "welcome");
-  const changing = now.name === "form-view" && Boolean(now.id); // at the side of the monkey's home
+  const changing = now.name === "form-view" && Boolean(now.id); // two of the pages of a monkey
   for (const name of VIEWS) {
-    if (changing && name === "agent-view") continue;
     $(name).hidden = name !== now.name || (arrived && elsewhere && LATER.includes(name));
   }
-  const tab = changing ? "home" : now.tab;
-  for (const name of Object.keys(TABS)) $(`tab-${name}`).hidden = name !== tab && !(name === "home" && tab !== "history");
-  $("form-view").classList.toggle("drawer", changing);
+  for (const name of Object.keys(TABS)) $(`tab-${name}`).hidden = name !== now.tab;
   // The page of one monkey has its own menu.
   const monkey = (changing || now.name === "agent-view") && agents.some((one) => one.id === now.id);
   $("monkey-nav").hidden = !monkey;
@@ -5236,7 +5363,11 @@ async function refresh() {
   else if (halted) say($("problem"), "");
   halted = Boolean(trouble);
   let focus = title;
-  if (now.name === "form-view" && now.id) await refreshAgent({ id: now.id, tab: "home" }, false);
+  const changed = now.name === "form-view" && agents.find((one) => one.id === now.id);
+  if (changed) {
+    drawMonkeyNav(changed, now.tab === "sources" ? "documents" : "answers");
+    drawNow("answers", changed);
+  }
   if (DRAW[now.name]) await DRAW[now.name](now, arrived);
   else if (arrived) {
     partCounts = {};

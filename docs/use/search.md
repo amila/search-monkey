@@ -29,7 +29,7 @@ that answers with Claude needs another provider for this.
 A new agent gets Ollama, or else the first provider that has such models. To choose another, use *Show the other settings* in the last step of **New monkey**, or the *Search* tab when you edit it. Administrators change the list of each provider under [Model providers](models.md). For documents in other languages than
 English, take one that was made for many, such as any of the first four of Ollama.
 
-Ollama needs the model first. If it does not have it, the monkey's page says so, with **Download it** and **Choose another model**. Files that cannot be found by meaning yet are marked **Not learned yet**. While it works, they are marked **Learning now** or **Waiting**. Open a file under **Files** to see its steps, and how many pages are learned.
+Ollama needs the model first. If it does not have it, the monkey's page says so, with **Download it** and **Choose another model**. Files that cannot be found by meaning yet are marked **Not learned yet**. While it works, they are marked **Learning now** or **Waiting**. Open a file under **Documents → Summaries and reading log** to see its steps, and how many pages are learned.
 
 To get it by hand:
 
@@ -133,7 +133,7 @@ An agent that searches by words has no pieces, and no such page.
 
 ## Changing it later
 
-It is a setting like the others, under **How it answers → Change** on the agent's page, or [`search`](../agents/settings.md#search-how-it-finds-pages) in `agent.yaml`. After a change to
+It is a setting like the others, under **How it answers → Search** on the agent's page, or [`search`](../agents/settings.md#search-how-it-finds-pages) in `agent.yaml`. After a change to
 search by meaning, to another embedding model or to another way of cutting up pages, the agent goes through all documents again at its next restart. Until the first are done it answers no questions. After that, it says which
 documents it could not search yet.
 

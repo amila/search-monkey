@@ -658,9 +658,9 @@ function showView() {
   shownAs = location.hash;
   for (const name of [...VIEWS, ...Object.keys(WITHIN)]) $(name).hidden = name !== now.name;
   const tab = now.name === "drafts" && now.skill ? "notes" : WITHIN[now.name] || now.name;
-  const links = [...document.querySelectorAll("[data-view]")];
+  const links = [...document.querySelectorAll("[data-view], [data-also]")];
   links.forEach((link) => {
-    if (link.dataset.view === tab) link.setAttribute("aria-current", "page");
+    if (link.dataset.view === tab || link.dataset.also === tab) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
   // The parts of Monitor and improve are in the menu only while one of them is open. Who cannot open it keeps What it learned in sight.
@@ -1192,8 +1192,10 @@ async function drawNotes(state) {
   $("no-skills").hidden = skills.length > 0;
   drawList($("draft-skills"), drafts.map((draft) => ({ draft, editable: state.editable })), ({ draft }) => draft.id, drawSkillDraft);
   const { notes, sources, editable, test, testing, written } = state;
+  drawNow("notes-now", known ? `${plural(notes.length, "note")} and ${plural(skills.length, "skill")}` : plural(notes.length, "note"),
+    "What it learned about your subject.", about.suggested_notes ? `${about.suggested_notes} waiting for you.` : "");
   $("purpose").hidden = false;
-  setText("notes-about", state.about || "Nobody has said yet what this monkey is for. Say it in its settings, and it can write better notes.");
+  setText("notes-about", state.about || `Nobody has said yet what this monkey is for. Say it ${BASE ? "under How it answers" : "in its settings"}, and it can write better notes.`);
   setText("notes-count", notes.length ? plural(notes.length, "note") : "");
   $("note-new").hidden = !editable;
   $("note-source-line").hidden = sources.length < 2;
@@ -1316,6 +1318,10 @@ async function refreshQuestions(now) {
   if (location.hash !== shownAs) return;
   const editable = Boolean(checks?.editable);
   drawList($("all-questions"), questions.map((q) => ({ ...q, editable })), (q) => q.id, drawKept);
+  if (!now.q && !now.wrong) {
+    drawNow("questions-now", total ? plural(total, "question") : "No questions yet", total ? "The newest are first." : "They appear here once somebody asks.",
+      about.marked_wrong ? `${plural(about.marked_wrong, "answer")} marked wrong.` : "");
+  }
   setText("questions-shown", total ? plural(total, "question") : now.q || now.wrong ? "No questions match." : "No questions yet.");
   drawPager("questions-pager", total, now, (page) => address("questions", { q: now.q, wrong: now.wrong || "", page }));
 }
@@ -2280,6 +2286,10 @@ async function refreshPairs(now = view()) {
   const state = checks;
   const pairs = await pairsWithResults(state);
   if (state !== checks || location.hash !== shownAs) return; // something newer was drawn meanwhile
+  const { score, correct, total, checked_at: when } = state.health;
+  drawNow("checks-now", score === null ? "Not tested yet" : `${correct} of ${plural(total, "test question")} right`,
+    score === null ? "A test shows whether its answers are right." : `Tested ${time(when)}.`,
+    score !== null && correct < total ? `${plural(total - correct, "answer")} wrong.` : "");
   factList($("check-facts"), [["Now", progress(state)],
     ["Healthy", `${state.healthy}% or more`], ["Deteriorating", `${state.deteriorating}% or more`],
     ["Keep runs", state.keep_runs === "all" ? "All" : plural(parseInt(state.keep_runs, 10), "day")],
@@ -3766,39 +3776,49 @@ $("sort").addEventListener("change", () => {
   poll();
 });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && $("sign-in").hidden) poll(); });
-/** Under a control plane, this page and the one where the monkey is set up are one to the person: both have this menu. */
-function useMonkeyMenu() {
-  const home = `/#agent/${BASE.split("/").pop()}`;
-  const item = (text, href) => {
-    const node = element("a");
-    const words = element("span");
-    words.textContent = text;
-    node.append(words);
-    node.href = href;
-    return node;
-  };
-  const view = (name) => document.querySelector(`#nav [data-view=${name}]`);
+/** Under a control plane, this page and those where the monkey is set up are one to the person: all have the menu in menu.js. */
+async function useMonkeyMenu() {
+  const me = await fetch("/api/me").then((response) => (response.ok ? response.json() : null)).catch(() => null); // the page works without it
+  const id = BASE.split("/").pop();
+  const view = (name) => document.querySelector(`[data-view=${name}]`);
   const below = PARTS.map(view);
   for (const node of below) node.classList.add("under");
   setLabel(view("overview"), "Health");
-  for (const [id, text] of [["ask", "Ask"], ["job-link", "Jobs"]]) {
-    $(id).className = "";
-    setLabel($(id), text);
-  }
-  $("nav").replaceChildren(item("Home", home), $("ask"), $("job-link"), view("notes"), view("checks"), ...below, view("questions"), view("files"));
+  const groups = monkeyMenu(id, me);
+  const operates = groups.some(({ items }) => items.some(({ name }) => name === "checks"));
+  const nodes = menuGroups(groups, ({ name, text, icon, href, own }) => {
+    const node = own ? view(name) : element("a");
+    node.className = "";
+    if (!own) node.href = href;
+    if (name === "documents") node.dataset.also = "files"; // what it read is a page of that section
+    node.replaceChildren(menuIcon(icon), element("span", "", text));
+    return name === "checks" ? [node, ...below] : [node];
+  });
+  if (!operates) nodes.at(-1).append(view("learned"));
+  const rest = [...document.querySelectorAll("header [data-view]")];
+  for (const node of rest) node.classList.add("gone"); // such as Files, which is a page of Documents here
+  $("nav").replaceChildren(...nodes, ...rest);
+  $("files-crumb").hidden = !operates;
+  $("files-crumb").querySelector("a").href = `/#agent/${id}/documents`;
   $("all-agents").hidden = false;
   $("all-agents").textContent = "‹ All monkeys";
   document.querySelector(".brand .mark").hidden = true;
   $("agent").classList.add("plane");
-  fetch("/api/me").then((response) => (response.ok ? response.json() : null)).then((me) => { // the control plane knows the role
-    if (["operator", "admin"].includes(me?.role)) $("nav").append(item("History and logs", `${home}/history`));
-  }).catch(() => {}); // the page works without it
+}
+
+/** What a section begins with: how it is now, in a line or two. Sections of the control plane have the same. */
+function drawNow(id, value, note = "", warn = "") {
+  const text = element("p", "note", note);
+  if (warn) text.append(note ? " " : "", element("strong", "warn", warn));
+  const panel = element("section", "panel now");
+  panel.append(element("h2", "", value), text);
+  if ($(id).innerHTML !== panel.outerHTML) $(id).replaceChildren(panel);
 }
 
 if (BASE) {
-  useMonkeyMenu();
   $("nav").hidden = true; // until it is known what this person may see
   $("no-files").textContent = "Nothing read yet. Upload documents on this monkey's page in the control plane.";
+  $("purpose-how").textContent = "The monkey uses this to decide what is worth noting. You can change it under How it answers.";
   $("keep-how").textContent = "Put these in the monkey's settings in the control plane, and restart the monkey.";
 }
-poll();
+(BASE ? useMonkeyMenu() : Promise.resolve()).then(poll);

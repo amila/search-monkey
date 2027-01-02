@@ -81,6 +81,7 @@ PAGES = {
     "/static/docx-preview.min.js": AGENT_STATIC / "docx-preview.min.js",
     "/static/app.js": AGENT_STATIC / "app.js",
     "/static/notify.js": AGENT_STATIC / "notify.js",
+    "/static/menu.js": AGENT_STATIC / "menu.js",
     "/static/style.css": AGENT_STATIC / "style.css",
     "/static/monkey.png": AGENT_STATIC / "monkey.png",
     "/static/atkinson.woff2": AGENT_STATIC / "atkinson.woff2",
@@ -1832,7 +1833,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             return UPKEEP_ONLY
         if not _may_ask(person, definition):
             raise Problem(403, "You can run this monkey, but were not given access to its documents. "
-                               "See the tab Access of the monkey.")
+                               "See Who can ask, on the monkey's page.")
         return False
 
     async def to_agent(request: Request) -> Response:

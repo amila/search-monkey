@@ -60,7 +60,7 @@ Paths are below `src/search_monkey/` unless they start with another folder. Each
 | `history.py` | `history.db`: checks, drafts, users' questions, and what was tried to improve the agent | `test_history.py` |
 | `heartbeat.py` | Tells the control plane how the agent is | `test_managed_agent.py` |
 | `locks.py` | One process for each workspace | `test_agent_files.py` |
-| `static/` | The agent's web page. The control plane serves the same files. `notify.js` tells people, on both pages, when work they started is done | `test_serve.py`, and by hand |
+| `static/` | The agent's web page. The control plane serves the same files. `notify.js` tells people, on both pages, when work they started is done. `menu.js` is the menu of a monkey, on both pages | `test_serve.py`, and by hand |
 
 ## The control plane: `control/`
 
