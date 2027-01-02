@@ -75,6 +75,8 @@ def system_prompt(search: str) -> str:
     return SYSTEM_PROMPT.replace(HOW_BY_WORDS, how) if how else SYSTEM_PROMPT
 
 
+# How the result of a search by words begins when no page had them all.
+LITTLE_FOUND = ("No page has all the words", "No page has the words as written", "No matches")
 AGENT_INSTRUCTIONS = (
     "\nInstructions for this agent, from the person who set it up. Follow them, but the "
     "rules for the answer above still apply:\n"
@@ -318,6 +320,7 @@ class _Conversation:
         self._started = time.monotonic()
         self._keyword_query: str | None = None
         self._expanded: set[int] = set()  # documents already given the extra results
+        self._asked_for_words = False
 
     def _step(self, allow_tools: bool) -> Reply:
         fit_context(self.messages, self.settings.num_ctx)
@@ -351,7 +354,30 @@ class _Conversation:
         self.answer.pages_read += [p for p in result.pages_read if p not in self.answer.pages_read]
         if name == "search" and self.settings.keywords and not self._by_meaning:
             return self._with_related(args, result.text)
+        if name == "search" and self.settings.finding.widen and result.text.startswith(LITTLE_FOUND):
+            return self._with_other_words(args, result.text)
         return result.text
+
+    def _with_other_words(self, args: dict, text: str) -> str:
+        """Add pages that match words the documents might use instead, once in a question: it takes a call to the model."""
+        if self._asked_for_words:
+            return text
+        self._asked_for_words = True
+        try:
+            terms, reply = keywords.generate(self.llm, self._subject, keywords.RELATED_PROMPT)
+            self.answer.prompt_tokens += reply.prompt_tokens
+            self.answer.completion_tokens += reply.completion_tokens
+            if not terms:
+                return text
+            self.answer.keywords = terms
+            doc_id = args.get("doc_id")
+            hits = tools.search_some_words(
+                self.conn, " ".join(terms), None if doc_id is None else int(doc_id), keywords.RESULTS,
+                [])
+        except (LLMError, tools.ToolError, TypeError, ValueError, OverflowError):
+            return text  # what was found is still there
+        hits = [hit for hit in hits if f"doc {hit.doc_id}, p. {hit.page} (" not in text]
+        return f"{text}\n\nPages that use related words ({', '.join(terms)}):\n{tools.format_hits(hits)}" if hits else text
 
     def _with_related(self, args: dict, text: str) -> str:
         """Add pages matching generated terms, once for each document searched."""

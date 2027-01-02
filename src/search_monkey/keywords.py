@@ -22,6 +22,12 @@ SCHEMA = {
     "properties": {"terms": {"type": "array", "items": {"type": "string"}}},
     "required": ["terms"],
 }
+# For any documents, when a search found nothing with all its words.
+RELATED_PROMPT = (
+    "Someone searched a set of documents and no page had all their words. For their question, list 8 to 12 short "
+    "search terms (1 to 4 words) that the documents would more likely use: synonyms, formal names and headings. "
+    "Do not include names of companies, people or years."
+)
 MAX_TERMS = 12
 RESULTS = 10
 
@@ -34,10 +40,10 @@ STOPWORDS = frozenset(
 )
 
 
-def generate(llm: LLM, question: str) -> tuple[list[str], Reply]:
+def generate(llm: LLM, question: str, prompt: str = PROMPT) -> tuple[list[str], Reply]:
     """Terms for the question, and the reply so that its tokens can be counted."""
     reply = llm.chat(
-        [{"role": "system", "content": PROMPT}, {"role": "user", "content": question}],
+        [{"role": "system", "content": prompt}, {"role": "user", "content": question}],
         schema=SCHEMA,
     )
     try:

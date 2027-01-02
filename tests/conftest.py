@@ -2,8 +2,17 @@ from pathlib import Path
 
 import pytest
 
-from search_monkey import store
+from search_monkey import agent, store
 from search_monkey.config import LANCEDB, MEMORY_INDEX, Settings
+
+
+LITTLE_FOUND = agent.LITTLE_FOUND
+
+
+@pytest.fixture(autouse=True)
+def no_other_words(monkeypatch):
+    """A search that finds little asks the model for other words, which the pretended models do not expect."""
+    monkeypatch.setattr(agent, "LITTLE_FOUND", ())
 
 
 @pytest.fixture
