@@ -4,7 +4,7 @@ name: Docs
 # someone starts this by hand.
 on:
   pull_request:
-  workflow_call:  # from app-releases.yml
+  workflow_call:  # from app-releases.yml and release.yml
   workflow_dispatch:
 
 permissions:

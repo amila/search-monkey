@@ -4,13 +4,18 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:  # from release.yml
+    inputs:
+      commit:
+        description: What to test
+        type: string
 
 permissions:
   contents: read
 
 # A newer push to the same branch replaces a run that is still going.
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ inputs.commit || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,7 +29,7 @@ jobs:
         python: ["3.11", "3.13"]  # the oldest supported, and a recent one
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
+        with: {persist-credentials: false, ref: "${{ inputs.commit }}"}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
@@ -41,7 +46,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
+        with: {persist-credentials: false, ref: "${{ inputs.commit }}"}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -59,7 +64,7 @@ jobs:
       PYTHONUTF8: "1"  # as the app sets it
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
+        with: {persist-credentials: false, ref: "${{ inputs.commit }}"}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
@@ -76,7 +81,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
+        with: {persist-credentials: false, ref: "${{ inputs.commit }}"}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"  # as in deploy/connectors/Dockerfile
