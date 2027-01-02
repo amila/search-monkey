@@ -79,6 +79,7 @@ PAGES = {
     "/static/jszip.min.js": AGENT_STATIC / "jszip.min.js",
     "/static/docx-preview.min.js": AGENT_STATIC / "docx-preview.min.js",
     "/static/app.js": AGENT_STATIC / "app.js",
+    "/static/notify.js": AGENT_STATIC / "notify.js",
     "/static/style.css": AGENT_STATIC / "style.css",
     "/static/monkey.png": AGENT_STATIC / "monkey.png",
     "/static/atkinson.woff2": AGENT_STATIC / "atkinson.woff2",

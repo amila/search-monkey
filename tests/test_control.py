@@ -126,7 +126,7 @@ NEEDS = {  # every route of the API; a new one has to be added here
     ("POST", "/api/update/look"): "admin",
 }
 OPEN = {"/", "/add-ons/{issuer_hash}/signed-in",  # which asks for an administrator itself
-         "/agents/{id}/", "/static/control.js", "/static/flow.js", "/static/control.css", "/static/app.js",
+         "/agents/{id}/", "/static/control.js", "/static/flow.js", "/static/control.css", "/static/app.js", "/static/notify.js",
         "/static/style.css", "/static/monkey.png", "/static/atkinson.woff2", "/static/bricolage.woff2",
         # The page that shows a cited document, and what draws it. The document itself is asked of the agent.
         "/agents/{id}/view", "/static/view.js", "/static/jszip.min.js", "/static/docx-preview.min.js",

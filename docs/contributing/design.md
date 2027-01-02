@@ -100,7 +100,7 @@ guess whether a press counted, or go on with something that is not ready. Amila 
 |---|---|---|
 | A few seconds, such as Stop or Save | The button says it, such as *Stopping…*, with a turning ring. Its form, or the buttons beside it, wait. The rest of the page can be used | `attempt(problem, work)`. A button that is new gets its words in `DOING` |
 | Up to a few minutes, such as connecting, testing or uploading | A small window over the page. Nothing else can be pressed, the menu included | `attempt(problem, work, about)`, or `waitFor(about, work)` where the errors are shown in another way |
-| Many minutes or longer, such as learning or collecting | Nothing is locked. The thing itself says how far it is, and that people can leave the page | A state beside its name and a `progress` with the class `far`, as in `drawLearning()` |
+| Many minutes or longer, such as learning or collecting | Nothing is locked. The thing itself says how far it is, and that people can leave the page. [A notice](#when-it-is-done-and-people-are-elsewhere) tells them when it is done | A state beside its name and a `progress` with the class `far`, as in `drawLearning()` |
 
 The window:
 
@@ -110,6 +110,21 @@ The window:
    **Go on without waiting** (`leave`), and the page says how it went once that is known. Between the two, such as while saving, there is no button.
 4. **It does not flash.** The page is locked at once, but the window is seen only after half a second. Work without an `about` gets a window by itself if it takes longer than two seconds.
 5. **When it ends, people see how it went**: the next page or step, or beside the button what went wrong, with everything they typed still there.
+
+### When it is done and people are elsewhere
+
+Work that people may leave tells them when it is done: a small notice at the bottom right, on whatever page they are by then, with a button that leads back.
+`notify.js` in `server/static/` does this for the control plane's page and the agent's alike. Amila asked for it in January 2027.
+
+- **Only for what this person started**, in this browser. What runs by itself, such as a nightly test, says nothing here. [Alerts](../use/limits.md) are for that.
+- **Not for what they see already.** On the page where the work goes on there is no notice, and one that is open goes away when they get there.
+- **It stays until they follow or close it**, also on the next page or after the browser was closed. Nobody has to be quick.
+- Its title is what happened, with the name of the thing: "Our policies has learned its documents". The line below says what it means for them. The edge is green, or red if something went wrong.
+- It has no gold button, since it is not what people came to the page for.
+- It never holds text from documents, a question or an answer, since it is kept in the browser.
+
+For new work that takes long: add what it is to `KINDS` in `notify.js`, with where it says how far it is, and what to tell when it is done. Where people start it, call
+`notify.expect()` after the API took it. If the page itself waits for the work, call `notify.tell()` when people went on without waiting.
 
 Rules for the code:
 

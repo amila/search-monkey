@@ -588,7 +588,8 @@ function showView() {
   $("learned-all").hidden = Boolean(now.doc);
   $("learned-one").hidden = !now.doc;
   $("tip").hidden = true;
-  if (now.name === "job" && (arrived || !$("job-list").children.length)) showJobs();
+  if (now.name === "job" && arrived && now.of && now.run) openRan(now);
+  else if (now.name === "job" && (arrived || !$("job-list").children.length && !now.run)) showJobs();
   if (about) document.title = (now.name === "overview" ? "" : `${links.find((link) => link.dataset.view === tab).textContent}, `) + about.name;
   if (now.name === "files") {
     $("browser").hidden = now.status === "activity";
@@ -1171,7 +1172,9 @@ $("note-form").addEventListener("submit", async (event) => {
   $("note-form").hidden = true;
 });
 $("notes-on").addEventListener("change", () => changeNotes("", "PUT", { on: $("notes-on").checked }));
-$("notes-test").addEventListener("click", () => changeNotes("/test", "POST"));
+$("notes-test").addEventListener("click", async () => {
+  if (await changeNotes("/test", "POST") !== false) expect("weighing", "#notes");
+});
 $("notes-stop").addEventListener("click", () => changeNotes("/test/stop", "POST"));
 
 let sending = false;
@@ -2041,7 +2044,9 @@ $("try-form").addEventListener("submit", async (event) => {
   $("try-problem").textContent = "";
   try {
     const body = JSON.stringify({ model: $("try-model").value, meta_prompt: $("try-prompt").value });
+    const was = await mark("trying");
     checks = await api("/api/checks/try", { method: "POST", body });
+    expect("trying", "#try", { was });
   } catch (error) {
     $("try-problem").textContent = `Not started. ${error.message}`;
   }
@@ -2341,9 +2346,16 @@ $("draft-drop").addEventListener("click", () => decide("drop"));
 $("draft-fix").addEventListener("click", () => fixDraft(true));
 $("fix-missing").addEventListener("change", () => { $("fix-answer").hidden = $("fix-missing").checked; });
 $("draft-fields").addEventListener("submit", (event) => { event.preventDefault(); decide("good"); });
+/** People started this. If they are elsewhere when it is done, a notice leads back: see notify.js. */
+const expect = (kind, link, more = {}) => notify.expect(kind, { name: about.name, base: BASE, link: `${BASE}/${link}`, ...more });
+const mark = (kind) => notify.mark(kind, { base: BASE });
+// Only this page knows which job is open.
+notify.showing = ({ kind, base, job }) => kind === "job" && base === BASE && view().name === "job" && !$("job-run").hidden && $("job-title").textContent === job;
+
 async function changeDrafting(path, body) {
   try {
     await drawDrafts(await api(path, { method: "POST", body: JSON.stringify(body) }));
+    if (body.count) expect("drafting", address("drafts", { skill: body.skill }));
   } catch (error) {
     problem("drafts-problem", error.message);
   }
@@ -2515,6 +2527,7 @@ for (const [id, path] of [["tune-start", ""], ["tune-stop", "/stop"], ["tune-app
     setText("tune-problem", "");
     try {
       drawTune(await api(`/api/tuner${path}`, { method: "POST" }));
+      if (id === "tune-start") expect("tuning", "#tune");
     } catch (error) {
       setText("tune-problem", error.message);
     }
@@ -2675,7 +2688,9 @@ for (const button of document.querySelectorAll(".run-now")) {
     let failed = "";
     button.disabled = true;
     try {
+      const was = await mark("testing");
       await api("/api/checks/run", { method: "POST" });
+      expect("testing", "#runs", { was });
     } catch (error) {
       failed = error.message;
     }
@@ -2730,7 +2745,9 @@ for (const button of document.querySelectorAll(".rescan")) {
   button.addEventListener("click", async () => {
     button.disabled = true;
     try {
+      const was = await mark("learning");
       await api("/api/ingest", { method: "POST" });
+      expect("learning", "#files", { was });
     } catch (error) {
       console.error(error);
     }
@@ -2747,6 +2764,7 @@ $("prompt-form").addEventListener("submit", async (event) => {
   try {
     const follows = lastTurn?.id;
     const { id } = await api("/api/questions", { method: "POST", body: JSON.stringify({ question, follows }) });
+    expect("answering", follows ? at : talkLink(id), { id });
     if (!follows && location.hash === at) {
       history.replaceState(history.state, "", talkLink(id));
       shownAs = location.hash; // still in the same place: the focus stays in the field
@@ -2929,22 +2947,44 @@ function givenBy(form) {
   return given;
 }
 
+function drawRan(run, state, list) {
+  setText(state, run.error || `Done. ${plural(run.results.length, "result")}. Check them yourself.`);
+  $(list).replaceChildren(...run.results.map(drawFinding));
+}
+
+/** What a job found, for someone who was elsewhere when it was done. */
+async function openRan({ of, run: id }) {
+  try {
+    const job = (await api("/api/recipes")).recipes.find((one) => one.id === of);
+    if (!job) throw new Error("This job is not here any more.");
+    await openJob(job);
+    const run = await api(`/api/recipe-runs/${encodeURIComponent(id)}`);
+    for (const input of $("job-form").querySelectorAll("[name]")) {
+      const given = [run.given[input.name]].flat();
+      if (input.multiple) for (const one of input.options) one.selected = given.includes(one.value);
+      else input.value = given[0] ?? "";
+    }
+    drawRan(run, "job-state", "job-findings");
+  } catch (error) {
+    if ($("job-run").hidden) await showJobs();
+    setText("job-problem", error.message);
+  }
+}
+
 // Starts a run and shows how it goes, for as long as the same view is open.
-async function follow(path, body, shown, state, list) {
+async function follow(path, body, shown, state, list, started) {
   checking = true;
   $(list).replaceChildren();
   setText(state, "Starting");
   try {
     let run = await api(path, { method: "POST", body: JSON.stringify(body) });
+    started?.(run);
     while (run.status === "running") {
-      if (shown()) setText(state, `Working. ${run.progress}. Keep this page open.`);
+      if (shown()) setText(state, `Working. ${run.progress}. ${started ? "You can leave this page. A notice tells you when it is done." : "Keep this page open."}`);
       await new Promise((resume) => setTimeout(resume, POLL_MS));
       run = await api(`/api/recipe-runs/${run.id}`);
     }
-    if (shown()) {
-      setText(state, run.error || `Done. ${plural(run.results.length, "result")}. Check them yourself.`);
-      $(list).replaceChildren(...run.results.map(drawFinding));
-    }
+    if (shown()) drawRan(run, state, list);
   } catch (error) {
     if (shown()) setText(state, error.message);
   }
@@ -2956,8 +2996,10 @@ $("job-form").addEventListener("submit", async (event) => {
   if (checking) return;
   const form = $("job-form");
   const shown = form.dataset.job;
+  const title = $("job-title").textContent;
   form.querySelector("button").disabled = true;
-  await follow(`/api/recipes/${shown}/runs`, givenBy(form), () => form.dataset.job === shown, "job-state", "job-findings");
+  await follow(`/api/recipes/${shown}/runs`, givenBy(form), () => form.dataset.job === shown, "job-state", "job-findings",
+    ({ id }) => expect("job", address("job", { of: shown, run: id }), { id, job: title }));
   const run = form.querySelector("button");
   if (run) run.disabled = false;
 });

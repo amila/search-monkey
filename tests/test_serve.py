@@ -524,6 +524,24 @@ def test_the_pages_define_nothing_twice():
         assert set(re.findall(r'\$\("([\w-]+)"\)', code)) <= set(ids)
 
 
+def test_notices_ask_where_there_is_an_answer():
+    """Each kind of work that notify.js waits for asks a route that exists, and both pages load it before their own code."""
+    package = Path(server_app.__file__).parents[1]
+    code = (package / "server/static/notify.js").read_text()
+    routes = (package / "server/app.py").read_text() + (package / "control/app.py").read_text()
+    urls = re.findall(r"url: \(.*?\) => [`\"](.*?)[`\"],", code)
+    assert len(urls) == len(re.findall(r"^      url:", code, re.M)) >= 8
+    for url in urls:
+        path = re.sub(r"\$\{encodeURIComponent\(id\)\}", "{id}", url.replace("${base}", "").split("?")[0])
+        assert f'"{path}"' in routes, path
+    kinds = set(re.findall(r"^    (\w+): \{$", code, re.M))
+    for folder, script in (("server", "app.js"), ("control", "control.js")):
+        page = (package / folder / "static/index.html").read_text()
+        assert 0 < page.index("/static/notify.js") < page.index(f"/static/{script}")
+        used = re.findall(r'\b(?:notify\.)?(?:expect|mark)\("(\w+)"', (package / folder / "static" / script).read_text())
+        assert used and set(used) <= kinds
+
+
 def test_each_guided_flow_has_its_parts():
     folder = Path(server_app.__file__).parents[1] / "control/static"
     page, code = (folder / "index.html").read_text(), (folder / "control.js").read_text()

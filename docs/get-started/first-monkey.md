@@ -25,6 +25,11 @@ You have [installed Search Monkey](install.md), opened the link from `./monkey s
 
 A hosted model answers in seconds. A model on your own machine can take minutes.
 
+## When something takes a while
+
+You can leave the page while a monkey learns, answers, runs a job or a test, or while a connector collects. When something that you started is done, a notice at the
+bottom right says so on whatever page you are, and **Show me** leads back to it. It stays until you follow or close it, also if you close the browser meanwhile.
+
 ## Let others ask
 
 On the monkey's page, press **Change** beside **Who can ask**, choose a group or a person, and tick what they may ask about. They then see the monkey, and get answers only
