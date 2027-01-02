@@ -17,7 +17,7 @@ set, pictures are read last, when the text can already be searched.
 
 - **Overview** has the agent's addresses, model and folders, its health, the latest questions and files, and ingestion progress.
 - **Runs** and **Monitor and improve** show how well the agent does on questions whose answers you know,
-  asked on a schedule you set, with the model, prompt and documents behind every score. Compare two runs to see what a change did, or use **Try a change** to run them with another model or prompt while the live agent stays as it is, or **Tune this monkey** to have the agent look for a better way of searching. You decide
+  asked on a schedule you set, with the model, prompt and documents behind every score. Compare two runs to see what a change did, or use **Try a change** to run them with another model or prompt while the live agent stays as it is, or **Improvements** to have the agent [look for ways to do better](../agents/checks.md#improving). You decide
   what counts as healthy, deteriorating or poor, and whether the agent tells its users. See
   [Monitor and improve](../agents/checks.md).
 - **Users' questions** keeps every question asked, with its answer and whether the person who asked [marked it as wrong](../agents/feedback.md), and can turn one into a test question.

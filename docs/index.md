@@ -18,7 +18,7 @@ A real run on five documents of an invented company, on a model without a graphi
 
 ## How it answers
 
-A language model searches your documents, [by words or by meaning](use/search.md), reads the promising pages, searches
+A language model searches your documents, [by words, by meaning or both](use/search.md), reads the promising pages, searches
 again if needed, then answers. Click a citation to [see the page](agents/formats.md#opening-a-cited-document), ask a follow-up question, and [say when an answer was wrong](agents/feedback.md). The model can run on your own machine or be a hosted one.
 
 ![An answer with the page cited and each step the agent took](media/answer.png)
@@ -29,7 +29,7 @@ again if needed, then answers. Click a citation to [see the page](agents/formats
 |---|---|---|
 | [Install on one machine](get-started/install.md#one-machine) | The control plane: a web page to build and run many knowledge agents, each shut in a container of its own | Docker |
 | [Install on Kubernetes](get-started/install.md#a-kubernetes-cluster) | The same, on a cluster that you have | `kubectl` |
-| [On your own computer](get-started/this-computer.md) | The same web page for you alone, without accounts, sharing or connectors | A Mac or Windows for the app; or Linux and Python |
+| [On your own computer](get-started/this-computer.md) | The same web page for you alone, without accounts or sharing | A Mac or Windows for the app; or Linux and Python |
 | [One agent, without containers](get-started/one-agent.md) | A single knowledge agent with its own web page, set up in a file | Python |
 
 If you are not sure, install it on one machine. It takes one command. If nobody else will use it, your own computer is enough.
@@ -43,8 +43,8 @@ On the web page it is called a **monkey**. These docs, the API and the commands 
 
 - **Get started** installs it and takes you to a first answer.
 - **Run it** covers addresses, sign-in, upgrades, backups and problems.
-- **Use it** covers access, models, ways of searching, connectors, document stores, limits and alerts.
-- **One agent by itself** explains every line of `agent.yaml`, for agents that you run without the control plane. Its pages on checks, notes and wrong answers are for all agents.
+- **Use it** covers access, models, ways of searching, connectors, add-ons, document stores, limits and alerts.
+- **One agent by itself** explains every line of `agent.yaml`, for agents that you run without the control plane. Its pages on checks, notes, skills, wrong answers, file formats and jobs are for all agents.
 - **Reference** lists commands, APIs and settings.
 - **How it works** explains the design, and how well it does on 164 questions about company filings.
 - **For coding agents** is for whoever changes the code, people included.

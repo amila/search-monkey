@@ -2,7 +2,7 @@
 
 Installing is done once, in a terminal. After that, people build knowledge agents on a web page.
 
-This page is for a server or a team. Only for yourself, on a Mac? You can do [without Docker](this-computer.md).
+This page is for a server, or for several people. Only for yourself, on a Mac or Windows? [Get the app](this-computer.md), which needs no Docker and no terminal.
 
 One command installs Search Monkey on a single machine, or on a Kubernetes cluster that you have. First get the project:
 
@@ -65,8 +65,8 @@ Under **People**, [add an account for yourself](../deploy/sign-in.md#the-first-a
 
 === "A hosted model"
 
-    Fast, with nothing to run. Get an API key from Google Gemini, OpenAI or Anthropic, and add it on the web page under
-    [**Model providers**](../use/models.md). Other services work too, if they speak OpenAI's language. Questions, and the pages that agents read, are sent to that company.
+    Fast, with nothing to run. On the web page, under [**Model providers**](../use/models.md#add-a-provider), press **Add a provider**. It shows each step to get a key
+    from Google Gemini, OpenAI, Anthropic and others, and checks it. Questions, and the pages that agents read, are sent to that company.
 
 ### On a server, for others
 

@@ -57,7 +57,7 @@ document stores is not in a backup.
 
 ## Stop and delete
 
-To delete one agent, stop it and choose **Delete** on its page, as an administrator. Its uploaded documents, index or vectors, questions and answers, checks, settings and
+To delete one agent, an administrator presses **Delete monkey…** under **Danger zone**, at the bottom of its page. A running one is stopped first. Its uploaded documents, index or vectors, questions and answers, checks, settings and
 access go, after a warning that lists them. Files in document stores stay, and so does what is in earlier backups.
 
 `./monkey down` stops everything and keeps it. `./monkey uninstall` deletes all agents, documents, settings, accounts and tokens, after asking. Make a

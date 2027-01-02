@@ -4,14 +4,14 @@ A monkey is a knowledge agent: it knows one set of documents and answers questio
 
 You have [installed Search Monkey](install.md), opened the link from `./monkey sign-in`, and it can reach a model.
 
-1. **New monkey** asks one thing at a time: its name and what it should know about, where its documents are, and whether it searches [by words or by meaning](../use/search.md).
+1. **New monkey** asks one thing at a time: its name and what it should know about, where its documents are, and how it should search: [by words, by meaning or both](../use/search.md). If you are not sure, keep *By words*.
    The last step shows what you chose. Check the **Model that answers** there. For Ollama, it must be named exactly as `./monkey status` shows it.
    Leave *Start it right away* ticked, and choose **Create monkey**.
 
     ![The first of four steps to build a monkey: its name, and what it should know about](../media/new-monkey.png)
 
-2. **Documents → Upload documents**, or drop them on the box. They can be [PDF, Word, PowerPoint, web pages, Markdown and text](../agents/formats.md). A file can have up to 200 MB.
-   It learns them at once: the page shows **Learning** and how far it is. If you stop it meanwhile, it keeps what it has learned and carries on at the next start.
+2. The new monkey opens at **What it reads**. Press **Upload documents**, or drop them on the box. They can be [PDF, Word, PowerPoint, web pages, Markdown and text](../agents/formats.md). A file can have up to 200 MB.
+   It learns them at once: its **Home** shows **Learning** and how far it is, and you can ask it before it is done. If you stop it meanwhile, it keeps what it has learned and carries on at the next start.
 
     ![A monkey that is learning its documents, with a bar that shows how far it is](../media/learning.png)
 
