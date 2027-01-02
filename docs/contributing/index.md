@@ -8,7 +8,7 @@ that coding agents load by themselves, and leads here.
 1. [Architecture](../how/architecture.md): the parts, and what each may reach.
 2. [Code map](code-map.md): which file does what, and which test covers it.
 3. [Rules](rules.md): what must stay true. Most of them guard security or people's data.
-4. [Design system](design.md): how pages look and behave. Read it before you change anything that people see.
+4. [Design system](../design-system.md) and [how pages behave](design.md). Read it before you change anything that people see.
 5. [Recipes](recipes.md): the steps for common changes, so that no place is forgotten.
 6. [Keep the docs up to date](docs.md): which page to change with which code.
 

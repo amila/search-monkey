@@ -88,3 +88,13 @@ def test_every_setting_of_an_agent_is_explained():
     names = {name for keys in agent_config.KEYS.values() for name in keys} - {"remote"}  # only the control plane sets it
     assert len(names) > 20
     assert {name for name in names if name not in page} == set()
+
+
+def test_every_color_is_in_the_design_system():
+    css = (ROOT / "src/search_monkey/server/static/style.css").read_text()
+    page = text("design-system.md")
+    light, _, dark = css[css.index(":root {"):css.index("* { box-sizing")].partition("@media")
+    light, dark = (dict(re.findall(r"--([\w-]+): (#[0-9a-f]{6});", part)) for part in (light, dark))
+    assert len(light) > 20
+    for name, value in light.items():
+        assert f"| `--{name}` | `{value}` | `{dark[name]}` |" in page, name

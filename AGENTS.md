@@ -30,7 +30,7 @@ Claude Code and other AI tools.** This comes before everything below except secu
 | The parts, and how a question travels | `docs/how/architecture.md` |
 | Which file does what, and its tests | `docs/contributing/code-map.md` |
 | What must stay true | `docs/contributing/rules.md` |
-| How pages look and behave, before any change to the UI | `docs/contributing/design.md` |
+| How pages look and behave, before any change to the UI | `docs/design-system.md`, `docs/contributing/design.md` |
 | Steps for common changes | `docs/contributing/recipes.md` |
 | Which docs to change with which code | `docs/contributing/docs.md` |
 

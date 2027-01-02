@@ -32,7 +32,7 @@ A change is finished when the pages that describe it are right. The site is plai
 | `extract.py`, `figures.py`, `server/viewing.py` | `agents/formats.md` |
 | `agent.py`, `tools.py`, `store.py`, `meaning.py`, `ingest.py` | `how/methodology.md`, `use/search.md` |
 | A module that is new, renamed or gone | `contributing/code-map.md` |
-| How pages look or behave, in `control/static/` | `contributing/design.md` |
+| How pages look or behave, in `control/static/` or `server/static/` | `design-system.md`, `contributing/design.md` |
 | The menu, or a page in a picture | The pictures in `docs/media`, the video in the README |
 | What is built of the roadmap | `ROADMAP.md`, and the list *What you get* in the README |
 | An error message that people see | The tables of problems: `deploy/troubleshooting.md`, `agents/tasks.md` |
