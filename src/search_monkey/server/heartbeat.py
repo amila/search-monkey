@@ -8,6 +8,7 @@ from importlib.metadata import version
 
 from .agent_config import AgentConfig
 from .checks import Checks
+from .improver import Improver
 from .ingestion import Ingestion
 from .jobs import Questions
 
@@ -17,9 +18,9 @@ INGEST = ("status", "current", "position", "total", "error", "meaning_error", "m
 
 
 class Heartbeat:
-    def __init__(self, config: AgentConfig, questions: Questions, ingestion: Ingestion, checks: Checks):
+    def __init__(self, config: AgentConfig, questions: Questions, ingestion: Ingestion, checks: Checks, improver: Improver):
         self._url, self._secret = f"{config.control_url}/heartbeat", config.control_secret
-        self._questions, self._ingestion, self._checks = questions, ingestion, checks
+        self._questions, self._ingestion, self._checks, self._improver = questions, ingestion, checks, improver
         self._stopping = threading.Event()
         self._reached = True
 
@@ -29,6 +30,7 @@ class Heartbeat:
             "version": version("search-monkey"),
             "health": self._checks.health(),
             "questions": self._questions.load(),
+            "improvements": self._improver.news(),
             "ingest": {name: ingest[name] for name in INGEST},
         }
 

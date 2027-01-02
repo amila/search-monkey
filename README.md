@@ -63,7 +63,7 @@ OpenAI, Anthropic or another service. [Install](docs/get-started/install.md) goe
 - **Documents from where they are**: uploads, S3 buckets, [SharePoint, Google Drive, Slack and other services](docs/use/documents.md#services), and with Docker also SMB and NFS shares and folders of the server. Most services have not been tried with a real account yet.
 - **Connectors** that [collect documents from websites and services](docs/use/connectors.md) and keep them up to date. Draw one, or describe it in words.
 - **Add-ons**: agents can also [look things up in Jira, Notion and other services](docs/use/add-ons.md) while they answer. Most have not been tried with a real account yet.
-- **Monitor and improve**, with test questions that an agent can draft from its own documents for you to approve, to show whether it still answers well. With enough of them, it can [look for a better way of searching](docs/agents/checks.md#tuning) by itself.
+- **Monitor and improve**, with test questions that an agent can draft from its own documents for you to approve, to show whether it still answers well. With enough of them, it can [look for ways to improve](docs/agents/checks.md#improving), and apply them by itself if you let it.
 - **Daily token limits, and alerts** to a webhook.
 
 | | |

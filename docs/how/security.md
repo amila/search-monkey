@@ -94,7 +94,8 @@ An administrator who opens someone's connector is logged, and the other administ
 ## Skills
 
 A [skill](../agents/skills.md) is text in the prompt of an agent, and is never run. It can hold something of the documents it was made from, so it is given only to people who may use all of them, looked up for each question.
-A document or a question can mislead the model that drafts it. So a draft is not used before someone who manages the agent, and may see all its documents, has approved its text. A harmful
+A document or a question can mislead the model that drafts it. So a draft is not used before someone who manages the agent, and may see all its documents, has approved its text. The exception is an agent set to [**Improve by itself**](../agents/checks.md#improving): it uses a skill once test questions prove
+it, with nobody reading it first. Leave that off if people whom you do not trust can add documents. A harmful
 skill that someone approved could still make answers worse or mislead people. It gives the agent no rights that it did not have.
 
 ## Who can get at the documents

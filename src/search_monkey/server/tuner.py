@@ -98,7 +98,7 @@ def cause(result: dict) -> str:
 
 
 def hold_back(questions: list[dict], known: dict[str, bool]) -> dict[str, bool]:
-    """By id, whether a question is held back. One keeps its side for good, and new ones even out the two.
+    """By id, whether a question is held back. One keeps its side, and new ones even out the two.
 
     Each kind is split by itself, so that both sides ask for the same things.
     """
@@ -132,6 +132,7 @@ class Tuner:
         self._stopping = threading.Event()
         self._running: dict | None = None
         self._left: float = float("inf")  # tokens
+        self._but: tuple[dict, ...] = ()  # ways that are left out this time
         self.steps = Steps(history, "tuning_log")  # of the last tuning
         report = history.fact("tuning")
         if report and report["status"] == "running":  # it died with the agent
@@ -191,8 +192,8 @@ class Tuner:
 
     # --- what people decide
 
-    def start(self) -> None:
-        """Raises CheckConflict if it cannot."""
+    def start(self, but: Iterable[dict] = (), clear: bool = True) -> None:
+        """but: ways that are not to be tried. clear: whether to begin a new log. Raises CheckConflict if it cannot."""
         with self._lock:
             if self._running:
                 raise CheckConflict("The monkey is being tuned already.")
@@ -200,8 +201,10 @@ class Tuner:
                 raise CheckConflict(missing)
             self._running = {"step": "Starting", "waiting": False}
             self._left = float("inf")
+            self._but = tuple(but)
             self._stopping.clear()
-            self.steps.clear()
+            if clear:
+                self.steps.clear()
             self._report = {
                 "status": "running", "started_at": _now(), "search": self._settings.search,
                 "from": asdict(self._settings.finding), "spent": 0,
@@ -295,8 +298,8 @@ class Tuner:
         if report["status"] != "done":
             return f"Ended without a result. {report['error'] or 'It was stopped.'} Nothing was changed.", "bad"
         return {
-            "better": ("Done. The new way is better. Nothing is changed until someone chooses Apply.", "good"),
-            "maybe": ("Done. The new way may be better, but this could be chance. Nothing is changed until someone chooses Apply.", "good"),
+            "better": ("Done. The new way is better", "good"),
+            "maybe": ("Done. The new way may be better, but this could be chance", "good"),
             "nothing_wrong": ("Done. There is nothing to improve.", ""),
         }.get(report["verdict"], ("Done. No improvement was found, so the monkey stays as it is.", ""))
 
@@ -421,7 +424,7 @@ class Tuner:
         if self._settings.search != "words" and self._settings.chunks == "passages":
             if sum(doc["page_count"] for doc in store.list_documents(conn)) <= MOST_PAGES_TO_CUT:
                 ways += [replace(present, size=size) for size in SIZES if size != present.size]
-        return ways
+        return [way for way in ways if asdict(way) not in self._but]
 
     def _cut(self, conn: store.Store, way: Finding) -> None:
         """Works out the meaning of pieces of this size, beside those in use."""
