@@ -555,6 +555,25 @@ def test_notices_ask_where_there_is_an_answer():
         assert used and set(used) <= kinds
 
 
+def test_a_monkey_has_one_menu_and_its_home_sums_up_the_same():
+    """Both pages draw menu.js, each page in it exists, and each section below a heading says how it is, in place of a page without."""
+    package = Path(server_app.__file__).parents[1]
+    menu = (package / "server/static/menu.js").read_text()
+    app, control = (package / "server/static/app.js").read_text(), (package / "control/static/control.js").read_text()
+    for folder, script in (("server", "app.js"), ("control", "control.js")):
+        page = (package / folder / "static/index.html").read_text()
+        assert 0 < page.index("/static/menu.js") < page.index(f"/static/{script}")
+    items = [(line, re.search(r'name: "(\w+)"', line)[1]) for line in menu.splitlines() if "{ name:" in line]
+    assert len(items) == 12
+    views = set(re.findall(r'"(\w+)"', re.search(r"^const VIEWS = \[(.*?)\]", app, re.M)[1]))
+    tabs = set(re.findall(r"(\w+): \"", re.search(r"^const TABS = \{(.*?)\};", control, re.M)[1]))
+    for line, name in items:
+        assert name in (views if "own: true" in line else tabs | {"answers"}), name
+    below = {name for _, name in items} - {"home", "test", "job"}
+    said = re.search(r"^const NOW = \{$(.*?)^\};", control, re.M | re.S)[1]
+    assert set(re.findall(r"^  (\w+)[:(]", said, re.M)) == below
+
+
 def test_each_guided_flow_has_its_parts():
     folder = Path(server_app.__file__).parents[1] / "control/static"
     page, code = (folder / "index.html").read_text(), (folder / "control.js").read_text()

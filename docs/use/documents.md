@@ -24,10 +24,10 @@ If a store cannot be reached, its documents stay in the index, the agent's page 
 ## Services
 
 An agent can read all of a service, such as a SharePoint site, a Google Drive folder or a Slack channel. [Which services there are](connectors.md#collect-from-a-service), and how
-to add one, is the same for agents and connectors. Then choose **They are in a shared place** for a new monkey, or the service as a datasource on the agent's page: **What it reads → Change → Add or remove places it reads**.
+to add one, is the same for agents and connectors. Then choose **They are in a shared place** for a new monkey, or the service as a datasource on the agent's page: **Documents → Add or remove places**.
 
 - **Whoever may ask the agent can get answers from all of it**, also people who may not open it in SharePoint themselves. So add only what everyone of them may know.
-- It looks for new, changed and deleted documents about once an hour. **Re-scan folders** on the agent's own page does so at once. The first list of a large service can take a while; the agent's page says so until it is there.
+- It looks for new, changed and deleted documents about once an hour. **Re-scan folders**, under **Documents → Summaries and reading log**, does so at once. The first list of a large service can take a while; the agent's page says so until it is there.
 - Tables, emails and records become text, as with [connectors](connectors.md#collect-from-a-service). Pages and messages are called by their title in answers.
 - Some services, such as Discord and Airtable, do not say what has changed. Their documents are fetched each time to compare them.
 - An agent from before this needs **Upgrade** first.

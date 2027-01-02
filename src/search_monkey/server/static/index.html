@@ -245,6 +245,7 @@
         <div class="actions"><button type="button" class="run-now"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>Run now</span></button><a id="to-drafts" class="button" href="#drafts">Draft questions</a><a id="add-pair" class="button primary" href="#pair"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a question</span></a></div>
       </div>
       <p class="note what">Questions whose right answers you know. Testing the monkey with them, again and again, tells you whether it can still be trusted.</p>
+      <div id="checks-now"></div>
       <details id="why" class="panel">
         <summary>Why keep testing a monkey?</summary>
         <p>A monkey that answers well today can answer badly next month, and nothing looks broken: a wrong answer sounds as sure as a right one. What it depends on keeps changing:</p>
@@ -456,6 +457,7 @@
     <main id="questions" hidden>
       <h1 tabindex="-1">Users' questions</h1>
       <p id="questions-what" class="note what"></p>
+      <div id="questions-now"></div>
       <div class="tools"><label class="search">Search questions
         <input id="question-search" type="search" autocomplete="off" spellcheck="false"></label>
         <label id="wrong-line" class="tick"><input id="wrong-only" type="checkbox"> Only answers marked wrong</label></div>
@@ -465,6 +467,7 @@
     </main>
 
     <main id="files" hidden>
+      <p id="files-crumb" class="crumb" hidden><a>Documents</a></p>
       <div class="head"><h1 tabindex="-1">Files</h1><div class="actions"><button type="button" class="rescan"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg><span>Re-scan folders</span></button></div></div>
       <p class="note what">The documents that this monkey has read and can answer from. Look here if an answer misses something that you expected.</p>
       <p class="ingest-status note"></p>
@@ -495,7 +498,7 @@
       <div id="notes-all">
       <h1 tabindex="-1">What it knows</h1>
       <p class="note what">What this monkey has learned about your subject, and how to do things. Nothing that came from people's questions is used until someone approves it. Only people who run this monkey and may ask about all its documents see this page.</p>
-      <p id="notes-about" class="note"></p>
+      <div id="notes-now"></div>
       <p id="notes-problem" class="bad" role="alert"></p>
       <p id="notes-saved" class="good" role="status"></p>
       <div id="notes-parts">
@@ -738,6 +741,7 @@
   </div>
   <p id="tip" class="tip" hidden></p>
   <script src="/static/notify.js"></script>
+  <script src="/static/menu.js"></script>
   <script src="/static/flow.js"></script>
   <script src="/static/app.js"></script>
 </body>

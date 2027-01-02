@@ -28,7 +28,7 @@ that answers with Claude needs another provider for this.
 A new agent gets Ollama, or else the first provider that has such models. To choose another, use *Show the other settings* in the last step of **New monkey**, or the *Search* tab when you edit it. Administrators change the list of each provider under [Model providers](models.md). For documents in other languages than
 English, take one that was made for many, such as any of the first four of Ollama.
 
-Ollama needs the model first. If it does not have it, the monkey's page says so, with **Download it** and **Choose another model**. Files that cannot be found by meaning yet are marked **Not learned yet**. While it works, they are marked **Learning now** or **Waiting**. Open a file under **Files** to see its steps, and how many pages are learned.
+Ollama needs the model first. If it does not have it, the monkey's page says so, with **Download it** and **Choose another model**. Files that cannot be found by meaning yet are marked **Not learned yet**. While it works, they are marked **Learning now** or **Waiting**. Open a file under **Documents → Summaries and reading log** to see its steps, and how many pages are learned.
 
 To get it by hand:
 
@@ -66,7 +66,7 @@ The agent works this out by itself, once it has read the documents, and then cut
 3. Each way is judged by how near the top the questions find their page. That is counted, not left to the model.
 4. Half of the questions are held back until the end. On these, the best way of its own has to beat the best of the three above. If it does not, that one is used.
 
-Until it is done, the agent answers with passages. It is worked out again once there are five documents, if it was made from fewer, and when you choose **Work it out again** under **Settings**. There you
+Until it is done, the agent answers with passages. It is worked out again once there are five documents, if it was made from fewer, and when you choose **Work it out again** under **History and logs**. There you
 also see the way it found, the model's reason, and how each question did. With a model on your own machine this can take an hour or more.
 
 - **The model proposes rules, not code.** Documents can hold instructions meant to mislead a model, so nothing that it writes is run.

@@ -188,9 +188,22 @@
           </div>
         </div>
 
-        <div id="tab-documents" class="drawer"><div class="head drawer-head"><h2 class="drawer-title">What it reads</h2><div class="actions"><a class="button close">Close</a></div></div>
-          <p class="note what">What this monkey answers from. A new document can be used once it has been read.</p>
-          <p><a id="change-places" class="button">Add or remove places it reads</a></p><div id="sources"></div>
+        <div id="tab-documents">
+          <p class="note what">What this monkey answers from. See the files here, add new ones, or choose where they come from.</p>
+          <div id="documents-now"></div>
+          <div id="uploading"></div>
+          <section id="files-panel" class="panel" aria-labelledby="files-title">
+            <div class="head"><h2 id="files-title">Files</h2><div class="actions"><input id="files-search" type="search" aria-label="Search files" placeholder="Search files" autocomplete="off" spellcheck="false"></div></div>
+            <p class="note what">Every document it was given. Choose one to read it.</p>
+            <div id="files-kinds" class="chips" role="group" aria-label="Which files to show"></div>
+            <div id="files-list"></div>
+            <div class="actions"><button id="files-more" type="button" hidden>Show more</button><a id="files-log" class="button" hidden>Summaries and reading log</a></div>
+          </section>
+          <section class="panel" aria-labelledby="places-title">
+            <div class="head"><h2 id="places-title">Places it reads</h2><div class="actions"><a id="change-places" class="button">Add or remove places</a></div></div>
+            <p class="note what">Where the documents come from. New and changed ones there are read by themselves.</p>
+            <div id="places"></div>
+          </section>
           <section id="learned-panel" class="panel" aria-labelledby="learned-title" hidden>
             <div class="head"><h2 id="learned-title">What it learned</h2><div id="learned-actions" class="actions"></div></div>
             <p class="note what">This monkey searches by meaning, so it cut these documents into short pieces of text and keeps them in a vector database. Look at the pieces, or try a search to see which ones it finds for a question.</p>
@@ -198,9 +211,11 @@
           </section>
         </div>
 
-        <form id="tab-access" class="drawer">
-          <div class="head drawer-head"><h2 class="drawer-title">Who can ask</h2><div class="actions"><a class="button cancel close">Close</a></div></div>
-          <div class="head"><h2>Who may ask</h2><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group or person</span></button><button class="primary">Save access</button></div></div>
+        <form id="tab-access">
+          <p class="note what">The groups and people who get answers from this monkey.</p>
+          <div id="access-now"></div>
+          <section class="panel" aria-labelledby="access-title">
+          <div class="head"><h2 id="access-title">Groups and people</h2><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="add-group" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a group or person</span></button><button class="primary">Save access</button></div></div>
           <p class="note what">These groups and people see this monkey, and get answers only from the datasources ticked for them. <span class="with-accounts">Operators and administrators run every monkey, but need access like anyone else to ask it. </span>A change applies at once.</p>
           <p id="access-problem" class="bad" role="alert"></p>
           <p id="access-saved" class="good" role="status"></p>
@@ -208,23 +223,29 @@
           <p id="access-where" class="note"></p>
           <p id="access-before" class="note" hidden></p>
           <p id="no-groups" class="empty">Nobody was given access to this monkey yet. Only operators and administrators see it.</p>
+          </section>
         </form>
 
-        <form id="tab-addons" class="drawer">
-          <div class="head drawer-head"><h2 class="drawer-title">Add-ons</h2><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="use-save" class="primary">Save add-ons</button><a class="button cancel close">Close</a></div></div>
-          <p class="note what">Besides its documents, this monkey can look things up in the services you tick. It still searches its documents first, and its answer says what came from an add-on. A change counts from the next question on.</p>
+        <form id="tab-addons">
+          <p class="note what">Services this monkey can look things up in, besides its documents.</p>
+          <div id="addons-now"></div>
+          <section class="panel" aria-labelledby="use-title">
+          <div class="head"><h2 id="use-title">Choose add-ons</h2><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="use-save" class="primary">Save add-ons</button></div></div>
+          <p class="note what">It still searches its documents first, and its answer says what came from an add-on. A change counts from the next question on.</p>
           <p id="use-problem" class="bad" role="alert"></p>
           <p id="use-old" class="note" hidden>This monkey still runs an earlier version of Search Monkey, which may not know add-ons. Press Upgrade on its page to be sure.</p>
           <div id="use-list"></div>
           <p id="use-who" class="warned" hidden></p>
           <p class="note">Missing one? <span id="use-more"></span></p>
+          </section>
         </form>
 
-        <div id="tab-connect" class="drawer">
-          <div class="head drawer-head"><h2 class="drawer-title">Use it from other programs</h2><div class="actions"><a class="button close">Close</a></div></div>
+        <div id="tab-connect">
+          <p class="note what">Ask this monkey from Claude Code, another AI tool or a script of your own.</p>
+          <div id="connect-now"></div>
           <section class="panel" aria-labelledby="connect-title">
-            <div class="head"><h2 id="connect-title">Ask it from other programs</h2><div class="actions"><a class="button" href="#tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>Make an API token</span></a></div></div>
-            <p class="note what">Use these addresses to put questions to this monkey from a script, or from an AI tool such as Claude Code. To ask it yourself, you do not need them.</p>
+            <div class="head"><h2 id="connect-title">Its addresses</h2><div class="actions"><a class="button" href="#tokens"><svg class="icon" aria-hidden="true"><use href="#i-key"/></svg><span>Make an API token</span></a></div></div>
+            <p class="note what">Copy the one that your program asks for. To ask it yourself, you do not need them.</p>
             <dl id="connect" class="facts"></dl>
             <p class="note">Programs need an API token, in place of YOUR_TOKEN, unless they sign in.</p>
           </section>
@@ -232,6 +253,7 @@
 
         <div id="tab-history">
           <p class="note what">How this monkey is doing, what was changed, and what it reports while it runs.</p>
+          <div id="history-now"></div>
           <section class="panel" aria-labelledby="status-title" data-role="operator">
             <div class="head"><h2 id="status-title">Status</h2></div>
             <p class="note what">How this monkey is doing now, and what it runs with.</p>
@@ -244,8 +266,8 @@
             <p id="no-usage" class="empty" hidden>None yet. Its model has not been asked anything.</p>
           </section>
           <section class="panel" aria-labelledby="settings-title">
-            <div class="head"><h2 id="settings-title">Settings</h2><p id="settings-version" class="note"></p><div class="actions"><a id="edit-link" class="button primary"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg><span>Edit</span></a></div></div>
-            <p class="note what">How this monkey was set up. Choose Edit to change it.</p>
+            <div class="head"><h2 id="settings-title">Settings</h2><p id="settings-version" class="note"></p><div class="actions"><a id="edit-link" class="button"><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg><span>Change</span></a></div></div>
+            <p class="note what">How this monkey was set up, in full.</p>
             <dl id="settings" class="facts"></dl>
           </section>
           <section id="chunking-panel" class="panel" aria-labelledby="chunking-title" hidden>
@@ -273,6 +295,7 @@
         <form id="agent-form" novalidate>
           <div class="head"><h1 id="form-title" tabindex="-1"></h1><div class="actions"><span class="unsaved" role="status" hidden>Not saved yet</span><button id="save" type="button" class="primary">Save</button><button id="save-restart" type="button">Save and restart</button><a id="cancel" class="button cancel">Cancel</a></div></div>
           <p id="form-what" class="note what"></p>
+          <div id="form-now"></div>
           <p id="form-problem" class="alert bad" role="alert" hidden></p>
           <ol id="form-steps" class="steps" aria-label="Parts of this form"></ol>
           <div id="form-parts">
@@ -293,7 +316,7 @@
               <label id="f-connector-label">Connector<select id="f-connector"></select></label>
               <p id="f-connector-note" class="note"><a href="#add-connector">Set up a new connector</a></p>
             </section>
-            <section id="part-sources" class="panel"><div class="head"><h2>Datasources</h2><div class="actions"><button id="add-source" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add</span></button></div></div>
+            <section id="part-sources" class="panel"><div class="head"><h2>Places</h2><div class="actions"><button id="add-source" type="button"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg><span>Add a place</span></button></div></div>
               <p class="note what">The sets of documents that the monkey answers from. One is enough for most. Access is given for each datasource. To keep some documents to some people, put them in one of their own.</p>
               <ol id="f-sources"></ol>
               <div id="f-source-folder" hidden><p class="note">To read a folder on this computer too, choose it here. It is added to what the monkey reads now. To stop reading something, remove it above. A running monkey restarts when you save.</p>
@@ -332,8 +355,9 @@
               </div>
               <p id="f-rerank-note" class="note"></p>
             </section>
-            <section id="part-model" class="panel form"><div class="head"><h2>Model</h2></div>
+            <section id="part-model" class="panel form"><div class="head"><h2>Instructions and model</h2></div>
               <p class="note what">The AI model that reads the pages and writes the answers, and how it should write them. If you are not sure, keep the usual values.</p>
+              <label>How it should answer<textarea id="f-meta_prompt" rows="4" maxlength="20000" placeholder="Answer briefly and in plain language."></textarea></label>
               <label>Provider<select id="f-provider"></select></label>
               <label>Model<select id="f-model" required></select></label>
               <p id="f-model-note" class="note"></p>
@@ -343,7 +367,6 @@
               <label class="tick"><input id="f-read-pictures" type="checkbox"> Read scanned pages and charts, with a model on your own machine</label>
               <p id="f-pictures-note" class="note"></p>
               <label id="f-vision_model-label">Model that reads them<input id="f-vision_model" autocomplete="off" spellcheck="false"></label>
-              <label>How it should answer<textarea id="f-meta_prompt" rows="5" maxlength="20000" placeholder="Answer briefly and in plain language."></textarea></label>
             </section>
             <section id="part-limits" class="panel form"><div class="head"><h2>Work and limits</h2></div>
               <p class="note what">Who else may send questions, and how much the monkey may use. The usual values suit most monkeys.</p>
@@ -861,6 +884,7 @@
     <p id="small-note" class="note"></p><p id="small-problem" class="bad" role="alert"></p>
     <div class="actions"><button id="small-yes" class="primary"></button><button id="small-no" type="button">Cancel</button></div></form></dialog>
   <script src="/static/notify.js"></script>
+  <script src="/static/menu.js"></script>
   <script src="/static/flow.js"></script>
   <script src="/static/control.js"></script>
 </body>

@@ -156,8 +156,14 @@ The words for model services are in `KINDS` in `trouble.py`, and a new kind of f
 One list under headings: **Use**, **Documents**, **People** and **Administration**. Amila chose it in December 2026 over a short menu with a settings page, so that every page stays in sight.
 
 The menu is for running Search Monkey and for what monkeys share. **Everything about one monkey is in that monkey's page**, with a menu of its own
-(`drawMonkeyNav()` in `control.js`, and `useMonkeyMenu()` in the agent's `app.js`, which must stay alike). Its **Home** says what it reads, how it answers
-and who can ask, and **Change** opens a panel at the side (class `drawer`) with the home still behind it. Amila chose this in December 2026.
+that the control plane's page and the agent's both draw from `server/static/menu.js`. Amila chose in January 2027 that **the menu is the summary**:
+
+- Its **Home** lists the sections of the menu, in the same order and with the same names, each with how it is now and what needs a look. `NOW` in `control.js` has these lines. A section that is in one is in the other.
+- A line leads to its section. That is the only place where the thing is seen **and** changed. There is no **Change** on the home, and no panel at the side.
+- Each section begins with the same summary, in a tinted panel (class `now`), with the one thing most people come to do there, if there is one.
+- What people would look for in one place is one section: **Documents** has the files, the uploads and the places they come from.
+
+For the menu of Search Monkey and that of a monkey:
 
 - A new page goes under the heading that says what people come to do. What only administrators set up goes under **Administration**, with `data-role="admin"`.
 - An item is named for what people do or have, in their words: **Connect AI tools**, not *API tokens*.
