@@ -452,17 +452,17 @@
               <p class="note what">Documents travel along the lines, from left to right. Click a box to change it. Add a step with the buttons here.</p>
               <div id="library" class="addbar" role="group" aria-label="Steps that can be added"></div>
               <div id="canvas" class="canvas" role="group" aria-label="The steps of this flow"></div>
-              <p id="connector-hint" class="note" aria-live="polite"></p>
-              <div id="connector-describe" class="chatbar" hidden><h3 id="describe-title">Say what you want</h3>
-                <p id="describe-what" class="note"></p>
-                <div id="describe-said" role="log" aria-labelledby="describe-title"></div>
-                <textarea id="describe-text" rows="2" maxlength="4000" aria-labelledby="describe-title"></textarea>
-                <div class="actions"><button id="describe-draw" type="button">Send</button><button id="describe-back" type="button" hidden>Undo</button></div></div></section>
+              <p id="connector-hint" class="note" aria-live="polite"></p></section>
             <div class="studio-side">
               <section id="connector-pick" class="panel" aria-labelledby="pick-title"><h2 id="pick-title">Change a box</h2><p class="note what">Click a box in the flow, and its settings show here.</p></section>
               <section id="connector-part" class="panel form" aria-labelledby="part-title" hidden><div class="head"><h2 id="part-title" tabindex="-1"></h2><div class="actions"><button id="part-remove" type="button">Remove this step</button></div></div>
                 <p id="part-what" class="note what"></p><div id="part-fields"></div>
                 <div id="part-look"><button id="look" type="button">See what is there</button><div id="look-found" role="status"></div></div></section>
+              <section id="connector-describe" class="panel chatbar" aria-labelledby="describe-title" hidden><h2 id="describe-title">Say what you want, and it is drawn for you</h2>
+                <p id="describe-what" class="note what"></p>
+                <div id="describe-said" role="log" aria-labelledby="describe-title"></div>
+                <textarea id="describe-text" rows="5" maxlength="4000" aria-labelledby="describe-title"></textarea>
+                <div class="actions"><button id="describe-draw" type="button" class="primary">Send</button><button id="describe-back" type="button" hidden>Undo</button></div></section>
             </div>
           </div>
               <div id="connector-begin">

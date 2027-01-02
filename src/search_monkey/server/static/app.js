@@ -2480,30 +2480,42 @@ function jobButton(text, press) {
 
 async function showJobs() {
   showPart("job-home");
-  $("job-add").hidden = !about.manage;
+  $("job-add").hidden = $("job-new").hidden = !about.manage;
   try {
     const { recipes } = await api("/api/recipes");
-    $("job-list").replaceChildren(...recipes.map(drawJob));
+    const head = element("tr");
+    head.append(...["Name", "What it is for", "It cannot", ""].map((text) => element("th", "", text)));
+    const heading = element("thead"), body = element("tbody");
+    heading.append(head);
+    body.append(...recipes.map(drawJob));
+    $("job-list").replaceChildren(...(recipes.length ? [heading, body] : []));
+    $("no-jobs").hidden = recipes.length > 0;
   } catch (error) {
     setText("job-problem", error.message);
   }
 }
 
 function drawJob(job) {
-  const item = element("li", "panel");
-  const actions = element("p", "");
+  const row = element("tr");
+  const actions = element("div", "actions");
   actions.append(jobButton("Use", () => openJob(job)));
-  if (about.manage) actions.append(" ", jobButton("Save as a file", () => saveJob(job)));
+  if (about.manage && !job.builtin) actions.append(jobButton("Edit", () => build(job)));
+  if (about.manage) actions.append(jobButton("Save as a file", () => saveJob(job)));
   if (about.manage && !job.builtin) {
-    actions.append(" ", jobButton("Change", () => build(job)), " ", jobButton("Remove", async () => {
+    actions.append(jobButton("Remove", async () => {
       if (!confirm(`Remove the job "${job.title}"? Save it as a file first to keep it.`)) return;
       await api(`/api/recipes/${job.id}`, { method: "DELETE" });
       await showJobs();
     }));
   }
-  item.append(element("h2", "", job.title), element("p", "what", job.summary),
-    element("p", "note", `It cannot: ${job.limits}`), actions);
-  return item;
+  for (const [head, content] of [["Name", element("strong", "", job.title)], ["What it is for", job.summary],
+    ["It cannot", element("span", "note", job.limits)], ["", actions]]) {
+    const cell = element("td");
+    if (head) cell.dataset.head = head;
+    cell.append(content);
+    row.append(cell);
+  }
+  return row;
 }
 
 async function saveJob(job) {
@@ -2708,13 +2720,26 @@ const jobCanvas = new JobCanvas($("job-canvas"), {
     };
   },
   fits: (from, to) => to.kind === "step",
-  changed: () => drawPanel(),
+  changed: () => { drawPanel(); drawHint(); },
   picked: () => drawPanel(),
 });
+
+// What to do next, as on the page of a connector.
+function drawHint() {
+  const [inputs, steps] = inOrder();
+  const unfinished = [...inputs, ...steps].find(missing);
+  setText("job-hint", !inputs.length ? "Next: add what people give it. Click A document, or drag it onto the canvas."
+    : !steps.length ? "Next: add what the monkey should do. Click Read, List, Check or Summarise."
+      : unfinished ? `Next: ${unfinished.label || unfinished.does || "the new box"}. ${missing(unfinished)}.`
+        : !draft.title.trim() ? "Next: give the job a name, at the top."
+          : !draft.summary.trim() || !draft.limits.trim() ? "Next: click an empty part of the canvas, and say what the job is for and cannot do."
+            : "Ready. Try it below, then save it.");
+}
 
 function redraw() {
   jobCanvas.draw();
   drawTry();
+  drawHint();
 }
 
 function addBox(box, at) {
@@ -2724,6 +2749,7 @@ function addBox(box, at) {
   const made = jobCanvas.add({ ...structuredClone(box), ...place });
   jobCanvas.choose(made.id);
   drawTry();
+  drawHint();
 }
 
 // The settings of the box that is picked, or of the job when none is.
@@ -2736,8 +2762,7 @@ function drawPanel() {
   };
   const about = (text) => element("p", "note what", text);
   if (!box) {
-    panel.replaceChildren(element("h3", "", "The job"), about("What others read before they use it."),
-      ...field("What is it called?", textBox(draft.title), "make-name", (value) => { draft.title = value; }),
+    panel.replaceChildren(element("h2", "", "About the job"), about("What others read before they use it. Click a box in the flow, and its settings show here."),
       ...field("What is it for?", textBox(draft.summary, 2), "make-summary", (value) => { draft.summary = value; }),
       ...field("What can it not do?", textBox(draft.limits, 2), "make-limits", (value) => { draft.limits = value; }));
     return;
@@ -2746,7 +2771,7 @@ function drawPanel() {
   if (box.kind === "input") {
     const holds = choice(KINDS, box.holds);
     holds.addEventListener("change", () => { box.holds = holds.value; redraw(); });
-    parts.push(element("h3", "", "What people give"), about("They choose it each time they use the job."),
+    parts.push(element("h2", "", "What people give"), about("They choose it each time they use the job."),
       ...field("What it is called", textBox(box.label), "make-label", (value) => { box.label = value; }),
       ...labelled("What it is", holds, "make-holds"));
   } else {
@@ -2760,7 +2785,7 @@ function drawPanel() {
     if (!many.some((one) => one.id === box.each)) box.each = null;
     const often = choice([["", "Once"], ...many.map((one) => [one.id, `Once for each in: ${one.kind === "input" ? one.label : one.does}`])], box.each || "");
     often.addEventListener("change", () => { box.each = often.value || null; redraw(); });
-    parts.push(element("h3", "", "Step"), about("It reads the boxes that have a line to it."),
+    parts.push(element("h2", "", "Step"), about("It reads the boxes that have a line to it."),
       ...field("What is it called?", textBox(box.does), "make-does", (value) => { box.does = value; }),
       ...field("What should the monkey do?", textBox(box.todo, 4), "make-todo", (value) => { box.todo = value; }),
       ...labelled("What it gives back", gives, "make-gives"), facts, ...labelled("How often", often, "make-often"));
@@ -2824,8 +2849,10 @@ function putOnJobCanvas(from) {
     jobCanvas.tidy();
     jobCanvas.draw();
   }
+  $("make-name").value = draft.title;
   drawPanel();
   drawTry();
+  drawHint();
 }
 
 // The fields to try the job with follow the boxes that people give. What was chosen stays.
@@ -2849,7 +2876,7 @@ function jobDrawingBusy(busy) {
   for (const id of ["job-draw", "job-say", "make-run", "make-save"]) $(id).disabled = busy;
   $("job-draw").textContent = busy ? "Writing\u2026" : "Send";
   $("job-stop").hidden = !busy;
-  for (const node of document.querySelectorAll("#job-make .builder")) node.inert = busy;
+  for (const id of ["job-shelf", "job-canvas", "make-panel", "make-name", "job-tidy"]) $(id).inert = busy;
 }
 
 function clearJobChat() {
@@ -2925,7 +2952,8 @@ async function build(job) {
   const { documents } = await api("/api/documents");
   documentsOfJobs = documents.map(({ path }) => path);
   showPart("job-make");
-  setText("make-title", edited ? `Change "${draft.title}"` : "Make a job");
+  setText("make-title", edited ? `Change "${draft.title}"` : "New job");
+  setText("make-crumb", edited ? `› ${draft.title}` : "› New");
   setText("make-state");
   $("make-results").replaceChildren();
   $("make-try").replaceChildren();
@@ -2934,14 +2962,24 @@ async function build(job) {
   clearJobChat();
 }
 
-$("job-shelf").append(...BLOCKS.map(({ name, box }) => {
-  const made = element("button", "", name);
-  made.type = "button";
-  made.draggable = true;
-  made.ondragstart = (event) => event.dataTransfer.setData("text/plain", name);
-  made.onclick = () => addBox(box);
-  return made;
+$("job-shelf").append(...[["People give", "input"], ["Steps", "step"]].map(([title, kind]) => {
+  const shelf = element("div", "shelf");
+  shelf.append(element("h3", "", title), ...BLOCKS.filter(({ box }) => box.kind === kind).map(({ name, box }) => {
+    const made = element("button", "part", name);
+    made.type = "button";
+    made.draggable = true;
+    made.ondragstart = (event) => event.dataTransfer.setData("text/plain", name);
+    made.onclick = () => addBox(box);
+    return made;
+  }));
+  return shelf;
 }));
+$("job-tidy").onclick = () => {
+  jobCanvas.tidy();
+  jobCanvas.draw();
+};
+$("make-name").oninput = () => { draft.title = $("make-name").value; drawHint(); };
+$("make-panel").addEventListener("input", drawHint);
 $("job-canvas").ondragover = (event) => event.preventDefault();
 $("job-canvas").ondrop = (event) => {
   event.preventDefault();
@@ -2981,6 +3019,7 @@ $("make-save").onclick = async () => {
 };
 
 $("job-new").addEventListener("click", () => build().catch((error) => setText("job-problem", error.message)));
+$("job-file-add").onclick = () => $("job-file").click();
 
 addEventListener("hashchange", () => {
   if (history.state?.at === undefined) history.replaceState({ at: historyAt + 1 }, "");

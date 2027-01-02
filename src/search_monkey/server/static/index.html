@@ -512,54 +512,54 @@
     </main>
 
     <main id="job" hidden>
-      <h1 tabindex="-1">Jobs</h1>
-      <p class="note what">A job is something the monkey does with its documents, step by step, such as checking a contract.</p>
-      <p id="job-problem" class="bad" role="alert"></p>
+      <p id="job-problem" class="alert bad" role="alert"></p>
 
       <div id="job-home">
-        <ul id="job-list" class="entries" aria-label="Jobs of this monkey"></ul>
-        <section id="job-add" class="panel" hidden>
-          <h2>Add a job</h2>
-          <p class="note what">Make one by answering a few questions, or add a job file that someone gave you.</p>
-          <p><button type="button" id="job-new" class="primary">Make a job</button></p>
-          <label for="job-file">Add from a file</label>
-          <input type="file" id="job-file" accept=".json">
-        </section>
+        <div class="head"><h1 tabindex="-1">Jobs</h1><div class="actions"><button type="button" id="job-new" class="primary" hidden>New job</button></div></div>
+        <p class="note what">A job is something the monkey does with its documents, step by step, such as checking a contract.</p>
+        <section class="panel" aria-label="All jobs"><table id="job-list" class="list"></table>
+          <p id="no-jobs" class="empty" hidden>None yet.</p></section>
+        <p id="job-add" hidden><button type="button" id="job-file-add">Add a job from a file</button> <span class="note">Use a job file that someone gave you.</span>
+          <input type="file" id="job-file" accept=".json" hidden></p>
       </div>
 
       <section id="job-run" hidden>
+        <p class="crumb"><a href="#job" class="job-back">Jobs</a> <span class="note">› Use</span></p>
         <h2 id="job-title" tabindex="-1"></h2>
         <p id="job-about" class="note what"></p>
         <form id="job-form" class="form panel"></form>
         <p id="job-state" class="note" aria-live="polite"></p>
         <ol id="job-findings" class="entries" aria-label="Results"></ol>
-        <p><button type="button" class="job-back">All jobs</button></p>
       </section>
 
       <section id="job-make" hidden>
-        <h2 id="make-title" tabindex="-1">Make a job</h2>
-        <p class="note what">Drag blocks onto the canvas, and pull a line from a box to each step that reads it. The step with no line going on is what people see. Pick a box to change it.</p>
-        <div id="job-describe" class="form panel">
-          <h3 id="job-describe-title">Say what you want</h3>
-          <p class="note what">The monkey's model writes the job for you, or changes it, and you check it before it is saved. It reads what you write here, and no documents.</p>
-          <div id="job-said" role="log" aria-labelledby="job-describe-title"></div>
-          <textarea id="job-say" rows="2" maxlength="4000" aria-labelledby="job-describe-title"></textarea>
-          <div class="actions"><button type="button" id="job-draw" class="primary">Send</button><button type="button" id="job-stop" hidden>Stop</button><button type="button" id="job-undo" hidden>Undo</button></div>
+        <p class="crumb"><a href="#job" class="job-back">Jobs</a> <span id="make-crumb" class="note"></span></p>
+        <div class="head"><h1 id="make-title" class="unseen" tabindex="-1"></h1><input id="make-name" class="title-name" aria-label="Name of the job" placeholder="Such as: Check a contract" maxlength="100" autocomplete="off"><div class="actions"><button type="button" id="make-save" class="primary">Save the job</button><button type="button" class="job-back">Cancel</button></div></div>
+        <p class="note what">A job is something the monkey does with its documents, step by step. Add what people give it and the steps, or say what you want. The step with no line going on is what people see.</p>
+        <div class="studio">
+          <section class="panel studio-main" aria-labelledby="flow-title"><div class="head"><h2 id="flow-title">Flow</h2><div class="actions"><button type="button" id="job-tidy">Tidy up</button></div></div>
+            <p class="note what">Work travels along the lines, from left to right. Click a box to change it. Add a box with the buttons here.</p>
+            <div id="job-shelf" class="addbar" role="group" aria-label="Boxes that can be added"></div>
+            <div id="job-canvas" class="canvas" role="group" aria-label="The job, as boxes and lines"></div>
+            <p id="job-hint" class="hint" aria-live="polite"></p>
+          </section>
+          <div class="studio-side"><form id="make-panel" class="form panel"></form>
+            <section id="job-describe" class="panel chatbar" aria-labelledby="job-describe-title"><h2 id="job-describe-title">Say what you want, and it is written for you</h2>
+              <p class="note what">The monkey's model writes or changes the job, and you check it before it is saved. It reads what you write and the job, but no documents.</p>
+              <div id="job-said" role="log" aria-labelledby="job-describe-title"></div>
+              <textarea id="job-say" rows="5" maxlength="4000" aria-labelledby="job-describe-title"></textarea>
+              <div class="actions"><button type="button" id="job-draw" class="primary">Send</button><button type="button" id="job-stop" hidden>Stop</button><button type="button" id="job-undo" hidden>Undo</button></div>
+            </section>
+          </div>
         </div>
-        <div class="builder">
-          <div id="job-shelf"></div>
-          <div id="job-canvas" class="canvas" role="group" aria-label="The job, as boxes and lines"></div>
-          <form id="make-panel" class="form panel"></form>
-        </div>
-        <div class="form panel">
-          <h3>Try it and save</h3>
+        <section class="panel form" aria-labelledby="try-title">
+          <h2 id="try-title">Try it</h2>
           <p class="note what">Choose documents and try the job. Nothing is saved until you press Save the job.</p>
           <div id="make-try" class="form"></div>
-          <p><button type="button" id="make-run">Try it</button> <button type="button" id="make-save" class="primary">Save the job</button></p>
-        </div>
+          <p><button type="button" id="make-run" class="primary">Try it</button></p>
+        </section>
         <p id="make-state" class="note" aria-live="polite"></p>
         <ol id="make-results" class="entries" aria-label="Results of the try"></ol>
-        <p><button type="button" class="job-back">Cancel</button></p>
       </section>
     </main>
 
