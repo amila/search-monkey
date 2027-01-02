@@ -379,10 +379,27 @@ def create_app(
             waiting = ingestion.unlearned(conn)
         finally:
             conn.close()
+        state = ingestion.state() if waiting else {}
+
+        def learning(path: str) -> dict:
+            """For one that cannot be found by meaning yet: whether it is being learned, or will be."""
+            if state["status"] == "idle" or state["meaning_error"]:
+                return {"learned": False}
+            return {"learned": False, "doing": "now" if state["status"] == "embedding" and state["current"] == path
+                    else "waiting"}
+
         total = counts.get(status, 0) if status else sum(counts.values())
-        found = [dict(row) | ({"learned": False} if row["status"] == "ingested" and row["path"] in waiting else {})
+        found = [dict(row) | (learning(row["path"]) if row["status"] == "ingested" and row["path"] in waiting else {})
                  for row in rows]
         return JSONResponse({"files": found, "total": total, "counts": counts})
+
+    def file_steps(request: Request) -> JSONResponse:
+        conn = store.connect(settings.index_path)
+        try:
+            steps = ingestion.steps(conn, request.query_params.get("path", ""))
+        finally:
+            conn.close()
+        return JSONResponse({"steps": steps}) if steps else _error(404, "No such file.")
 
     def rescan(request: Request) -> JSONResponse:
         ingestion.rescan()
@@ -669,6 +686,7 @@ def create_app(
         route("/api/ingest", rescan, methods=["POST"]),
         route("/api/ingest/log", ingest_log),
         route("/api/files", files),
+        route("/api/files/steps", file_steps),
         route("/api/chunking", chunking, methods=["GET"]),
         route("/api/chunking", design_chunking, methods=["POST"]),
         route("/api/checks", check_state, methods=["GET"]),

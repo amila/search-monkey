@@ -394,6 +394,11 @@ def unlearned(conn: store.Store, settings: Settings) -> set[str]:
     return {doc["path"] for doc in documents if _waiting(doc, seen)}
 
 
+def pages_learned(conn: store.Store, settings: Settings, doc: dict) -> int:
+    """How many pages of one document can be searched by meaning."""
+    return doc["page_count"] - _waiting(doc, _Vectors(cutting.settled(settings)).seen([doc]))
+
+
 def learned(conn: store.Store, settings: Settings) -> dict:
     """What there is to search, for people to look at: only the documents that conn shows."""
     chosen, settings = settings.chunks, cutting.settled(settings)
