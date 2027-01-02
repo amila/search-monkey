@@ -24,6 +24,10 @@ TOWNS = ("Ulm", "Bonn", "Kiel", "Jena", "Hamm", "Gera", "Trier", "Worms", "Essen
          "Passau", "Speyer", "Celle", "Husum", "Emden", "Goslar", "Lindau", "Minden", "Rheine", "Stade", "Wesel", "Zwickau")
 
 
+# Only pages with all the words, so that tuning has something to find. A new monkey shows others as well.
+STRICT = Finding(widen="")
+
+
 class Model:
     """Searches for the town and one word more, reads the first page found, and says what is on it."""
 
@@ -70,7 +74,8 @@ def make(tmp_path):
 
     def build(model, checks_text=questions_for(TOWNS), busy=lambda: False):
         out = tmp_path / "out"
-        settings = Settings(tmp_path, out / "c.json", str(out / "index"), log_path=out / "q.jsonl", data_dir=out)
+        settings = Settings(tmp_path, out / "c.json", str(out / "index"), log_path=out / "q.jsonl", data_dir=out,
+                            finding=STRICT)
         conn = store.connect(settings.index_path)
         for n, town in enumerate(TOWNS, start=100):
             store.replace_document(conn, store.Document(f"{town}.pdf", str(n), town), [f"{town} gives {n} days."])
@@ -103,11 +108,12 @@ def conn(tmp_path):
 
 
 @pytest.mark.parametrize("args, finding, pages, says", [
-    ({"query": "red green"}, Finding(), {1, 2}, ""),
+    ({"query": "red green"}, STRICT, {1, 2}, ""),
+    ({"query": "red green"}, Finding(), {1, 2, 3}, "Pages with only some"),
     ({"query": "red green"}, Finding(widen="empty"), {1, 2}, ""),  # some pages have them all
     ({"query": "red green"}, Finding(widen="fill"), {1, 2, 3}, "Pages with only some"),
     ({"query": "red green", "limit": 2}, Finding(widen="fill"), {1, 2}, ""),
-    ({"query": "red yellow"}, Finding(), set(), "No matches"),
+    ({"query": "red yellow"}, STRICT, set(), "No matches"),
     ({"query": "red yellow"}, Finding(widen="empty"), {1, 2, 3}, "No page has all the words"),
     ({"query": "red AND yellow"}, Finding(widen="empty"), {1, 2, 3}, "No page has all the words"),
     ({"query": "yellow"}, Finding(widen="fill"), set(), "No matches"),
@@ -132,14 +138,14 @@ def test_only_what_differs_is_in_the_setup_of_a_run(make):
     with_it = tuner._checks.perform(asked[:1], lambda spent: False, replace(tuner._settings, finding=Finding(20, "fill")))
     without = tuner._checks.perform(asked[:1], lambda spent: False)
     new, old = (tuner._history.get_setup(run["setup"])["settings"] for run in (with_it, without))
-    assert (new["results"], new["widen"]) == (20, "fill") and not {"results", "widen"} & set(old)
+    assert (new["results"], new["widen"]) == (20, "fill") and "results" not in old and "widen" not in old
 
 
 def test_ways_are_said_in_plain_words():
     said = [say(way) for ways in tuner_module.WAYS.values() for way in ways]
-    assert len(set(said)) == 7 and said[0] == "Search as a new monkey does"
+    assert len(set(said)) == 7 and "Search as a new monkey does" in said
     assert say(Finding(20, "empty")) == (
-        "List 20 pages for each search instead of 10, and also show pages with only some of the words when no page has them all")
+        "List 20 pages for each search instead of 10, and show pages with only some of the words only when no page has them all")
 
 
 # --- the questions held back
@@ -187,7 +193,7 @@ def test_finds_what_helps_and_proves_it(make):
         tuner.start()
     state = wait_for(tuner)
     report = state["report"]
-    assert (report["status"], report["verdict"], report["finding"]) == ("done", "better", {"results": 0, "widen": "empty"})
+    assert (report["status"], report["verdict"], report["finding"]) == ("done", "better", {"results": 0, "widen": "empty", "size": 0})
     assert (report["practised"], report["held_back"], report["wrong"]) == (12, 12, 12)
     assert [(c["cause"], c["count"]) for c in report["causes"]] == [("not_found", 12)]
     assert [(t["present"], t["found"]) for t in report["tried"]] == [(True, 0), (False, 12), (False, 12), (False, 0), (False, 12), (False, 12)]
@@ -196,7 +202,7 @@ def test_finds_what_helps_and_proves_it(make):
     assert model.asked == 24 + 2 * 12 + 12 and report["spent"] == 6000
 
     # Nothing is changed before someone says so, and the trials do not touch the health.
-    assert state["can_apply"] and not state["tuned"] and tuner._questions._settings.finding == Finding()
+    assert state["can_apply"] and tuner._questions._settings.finding == STRICT
     assert tuner._checks.health()["correct"] == 0
     runs = tuner._checks.list_runs(9)[0]
     assert [r["trial"] for r in runs] == [True, True, True, False] and runs[0]["name"] == "Tuning, questions held back"
@@ -221,7 +227,7 @@ def test_the_log_says_what_happened(make):
     assert asked[-1]["text"] == "Question 12 of 12: right, was wrong" and asked[-1]["question"].startswith("How many days")
     assert tuner._checks.run_details(asked[-1]["run"])["name"] == "Tuning, questions held back"
     assert "12 of these: searching never found the page with the answer" in said
-    assert "Search as a new monkey does (as now): finds the page with the answer for 0 of 12" in said
+    assert "Show only pages that have all the words (as now): finds the page with the answer for 0 of 12" in said
     assert "0 → 12 of 12 right: 12 got better, none got worse" in said and said[-1].startswith("Done. The new way is better")
     assert log["total"] == len(said) and tuner.steps.read(log["total"] - 1)["entries"] == log["entries"][-1:]
 
@@ -259,10 +265,10 @@ def test_apply_and_go_back(make):
     later = make(Model())  # a restart
     assert later._settings.finding == Finding(widen="empty") and later.state()["can_undo"]
     later.undo()
-    assert not later.state()["tuned"] and not later.state()["can_undo"] and later.state()["can_apply"]
+    assert not later.state()["can_undo"] and later.state()["can_apply"]
     with pytest.raises(CheckConflict, match="nothing to go back"):
         later.undo()
-    assert make(Model())._settings.finding == Finding()
+    assert make(Model())._settings.finding == STRICT
 
 
 def test_what_was_applied_is_only_for_the_same_kind_of_search(tmp_path):
@@ -397,16 +403,21 @@ def test_search_by_meaning_has_its_own_ways(make, monkeypatch):
     class ByMeaning:
         """The right page is the fifteenth."""
 
+        words = False
+
         def pages(self, conn, query, doc_id, limit):
             rows = [{"doc_id": n, "title": "", "page": 1, "snippet": ""} for n in range(2, 16)]
             return (rows + [{"doc_id": 1, "title": "", "page": 1, "snippet": ""}])[:limit], []
 
+    cut = []
     monkeypatch.setattr(tuner_module.meaning, "build_search", lambda settings: ByMeaning())
+    monkeypatch.setattr(Tuner, "_cut", lambda self, conn, way: cut.append(way.size))
     tuner = make(Model())
     tuner._running = {}
-    tuner._settings = replace(tuner._settings, search="meaning")
+    tuner._settings = replace(tuner._settings, search="meaning", finding=Finding())
     recorded = [{"sources": [{"path": "Ulm.pdf", "pages": [1]}], "steps": [{"name": "search", "args": {"query": "leave"}, "found": []}]}]
     tried, best = tuner._screen(recorded)
-    assert [t["found"] for t in tried] == [0, 1, 1] and best == [Finding(results=20), Finding(results=30)]
+    assert cut == [600, 2400]  # sizes of piece are tried too, each with its own reading of the pages
+    assert [t["found"] for t in tried] == [0, 1, 1, 0, 0] and best == [Finding(results=20), Finding(results=30)]
     assert tuner._screen([{"sources": [], "steps": []}]) == ([], [])
     tuner._running = None

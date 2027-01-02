@@ -349,7 +349,7 @@ CONDITIONS = {
     "notes": ("about", "notes"),
     "documents": ("documents",),
     "picture reading": ("pictures",),
-    "search": ("search", "results", "widen"),
+    "search": ("search", "results", "widen", "size"),
     "search-monkey itself": ("code_sha",),
 }
 

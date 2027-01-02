@@ -135,7 +135,7 @@ search:
 
 | Setting | Default | What it connects to |
 |---|---|---|
-| `by` | `words` | `words` or `meaning`. The settings below are only for `meaning`. |
+| `by` | `words` | `words`, `meaning`, or `both`, which merges the two. The settings below are for `meaning` and `both`; `rerank` also works with `words`. |
 | `provider` | `ollama` | Who runs the embedding model: `ollama`, `gemini`, `openai` or `cohere`. It can be another than `llm.provider`. With a hosted one, the text of all pages is sent to it. |
 | `model` | `embeddinggemma` (Ollama), `gemini-embedding-2` (Gemini), `text-embedding-3-small` (OpenAI), `embed-v5.0-fast` (Cohere) | The embedding model. After a change, all documents are embedded again. |
 | `api_key_env`, `api_key` | as for `llm` | The key. If the provider is that of `llm`, its key is used. |
@@ -204,7 +204,7 @@ answers only from the datasources of their roles. See [Who may use what](access.
 |---|---|---|
 | `watch_minutes` | 5 | How often the `datasources` are checked for new, changed and deleted files. 0 leaves only startup and the Re-scan button. |
 | `summaries` | `true` | One `llm` call per new document, for its title, type, date and summary. These go in the catalogue that helps the model pick a document. Then one call for each datasource, for the [Monkey's Notes](notes.md). |
-| `vision_model` | none | An Ollama model, such as `qwen3.5:9b`, that reads scanned pages, charts and diagrams once the text is indexed. It runs in Ollama on this machine, or at `llm.base_url` when the provider is Ollama. A model busy with a picture makes questions to the same Ollama wait. See [File formats](formats.md). |
+| `vision_model` | none | An Ollama model, such as `hf.co/PaddlePaddle/PaddleOCR-VL-1.8-GGUF` or `qwen3.5:9b`, that reads scanned pages, charts and diagrams once the text is indexed. It runs in Ollama on this machine, or at `llm.base_url` when the provider is Ollama. A model busy with a picture makes questions to the same Ollama wait. PaddleOCR-VL is small and reads text and many charts well, but not every pie chart or chart with a single series of bars, so check numbers against the page. See [File formats](formats.md). |
 
 Two settings of earlier versions are gone. `pause_questions` is accepted and ignored. `ocr: true`
 is an error; set `vision_model` to read scanned pages.

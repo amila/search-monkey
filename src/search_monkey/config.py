@@ -21,7 +21,7 @@ PROVIDERS = {
 KNOWN_ANSWER_MODELS = {kind: (model,) if model else () for kind, (model, _, _) in PROVIDERS.items()}
 KNOWN_ANSWER_MODELS["gemini"] += ("gemini-3.5-flash-lite",)
 # How an agent finds pages: by the words on them, or by what they mean.
-SEARCHES = ("words", "meaning")
+SEARCHES = ("words", "meaning", "both")  # both: by words and by meaning
 # For search by meaning: what each vector stands for. chunks.py cuts them, custom ones by a recipe that
 # server/designer.py makes for the documents.
 CHUNKS = ("passages", "sentences", "pages", "custom")
@@ -35,7 +35,7 @@ KNOWN_EMBEDDING_MODELS = {
     "cohere": ("embed-v5.0-fast", "embed-v5.0-pro", "embed-v4.0"),  # those of v3 read only 512 tokens
 }
 EMBEDDING_MODELS = {kind: names[0] for kind, names in KNOWN_EMBEDDING_MODELS.items()}
-# Who can re-sort what search by meaning found, and with which models. "openai" is any server with a path /rerank, such
+# Who can re-sort what a search found, and with which models. "openai" is any server with a path /rerank, such
 # as vLLM, llama.cpp or OpenRouter; what it has depends on the server. OpenAI itself, Gemini, Anthropic and Ollama have none.
 KNOWN_RERANK_MODELS = {
     "cohere": ("rerank-v5.0-fast", "rerank-v5.0-pro", "rerank-v4.0-fast", "rerank-v4.0-pro", "rerank-v3.5"),
@@ -56,7 +56,9 @@ class Finding:
 
     results: int = 0  # at least so many pages for each search; 0: as many as the model asks for
     # For search by words, which wants every word on the page: when pages with only some of the words come too.
-    widen: str = ""  # "empty": if no page has them all; "fill": after those that do, up to the number of results
+    # "fill": after those with all words, up to the number of results; "empty": only if no page has them all; "": never
+    widen: str = "fill"
+    size: int = 0  # for search by meaning in passages: characters in a piece of a page; 0: the usual
 
 
 @dataclass(frozen=True)

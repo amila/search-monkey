@@ -18,6 +18,7 @@ from typing import NamedTuple
 from urllib.parse import quote, unquote, urlencode
 
 from .config import Settings
+from .formats import good_address
 
 FETCHED = "fetched"  # in the workspace
 TITLE = ".title"  # beside a fetched file
@@ -57,6 +58,7 @@ class RemoteFile:
     name: str
     size: int  # -1: not known before it is fetched
     tag: str
+    address: str = ""  # the web page it is on, if the control plane says so
 
     @property
     def stem(self) -> str:
@@ -125,7 +127,8 @@ def files(settings: Settings, source: str) -> dict[str, RemoteFile]:
         with _open(settings, quote(source)) as reply:
             listed = json.load(reply)["files"]
         found = {
-            one["name"]: RemoteFile(settings, source, one["name"], int(one["size"]), str(one["tag"]))
+            one["name"]: RemoteFile(settings, source, one["name"], int(one["size"]), str(one["tag"]),
+                                    good_address(one.get("address")) or "")
             for one in sorted(listed, key=lambda one: one["name"])
         }
     except Unreachable:

@@ -103,6 +103,11 @@ curl -X POST https://monkeys.example.com/start/THE-SECRET-PART
 - The other system must be able to reach Search Monkey, at the address that you open it with.
 - A stopped connector does not start, and the call is answered with an error.
 
+## Back to the original page
+
+A cited document that a connector got from a website or a link can also be opened where it came from: the page that shows it has a link to
+the original. So can one from a service that gives each document a web address. Agents pick this up at their next look for changes.
+
 ## Convert to Markdown
 
 Put this step before the storage if the documents are scanned, or have complicated tables. Agents read ordinary documents just as well without it.

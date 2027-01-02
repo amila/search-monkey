@@ -144,8 +144,13 @@ It needs at least 20 test questions, of which 10 say which pages hold the answer
 | What it tries | Search by words | Search by meaning |
 |---|---|---|
 | More results for each search | 20, instead of 10 | 20 or 30 |
-| Pages with only some of the words | When no page has them all, or always, below those that do | – |
+| Pages with only some of the words | Never, or only when no page has them all, instead of always | – |
+| Size of the pieces of a page | – | Smaller (600 characters) or larger (2,400) than the usual 1,200 |
 
+For an agent that searches by words and meaning, it tries 20 or 30 results, and the sizes of the pieces.
+
+- **Trying sizes reads the meaning of every page twice more**, which takes time, and money with an online embedding model. It is done
+  only for agents that cut pages into passages, with up to 3,000 pages.
 - **The log shows what is happening**, while it runs and afterwards: each step, each way of searching with how often it finds the page, each question with
   whether the answer was right and was right before, and why something was chosen or left. It stays until the next tuning.
 - **"No improvement found" is a normal result.** The page then says what most of the wrong answers have in common, and what may help with that.
@@ -154,7 +159,7 @@ It needs at least 20 test questions, of which 10 say which pages hold the answer
 - **What it costs is said before you start**, going by the last check. It stops by itself once it has used twice the tokens that it should have, and *Stop* ends it after the
   question being asked. Users' questions and new files go first.
 - **It is not a lasting proof.** Tuning again and again uses the same held-back questions, so each time they prove a little less. Add new test questions now and then.
-- It does not change the model, the prompt, the embedding model or how pages are cut up, and never the test questions.
+- It does not change the model, the prompt, the embedding model or the way of cutting pages, and never the test questions.
 - If files change while it runs, the results cannot be compared, and it ends without one.
 - The answers are under **Runs**, as trials named *Tuning*. They do not count in the health.
 - What was applied is in `history.db`, not in `agent.yaml`. It does not apply if you change `search.by`.

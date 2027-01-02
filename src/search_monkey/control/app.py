@@ -936,11 +936,11 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
             if own not in providers or not call.person.may_see(agent["id"], definition):
                 continue
             who = {"id": agent["id"], "name": definition["name"]}
-            if definition["search"] == "meaning" and (finder := providers.get(definition["embedding_provider"])):
+            if definition["search"] != "words" and (finder := providers.get(definition["embedding_provider"])):
                 used[finder["name"]].append(
                     who | {"model": definition["embedding_model"], "for": "search"})
-                if sorter := providers.get(definition["rerank_provider"]):
-                    used[sorter["name"]].append(who | {"model": definition["rerank_model"], "for": "rerank"})
+            if sorter := providers.get(definition["rerank_provider"]):
+                used[sorter["name"]].append(who | {"model": definition["rerank_model"], "for": "rerank"})
             kind = providers[own]["kind"]
             used[own].append(who | {"model": definition["model"] or PROVIDERS[kind][0], "for": "answers"})
             # Only Ollama reads pictures, so the gateway sends them there from agents of other providers.
@@ -1104,7 +1104,7 @@ def create_app(settings: ControlSettings, db: Database, driver: Driver, auth: Au
         agent, definition = _find(call, call.params["id"])
         if agent["wanted"] == "running" and agent["launched_version"] is not None:
             definition = db.definition(agent["id"], agent["launched_version"])
-        provider = _providers().get(definition["embedding_provider"]) if definition["search"] == "meaning" else None
+        provider = _providers().get(definition["embedding_provider"]) if definition["search"] != "words" else None
         if provider is None:
             raise Problem(404, "This monkey does not search by meaning.")
         return provider, definition["embedding_model"]

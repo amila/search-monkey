@@ -16,9 +16,10 @@ from collections.abc import Callable, Iterable
 from dataclasses import asdict, replace
 from datetime import datetime, timezone
 
+from .. import chunks as cutting
 from .. import meaning, store
 from ..config import Finding, Settings
-from ..llm import LLMError
+from ..llm import LLMError, build_embedder
 from . import search_score
 from .checks import WAIT_SECONDS, CheckConflict, Checks, side_by_side
 from .history import History
@@ -32,15 +33,20 @@ SPARE = 2  # it ends after so many times the tokens that it should take
 # By kind of search. The cheaper ones first, since the first wins when two do equally well.
 WAYS = {
     "words": (
-        Finding(), Finding(widen="empty"), Finding(widen="fill"), Finding(results=20),
-        Finding(results=20, widen="empty"), Finding(results=20, widen="fill"),
+        Finding(widen=""), Finding(widen="empty"), Finding(), Finding(results=20, widen=""),
+        Finding(results=20, widen="empty"), Finding(results=20),
     ),
     "meaning": (Finding(), Finding(results=20), Finding(results=30)),
+    "both": (Finding(), Finding(results=20), Finding(results=30)),
 }
-WIDEN = {
-    "empty": "also show pages with only some of the words when no page has them all",
-    "fill": "always add pages with only some of the words below those that have them all",
+WIDEN = {  # "fill" is what a new monkey does, so it goes without saying
+    "": "show only pages that have all the words",
+    "empty": "show pages with only some of the words only when no page has them all",
 }
+# Search by meaning in passages also tries other sizes of piece. Each needs the meaning of every page worked out again,
+# so not for very many pages.
+SIZES = (0, 600, 2400)  # characters; 0: the usual, which is cutting.PIECE_CHARS
+MOST_PAGES_TO_CUT = 3000
 CAUSES = {
     "not_found": "searching never found the page with the answer",
     "not_opened": "the page was found but not opened",
@@ -58,7 +64,10 @@ class _Stopped(Exception):
 def say(finding: Finding) -> str:
     """A way of searching, for people who know nothing about it."""
     parts = [f"list {finding.results} pages for each search instead of 10"] if finding.results else []
-    parts += [WIDEN[finding.widen]] if finding.widen else []
+    parts += [WIDEN[finding.widen]] if finding.widen in WIDEN else []
+    if finding.size:
+        pieces = "smaller" if finding.size < cutting.PIECE_CHARS else "larger"
+        parts += [f"compare {pieces} pieces of each page with the question"]
     text = ", and ".join(parts) or "search as a new monkey does"
     return text[0].upper() + text[1:]
 
@@ -69,7 +78,10 @@ def settled(settings: Settings, history: History) -> Settings:
     if not kept or kept["search"] != settings.search:
         return settings
     try:
-        return replace(settings, finding=Finding(**kept["finding"]))
+        finding = Finding(**kept["finding"])
+        if settings.search != "words":  # only search by words widens to widen
+            finding = replace(finding, widen=Finding().widen)
+        return replace(settings, finding=finding)
     except TypeError:  # from another version
         return settings
 
@@ -111,10 +123,11 @@ class Tuner:
     """At most one tuning at a time, in a thread of its own. Checks ask the questions for it."""
 
     def __init__(self, settings: Settings, history: History, checks: Checks, questions: Questions, editable: bool,
-                 busy: Callable[[], bool]):
+                 busy: Callable[[], bool], learn: Callable[..., None] = lambda finding, again: None):
         """settings are those in force. busy tells whether there is other work, which goes first."""
         self._settings, self._history, self._checks, self._questions = settings, history, checks, questions
         self._busy, self.editable = busy, editable
+        self._learn = learn  # tells what reads the documents how their pages are to be cut
         self._lock = threading.RLock()
         self._stopping = threading.Event()
         self._running: dict | None = None
@@ -220,16 +233,20 @@ class Tuner:
                 raise CheckConflict("Wait until the tuning has ended, or stop it.")
             if not kept or kept["search"] != self._settings.search or kept["previous"] is None:
                 raise CheckConflict("There is nothing to go back to.")
-            self._use(Finding(**kept["previous"]), None)
+            self._use(Finding(**kept["previous"]), None, again=True)
             self.steps.say(f"Went back. From now on: {say(self._settings.finding)}.", save=True)
 
-    def _use(self, finding: Finding, previous: Finding | None) -> None:
+    def _use(self, finding: Finding, previous: Finding | None, again: bool = False) -> None:
+        """again: pieces of the size of before may have to be made again. Those of a new size are there from the trial."""
         self._history.set_fact("tuned", {
             "search": self._settings.search, "finding": asdict(finding), "previous": previous and asdict(previous),
             "at": _now(),
         })
+        resized = finding.size != self._settings.finding.size
         for user in (self, self._questions, self._checks):
             user.change(finding=finding)
+        if resized:
+            self._learn(finding, again)
 
     def change(self, **values) -> None:
         """What the live agent has from now on."""
@@ -397,15 +414,42 @@ class Tuner:
         if self._checks.documents(base) != self._checks.documents(run):
             raise _Stopped("Documents were added, changed or deleted meanwhile, so the results cannot be compared. Start again.")
 
+    def _ways(self, conn: store.Store) -> list[Finding]:
+        """What there is to try, beside the present way."""
+        present = self._settings.finding
+        ways = [replace(way, size=present.size) for way in WAYS[self._settings.search]]
+        if self._settings.search != "words" and self._settings.chunks == "passages":
+            if sum(doc["page_count"] for doc in store.list_documents(conn)) <= MOST_PAGES_TO_CUT:
+                ways += [replace(present, size=size) for size in SIZES if size != present.size]
+        return ways
+
+    def _cut(self, conn: store.Store, way: Finding) -> None:
+        """Works out the meaning of pieces of this size, beside those in use."""
+        self.steps.say(f"{say(way)}: reading the meaning of every page again")
+
+        def go_on(event: dict) -> None:
+            self._give_way()
+
+        settings = replace(self._settings, finding=way)
+        failed = meaning.prepare(
+            conn, settings, build_embedder(settings), events=go_on, beside=self._settings, drop=False)
+        if failed:
+            raise LLMError(next(iter(failed.values())))
+
     def _screen(self, results: list[dict]) -> tuple[list[dict], list[Finding]]:
         """How well each way finds the pages in the searches that were recorded, and the best that beat the present one."""
         present = self._settings.finding
-        ways = [present, *(way for way in WAYS[self._settings.search] if way != present)]
         conn = store.snapshot(self._settings.index_path)
         try:
-            by_meaning, scores = meaning.build_search(self._settings), []
+            others, scores = self._ways(conn), []
+            ways = [present, *(way for way in others if way != present)]
+            by_meaning = meaning.build_search(self._settings)
             for way in ways:
                 self._give_way()
+                if way.size != present.size:
+                    self._cut(conn, way)
+                if by_meaning:
+                    by_meaning = meaning.build_search(replace(self._settings, finding=way))
                 scores.append(score := search_score.score(search_score.again(conn, results, by_meaning, way)))
                 if score:
                     self.steps.say(f"{say(way)}{' (as now)' if way == present else ''}: finds the page with the answer for "

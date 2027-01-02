@@ -675,7 +675,7 @@ function drawAbout() {
   facts.push(["Model", `${about.model} (${about.provider})`]);
   if (about.user) facts.push(["Signed in as", BASE ? about.user : `${about.user} (${about.roles.join(", ")})`]);
   for (const link of document.querySelectorAll("[data-view]")) {
-    link.hidden = !about.manage && !FOR_ALL.includes(link.dataset.view) || link.dataset.view === "learned" && about.search !== "meaning" || link.dataset.view === "job" && !about.recipes;
+    link.hidden = !about.manage && !FOR_ALL.includes(link.dataset.view) || link.dataset.view === "learned" && about.search === "words" || link.dataset.view === "job" && !about.recipes;
   }
   const asked = about.manage ? "Users' questions" : "My questions";
   setLabel(document.querySelector("nav [data-view=questions]"), asked);

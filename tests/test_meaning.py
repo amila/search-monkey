@@ -13,7 +13,7 @@ from test_agent import ScriptedLLM, call, say
 from test_llm import fake_server
 
 from search_monkey import agent, chunks, lance, llm, meaning, store, tools, tracking
-from search_monkey.config import LANCEDB, load_settings
+from search_monkey.config import LANCEDB, Finding, load_settings
 from search_monkey.llm import LLMError
 from search_monkey.server import drafts, search_score
 from search_monkey.server.agent_config import ConfigError, load_agent
@@ -560,6 +560,41 @@ def test_drafting_and_scoring_search_as_the_agent_does(conn, ours, embedder):
     recorded = [{"sources": [{"path": "handbook.pdf", "pages": [1]}],
                  "steps": [{"name": "search", "args": {"query": "vacation"}, "found": []}]}]
     assert search_score.score(search_score.again(conn, recorded, by_meaning))["first"] == 1
+
+
+def test_tuning_can_choose_another_size_of_piece(conn, ours, embedder):
+    add(conn, "a.pdf", "1", "Staff may work from home.")
+    smaller = replace(ours, finding=Finding(size=600))
+    assert meaning.model_id(smaller) != meaning.model_id(ours)
+    meaning.prepare(conn, ours, embedder)
+    meaning.prepare(conn, smaller, embedder, beside=ours, drop=False)
+    assert meaning._Vectors(ours).seen() and meaning._Vectors(smaller).seen()  # both, while they are compared
+    assert meaning.learned(conn, smaller)["chunks"] == "passages"
+
+
+def test_both_kinds_of_search_at_once(conn, ours, embedder, tmp_path):
+    both = replace(ours, search="both", index_path=str(tmp_path / "index"))
+    words = store.connect(both.index_path)
+    add(words, "a.pdf", "1", "Staff may work from home.", "Invoice 4471 is overdue.")
+    meaning.prepare(words, both, embedder)
+    found, waiting = meaning.Search(both).pages(words, "invoice 4471", None, 5)
+    assert found[0]["page"] == 2 and not waiting
+    said = tools.run_tool(words, "search", {"query": "4471", "exact": True}, by_meaning=meaning.Search(both))
+    assert said.found == ((1, 2),)
+    words.close()
+
+
+def test_search_by_words_can_be_re_sorted(ours, tmp_path):
+    class Last:
+        def best(self, query, texts, limit):
+            return list(range(len(texts)))[::-1][:limit]
+
+    sorting = replace(ours, search="words", index_path=str(tmp_path / "index"), rerank_provider="cohere")
+    conn = store.connect(sorting.index_path)
+    add(conn, "a.pdf", "1", "leave leave leave", "leave and other things that make this page longer")
+    found, _ = meaning.Search(sorting, reranker=Last()).pages(conn, "leave", None, 1)
+    assert [row["page"] for row in found] == [2]
+    conn.close()
 
 
 def test_which_documents_have_yet_to_be_learned(conn, ours, embedder):

@@ -343,3 +343,15 @@ def test_agent_keeps_reporting_pictures_it_could_not_read(tmp_path):
         assert ingestion.state()["files"]["ingested"] == 1
     finally:
         ingestion.stop()
+
+
+def test_paddleocr_is_given_its_tasks_and_a_made_up_table_is_not_kept():
+    good = "Units | North | South\nQ1 | 10 | 8\nQ2 | 14 | 9"
+    assert figures.is_table(good)
+    assert not figures.is_table("Costs | Rent | Other\n45% | 10% | 5%\n30% | 25% | 1%")
+    assert not figures.is_table("Revenue | 2022 | 2023\n2022 | 31 | 33\n2023 | 33 | 35")
+    assert not figures.is_table("Request Manager approves")
+    assert figures._without_run("a $45" + "0" * 80) == "a $45"
+    years = "Revenue\n" + "\n".join(str(year) for year in range(2022, 2096))
+    assert figures.without_counting(years) == "Revenue"
+    assert figures.without_counting("Steps\n1\n2\n3") == "Steps\n1\n2\n3"

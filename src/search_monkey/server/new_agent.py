@@ -64,15 +64,15 @@ ingest:
 SEARCHES = {
     "words": """\
 # How it finds pages. By words suits names, codes, figures and exact terms. By meaning suits
-# questions in everyday language, and needs an embedding model.
+# questions in everyday language, and needs an embedding model. both does the two at once.
 search:
-  by: words   # words | meaning
+  by: words   # words | meaning | both
 """,
     "meaning": f"""\
 # How it finds pages. By meaning suits questions in everyday language. By words suits names,
 # codes, figures and exact terms, and needs no embedding model.
 search:
-  by: meaning   # words | meaning; for words, remove the lines below
+  by: meaning   # words | meaning | both; for words, remove the lines below
   provider: ollama   # ollama | gemini | openai | cohere; it can be another than the one that answers
   model: {EMBEDDING_MODELS["ollama"]}
   chunks: CHUNKS   # passages | sentences | pages | custom: what is compared with a question
@@ -81,6 +81,7 @@ search:
   #   model: {KNOWN_RERANK_MODELS["cohere"][0]}
 """,
 }
+SEARCHES["both"] = SEARCHES["meaning"].replace("by: meaning ", "by: both    ")
 
 CHECKS = HEADER + """
 every: day

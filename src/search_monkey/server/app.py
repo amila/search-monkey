@@ -236,7 +236,7 @@ def create_app(
         """For what an agent that searches by meaning has learned. Each person sees only what is in their datasources."""
         def shown(request: Request, *given) -> JSONResponse:
             principal = who(request)
-            if settings.search != "meaning":
+            if settings.search == "words":
                 return _error(404, "This monkey searches by words, so it has no pieces to show.")
             if access:
                 access.audit.write(f"{request.method} {request.url.path}", principal)
@@ -861,7 +861,7 @@ def serve(config: AgentConfig, llm: LLM | None = None) -> int:
         )
         tuner = Tuner(
             config.settings, history, checks, questions, config.page_edits,
-            busy=lambda: questions.busy() or ingestion.busy(),
+            busy=lambda: questions.busy() or ingestion.busy(), learn=ingestion.cut_as,
         )
         notes = ingestion.notes = Notes(
             config.settings, history, checks, questions, tuner, config.page_edits, config.summaries)

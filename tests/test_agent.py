@@ -1,9 +1,11 @@
 import json
+import json
 from dataclasses import replace
 
 import pytest
 
-from search_monkey import agent, figures, store
+from conftest import LITTLE_FOUND
+from search_monkey import keywords, agent, figures, store
 from search_monkey.ingest import ingest, summarise
 from search_monkey.llm import LLMError, Reply, ToolCall
 
@@ -16,8 +18,11 @@ class ScriptedLLM:
     def __init__(self, *replies):
         self.replies = list(replies)
         self.requests = []
+        self.related: list[str] = []
 
     def chat(self, messages, tools=None, schema=None):
+        if schema == keywords.SCHEMA and messages[0]["content"] == keywords.RELATED_PROMPT:
+            return Reply(json.dumps({"terms": self.related}))  # asked after a search that found little
         self.requests.append({"messages": [dict(m) for m in messages], "tools": tools})
         reply = self.replies.pop(0)
         if isinstance(reply, Exception):
@@ -283,3 +288,14 @@ def test_only_what_fits_of_a_conversation_is_told_again():
     (question, text), = agent.recall([("q" * 4000, "z" * 9000)], 4096)
     assert len(question) + len(text) == 1280 and text
     assert agent.recall([], 4096) == []
+
+
+def test_other_words_are_tried_once_when_no_page_has_them_all(conn, settings, monkeypatch):
+    monkeypatch.setattr(agent, "LITTLE_FOUND", LITTLE_FOUND)
+    store.replace_document(conn, store.Document("a.pdf", "1", "a"), ["Total revenue rose."])
+    llm = ScriptedLLM(call("search", query="zzzz turnover"), call("search", query="yyyy turnover"), say("Not found."))
+    llm.related = ["revenue"]
+    answer = agent.ask(conn, llm, "turnover?", settings)
+    told = [m["content"] for m in llm.requests[-1]["messages"] if m["role"] == "tool"]
+    assert "Pages that use related words (revenue)" in told[0] and "related words" not in told[1]
+    assert answer.keywords == ["revenue"]

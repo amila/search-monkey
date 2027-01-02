@@ -69,8 +69,24 @@ MEANING_SPECS = [
 ]
 
 
+BOTH_SPECS = [
+    _spec(
+        "search",
+        "Search by words and by meaning at once: pages with the query's words, and pages that say the same in other "
+        "words, best first. Some pages always come back, even if none fits. Give doc_id to search one document. Set "
+        "exact to true to find the query exactly as written: figures, codes, section numbers and phrases.",
+        ["query"],
+        query="string",
+        doc_id="integer",
+        limit="integer",
+        exact="boolean",
+    ) if tool["name"] == "search" else tool
+    for tool in TOOL_SPECS
+]
+
+
 def specs(search: str) -> list[dict]:
-    return MEANING_SPECS if search == "meaning" else TOOL_SPECS
+    return {"meaning": MEANING_SPECS, "both": BOTH_SPECS}.get(search, TOOL_SPECS)
 
 
 class ToolError(Exception):
@@ -157,6 +173,16 @@ def search_some_words(conn: store.Store, query: str, doc_id: int | None, limit: 
     rows = store.search_pages(conn, quote_terms(words), doc_id, limit + len(known))
     hits = [Hit(r["doc_id"], r["title"], r["page"], _one_line(r["snippet"])) for r in rows]
     return [hit for hit in hits if (hit.doc_id, hit.page) not in known][:limit]
+
+
+def search_almost(conn: store.Store, query: str, doc_id: int | None, limit: int) -> list[Hit]:
+    """Pages with all the words, or words a letter away from them, as after a typing mistake."""
+    words = re.findall(r"\w+", query)
+    # A short word a letter away is another word.
+    if not any(len(word) >= 5 for word in words) or {"AND", "OR", "NOT"} & set(words):
+        return []
+    rows = store.search_pages(conn, " ".join(words), doc_id, limit, fuzzy=True)
+    return [Hit(r["doc_id"], r["title"], r["page"], _one_line(r["snippet"])) for r in rows]
 
 
 def search(
@@ -315,7 +341,7 @@ def _dispatch(
     if name == "list_docs":
         return ToolResult(_format_catalogue(list_docs(conn)))
 
-    if name == "search" and by_meaning:
+    if name == "search" and by_meaning and not (by_meaning.words and _flag(args, "exact")):
         hits, remark = search_meaning(
             conn, by_meaning, _text(args, "query"), _integer(args, "doc_id"), limit
         )
@@ -339,6 +365,9 @@ def _dispatch(
             text = f"No exact matches. Matches for {longer}:\n{format_hits(hits)}"
         else:
             text = format_hits(hits)
+            if not exact and not hits and finding.widen:
+                if hits := search_almost(conn, _text(args, "query"), _integer(args, "doc_id"), limit):
+                    text = f"No page has the words as written. Pages with words spelled almost like them:\n{format_hits(hits)}"
             if not exact and (finding.widen == "fill" or finding.widen == "empty" and not hits):
                 some = search_some_words(conn, _text(args, "query"), _integer(args, "doc_id"), limit - len(hits), hits)
                 if some:

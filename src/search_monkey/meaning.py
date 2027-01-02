@@ -30,6 +30,8 @@ BATCH = 32  # pieces for each call
 TIDY_AFTER = 50  # calls; each leaves a small file and a version of the table
 SNIPPET_CHARS = 300
 CANDIDATES = 30  # pages that a reranker chooses from
+PAGE_CHARS = 2000  # of a page found by its words, for the reranker
+RANK_DAMPING = 60  # the usual value for joining two ranked lists
 GIVE_UP_AFTER = 2  # documents in a row: the model server is down, or lacks the model
 
 
@@ -51,6 +53,12 @@ def _table_name(settings: Settings) -> str:
     return "m" + hashlib.sha256(model_id(settings).encode()).hexdigest()[:20]
 
 
+def _vector_folder(settings: Settings) -> Path:
+    """Where the vectors are. With both kinds of search, the pages are in the word index and the vectors beside it."""
+    path = Path(settings.index_path.removeprefix(LANCEDB))
+    return path.with_name("lancedb") if settings.search == "both" else path
+
+
 class _Vectors:
     """The table of one model. A row is a piece of a page. A page without text has one row without a vector,
     which says that it was seen."""
@@ -59,7 +67,7 @@ class _Vectors:
         self._name = _table_name(settings)
         self._table = None
         with self._errors():
-            self._folder = Folder(Path(settings.index_path.removeprefix(LANCEDB)))
+            self._folder = Folder(_vector_folder(settings))
             self._table = self._folder.table(self._name)
 
     @contextmanager
@@ -234,11 +242,13 @@ def prepare(
     events: Callable[[dict], None] = lambda event: None,
     adopt: Callable[[], None] | None = None,
     beside: Settings | None = None,
+    drop: bool = True,
 ) -> dict[str, str]:
     """Make the vectors that are missing, and drop those no longer needed. Returns failures by path.
 
     Those of any other model or way of cutting go once the first new ones are there. beside: the settings of a way
     whose vectors stay. If adopt is given, it is called when all new ones are there, and those of beside go after it.
+    Without drop, all others stay, as the tuner needs for the ways that it compares.
     """
     settings = cutting.settled(settings)
     failed, in_a_row, calls = {}, 0, 0
@@ -261,7 +271,7 @@ def prepare(
                 stale = [number for number, *_ in batch if number in done]
                 _embed_pages(vectors, embedder, doc["sha256"], batch, stale, settings.recipe, opening)
                 calls += 1
-                if calls == 1:  # the model works
+                if calls == 1 and drop:  # the model works
                     vectors.drop_others(beside)
                 if calls % TIDY_AFTER == 0:
                     vectors.tidy()
@@ -278,17 +288,22 @@ def prepare(
         if adopt:
             adopt()
             beside = None
-        vectors.drop_others(beside)
+        if drop:
+            vectors.drop_others(beside)
     vectors.keep(documents)
     return failed
 
 
 class Search:
-    """The pages closest in meaning to a query, re-sorted by a second model if there is one."""
+    """The pages that fit a query best: closest in meaning, or with its words and then re-sorted, or both.
+
+    A second model re-sorts what was found, if there is one.
+    """
 
     def __init__(self, settings: Settings, embedder: Embedder | None = None, reranker: Reranker | None = None):
         self._settings = settings
-        self._embedder = embedder or build_embedder(settings)
+        self.words = settings.search != "meaning"  # whether text can also be looked for as written
+        self._embedder = None if settings.search == "words" else embedder or build_embedder(settings)
         self._reranker = reranker or build_reranker(settings)
 
     def pages(self, conn: store.Store, query: str, doc_id: int | None, limit: int) -> tuple[list[dict], list[int]]:
@@ -299,6 +314,19 @@ class Search:
         documents = store.list_documents(conn)
         if not documents:
             return [], []
+        many = max(limit, CANDIDATES) if self._reranker else limit
+        rows, waiting = [], []
+        if self._embedder:
+            rows, waiting = self._closest(conn, documents, query, doc_id, max(many, CANDIDATES) if self.words else many)
+        if self.words:
+            rows = _fused(_with_words(conn, query, doc_id, max(many, CANDIDATES)), rows)
+        rows = rows[:many]
+        texts = [f"{row['title']}\n\n{row['piece']}" for row in rows]
+        return [rows[place] for place in self._best(query, texts, limit)], waiting
+
+    def _closest(
+        self, conn: store.Store, documents: list[dict], query: str, doc_id: int | None, many: int
+    ) -> tuple[list[dict], list[int]]:
         vectors = _Vectors(self._settings)
         seen = vectors.seen(documents)
         if not seen:
@@ -307,16 +335,14 @@ class Search:
         documents = [doc for doc in documents if doc_id in (None, doc["doc_id"])]
         waiting = [doc["doc_id"] for doc in documents if _waiting(doc, seen)]
         by_hash = {doc["sha256"]: doc for doc in documents}
-        rows, texts = [], []
-        many = max(limit, CANDIDATES) if self._reranker else limit
+        rows = []
         for found in vectors.closest(_checked(self._embedder.embed([query], query=True))[0], documents, many):
             doc = by_hash[found["document"]]
             for page in store.page_range(conn, doc["doc_id"], found["page"], found["page"]):
                 piece = _plain(page["content"][found["start"] : found["stop"]])
-                texts.append(f"{doc['title']}\n\n{piece}")
                 rows.append({"doc_id": doc["doc_id"], "title": doc["title"], "page": page["page"],
                              "snippet": piece[:SNIPPET_CHARS], "piece": piece})
-        return [rows[place] for place in self._best(query, texts, limit)], waiting
+        return rows, waiting
 
     def _best(self, query: str, texts: list[str], limit: int) -> list[int]:
         """The places of the best texts. Without an answer from the reranker they stay in the order they were found."""
@@ -327,6 +353,32 @@ class Search:
                 print(f"The results were not re-sorted: {exc}", file=sys.stderr, flush=True)
                 self._reranker = None  # for the rest of this question, which would only wait again
         return list(range(len(texts)))[:limit]
+
+
+def _with_words(conn: store.Store, query: str, doc_id: int | None, limit: int) -> list[dict]:
+    """Pages by their words: those with all of them first, then those with some."""
+    from . import tools  # which imports this module
+
+    hits = tools.search(conn, query, doc_id, limit)
+    hits += tools.search_some_words(conn, query, doc_id, limit - len(hits), hits)
+    rows = []
+    for hit in hits:
+        for page in store.page_range(conn, hit.doc_id, hit.page, hit.page):
+            rows.append({"doc_id": hit.doc_id, "title": hit.title, "page": hit.page, "snippet": hit.snippet,
+                         "piece": _plain(page["content"])[:PAGE_CHARS]})
+    return rows
+
+
+def _fused(first: list[dict], second: list[dict]) -> list[dict]:
+    """Two lists as one, by the places in each: a page that both found goes up."""
+    score: dict[tuple[int, int], float] = {}
+    rows: dict[tuple[int, int], dict] = {}
+    for found in (first, second):
+        for place, row in enumerate(found):
+            key = (row["doc_id"], row["page"])
+            score[key] = score.get(key, 0) + 1 / (RANK_DAMPING + place)
+            rows.setdefault(key, row)
+    return [rows[key] for key in sorted(rows, key=lambda key: -score[key])]
 
 
 def _waiting(doc: dict, seen: dict[str, dict[int, str]]) -> int:
@@ -344,14 +396,14 @@ def unlearned(conn: store.Store, settings: Settings) -> set[str]:
 
 def learned(conn: store.Store, settings: Settings) -> dict:
     """What there is to search, for people to look at: only the documents that conn shows."""
-    settings = cutting.settled(settings)
+    chosen, settings = settings.chunks, cutting.settled(settings)
     vectors, documents = _Vectors(settings), store.list_documents(conn)
     seen, count = vectors.seen(documents), vectors.count(documents)
     found = [{"doc_id": doc["doc_id"], "title": doc["title"], "path": doc["path"], "pages": doc["page_count"],
               "pieces": count.get(doc["sha256"], 0), "waiting": _waiting(doc, seen)}
              for doc in sorted(documents, key=lambda doc: doc["path"])]
     return {"documents": found, "pieces": sum(doc["pieces"] for doc in found), "numbers": vectors.length,
-            "model": settings.embedding_model, "provider": settings.embedding_provider, "chunks": settings.chunks}
+            "model": settings.embedding_model, "provider": settings.embedding_provider, "chunks": chosen}
 
 
 def learned_from(conn: store.Store, settings: Settings, doc_id: int, limit: int, offset: int) -> dict | None:
@@ -376,5 +428,5 @@ def learned_from(conn: store.Store, settings: Settings, doc_id: int, limit: int,
 
 
 def build_search(settings: Settings) -> Search | None:
-    """None for an agent that searches by words."""
-    return Search(settings) if settings.search == "meaning" else None
+    """None for an agent that searches by words and does not re-sort what it finds."""
+    return Search(settings) if settings.search != "words" or settings.rerank_provider else None

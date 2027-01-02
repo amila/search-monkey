@@ -118,7 +118,7 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
 
     need(found["search"] in SEARCHES, f"search must be one of: {', '.join(SEARCHES)}")
     need(found["chunks"] in CHUNKS, f"chunks must be one of: {', '.join(CHUNKS)}")
-    if found["search"] == "meaning":
+    if found["search"] != "words":
         embedding = found["embedding_provider"]
         need(embedding in providers, f"There is no provider called {embedding}, which search by meaning needs")
         offered = embedding_models(providers[embedding])
@@ -128,14 +128,14 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
         need(found["embedding_model"] in offered,
              f"{embedding} does not offer the embedding model {found['embedding_model']}, only: {', '.join(offered)}. "
              "An administrator can add it under Model providers")
-        if sorter := found["rerank_provider"]:
-            need(sorter in providers, f"There is no provider called {sorter}, which should re-sort the results")
-            offered = rerank_models(providers[sorter])
-            need(bool(offered), f"{sorter} has no models that re-sort results. Choose another provider for it")
-            found["rerank_model"] = found["rerank_model"].strip() or offered[0]
-            need(found["rerank_model"] in offered,
-                 f"{sorter} does not offer the reranking model {found['rerank_model']}, only: {', '.join(offered)}. "
-                 "An administrator can add it under Model providers")
+    if sorter := found["rerank_provider"]:
+        need(sorter in providers, f"There is no provider called {sorter}, which should re-sort the results")
+        offered = rerank_models(providers[sorter])
+        need(bool(offered), f"{sorter} has no models that re-sort results. Choose another provider for it")
+        found["rerank_model"] = found["rerank_model"].strip() or offered[0]
+        need(found["rerank_model"] in offered,
+             f"{sorter} does not offer the reranking model {found['rerank_model']}, only: {', '.join(offered)}. "
+             "An administrator can add it under Model providers")
 
     sources = found["datasources"]
     need(isinstance(sources, list) and 0 < len(sources) <= 50, "datasources must be a list of names")
@@ -188,18 +188,19 @@ def check(given: dict, providers: dict[str, dict], folders=()) -> dict:
 
 def providers_of(definition: dict) -> list[str]:
     """Those that it cannot work without."""
-    by_meaning = definition["search"] == "meaning"
-    return [definition["provider"], *(
-        name for name in (definition["embedding_provider"], definition["rerank_provider"]) if by_meaning and name)]
+    by_meaning = definition["search"] != "words"
+    return [definition["provider"], *(name for name in (
+        definition["embedding_provider"] if by_meaning else "", definition["rerank_provider"]) if name)]
 
 
 def _search_yaml(definition: dict, providers: dict[str, dict]) -> dict:
-    """Nothing for search by words, which agents of earlier versions do too, without knowing the setting."""
-    if definition["search"] == "words":
+    """Nothing for plain search by words, which agents of earlier versions do too, without knowing the setting."""
+    if definition["search"] == "words" and not definition["rerank_provider"]:
         return {}
-    kind = providers[definition["embedding_provider"]]["kind"]
-    search = {"by": definition["search"], "provider": kind, "model": definition["embedding_model"],
-              "chunks": definition["chunks"]}
+    search = {"by": definition["search"]}
+    if definition["search"] != "words":
+        search |= {"provider": providers[definition["embedding_provider"]]["kind"],
+                   "model": definition["embedding_model"], "chunks": definition["chunks"]}
     if sorter := definition["rerank_provider"]:  # left out otherwise, as earlier versions do not know it
         search["rerank"] = {"provider": providers[sorter]["kind"], "model": definition["rerank_model"],
                             "base_url": providers[sorter]["base_url"]}  # only told; the calls go to the gateway
